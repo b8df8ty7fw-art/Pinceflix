@@ -11,6 +11,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -48,7 +50,9 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 val PinceflixRed = Color(0xFFE50914)
 
@@ -571,4 +575,290 @@ fun PinceflixFocusSwitchRow(
             )
         )
     }
+}
+
+/**
+ * Registre stable de FocusRequester par index pour navigation D-Pad TV 100 % déterministe
+ * dans les LazyColumn, LazyRow et LazyVerticalGrid (élimine la perte de bulle blanche et
+ * les blocages de défilement bas/haut/droite/gauche sur Android TV / Chromecast).
+ */
+@Stable
+class TvFocusRegistry {
+    private val map = mutableMapOf<Int, FocusRequester>()
+    fun requester(index: Int): FocusRequester = map.getOrPut(index) { FocusRequester() }
+}
+
+/**
+ * Fait défiler proprement une LazyListState puis donne le focus à l'item cible en réessayant
+ * sur quelques frames jusqu'à ce que Compose l'ait monté dans le viewport.
+ */
+suspend fun focusListItemSafely(
+    targetIndex: Int,
+    listState: LazyListState,
+    registry: TvFocusRegistry,
+    scrollTargetIndex: Int = targetIndex,
+    animate: Boolean = false
+): Boolean {
+    if (targetIndex < 0) return false
+    val info = listState.layoutInfo
+    val vpStart = info.viewportStartOffset
+    val vpEnd = info.viewportEndOffset
+    val visible = info.visibleItemsInfo.firstOrNull { it.index == scrollTargetIndex }
+    val fullyVisible = visible != null &&
+        visible.offset >= vpStart &&
+        (visible.offset + visible.size) <= vpEnd
+    if (!fullyVisible) {
+        val safeScroll = scrollTargetIndex.coerceAtLeast(0)
+        runCatching {
+            if (animate) listState.animateScrollToItem(safeScroll)
+            else listState.scrollToItem(safeScroll)
+        }
+    }
+    repeat(8) { attempt ->
+        if (attempt > 0) withFrameNanos {}
+        val ok = runCatching { registry.requester(targetIndex).requestFocus() }.isSuccess
+        if (ok) return true
+    }
+    return false
+}
+
+/**
+ * Fait défiler proprement une LazyGridState puis donne le focus à la cellule cible
+ * (gère les lignes hors écran et les dernières lignes incomplètes sans jamais perdre la bulle blanche).
+ */
+suspend fun focusGridItemSafely(
+    targetIndex: Int,
+    gridState: LazyGridState,
+    registry: TvFocusRegistry,
+    animate: Boolean = false
+): Boolean {
+    if (targetIndex < 0) return false
+    val info = gridState.layoutInfo
+    val vpStart = info.viewportStartOffset
+    val vpEnd = info.viewportEndOffset
+    val visible = info.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+    val fullyVisible = visible != null &&
+        visible.offset.y >= vpStart &&
+        (visible.offset.y + visible.size.height) <= vpEnd
+    if (!fullyVisible) {
+        runCatching {
+            if (animate) gridState.animateScrollToItem(targetIndex)
+            else gridState.scrollToItem(targetIndex)
+        }
+    }
+    repeat(8) { attempt ->
+        if (attempt > 0) withFrameNanos {}
+        val ok = runCatching { registry.requester(targetIndex).requestFocus() }.isSuccess
+        if (ok) return true
+    }
+    return false
+}
+
+/**
+ * Navigation D-Pad verticale déterministe pour LazyColumn pleine largeur (ex. Calendrier).
+ */
+fun Modifier.tvVerticalListDpad(
+    isTV: Boolean,
+    index: Int,
+    count: Int,
+    listState: LazyListState,
+    registry: TvFocusRegistry,
+    scope: CoroutineScope,
+    onUpFromFirst: (() -> Unit)? = null
+): Modifier {
+    if (!isTV) return this
+    return this
+        .focusRequester(registry.requester(index))
+        .onPreviewKeyEvent { ev ->
+            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val isRepeat = ev.nativeKeyEvent.repeatCount > 0
+            when (ev.key) {
+                Key.DirectionDown -> {
+                    if (index + 1 < count) {
+                        scope.launch {
+                            focusListItemSafely(
+                                targetIndex = index + 1,
+                                listState = listState,
+                                registry = registry,
+                                scrollTargetIndex = index + 1,
+                                animate = !isRepeat
+                            )
+                        }
+                    }
+                    true
+                }
+                Key.DirectionUp -> {
+                    if (index > 0) {
+                        scope.launch {
+                            focusListItemSafely(
+                                targetIndex = index - 1,
+                                listState = listState,
+                                registry = registry,
+                                scrollTargetIndex = index - 1,
+                                animate = !isRepeat
+                            )
+                        }
+                        true
+                    } else if (onUpFromFirst != null) {
+                        onUpFromFirst()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                Key.DirectionLeft, Key.DirectionRight -> true
+                else -> false
+            }
+        }
+}
+
+/**
+ * Navigation D-Pad 2D déterministe pour LazyVerticalGrid (Ma liste, Collection complète, Recherche).
+ * - Gère la descente vers une dernière ligne incomplète (atterrit sur le dernier élément au lieu de bloquer).
+ * - Fait défiler automatiquement vers les lignes hors écran avant de transférer le focus.
+ * - Verrouille proprement les bords gauche/droite/bas (zéro remontée involontaire vers la barre haute).
+ */
+fun Modifier.tvGridDpad(
+    isTV: Boolean,
+    index: Int,
+    count: Int,
+    columns: Int,
+    gridState: LazyGridState,
+    registry: TvFocusRegistry,
+    scope: CoroutineScope,
+    onUpFromTopRow: (() -> Unit)? = null,
+    onDownFromBottomRow: (() -> Unit)? = null
+): Modifier {
+    if (!isTV || columns <= 0) return this
+    return this
+        .focusRequester(registry.requester(index))
+        .onPreviewKeyEvent { ev ->
+            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val isRepeat = ev.nativeKeyEvent.repeatCount > 0
+            val col = index % columns
+            val row = index / columns
+            val lastRow = ((count - 1).coerceAtLeast(0)) / columns
+            when (ev.key) {
+                Key.DirectionDown -> {
+                    val target = when {
+                        index + columns < count -> index + columns
+                        row < lastRow -> count - 1
+                        else -> -1
+                    }
+                    if (target >= 0) {
+                        scope.launch {
+                            focusGridItemSafely(target, gridState, registry, animate = !isRepeat)
+                        }
+                        true
+                    } else if (onDownFromBottomRow != null) {
+                        onDownFromBottomRow()
+                        true
+                    } else {
+                        true
+                    }
+                }
+                Key.DirectionUp -> {
+                    if (index - columns >= 0) {
+                        scope.launch {
+                            focusGridItemSafely(index - columns, gridState, registry, animate = !isRepeat)
+                        }
+                        true
+                    } else if (onUpFromTopRow != null) {
+                        onUpFromTopRow()
+                        true
+                    } else {
+                        false
+                    }
+                }
+                Key.DirectionRight -> {
+                    if (col < columns - 1 && index + 1 < count) {
+                        scope.launch {
+                            focusGridItemSafely(index + 1, gridState, registry, animate = !isRepeat)
+                        }
+                    }
+                    true
+                }
+                Key.DirectionLeft -> {
+                    if (col > 0) {
+                        scope.launch {
+                            focusGridItemSafely(index - 1, gridState, registry, animate = !isRepeat)
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+}
+
+/**
+ * Navigation D-Pad déterministe pour un élément de ligne horizontale (LazyRow de l'Accueil) :
+ * - Bloque proprement les bords gauche/droite (ne remonte JAMAIS vers la barre supérieure).
+ * - Permet une action optionnelle sur appui franc Droite au bout de la ligne (ex. ouvrir « Voir toute la collection »).
+ * - Pilote proprement Bas/Haut entre les lignes successives de l'Accueil sans jamais bloquer ni perdre la bulle blanche.
+ */
+fun Modifier.tvHorizontalRowItemDpad(
+    isTV: Boolean,
+    itemIndex: Int,
+    itemCount: Int,
+    rowListState: LazyListState,
+    itemRegistry: TvFocusRegistry,
+    scope: CoroutineScope,
+    onRightAtEnd: ((repeatCount: Int) -> Unit)? = null,
+    onDown: ((isRepeat: Boolean) -> Unit)? = null,
+    onUp: ((isRepeat: Boolean) -> Unit)? = null
+): Modifier {
+    if (!isTV) return this
+    return this
+        .focusRequester(itemRegistry.requester(itemIndex))
+        .onPreviewKeyEvent { ev ->
+            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val rep = ev.nativeKeyEvent.repeatCount
+            val isRepeat = rep > 0
+            when (ev.key) {
+                Key.DirectionRight -> {
+                    if (itemIndex + 1 < itemCount) {
+                        scope.launch {
+                            focusListItemSafely(
+                                targetIndex = itemIndex + 1,
+                                listState = rowListState,
+                                registry = itemRegistry,
+                                scrollTargetIndex = itemIndex + 1,
+                                animate = !isRepeat
+                            )
+                        }
+                    } else {
+                        onRightAtEnd?.invoke(rep)
+                    }
+                    true
+                }
+                Key.DirectionLeft -> {
+                    if (itemIndex > 0) {
+                        scope.launch {
+                            focusListItemSafely(
+                                targetIndex = itemIndex - 1,
+                                listState = rowListState,
+                                registry = itemRegistry,
+                                scrollTargetIndex = itemIndex - 1,
+                                animate = !isRepeat
+                            )
+                        }
+                    }
+                    true
+                }
+                Key.DirectionDown -> {
+                    if (onDown != null) {
+                        onDown(isRepeat)
+                        true
+                    } else false
+                }
+                Key.DirectionUp -> {
+                    if (onUp != null) {
+                        onUp(isRepeat)
+                        true
+                    } else false
+                }
+                else -> false
+            }
+        }
 }

@@ -618,6 +618,9 @@ struct HomeView: View {
                                                 }
                                                 .padding(.horizontal)
                                             }
+                                            #if os(tvOS)
+                                            .focusSection()
+                                            #endif
                                             .onChange(of: appState.restoreHomeCardNonce) { _, _ in
                                                 if appState.lastOpenedHomeRowId == rowAnchorId, let cid = appState.lastOpenedHomeCardId {
                                                     rowProxy.scrollTo(cid, anchor: .center)

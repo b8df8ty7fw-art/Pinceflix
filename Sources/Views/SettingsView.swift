@@ -61,6 +61,9 @@ struct FavoritesView: View {
                     }
                     .padding(.horizontal)
                     .padding(.top, 8)
+                    #if os(tvOS)
+                    .focusSection()
+                    #endif
 
                     if filteredFavorites.isEmpty {
                         Spacer()
@@ -88,6 +91,9 @@ struct FavoritesView: View {
                                     .padding()
                                 }
                             }
+                            #if os(tvOS)
+                            .focusSection()
+                            #endif
                             .onChange(of: appState.homeScrollToTopNonce) { _, _ in
                                 withAnimation(.easeOut(duration: 0.25)) {
                                     proxy.scrollTo("favorites_top", anchor: .top)

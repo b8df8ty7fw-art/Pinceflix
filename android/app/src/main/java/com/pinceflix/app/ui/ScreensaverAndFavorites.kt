@@ -11,7 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -21,7 +21,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -30,9 +34,11 @@ import coil.compose.AsyncImage
 import com.pinceflix.app.data.MetaPreview
 import com.pinceflix.app.store.AppState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun FavoritesScreen(appState: AppState) {
+    val scope = rememberCoroutineScope()
     val hPad = if (appState.isTV) 42.dp else 16.dp
     var favFilter by remember { mutableStateOf("all") }
     val allFavs = appState.favorites
@@ -47,6 +53,54 @@ fun FavoritesScreen(appState: AppState) {
             "movie" -> allFavs.filter(isMovieType)
             "series" -> allFavs.filterNot(isMovieType)
             else -> allFavs
+        }
+    }
+    val filterKeys = remember { listOf("all", "movie", "series") }
+    val filterRequesters = remember { filterKeys.associateWith { FocusRequester() } }
+    val favGridState = rememberLazyGridState()
+    val favGridRegistry = remember { TvFocusRegistry() }
+
+    LaunchedEffect(favFilter) {
+        runCatching { favGridState.scrollToItem(0) }
+    }
+    LaunchedEffect(appState.homeScrollToTopNonce) {
+        if (appState.homeScrollToTopNonce > 0) {
+            runCatching { favGridState.animateScrollToItem(0) }
+        }
+    }
+    LaunchedEffect(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 1) {
+            if (allFavs.isNotEmpty()) {
+                runCatching { filterRequesters[favFilter]?.requestFocus() }
+            }
+        }
+    }
+
+    fun filterKeyMod(pos: Int): Modifier {
+        if (!appState.isTV) return Modifier
+        return Modifier.onPreviewKeyEvent { ev ->
+            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (ev.key) {
+                Key.DirectionDown -> {
+                    if (filteredFavs.isNotEmpty()) {
+                        scope.launch { focusGridItemSafely(0, favGridState, favGridRegistry, animate = false) }
+                    }
+                    true
+                }
+                Key.DirectionUp -> {
+                    appState.focusTopBarNonce++
+                    true
+                }
+                Key.DirectionLeft -> {
+                    if (pos > 0) runCatching { filterRequesters[filterKeys[pos - 1]]?.requestFocus() }
+                    true
+                }
+                Key.DirectionRight -> {
+                    if (pos < filterKeys.lastIndex) runCatching { filterRequesters[filterKeys[pos + 1]]?.requestFocus() }
+                    true
+                }
+                else -> false
+            }
         }
     }
 
@@ -69,6 +123,7 @@ fun FavoritesScreen(appState: AppState) {
                     text = "Tout (${allFavs.size})",
                     selected = favFilter == "all",
                     onClick = { favFilter = "all" },
+                    modifier = Modifier.focusRequester(filterRequesters["all"]!!).then(filterKeyMod(0)),
                     fontSize = 13.sp,
                     horizontalPadding = 14.dp,
                     verticalPadding = 7.dp
@@ -77,6 +132,7 @@ fun FavoritesScreen(appState: AppState) {
                     text = "Films ($movieCount)",
                     selected = favFilter == "movie",
                     onClick = { favFilter = "movie" },
+                    modifier = Modifier.focusRequester(filterRequesters["movie"]!!).then(filterKeyMod(1)),
                     fontSize = 13.sp,
                     horizontalPadding = 14.dp,
                     verticalPadding = 7.dp
@@ -85,6 +141,7 @@ fun FavoritesScreen(appState: AppState) {
                     text = "Séries ($seriesCount)",
                     selected = favFilter == "series",
                     onClick = { favFilter = "series" },
+                    modifier = Modifier.focusRequester(filterRequesters["series"]!!).then(filterKeyMod(2)),
                     fontSize = 13.sp,
                     horizontalPadding = 14.dp,
                     verticalPadding = 7.dp
@@ -111,29 +168,38 @@ fun FavoritesScreen(appState: AppState) {
         } else {
             var menuItem by remember { mutableStateOf<MetaPreview?>(null) }
             val minColDp = ((if (appState.isTV) appState.posterCardSize.tvWidthDp else appState.posterCardSize.mobileWidthDp) + 6).dp
-            val favGridState = rememberLazyGridState()
-            LaunchedEffect(appState.homeScrollToTopNonce) {
-                if (appState.homeScrollToTopNonce > 0) {
-                    runCatching { favGridState.animateScrollToItem(0) }
-                }
-            }
-            LazyVerticalGrid(
-                state = favGridState,
-                columns = GridCells.Adaptive(minSize = minColDp),
-                horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp),
-                verticalArrangement = Arrangement.spacedBy(if (appState.isTV) 20.dp else 14.dp),
-                contentPadding = PaddingValues(bottom = 48.dp)
-            ) {
-                items(filteredFavs, key = { it.uniqueKey }) { item ->
-                    val originKey = "fav::${item.uniqueKey}"
-                    PosterCard(
-                        item = item,
-                        isTV = appState.isTV,
-                        posterSize = appState.posterCardSize,
-                        modifier = rememberCardRestoreFocusModifier(appState, originKey),
-                        onClick = { appState.openDetail(item, originKey = originKey) },
-                        onLongClick = { menuItem = item }
-                    )
+            val hSpace = if (appState.isTV) 18.dp else 12.dp
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val cols = ((maxWidth + hSpace) / (minColDp + hSpace)).toInt().coerceAtLeast(if (appState.isTV) 4 else 2)
+                LazyVerticalGrid(
+                    state = favGridState,
+                    columns = GridCells.Fixed(cols),
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(hSpace),
+                    verticalArrangement = Arrangement.spacedBy(if (appState.isTV) 20.dp else 14.dp),
+                    contentPadding = PaddingValues(bottom = 48.dp)
+                ) {
+                    itemsIndexed(filteredFavs, key = { _, item -> item.uniqueKey }) { idx, item ->
+                        val originKey = "fav::${item.uniqueKey}"
+                        PosterCard(
+                            item = item,
+                            isTV = appState.isTV,
+                            posterSize = appState.posterCardSize,
+                            modifier = rememberCardRestoreFocusModifier(appState, originKey)
+                                .tvGridDpad(
+                                    isTV = appState.isTV,
+                                    index = idx,
+                                    count = filteredFavs.size,
+                                    columns = cols,
+                                    gridState = favGridState,
+                                    registry = favGridRegistry,
+                                    scope = scope,
+                                    onUpFromTopRow = { runCatching { filterRequesters[favFilter]?.requestFocus() } }
+                                ),
+                            onClick = { appState.openDetail(item, originKey = originKey) },
+                            onLongClick = { menuItem = item }
+                        )
+                    }
                 }
             }
             menuItem?.let { target ->

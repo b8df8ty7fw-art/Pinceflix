@@ -32,10 +32,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -353,9 +359,10 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
     if (appState.isTV) {
         // Barre unique tout en haut sur Android TV / Google TV :
         // Ne force le focus sur l'onglet actif qu'au tout premier lancement (jamais de retour involontaire vers Accueil !)
-        val tabRequesters = remember(tvProfile) { tabs.associate { it.first to androidx.compose.ui.focus.FocusRequester() } }
+        val tabRequesters = remember(tvProfile) { tabs.associate { it.first to FocusRequester() } }
         var didInitialTabFocus by remember { mutableStateOf(false) }
         var topBarHasFocus by remember { mutableStateOf(false) }
+        var anyFocusInShell by remember { mutableStateOf(true) }
         var returnedToTopBarAtMs by remember { mutableLongStateOf(0L) }
         var lastExitPromptMs by remember { mutableLongStateOf(0L) }
         var showExitHint by remember { mutableStateOf(false) }
@@ -369,6 +376,23 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                 kotlinx.coroutines.delay(140)
                 val targetReq = tabRequesters[appState.selectedTab] ?: tabRequesters[0]
                 runCatching { targetReq?.requestFocus() }
+            }
+        }
+        LaunchedEffect(appState.focusTopBarNonce) {
+            if (appState.focusTopBarNonce > 0 && !isOccluded) {
+                val targetReq = tabRequesters[appState.selectedTab] ?: tabRequesters[0]
+                runCatching { targetReq?.requestFocus() }
+            }
+        }
+        // Chien de garde anti-disparition de la bulle blanche sur TV :
+        // si le focus disparaît totalement après un rafraîchissement ou changement d'onglet, le récupère proprement !
+        LaunchedEffect(anyFocusInShell, isOccluded, appState.selectedTab) {
+            if (!isOccluded && !anyFocusInShell) {
+                kotlinx.coroutines.delay(280)
+                if (!isOccluded && !anyFocusInShell) {
+                    val targetReq = tabRequesters[appState.selectedTab] ?: tabRequesters[0]
+                    runCatching { targetReq?.requestFocus() }
+                }
             }
         }
         LaunchedEffect(showExitHint) {
@@ -420,8 +444,13 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
             }
         }
 
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onFocusChanged { anyFocusInShell = it.hasFocus }
+        ) {
             Column(Modifier.fillMaxSize()) {
+                val tabsHandledByEnterNonce = !tvProfile && appState.selectedTab in setOf(0, 1, 5, 2)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -429,6 +458,19 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                         .fillMaxWidth()
                         .background(Color(0xFF08080D))
                         .onFocusChanged { topBarHasFocus = it.hasFocus }
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (ev.key) {
+                                Key.DirectionUp -> true // Verrouille le bord supérieur : jamais de perte de bulle blanche !
+                                Key.DirectionDown -> {
+                                    if (tabsHandledByEnterNonce) {
+                                        appState.enterTabContentNonce++
+                                        true
+                                    } else false
+                                }
+                                else -> false
+                            }
+                        }
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
                     Text(
@@ -445,8 +487,9 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        tabs.forEach { (idx, title, icon) ->
+                        tabs.forEachIndexed { pos, (idx, title, icon) ->
                             val tabReq = tabRequesters[idx]
+                            val edgeMod = if (pos == 0) Modifier.focusProperties { left = FocusRequester.Cancel } else Modifier
                             PinceflixFocusPill(
                                 text = title,
                                 icon = icon,
@@ -456,7 +499,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                                     if (idx == 0 && appState.selectedTab == 0) appState.homeScrollToTopNonce++
                                     appState.selectedTab = idx
                                 },
-                                modifier = if (tabReq != null) Modifier.focusRequester(tabReq) else Modifier,
+                                modifier = (if (tabReq != null) Modifier.focusRequester(tabReq) else Modifier).then(edgeMod),
                                 onFocused = {
                                     if (idx == 0 && appState.selectedTab == 0) {
                                         appState.homeScrollToTopNonce++
@@ -471,7 +514,10 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    ProfileTopRightAvatar(appState)
+                    ProfileTopRightAvatar(
+                        appState = appState,
+                        modifier = Modifier.focusProperties { right = FocusRequester.Cancel }
+                    )
                 }
                 HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 1.dp)
                 Box(Modifier.weight(1f)) {
@@ -577,7 +623,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
 }
 
 @Composable
-private fun ProfileTopRightAvatar(appState: AppState) {
+private fun ProfileTopRightAvatar(appState: AppState, modifier: Modifier = Modifier) {
     val prof = appState.activeProfile
     val interactionSource = remember { MutableInteractionSource() }
     val interactionFocused by interactionSource.collectIsFocusedAsState()
@@ -591,7 +637,7 @@ private fun ProfileTopRightAvatar(appState: AppState) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
-        modifier = Modifier
+        modifier = modifier
             .wrapContentWidth(unbounded = false)
             .zIndex(if (isFocused) 10f else 0f)
             .scale(scale)

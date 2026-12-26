@@ -20,6 +20,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -769,11 +774,11 @@ fun CalendarScreen(appState: AppState) {
         }
     }
 
-    val firstEntryRequester = remember { FocusRequester() }
-    val filterRequesters = remember {
-        listOf("all", "followed", "foryou", "episode", "movie").associateWith { FocusRequester() }
-    }
+    val filterKeys = remember { listOf("all", "followed", "foryou", "episode", "movie") }
+    val filterRequesters = remember { filterKeys.associateWith { FocusRequester() } }
+    val refreshBtnFocus = remember { FocusRequester() }
     val calListState = rememberLazyListState()
+    val calRegistry = remember { TvFocusRegistry() }
 
     LaunchedEffect(filter) {
         runCatching { calListState.scrollToItem(0) }
@@ -781,6 +786,40 @@ fun CalendarScreen(appState: AppState) {
     LaunchedEffect(appState.homeScrollToTopNonce) {
         if (appState.homeScrollToTopNonce > 0) {
             runCatching { calListState.animateScrollToItem(0) }
+        }
+    }
+    LaunchedEffect(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 5) {
+            runCatching { filterRequesters[filter]?.requestFocus() }
+        }
+    }
+
+    fun filterKeyMod(pos: Int): Modifier {
+        if (!appState.isTV) return Modifier
+        return Modifier.onPreviewKeyEvent { ev ->
+            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (ev.key) {
+                Key.DirectionDown -> {
+                    if (visible.isNotEmpty()) {
+                        scope.launch { focusListItemSafely(0, calListState, calRegistry, animate = false) }
+                    }
+                    true
+                }
+                Key.DirectionUp -> {
+                    appState.focusTopBarNonce++
+                    true
+                }
+                Key.DirectionLeft -> {
+                    if (pos > 0) runCatching { filterRequesters[filterKeys[pos - 1]]?.requestFocus() }
+                    true
+                }
+                Key.DirectionRight -> {
+                    if (pos < filterKeys.lastIndex) runCatching { filterRequesters[filterKeys[pos + 1]]?.requestFocus() }
+                    else runCatching { refreshBtnFocus.requestFocus() }
+                    true
+                }
+                else -> false
+            }
         }
     }
 
@@ -817,20 +856,32 @@ fun CalendarScreen(appState: AppState) {
                 text = if (appState.isLoadingCalendar) "Mise à jour..." else "Actualiser",
                 icon = Icons.Default.Refresh,
                 primary = false,
-                modifier = Modifier.focusProperties {
-                    filterRequesters[filter]?.let { down = it }
-                },
+                modifier = Modifier
+                    .focusRequester(refreshBtnFocus)
+                    .onPreviewKeyEvent { ev ->
+                        if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (ev.key) {
+                            Key.DirectionDown -> {
+                                runCatching { filterRequesters[filter]?.requestFocus() }
+                                true
+                            }
+                            Key.DirectionUp -> {
+                                appState.focusTopBarNonce++
+                                true
+                            }
+                            Key.DirectionLeft -> {
+                                runCatching { filterRequesters[filterKeys.last()]?.requestFocus() }
+                                true
+                            }
+                            Key.DirectionRight -> true
+                            else -> false
+                        }
+                    },
                 onClick = { if (!appState.isLoadingCalendar) scope.launch { appState.refreshCalendar(force = true) } }
             )
         }
 
-        // Filtres ergonomiques en Row directe (zéro piège de focus TV) avec liaison explicite Flèche Bas -> 1re sortie du calendrier !
-        val firstVisibleIsZero by remember { derivedStateOf { calListState.firstVisibleItemIndex == 0 } }
-        val filterDownMod = if (visible.isNotEmpty() && firstVisibleIsZero) {
-            Modifier.focusProperties { down = firstEntryRequester }
-        } else {
-            Modifier
-        }
+        // Filtres ergonomiques avec navigation D-Pad déterministe vers la liste complète des sorties (zéro blocage !)
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -844,7 +895,7 @@ fun CalendarScreen(appState: AppState) {
                 icon = Icons.Default.CalendarMonth,
                 selected = filter == "all",
                 onClick = { filter = "all" },
-                modifier = Modifier.focusRequester(filterRequesters["all"]!!).then(filterDownMod),
+                modifier = Modifier.focusRequester(filterRequesters["all"]!!).then(filterKeyMod(0)),
                 fontSize = 13.sp,
                 horizontalPadding = 14.dp,
                 verticalPadding = 8.dp
@@ -855,7 +906,7 @@ fun CalendarScreen(appState: AppState) {
                 selected = filter == "followed",
                 accentColor = Color(0xFFCA8A04),
                 onClick = { filter = "followed" },
-                modifier = Modifier.focusRequester(filterRequesters["followed"]!!).then(filterDownMod),
+                modifier = Modifier.focusRequester(filterRequesters["followed"]!!).then(filterKeyMod(1)),
                 fontSize = 13.sp,
                 horizontalPadding = 14.dp,
                 verticalPadding = 8.dp
@@ -866,7 +917,7 @@ fun CalendarScreen(appState: AppState) {
                 selected = filter == "foryou",
                 accentColor = Color(0xFF9333EA),
                 onClick = { filter = "foryou" },
-                modifier = Modifier.focusRequester(filterRequesters["foryou"]!!).then(filterDownMod),
+                modifier = Modifier.focusRequester(filterRequesters["foryou"]!!).then(filterKeyMod(2)),
                 fontSize = 13.sp,
                 horizontalPadding = 14.dp,
                 verticalPadding = 8.dp
@@ -877,7 +928,7 @@ fun CalendarScreen(appState: AppState) {
                 selected = filter == "episode",
                 accentColor = Color(0xFF2563EB),
                 onClick = { filter = "episode" },
-                modifier = Modifier.focusRequester(filterRequesters["episode"]!!).then(filterDownMod),
+                modifier = Modifier.focusRequester(filterRequesters["episode"]!!).then(filterKeyMod(3)),
                 fontSize = 13.sp,
                 horizontalPadding = 14.dp,
                 verticalPadding = 8.dp
@@ -888,7 +939,7 @@ fun CalendarScreen(appState: AppState) {
                 selected = filter == "movie",
                 accentColor = Color(0xFF16A34A),
                 onClick = { filter = "movie" },
-                modifier = Modifier.focusRequester(filterRequesters["movie"]!!).then(filterDownMod),
+                modifier = Modifier.focusRequester(filterRequesters["movie"]!!).then(filterKeyMod(4)),
                 fontSize = 13.sp,
                 horizontalPadding = 14.dp,
                 verticalPadding = 8.dp
@@ -917,11 +968,10 @@ fun CalendarScreen(appState: AppState) {
                 )
             }
         } else {
-            // Chaque item du LazyColumn est 100 % focusable (l'en-tête de date est intégré au 1er élément de chaque jour) :
-            // zéro bloc non-focusable entre deux dates -> la bulle blanche circule sans jamais se bloquer !
+            // Navigation D-Pad déterministe item par item (scroll automatique + transfert garanti de la bulle blanche !)
             LazyColumn(
                 state = calListState,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 42.dp)
             ) {
@@ -929,15 +979,14 @@ fun CalendarScreen(appState: AppState) {
                     val showDateHeader = idx == 0 || visible[idx - 1].dateIso != entry.dateIso
                     val originKey = "cal::${entry.id}"
                     val cardModifier = rememberCardRestoreFocusModifier(appState, originKey)
-                        .then(if (idx == 0) Modifier.focusRequester(firstEntryRequester) else Modifier)
-                        .then(
-                            if (idx == 0) {
-                                Modifier.focusProperties {
-                                    filterRequesters[filter]?.let { up = it }
-                                }
-                            } else {
-                                Modifier
-                            }
+                        .tvVerticalListDpad(
+                            isTV = appState.isTV,
+                            index = idx,
+                            count = visible.size,
+                            listState = calListState,
+                            registry = calRegistry,
+                            scope = scope,
+                            onUpFromFirst = { runCatching { filterRequesters[filter]?.requestFocus() } }
                         )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (showDateHeader) {

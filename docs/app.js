@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.79.0";
+  const APP_VERSION = "3.80.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -4218,6 +4218,7 @@
   const collectionTitleEl = document.getElementById("collection-title");
   const collectionSubEl = document.getElementById("collection-subtitle");
   const collectionGridEl = document.getElementById("collection-grid");
+  const btnColTop = document.getElementById("btn-collection-top");
   const btnColLoadMore = document.getElementById("btn-collection-load-more");
   const colSentinelEl = document.getElementById("collection-sentinel");
   let webColState = null;
@@ -4232,11 +4233,20 @@
     }
   }
   document.getElementById("btn-close-collection")?.addEventListener("click", closeWebCollectionModal);
+  btnColTop?.addEventListener("click", () => {
+    if (!collectionOverlay || !collectionGridEl) return;
+    collectionOverlay.scrollTo({ top: 0, behavior: "smooth" });
+    const first = collectionGridEl.querySelector(".poster-card");
+    if (first && typeof first.focus === "function") first.focus({ preventScroll: true });
+  });
   collectionOverlay?.addEventListener("click", (e) => { if (e.target === collectionOverlay) closeWebCollectionModal(); });
 
   function updateWebCollectionHeader() {
     if (!webColState || !collectionSubEl) return;
-    collectionSubEl.textContent = `${webColState.count} titres chargés${webColState.reachedEnd ? " • Collection complète" : " • Défilement infini"}`;
+    const hasSuite = webColState.initialCount > 0 && webColState.count > webColState.initialCount;
+    const suiteNote = hasSuite ? ` • Positionné sur la suite (dès le n° ${webColState.initialCount + 1})` : "";
+    collectionSubEl.textContent = `${webColState.count} titres chargés${suiteNote}${webColState.reachedEnd ? " • Collection complète" : " • Défilement infini"}`;
+    btnColTop?.classList.toggle("hidden", !hasSuite);
     if (btnColLoadMore) {
       btnColLoadMore.classList.toggle("hidden", webColState.reachedEnd);
       btnColLoadMore.disabled = webColState.loading;
@@ -4302,7 +4312,8 @@
       }
     }
     collectionGridEl.appendChild(frag);
-    webColState = { token: Date.now(), meta, seen, count, nextPage: 3, loading: false, reachedEnd: false };
+    const myToken = Date.now();
+    webColState = { token: myToken, meta, seen, count, initialCount: count, nextPage: 3, loading: false, reachedEnd: false };
     if (collectionTitleEl) collectionTitleEl.textContent = meta.title || "Collection";
     updateWebCollectionHeader();
     collectionOverlay.classList.remove("hidden");
@@ -4314,7 +4325,17 @@
       }, { root: collectionOverlay, rootMargin: "320px" });
       webColObserver.observe(colSentinelEl);
     }
-    loadMoreWebCollection();
+    // Charge immédiatement la suite et positionne directement après la dernière affiche de l'accueil
+    loadMoreWebCollection().then(() => {
+      if (!webColState || webColState.token !== myToken || !collectionGridEl) return;
+      const cards = collectionGridEl.querySelectorAll(".poster-card");
+      const targetIdx = (cards.length > webColState.initialCount) ? webColState.initialCount : Math.max(0, cards.length - 1);
+      const targetCard = cards[targetIdx];
+      if (targetCard) {
+        targetCard.focus({ preventScroll: true });
+        targetCard.scrollIntoView({ behavior: "auto", block: "center" });
+      }
+    }).catch(() => {});
   }
 
   function isInWebWatchHistory(item) {
@@ -9445,6 +9466,68 @@
   }
   window.addEventListener("scroll", markFastScrolling, { passive: true });
 
+  function getWebGridCols(cards) {
+    if (!cards || cards.length < 2) return 1;
+    const top0 = cards[0].offsetTop;
+    let cols = 1;
+    for (let i = 1; i < cards.length; i++) {
+      if (Math.abs(cards[i].offsetTop - top0) <= 12) cols++;
+      else break;
+    }
+    return Math.max(1, cols);
+  }
+
+  function handleWebGridArrow(e, cards, onTopUp, onBottomDown) {
+    if (!cards.length) return false;
+    const ae = document.activeElement;
+    const idx = cards.indexOf(ae);
+    if (idx < 0) return false;
+    const cols = getWebGridCols(cards);
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const lastRow = Math.floor((cards.length - 1) / cols);
+    const beh = e.repeat ? "auto" : "smooth";
+
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      if (col < cols - 1 && idx + 1 < cards.length) {
+        cards[idx + 1].focus({ preventScroll: true });
+        cards[idx + 1].scrollIntoView({ behavior: beh, block: "nearest", inline: "nearest" });
+      }
+      return true;
+    }
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      if (col > 0) {
+        cards[idx - 1].focus({ preventScroll: true });
+        cards[idx - 1].scrollIntoView({ behavior: beh, block: "nearest", inline: "nearest" });
+      }
+      return true;
+    }
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      const target = (idx + cols < cards.length) ? (idx + cols) : (row < lastRow ? cards.length - 1 : -1);
+      if (target >= 0) {
+        cards[target].focus({ preventScroll: true });
+        cards[target].scrollIntoView({ behavior: beh, block: "nearest" });
+      } else if (typeof onBottomDown === "function") {
+        onBottomDown();
+      }
+      return true;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (idx - cols >= 0) {
+        cards[idx - cols].focus({ preventScroll: true });
+        cards[idx - cols].scrollIntoView({ behavior: beh, block: "nearest" });
+      } else if (typeof onTopUp === "function") {
+        onTopUp();
+      }
+      return true;
+    }
+    return false;
+  }
+
   let lastNavArrowAt = 0;
   document.addEventListener("keydown", (e) => {
     if (!playerOverlay.classList.contains("hidden")) return;
@@ -9453,7 +9536,7 @@
     if (tag === "input" || tag === "textarea" || tag === "select") return;
     const appShellEl = document.getElementById("app-shell");
     if (!appShellEl || appShellEl.classList.contains("hidden")) return;
-    if (!detailOverlay.classList.contains("hidden") || !personOverlay?.classList.contains("hidden") || !collectionOverlay?.classList.contains("hidden")) return;
+    if (!detailOverlay.classList.contains("hidden") || !personOverlay?.classList.contains("hidden")) return;
 
     const now = performance.now();
     if (e.repeat) {
@@ -9466,10 +9549,160 @@
     }
     lastNavArrowAt = now;
 
-    // Navigation dédiée dans l'onglet Calendrier : filtres <-> liste complète des sorties (sans blocage !)
+    // 0. Navigation flèches dans la modale « Voir toute la collection »
+    if (collectionOverlay && !collectionOverlay.classList.contains("hidden")) {
+      const cards = Array.from(collectionGridEl?.querySelectorAll(".poster-card") || []);
+      const closeBtn = document.getElementById("btn-close-collection");
+      const ae = document.activeElement;
+      if (handleWebGridArrow(
+        e,
+        cards,
+        () => { (btnColTop && !btnColTop.classList.contains("hidden") ? btnColTop : closeBtn)?.focus({ preventScroll: true }); },
+        () => {
+          if (btnColLoadMore && !btnColLoadMore.classList.contains("hidden")) {
+            btnColLoadMore.focus({ preventScroll: true });
+            btnColLoadMore.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+        }
+      )) return;
+      if (e.key === "ArrowDown" && (ae === closeBtn || ae === btnColTop) && cards.length) {
+        e.preventDefault();
+        cards[0].focus({ preventScroll: true });
+        cards[0].scrollIntoView({ behavior: "smooth", block: "nearest" });
+      }
+      return;
+    }
+
+    const activeTopBtn = document.querySelector(".top-nav .nav-btn.active:not(.hidden)") || document.querySelector(".top-nav .nav-btn:not(.hidden)");
+    const ae = document.activeElement;
+
+    // 1. Navigation dédiée dans l'onglet Accueil (bords horizontaux verrouillés + Droite franc sur « Voir toute la collection » + descente/montée fluide)
+    const homeTab = document.getElementById("tab-home");
+    if (homeTab && !homeTab.classList.contains("hidden")) {
+      const homeRows = Array.from(homeTab.querySelectorAll("#home-rows .row-block"));
+      const heroPlayBtn = homeTab.querySelector("#hero-banner button");
+      const curRow = ae?.closest?.(".row-block");
+      const beh = e.repeat ? "auto" : "smooth";
+
+      if (curRow && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+        const items = Array.from(curRow.querySelectorAll(".poster-card, .see-all-card"));
+        const idx = items.indexOf(ae);
+        if (idx >= 0) {
+          e.preventDefault();
+          if (e.key === "ArrowRight") {
+            if (idx + 1 < items.length) {
+              items[idx + 1].focus({ preventScroll: true });
+              items[idx + 1].scrollIntoView({ behavior: beh, block: "nearest", inline: "center" });
+            } else if (ae.classList.contains("see-all-card") && !e.repeat) {
+              // Appui franc Droite une fois sur « Voir toute la collection → » : ouvre directement la suite !
+              ae.click();
+            }
+          } else if (idx > 0) {
+            items[idx - 1].focus({ preventScroll: true });
+            items[idx - 1].scrollIntoView({ behavior: beh, block: "nearest", inline: "center" });
+          }
+          return;
+        }
+      }
+      if (curRow && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        const rIdx = homeRows.indexOf(curRow);
+        if (rIdx >= 0) {
+          e.preventDefault();
+          if (e.key === "ArrowDown") {
+            if (rIdx + 1 < homeRows.length) {
+              const target = homeRows[rIdx + 1].querySelector(".poster-card, .see-all-card");
+              if (target) {
+                target.focus({ preventScroll: true });
+                target.scrollIntoView({ behavior: beh, block: "center", inline: "nearest" });
+              }
+            }
+          } else {
+            if (rIdx > 0) {
+              const target = homeRows[rIdx - 1].querySelector(".poster-card, .see-all-card");
+              if (target) {
+                target.focus({ preventScroll: true });
+                target.scrollIntoView({ behavior: beh, block: "center", inline: "nearest" });
+              }
+            } else if (heroPlayBtn) {
+              heroPlayBtn.focus({ preventScroll: true });
+              window.scrollTo({ top: 0, behavior: beh });
+            } else if (activeTopBtn) {
+              activeTopBtn.focus({ preventScroll: true });
+              window.scrollTo({ top: 0, behavior: beh });
+            }
+          }
+          return;
+        }
+      }
+      if (e.key === "ArrowDown" && ae && ae.closest(".top-bar")) {
+        const firstTarget = heroPlayBtn || homeRows[0]?.querySelector(".poster-card, .see-all-card");
+        if (firstTarget) {
+          e.preventDefault();
+          firstTarget.focus({ preventScroll: true });
+          firstTarget.scrollIntoView({ behavior: beh, block: "center" });
+          return;
+        }
+      }
+      if (e.key === "ArrowDown" && ae && ae.closest("#hero-banner") && homeRows.length) {
+        const firstCard = homeRows[0].querySelector(".poster-card, .see-all-card");
+        if (firstCard) {
+          e.preventDefault();
+          firstCard.focus({ preventScroll: true });
+          firstCard.scrollIntoView({ behavior: beh, block: "center" });
+          return;
+        }
+      }
+      if (e.key === "ArrowUp" && ae && ae.closest("#hero-banner") && activeTopBtn) {
+        e.preventDefault();
+        activeTopBtn.focus({ preventScroll: true });
+        window.scrollTo({ top: 0, behavior: beh });
+        return;
+      }
+    }
+
+    // 2. Navigation dédiée dans l'onglet Ma liste (filtres <-> grille complète sans blocage)
+    const favTab = document.getElementById("tab-favorites");
+    if (favTab && !favTab.classList.contains("hidden")) {
+      const filters = Array.from(favTab.querySelectorAll("#favorites-filter-row .pill-btn"));
+      const activeFilterBtn = favTab.querySelector("#favorites-filter-row .pill-btn.active") || filters[0];
+      const cards = Array.from(favTab.querySelectorAll("#favorites-grid .poster-card"));
+      if (handleWebGridArrow(e, cards, () => { (activeFilterBtn || activeTopBtn)?.focus({ preventScroll: true }); })) return;
+      if (e.key === "ArrowDown" && ae && ae.closest("#favorites-filter-row") && cards.length) {
+        e.preventDefault();
+        cards[0].focus({ preventScroll: true });
+        cards[0].scrollIntoView({ behavior: e.repeat ? "auto" : "smooth", block: "center" });
+        return;
+      }
+      if (e.key === "ArrowUp" && ae && ae.closest("#favorites-filter-row") && activeTopBtn) {
+        e.preventDefault();
+        activeTopBtn.focus({ preventScroll: true });
+        return;
+      }
+      if (e.key === "ArrowDown" && ae && ae.closest(".top-bar") && (activeFilterBtn || cards[0])) {
+        e.preventDefault();
+        (activeFilterBtn || cards[0]).focus({ preventScroll: true });
+        return;
+      }
+      const fIdx = filters.indexOf(ae);
+      if (fIdx >= 0 && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+        e.preventDefault();
+        const nxt = filters[Math.max(0, Math.min(filters.length - 1, fIdx + (e.key === "ArrowRight" ? 1 : -1)))];
+        nxt.focus({ preventScroll: true });
+        return;
+      }
+    }
+
+    // 3. Navigation dédiée dans l'onglet Recherche (grille de résultats)
+    const searchTab = document.getElementById("tab-search");
+    if (searchTab && !searchTab.classList.contains("hidden")) {
+      const cards = Array.from(searchTab.querySelectorAll("#search-results .poster-card"));
+      const searchInput = document.getElementById("search-input");
+      if (handleWebGridArrow(e, cards, () => { searchInput?.focus({ preventScroll: true }); })) return;
+    }
+
+    // 4. Navigation dédiée dans l'onglet Calendrier : filtres <-> liste complète des sorties (sans blocage !)
     const calTab = document.getElementById("tab-calendar");
     if (calTab && !calTab.classList.contains("hidden")) {
-      const ae = document.activeElement;
       const cards = Array.from(calTab.querySelectorAll("#calendar-list .calendar-card"));
       const filters = Array.from(calTab.querySelectorAll("#calendar-filter-row .pill-btn"));
       const activeFilterBtn = calTab.querySelector("#calendar-filter-row .pill-btn.active") || filters[0];
@@ -9497,6 +9730,11 @@
           return;
         }
       } else if (e.key === "ArrowUp") {
+        if (ae && ae.closest("#calendar-filter-row") && activeTopBtn) {
+          e.preventDefault();
+          activeTopBtn.focus({ preventScroll: true });
+          return;
+        }
         const idx = cards.indexOf(ae);
         if (idx > 0) {
           e.preventDefault();

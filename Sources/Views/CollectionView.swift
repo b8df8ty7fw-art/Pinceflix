@@ -5,9 +5,14 @@ struct CollectionView: View {
     let row: HomeRow
 
     @State private var items: [MetaPreview] = []
+    @State private var initialCount: Int = 0
     @State private var nextPage: Int = 3
     @State private var isLoadingMore: Bool = false
     @State private var reachedEnd: Bool = false
+    @State private var didJumpToContinuation: Bool = false
+    #if os(tvOS)
+    @FocusState private var focusedItemKey: String?
+    #endif
 
     private var isTV: Bool {
         #if os(tvOS)
@@ -29,78 +34,132 @@ struct CollectionView: View {
         ZStack {
             Color(red: 0.05, green: 0.05, blue: 0.07).ignoresSafeArea()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(row.title)
-                            .font(isTV ? .title2.weight(.black) : .title3.weight(.black))
-                            .foregroundStyle(.white)
-                        Text("\(items.count) titres chargés\(reachedEnd ? " • Collection complète" : " • Défilement infini")")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.68))
-                    }
-                    .padding(.horizontal, isTV ? 42 : 16)
-                    .padding(.top, isTV ? 16 : 8)
-
-                    LazyVGrid(columns: columns, spacing: isTV ? 28 : 16) {
-                        ForEach(items, id: \.uniqueKey) { item in
-                            NavigationLink(destination: DetailView(preview: item)) {
-                                PosterCardView(item: item)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Color.clear.frame(height: 1).id("collection_top")
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(row.title)
+                                    .font(isTV ? .title2.weight(.black) : .title3.weight(.black))
+                                    .foregroundStyle(.white)
+                                let suiteNote = (initialCount > 0 && items.count > initialCount) ? " • Positionné sur la suite (dès le n° \(initialCount + 1))" : ""
+                                Text("\(items.count) titres chargés\(suiteNote)\(reachedEnd ? " • Collection complète" : " • Défilement infini")")
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.68))
                             }
-                            #if os(tvOS)
-                            .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
-                            #else
-                            .buttonStyle(.plain)
-                            #endif
-                            .onAppear {
-                                if item.uniqueKey == items.last?.uniqueKey && !isLoadingMore && !reachedEnd {
-                                    Task { await loadMore() }
+                            Spacer(minLength: 8)
+                            if initialCount > 0 && items.count > initialCount {
+                                Button {
+                                    withAnimation(.easeOut(duration: 0.25)) {
+                                        proxy.scrollTo("collection_top", anchor: .top)
+                                    }
+                                    #if os(tvOS)
+                                    if let firstKey = items.first?.uniqueKey {
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                                            focusedItemKey = firstKey
+                                        }
+                                    }
+                                    #endif
+                                } label: {
+                                    Label("Début", systemImage: "arrow.up.to.line")
+                                        .font(.caption.bold())
+                                }
+                                #if os(tvOS)
+                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 8))
+                                #else
+                                .buttonStyle(.bordered)
+                                .tint(.white.opacity(0.85))
+                                #endif
+                            }
+                        }
+                        .padding(.horizontal, isTV ? 42 : 16)
+                        .padding(.top, isTV ? 12 : 4)
+                        #if os(tvOS)
+                        .focusSection()
+                        #endif
+
+                        LazyVGrid(columns: columns, spacing: isTV ? 28 : 16) {
+                            ForEach(items, id: \.uniqueKey) { item in
+                                NavigationLink(destination: DetailView(preview: item)) {
+                                    PosterCardView(item: item)
+                                }
+                                .id(item.uniqueKey)
+                                #if os(tvOS)
+                                .focused($focusedItemKey, equals: item.uniqueKey)
+                                .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                #else
+                                .buttonStyle(.plain)
+                                #endif
+                                .onAppear {
+                                    if item.uniqueKey == items.last?.uniqueKey && !isLoadingMore && !reachedEnd {
+                                        Task { await loadMore() }
+                                    }
                                 }
                             }
                         }
-                    }
-                    .padding(.horizontal, isTV ? 42 : 16)
+                        .padding(.horizontal, isTV ? 42 : 16)
+                        #if os(tvOS)
+                        .focusSection()
+                        #endif
 
-                    HStack {
-                        Spacer()
-                        if isLoadingMore {
-                            HStack(spacing: 10) {
-                                ProgressView().tint(.red)
-                                Text("Chargement de titres supplémentaires...")
+                        HStack {
+                            Spacer()
+                            if isLoadingMore {
+                                HStack(spacing: 10) {
+                                    ProgressView().tint(.red)
+                                    Text("Chargement de titres supplémentaires...")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            } else if !reachedEnd {
+                                Button {
+                                    Task { await loadMore() }
+                                } label: {
+                                    Label("Charger plus de titres", systemImage: "plus.circle.fill")
+                                        .font(.subheadline.bold())
+                                }
+                                #if os(tvOS)
+                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 20, verticalPadding: 12))
+                                #else
+                                .buttonStyle(.borderedProminent)
+                                .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                #endif
+                            } else {
+                                Text("Fin de la collection (\(items.count) titres)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
-                        } else if !reachedEnd {
-                            Button {
-                                Task { await loadMore() }
-                            } label: {
-                                Label("Charger plus de titres", systemImage: "plus.circle.fill")
-                                    .font(.subheadline.bold())
-                            }
-                            #if os(tvOS)
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 20, verticalPadding: 12))
-                            #else
-                            .buttonStyle(.borderedProminent)
-                            .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
-                            #endif
-                        } else {
-                            Text("Fin de la collection (\(items.count) titres)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Spacer()
                         }
-                        Spacer()
+                        .padding(.vertical, 24)
                     }
-                    .padding(.vertical, 24)
+                }
+                .task(id: row.id) {
+                    if items.isEmpty {
+                        let kids = appState.activeProfileIsKidsMode
+                        let base = row.items.filter { !appState.isDisliked($0) && (!kids || StremioClient.isAllowedInKidsMode($0)) }
+                        items = base
+                        initialCount = base.count
+                    }
+                    // Charge immédiatement la suite et positionne directement après la dernière affiche de l'accueil
+                    await loadMore()
+                    if !didJumpToContinuation {
+                        didJumpToContinuation = true
+                        let targetIdx = (items.count > initialCount) ? initialCount : max(0, items.count - 1)
+                        if items.indices.contains(targetIdx) {
+                            let targetKey = items[targetIdx].uniqueKey
+                            try? await Task.sleep(nanoseconds: 90_000_000)
+                            proxy.scrollTo(targetKey, anchor: .top)
+                            #if os(tvOS)
+                            focusedItemKey = targetKey
+                            #endif
+                        }
+                    }
                 }
             }
         }
         .navigationTitle(row.title)
-        .onAppear {
-            if items.isEmpty {
-                let kids = appState.activeProfileIsKidsMode
-                items = row.items.filter { !appState.isDisliked($0) && (!kids || StremioClient.isAllowedInKidsMode($0)) }
-            }
-        }
     }
 
     private func loadMore() async {

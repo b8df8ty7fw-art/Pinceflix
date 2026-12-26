@@ -111,6 +111,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var screensaverDelaySeconds by mutableIntStateOf(300)
     var showScreensaverNow by mutableStateOf(false)
     var homeScrollToTopNonce by mutableIntStateOf(0)
+    var enterTabContentNonce by mutableIntStateOf(0)
+    var focusTopBarNonce by mutableIntStateOf(0)
     var posterCardSize by mutableStateOf(PosterCardSize.STANDARD)
     @Volatile
     var lastUserActivityMs: Long = System.currentTimeMillis()
