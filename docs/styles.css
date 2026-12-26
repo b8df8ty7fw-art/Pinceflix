@@ -1110,33 +1110,74 @@ html[data-poster-size="large"] { --poster-w: 132px; }
 }
 .nf-skip-btn:active { transform: scale(0.96); }
 
+.nf-end-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 44;
+  background-color: #06060a;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+.nf-end-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(6,6,11,0.58) 0%, rgba(8,8,14,0.82) 52%, rgba(5,5,9,0.96) 100%);
+}
+
 .nf-next-ep-card {
   position: absolute;
   right: 18px;
   bottom: 34px;
   z-index: 45;
-  width: min(370px, calc(100vw - 36px));
+  width: min(440px, calc(100vw - 36px));
   padding: 16px;
   border-radius: 14px;
-  background: rgba(16,16,22,0.95);
+  background: rgba(14,14,20,0.94);
   border: 1px solid rgba(255,255,255,0.16);
   box-shadow: 0 14px 36px rgba(0,0,0,0.72);
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
-.nf-next-ep-head { display: flex; justify-content: space-between; align-items: center; }
+.nf-next-ep-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .nf-next-ep-badge { font-size: 11px; font-weight: 900; letter-spacing: 1.2px; color: #e50914; }
 .nf-next-ep-timer { font-size: 12px; font-weight: 700; color: rgba(255,255,255,0.78); }
-.nf-next-ep-title { font-size: 15px; font-weight: 800; color: #fff; }
+.nf-next-ep-series { display: flex; justify-content: center; align-items: center; margin: 2px 0 4px; }
+.nf-next-ep-series .official-title-logo-detail { max-height: 54px; max-width: 280px; margin: 0 auto; }
+.nf-next-ep-series-text { font-size: 20px; font-weight: 900; color: #fff; text-align: center; }
+.nf-next-ep-preview { display: flex; gap: 12px; align-items: center; }
+.nf-next-ep-thumb {
+  width: 136px;
+  height: 76px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.2);
+  flex-shrink: 0;
+  display: none;
+}
+.nf-next-ep-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; text-align: left; }
+.nf-next-ep-title { font-size: 15px; font-weight: 800; color: #fff; line-height: 1.3; }
+.nf-next-ep-overview {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(255,255,255,0.76);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
 .nf-next-ep-actions { display: flex; gap: 10px; flex-wrap: wrap; }
-.nf-next-ep-actions button { flex: 1 1 auto; font-size: 13px; padding: 10px 12px; }
+.nf-next-ep-actions button { flex: 1 1 auto; font-size: 13px; padding: 10px 12px; white-space: nowrap; }
 
 .nf-end-suggestions {
   position: absolute;
   inset: 0;
   z-index: 46;
-  background: rgba(6,6,10,0.86);
+  background: linear-gradient(180deg, rgba(6,6,10,0.45) 0%, rgba(6,6,10,0.82) 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1306,12 +1347,21 @@ html[data-poster-size="large"] { --poster-w: 132px; }
 .nf-next-ep-card.is-ended {
   left: 50%; right: auto; top: 50%; bottom: auto;
   transform: translate(-50%, -50%);
-  width: min(480px, calc(100vw - 32px));
-  padding: 24px;
+  width: min(620px, calc(100vw - 32px));
+  padding: 26px;
+  background: rgba(12,12,18,0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255,255,255,0.18);
   text-align: center;
+  gap: 14px;
 }
 .nf-next-ep-card.is-ended .nf-next-ep-head { justify-content: center; gap: 12px; }
+.nf-next-ep-card.is-ended .nf-next-ep-thumb:not(.hidden) { display: block; }
+.nf-next-ep-card.is-ended .nf-next-ep-title { font-size: 17px; }
 .nf-next-ep-card.is-ended #btn-watch-credits { display: none; }
+.nf-next-ep-card:not(.is-ended) .nf-next-ep-series,
+.nf-next-ep-card:not(.is-ended) .nf-next-ep-overview { display: none !important; }
 
 /* ==================== FOCUS BULLE BLANCHE MOBILE HAUTE-VISIBILITÉ (v3.41.0) ==================== */
 /* Accessibilité déficience visuelle / télécommande TV / clavier : la bulle blanche pure suit le curseur PARTOUT (Accueil, Réglages, Lecteur) ! */

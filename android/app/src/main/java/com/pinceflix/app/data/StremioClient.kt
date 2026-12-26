@@ -1404,14 +1404,13 @@ object StremioClient {
         if (t.length < 3) return false
         val low = " ${t.lowercase()} "
         val hasFrAccents = t.any { it in "éèêëàâäîïôöùûüçœÉÈÊËÀÂÄÎÏÔÖÙÛÜÇŒ" }
-        val frWords = listOf(" le ", " la ", " les ", " des ", " une ", " dans ", " pour ", " avec ", " qui ", " est ", " sont ", " son ", " ses ", " mais ", " sur ", " aux ", " par ", " l'", " d'", " qu'", " n'", " c'")
-        val enWords = listOf(" the ", " of ", " and ", " in ", " to ", " with ", " from ", " is ", " are ", " his ", " her ", " their ", " when ", " after ", " before ", " into ", " about ", " who ", " that ", " this ", " they ", " he ", " she ", " was ", " were ", " has ", " have ", " will ", " finds ", " must ", " life ", " world ", " death ", " battle ", " secret ", " episode ", " part ", " return ", " final ", " fight ", " attack ", " power ", " heaven ", " heavens ", " dark ", " night ", " day ", " king ", " war ")
+        val frWords = listOf(" le ", " la ", " les ", " des ", " une ", " dans ", " pour ", " avec ", " qui ", " est ", " sont ", " son ", " ses ", " mais ", " sur ", " aux ", " par ", " l'", " d'", " qu'", " n'", " c'", " au ", " du ")
+        val enWords = listOf(" the ", " of ", " and ", " in ", " to ", " with ", " from ", " is ", " are ", " his ", " her ", " their ", " when ", " after ", " before ", " into ", " about ", " who ", " that ", " this ", " they ", " he ", " she ", " was ", " were ", " has ", " have ", " will ", " finds ", " must ", " life ", " world ", " death ", " battle ", " secret ", " episode ", " part ", " return ", " final ", " fight ", " attack ", " power ", " heaven ", " heavens ", " dark ", " night ", " day ", " king ", " war ", " appear", " android", " arrival", " awakens", " begins", " threat", " showdown", " warrior", " revenge", " shadow", " strike", " storm", " mystery", " legend", " destiny", " future", " enemy", " escape", " evil", " fear", " fury", " giant", " hero", " hidden", " journey", " killer", " monster", " planet", " prince", " queen", " rage", " rise", " soul", " spirit", " super", " sword", " terror", " trap", " truth", " ultimate", " victory", " wrath", "'s ")
         val frHits = frWords.count { low.contains(it) }
         val enHits = enWords.count { low.contains(it) }
         if (enHits >= 2 && frHits == 0 && !hasFrAccents) return true
-        if (enHits >= 1 && frHits == 0 && !hasFrAccents && t.length <= 120) return true
-        if (t.length <= 80 && !hasFrAccents && frHits == 0 && t.any { it in 'a'..'z' || it in 'A'..'Z' }) {
-            // Titre court d'épisode sans accent ni mot français -> traduire en français
+        if (enHits >= 1 && frHits == 0 && !hasFrAccents && t.length <= 140) return true
+        if (t.length <= 90 && !hasFrAccents && frHits == 0 && t.any { it in 'a'..'z' || it in 'A'..'Z' }) {
             val looksGeneric = Regex("^(Episode|Épisode|S\\d+E\\d+)\\s*\\d*$", RegexOption.IGNORE_CASE).matches(t)
             if (!looksGeneric) return true
         }
@@ -1423,22 +1422,29 @@ object StremioClient {
         if (clean.isEmpty()) return clean
         frTranslationCache[clean]?.let { return it }
         val q = URLEncoder.encode(clean.take(1400), "UTF-8")
-        // 1) Google dict-chrome-ex (ultra-rapide, romanise aussi japonais/coréen/chinois -> français !)
+        // 1) Google gtx (le plus fiable pour les titres d'épisodes courts et lots multi-lignes !)
+        val gtxTxt = getString("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=fr&dt=t&q=$q")
+        val parsedGtx = parseGoogleTranslateGtx(gtxTxt ?: "")
+        if (!parsedGtx.isNullOrBlank() && !parsedGtx.equals(clean, ignoreCase = true)) {
+            frTranslationCache[clean] = parsedGtx
+            return parsedGtx
+        }
+        // 1b) Si sl=auto a renvoyé le texte inchangé (ex. titre anglais court), forcer sl=en -> tl=fr
+        if (needsFrenchTranslation(clean)) {
+            val gtxEnTxt = getString("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=$q")
+            val parsedEn = parseGoogleTranslateGtx(gtxEnTxt ?: "")
+            if (!parsedEn.isNullOrBlank() && !parsedEn.equals(clean, ignoreCase = true)) {
+                frTranslationCache[clean] = parsedEn
+                return parsedEn
+            }
+        }
+        // 2) Secours Google dict-chrome-ex (excellent aussi pour romaniser japonais/coréen/chinois)
         val gTxt = getString("https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=fr&q=$q")
         if (!gTxt.isNullOrBlank()) {
             val parsed = parseGoogleTranslateT(gTxt)
-            if (!parsed.isNullOrBlank()) {
+            if (!parsed.isNullOrBlank() && !parsed.equals(clean, ignoreCase = true)) {
                 frTranslationCache[clean] = parsed
                 return parsed
-            }
-        }
-        // 2) Secours Google gtx (traduction multi-phrases complète)
-        val gtxTxt = getString("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=fr&dt=t&q=$q")
-        if (!gtxTxt.isNullOrBlank()) {
-            val parsedGtx = parseGoogleTranslateGtx(gtxTxt)
-            if (!parsedGtx.isNullOrBlank()) {
-                frTranslationCache[clean] = parsedGtx
-                return parsedGtx
             }
         }
         // 3) Secours MyMemory
@@ -1452,7 +1458,7 @@ object StremioClient {
                 }
             } catch (_: Exception) {}
         }
-        return clean
+        return parsedGtx ?: clean
     }
 
     private fun parseGoogleTranslateGtx(raw: String): String? {

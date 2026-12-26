@@ -1130,8 +1130,26 @@ struct DetailView: View {
             chosen = langSel.streamIndex
         }
         let safeIdx = max(0, min(chosen, list.count - 1))
+        let localizedAllEpisodes: [VideoEpisode] = sortedAllEpisodes.map { ep in
+            guard (ep.season ?? 1) == selectedSeason,
+                  let epNum = ep.episode,
+                  let fr = frenchEpisodes[epNum] else { return ep }
+            let frTitle = (fr.name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? fr.name : ep.title
+            let frOv = (fr.overview?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? fr.overview : ep.overview
+            return VideoEpisode(
+                id: ep.id,
+                title: frTitle,
+                name: frTitle ?? ep.name,
+                season: ep.season,
+                episode: ep.episode,
+                released: ep.released,
+                overview: frOv,
+                thumbnail: fr.stillURL ?? ep.thumbnail
+            )
+        }
+        let localizedCurrentEp = localizedAllEpisodes.first(where: { $0.id == selectedEpisodeId }) ?? currentEpisodeObj
         let displayTitle: String
-        if let ep = currentEpisodeObj {
+        if let ep = localizedCurrentEp {
             displayTitle = "\(detail?.name ?? preview.name) — \(ep.displayTitle)"
         } else {
             displayTitle = detail?.name ?? preview.name
@@ -1149,8 +1167,8 @@ struct DetailView: View {
             selectedSubtitle: selectedSubtitle,
             title: displayTitle,
             episodeId: selectedEpisodeId,
-            episodeTitle: currentEpisodeObj?.displayTitle,
-            allEpisodes: sortedAllEpisodes,
+            episodeTitle: localizedCurrentEp?.displayTitle,
+            allEpisodes: localizedAllEpisodes,
             startAtSeconds: resume ? savedResumeSeconds : 0,
             originalLanguage: resolvedOrig,
             isAnimation: isAnim,
@@ -1440,6 +1458,7 @@ struct PlayerScreen: View {
     @State private var hasQueuedNextEpisode: Bool = false
     @State private var nextEpisodeCountdown: Int = 10
     @State private var nextEpisodeCountdownTask: Task<Void, Never>?
+    @State private var translatedNextEp: VideoEpisode? = nil
     @State private var dismissedEndCard: Bool = false
     @State private var showEndSuggestions: Bool = false
     @State private var endSuggestions: [MetaPreview] = []
@@ -2523,50 +2542,91 @@ struct PlayerScreen: View {
                 .transition(.opacity.combined(with: .move(edge: .trailing)))
             }
 
-            // ÉCRAN / CARTE « ÉPISODE SUIVANT » (sans enchaînement automatique par défaut + retour Accueil direct)
+            // ÉCRAN / CARTE « ÉPISODE SUIVANT » (100 % FR + arrière-plan raccord avec la série + retour Accueil direct)
             if showNextEpisodeCard, let nextEp = nextEpisode {
+                let epToShow: VideoEpisode = (translatedNextEp?.id == nextEp.id ? translatedNextEp : nil) ?? nextEp
+                let endBackdropURL = request.preview.background ?? epToShow.thumbnail ?? request.preview.poster
+                Group {
                 if isEpisodeEndedScreen {
-                    // Écran centré propre une fois l'épisode réellement terminé (évite tout écran noir)
+                    // Écran centré cinématique avec arrière-plan HD raccord avec la série
                     ZStack {
-                        Color.black.opacity(0.86).ignoresSafeArea()
-                        VStack(spacing: isPlayerTV ? 26 : 18) {
+                        CachedAsyncImage(urlString: endBackdropURL, contentMode: .fill) {
+                            Color.black
+                        }
+                        .ignoresSafeArea()
+
+                        LinearGradient(
+                            colors: [
+                                Color.black.opacity(0.62),
+                                Color(red: 0.04, green: 0.04, blue: 0.07).opacity(0.84),
+                                Color.black.opacity(0.95)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                        .ignoresSafeArea()
+
+                        VStack(spacing: isPlayerTV ? 22 : 16) {
                             Text("ÉPISODE TERMINÉ")
                                 .font(.caption.weight(.black))
                                 .tracking(1.6)
                                 .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
 
-                            Text(request.preview.name)
-                                .font(isPlayerTV ? .title.bold() : .title2.bold())
-                                .foregroundStyle(.white)
-                                .multilineTextAlignment(.center)
+                            OfficialTitleLogoView(
+                                item: request.preview,
+                                maxHeight: isPlayerTV ? 86 : 56,
+                                maxWidth: isPlayerTV ? 480 : 280,
+                                fallbackFont: isPlayerTV ? .title.bold() : .title2.bold(),
+                                alignment: .center
+                            )
 
-                            VStack(spacing: 6) {
-                                Text("Épisode suivant prêt :")
-                                    .font(isPlayerTV ? .callout : .caption)
-                                    .foregroundStyle(.white.opacity(0.72))
-                                Text(nextEp.displayTitle)
-                                    .font(isPlayerTV ? .title3.bold() : .headline.bold())
-                                    .foregroundStyle(.white)
-                                    .multilineTextAlignment(.center)
-                                if shouldAutoAdvanceNext {
-                                    Text(isCurrentShortEpisode
-                                         ? "Épisode court (< 10 min) • Lancement automatique dans \(nextEpisodeCountdown) s"
-                                         : "Lancement automatique dans \(nextEpisodeCountdown) s")
-                                        .font(.caption.monospacedDigit().bold())
-                                        .foregroundStyle(Color(red: 0.95, green: 0.72, blue: 0.20))
-                                } else {
-                                    Text("Enchaînement automatique désactivé (modifiable dans Réglages)")
-                                        .font(.caption)
-                                        .foregroundStyle(.white.opacity(0.58))
+                            HStack(alignment: .center, spacing: isPlayerTV ? 22 : 14) {
+                                if let thumbURL = epToShow.thumbnail ?? request.preview.background ?? request.preview.poster {
+                                    CachedAsyncImage(urlString: thumbURL, contentMode: .fill) {
+                                        Color.white.opacity(0.08)
+                                    }
+                                    .frame(width: isPlayerTV ? 240 : 126, height: isPlayerTV ? 135 : 72)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12)
+                                            .stroke(Color.white.opacity(0.20), lineWidth: 1)
+                                    )
+                                }
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text("Épisode suivant prêt :")
+                                        .font(isPlayerTV ? .callout : .caption)
+                                        .foregroundStyle(.white.opacity(0.75))
+                                    Text(epToShow.displayTitle)
+                                        .font(isPlayerTV ? .title3.bold() : .headline.bold())
+                                        .foregroundStyle(.white)
+                                        .lineLimit(2)
+                                    if let ov = epToShow.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !ov.isEmpty {
+                                        Text(ov)
+                                            .font(isPlayerTV ? .footnote : .caption2)
+                                            .foregroundStyle(.white.opacity(0.76))
+                                            .lineLimit(2)
+                                    }
+                                    if shouldAutoAdvanceNext {
+                                        Text(isCurrentShortEpisode
+                                             ? "Épisode court (< 10 min) • Lancement auto dans \(nextEpisodeCountdown) s"
+                                             : "Lancement automatique dans \(nextEpisodeCountdown) s")
+                                            .font(.caption.monospacedDigit().bold())
+                                            .foregroundStyle(Color(red: 0.95, green: 0.72, blue: 0.20))
+                                    } else {
+                                        Text("Enchaînement manuel (modifiable dans Réglages)")
+                                            .font(.caption)
+                                            .foregroundStyle(.white.opacity(0.62))
+                                    }
                                 }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
 
                             HStack(spacing: isPlayerTV ? 20 : 12) {
                                 Button {
                                     cancelNextEpisodeCountdown()
                                     showNextEpisodeCard = false
                                     isEpisodeEndedScreen = false
-                                    Task { await loadNextEpisode(nextEp) }
+                                    Task { await loadNextEpisode(epToShow) }
                                 } label: {
                                     Label(
                                         shouldAutoAdvanceNext
@@ -2674,18 +2734,18 @@ struct PlayerScreen: View {
                                 #endif
                             }
                         }
-                        .padding(isPlayerTV ? 48 : 24)
-                        .frame(maxWidth: isPlayerTV ? 840 : 460)
-                        .background(Color(red: 0.08, green: 0.08, blue: 0.11).opacity(0.96))
+                        .padding(isPlayerTV ? 42 : 22)
+                        .frame(maxWidth: isPlayerTV ? 880 : 480)
+                        .background(Color(red: 0.06, green: 0.06, blue: 0.09).opacity(0.84))
                         .clipShape(RoundedRectangle(cornerRadius: 22))
                         .overlay(
                             RoundedRectangle(cornerRadius: 22)
-                                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                                .stroke(Color.white.opacity(0.18), lineWidth: 1)
                         )
                     }
                     .transition(.opacity)
                 } else {
-                    // Carte flottante pendant le générique (avec choix : Épisode suivant / Revenir à l'accueil / Regarder le générique)
+                    // Carte flottante pendant le générique (titre 100 % FR + choix complet sans troncature)
                     VStack {
                         Spacer()
                         HStack {
@@ -2708,7 +2768,7 @@ struct PlayerScreen: View {
                                     }
                                 }
 
-                                Text(nextEp.displayTitle)
+                                Text(epToShow.displayTitle)
                                     .font(isPlayerTV ? .title3.bold() : .subheadline.bold())
                                     .foregroundStyle(.white)
                                     .lineLimit(2)
@@ -2718,7 +2778,7 @@ struct PlayerScreen: View {
                                         cancelNextEpisodeCountdown()
                                         showNextEpisodeCard = false
                                         isEpisodeEndedScreen = false
-                                        Task { await loadNextEpisode(nextEp) }
+                                        Task { await loadNextEpisode(epToShow) }
                                     } label: {
                                         Label(
                                             shouldAutoAdvanceNext ? "Épisode suivant (\(nextEpisodeCountdown)s)" : "Lancer l'épisode suivant",
@@ -2811,12 +2871,50 @@ struct PlayerScreen: View {
                     }
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
+                }
+                .task(id: nextEp.id) {
+                    var updated = nextEp
+                    let rawTitle = (nextEp.title ?? nextEp.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let rawOv = (nextEp.overview ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    var frTitle = nextEp.title
+                    var frOv = nextEp.overview
+                    if !rawTitle.isEmpty && StremioClient.needsFrenchTranslation(rawTitle) {
+                        frTitle = await StremioClient.shared.translateToFrench(rawTitle)
+                    }
+                    if !rawOv.isEmpty && StremioClient.needsFrenchTranslation(rawOv) {
+                        frOv = await StremioClient.shared.translateToFrench(rawOv)
+                    }
+                    updated = VideoEpisode(
+                        id: nextEp.id,
+                        title: frTitle,
+                        name: frTitle ?? nextEp.name,
+                        season: nextEp.season,
+                        episode: nextEp.episode,
+                        released: nextEp.released,
+                        overview: frOv,
+                        thumbnail: nextEp.thumbnail
+                    )
+                    translatedNextEp = updated
+                }
             }
 
-            // ÉCRAN NETFLIX DE FIN DE FILM / FIN DE SÉRIE : « VOUS AIMEREZ AUSSI » + J'AIME / J'AIME PAS + REGARDER LE GÉNÉRIQUE
+            // ÉCRAN NETFLIX DE FIN DE FILM / FIN DE SÉRIE : ARRIÈRE-PLAN RACCORD + « À REGARDER ENSUITE » + J'AIME / J'AIME PAS
             if showEndSuggestions {
                 ZStack {
-                    Color.black.opacity(0.80).ignoresSafeArea()
+                    CachedAsyncImage(urlString: request.preview.background ?? request.preview.poster, contentMode: .fill) {
+                        Color.black
+                    }
+                    .ignoresSafeArea()
+                    LinearGradient(
+                        colors: [
+                            Color.black.opacity(0.68),
+                            Color(red: 0.04, green: 0.04, blue: 0.07).opacity(0.86),
+                            Color.black.opacity(0.96)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea()
                     VStack(alignment: .leading, spacing: isPlayerTV ? 24 : 16) {
                         HStack(spacing: 14) {
                             VStack(alignment: .leading, spacing: 4) {

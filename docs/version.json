@@ -1,8 +1,8 @@
 {
-  "version": "3.78.0",
-  "build": 132,
+  "version": "3.79.0",
+  "build": 133,
   "releaseDate": "2026-12-26",
-  "notes": "v3.78.0 : Démarrage vidéo nettement plus rapide sur toutes les plateformes (flux & sous-titres en parallèle sans attente de 2,2 s, buffer d'amorçage réduit à 350 ms sur Android et 750 ms sur VLC Apple, priorité bande passante ExoPlayer à t=0) + Voix HD instantanée dès la 1re réplique (préchauffage automatique du serveur Voix HD avant lecture, préchargement ciblé à la position de reprise et secours vocal immédiat si le serveur se réveille).",
+  "notes": "v3.79.0 : Titres d'épisodes 100 % en français partout (listes d'épisodes complètes, lecteur et encarts Épisode suivant / Épisode terminé, avec traduction fiable à la volée même pour les anciens animés) + arrière-plan HD raccord avec la série (logo officiel + miniature + synopsis FR) sur l'écran de fin d'épisode et de suggestions sur toutes les plateformes.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

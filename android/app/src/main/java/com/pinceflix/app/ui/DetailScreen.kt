@@ -79,7 +79,9 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
         if (streams.isEmpty()) return
         val safeIdx = startIdx.coerceIn(0, streams.lastIndex)
         val enriched = detail?.toPreview() ?: preview
-        val title = if (currentEpObj != null) "${enriched.name} — ${currentEpObj.displayTitle}" else enriched.name
+        val localizedEpisodes = allEpisodes.map { translatedByEpId[it.id] ?: it }
+        val localizedCurrent = selectedEpisodeId?.let { id -> localizedEpisodes.firstOrNull { it.id == id } } ?: currentEpObj
+        val title = if (localizedCurrent != null) "${enriched.name} — ${localizedCurrent.displayTitle}" else enriched.name
         appState.activePlayback = PlaybackRequest(
             preview = enriched,
             streams = streams,
@@ -88,8 +90,8 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
             selectedSubtitle = subtitles.firstOrNull { it.isFrench } ?: subtitles.firstOrNull(),
             title = title,
             episodeId = selectedEpisodeId,
-            episodeTitle = currentEpObj?.displayTitle,
-            allEpisodes = allEpisodes,
+            episodeTitle = localizedCurrent?.displayTitle,
+            allEpisodes = localizedEpisodes,
             startAtSeconds = if (resume) resumeSeconds else 0.0,
             canonicalContentId = detail?.streamId?.takeIf { it.startsWith("tt") }
         )

@@ -11,13 +11,13 @@
   <meta name="apple-mobile-web-app-title" content="Pinceflix" />
   <meta name="theme-color" content="#0B0B0F" />
   <title>Pinceflix</title>
-  <link rel="manifest" href="manifest.webmanifest?v=3.78.0" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.78.0" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=3.78.0" />
-  <link rel="stylesheet" href="styles.css?v=3.78.0" />
+  <link rel="manifest" href="manifest.webmanifest?v=3.79.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.79.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=3.79.0" />
+  <link rel="stylesheet" href="styles.css?v=3.79.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=3.78.0" preload="auto"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=3.79.0" preload="auto"></audio>
   <!-- Ancre de focus silencieuse hors-écran -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-label=" "></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -826,16 +826,26 @@
       <!-- BOUTON CLIQUABLE NETFLIX « PASSER L'INTRO / LE RÉCAP / L'OUTRO » (ZÉRO SAUT AUTO) -->
       <button id="btn-skip-segment" class="nf-skip-btn hidden" type="button" aria-label="Passer l'introduction">Passer l'intro ⏭</button>
 
-      <!-- ÉCRAN / CARTE « ÉPISODE SUIVANT » (SANS ENCHAÎNEMENT AUTO PAR DÉFAUT + RETOUR ACCUEIL) -->
+      <!-- ARRIÈRE-PLAN RACCORD SÉRIE / FILM POUR L'ÉCRAN DE FIN D'ÉPISODE & SUGGESTIONS -->
+      <div id="nf-end-backdrop" class="nf-end-backdrop hidden" aria-hidden="true"></div>
+
+      <!-- ÉCRAN / CARTE « ÉPISODE SUIVANT » (100 % FR + ARRIÈRE-PLAN RACCORD + RETOUR ACCUEIL) -->
       <div id="nf-next-ep-card" class="nf-next-ep-card hidden" role="dialog" aria-label="Épisode suivant">
         <div class="nf-next-ep-head">
           <span id="nf-next-ep-badge" class="nf-next-ep-badge">ÉPISODE SUIVANT</span>
           <span id="nf-next-ep-timer" class="nf-next-ep-timer">Enchaînement manuel</span>
         </div>
-        <div id="nf-next-ep-title" class="nf-next-ep-title"></div>
+        <div id="nf-next-ep-series" class="nf-next-ep-series hidden"></div>
+        <div class="nf-next-ep-preview">
+          <img id="nf-next-ep-thumb" class="nf-next-ep-thumb hidden" alt="" />
+          <div class="nf-next-ep-meta">
+            <div id="nf-next-ep-title" class="nf-next-ep-title"></div>
+            <p id="nf-next-ep-overview" class="nf-next-ep-overview hidden"></p>
+          </div>
+        </div>
         <div class="nf-next-ep-actions">
           <button id="btn-play-next-now" class="btn-nf-white" type="button">▶ Lancer l'épisode suivant</button>
-          <button id="btn-next-ep-home" class="btn-nf-dark" type="button">🏠 Revenir à l'accueil</button>
+          <button id="btn-next-ep-home" class="btn-nf-dark" type="button">🏠 Accueil</button>
           <button id="btn-watch-credits" class="btn-nf-dark" type="button">Regarder le générique</button>
         </div>
       </div>
@@ -959,6 +969,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=3.78.0"></script>
+  <script src="app.js?v=3.79.0"></script>
 </body>
 </html>

@@ -1732,12 +1732,12 @@ extension StremioClient {
         let frAccents = CharacterSet(charactersIn: "éèêëàâäîïôöùûüçœÉÈÊËÀÂÄÎÏÔÖÙÛÜÇŒ")
         let hasFrAccents = t.unicodeScalars.contains { frAccents.contains($0) }
         let frWords = [" le ", " la ", " les ", " des ", " une ", " dans ", " pour ", " avec ", " qui ", " est ", " sont ", " son ", " ses ", " mais ", " sur ", " aux ", " par ", " l'", " d'", " qu'", " n'", " c'"]
-        let enWords = [" the ", " of ", " and ", " in ", " to ", " with ", " from ", " is ", " are ", " his ", " her ", " their ", " when ", " after ", " before ", " into ", " about ", " who ", " that ", " this ", " they ", " he ", " she ", " was ", " were ", " has ", " have ", " will ", " finds ", " must ", " life ", " world ", " death ", " battle ", " secret ", " episode ", " part ", " return ", " final ", " fight ", " attack ", " power ", " heaven ", " heavens ", " dark ", " night ", " day ", " king ", " war "]
+        let enWords = [" the ", " of ", " and ", " in ", " to ", " with ", " from ", " is ", " are ", " his ", " her ", " their ", " when ", " after ", " before ", " into ", " about ", " who ", " that ", " this ", " they ", " he ", " she ", " was ", " were ", " has ", " have ", " will ", " finds ", " must ", " life ", " world ", " death ", " battle ", " secret ", " episode ", " part ", " return ", " final ", " fight ", " attack ", " power ", " heaven ", " heavens ", " dark ", " night ", " day ", " king ", " war ", " appear ", " appears ", " android ", " androids ", " tremble ", " trembles ", " begins ", " rises ", " strikes ", " revenge ", " arrival ", " destiny ", " legend ", " shadow ", " fire ", " blood ", " truth ", " lies ", " heart ", " soul ", " time ", " end ", " last ", " first ", " new ", " old ", " home ", " away ", " back ", " down ", " out ", " over ", " under ", " never ", " forever ", " without ", " against ", " between ", " through ", " mystery ", " danger ", " trap ", " escape ", " hero ", " monster ", " warrior ", " dragon ", " earth ", " planet ", " space ", " future ", " past ", " dream ", " nightmare ", " game ", " over ", " dead ", " alive ", " save ", " kill ", " run ", " fall ", " rise ", " win ", " lose ", "'s "]
         let frHits = frWords.filter { low.contains($0) }.count
         let enHits = enWords.filter { low.contains($0) }.count
         if enHits >= 2 && frHits == 0 && !hasFrAccents { return true }
-        if enHits >= 1 && frHits == 0 && !hasFrAccents && t.count <= 120 { return true }
-        if t.count <= 80 && !hasFrAccents && frHits == 0 && t.range(of: #"[A-Za-z]"#, options: .regularExpression) != nil {
+        if enHits >= 1 && frHits == 0 && !hasFrAccents && t.count <= 140 { return true }
+        if t.count <= 95 && !hasFrAccents && frHits == 0 && t.range(of: #"[A-Za-z]"#, options: .regularExpression) != nil {
             if t.range(of: #"^(Episode|Épisode|S\d+E\d+)\s*\d*$"#, options: [.regularExpression, .caseInsensitive]) == nil {
                 return true
             }
@@ -1749,7 +1749,7 @@ extension StremioClient {
         guard let url = URL(string: urlString) else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 12
-        req.setValue("Pinceflix-Apple/3.54.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("Pinceflix-Apple/3.79.0", forHTTPHeaderField: "User-Agent")
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
@@ -1758,6 +1758,19 @@ extension StremioClient {
         } catch {
             return nil
         }
+    }
+
+    private func fetchGoogleGtxFrench(q: String, sourceLang: String) async -> String? {
+        guard let gtxTxt = await fetchRawString("https://translate.googleapis.com/translate_a/single?client=gtx&sl=\(sourceLang)&tl=fr&dt=t&q=\(q)"),
+              let data = gtxTxt.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [Any],
+              let sentences = root.first as? [Any] else { return nil }
+        var joined = ""
+        for s in sentences {
+            if let pair = s as? [Any], let chunk = pair.first as? String { joined += chunk }
+        }
+        let tr = joined.trimmingCharacters(in: .whitespacesAndNewlines)
+        return tr.isEmpty ? nil : tr
     }
 
     func translateToFrench(_ text: String) async -> String {
@@ -1769,8 +1782,22 @@ extension StremioClient {
         allowed.remove(charactersIn: "+&=?/")
         let q = clipped.addingPercentEncoding(withAllowedCharacters: allowed) ?? clipped
 
-        // 1) Google dict-chrome-ex (rapide, gratuit, sans clé API)
-        if let gTxt = await fetchRawString("https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=fr&q=\(q)"),
+        // 1) Google gtx en priorité (fiable sur les titres courts d'épisodes + lots multi-lignes + CJK -> FR)
+        if let trAuto = await fetchGoogleGtxFrench(q: q, sourceLang: "auto") {
+            var best = trAuto
+            if trAuto.caseInsensitiveCompare(clean) == .orderedSame && Self.needsFrenchTranslation(clean) {
+                if let trEn = await fetchGoogleGtxFrench(q: q, sourceLang: "en"), !trEn.isEmpty {
+                    best = trEn
+                }
+            }
+            if best.caseInsensitiveCompare(clean) != .orderedSame || !Self.needsFrenchTranslation(clean) {
+                await Self.frTrStore.set(clean, value: best)
+                return best
+            }
+        }
+
+        // 2) Secours Google dict-chrome-ex
+        if let gTxt = await fetchRawString("https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=fr&q=\(q)"),
            let data = gTxt.data(using: .utf8),
            let json = try? JSONSerialization.jsonObject(with: data) {
             var translated: String?
@@ -1781,22 +1808,6 @@ extension StremioClient {
                 else if let sub = arr.first as? [Any], let s = sub.first as? String { translated = s }
             }
             if let tr = translated?.trimmingCharacters(in: .whitespacesAndNewlines), !tr.isEmpty {
-                await Self.frTrStore.set(clean, value: tr)
-                return tr
-            }
-        }
-
-        // 2) Secours Google gtx (multi-phrases + romanisation CJK/ja/ko/ru -> français)
-        if let gtxTxt = await fetchRawString("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=fr&dt=t&q=\(q)"),
-           let data = gtxTxt.data(using: .utf8),
-           let root = try? JSONSerialization.jsonObject(with: data) as? [Any],
-           let sentences = root.first as? [Any] {
-            var joined = ""
-            for s in sentences {
-                if let pair = s as? [Any], let chunk = pair.first as? String { joined += chunk }
-            }
-            let tr = joined.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !tr.isEmpty {
                 await Self.frTrStore.set(clean, value: tr)
                 return tr
             }

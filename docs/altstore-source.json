@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "3.79.0",
+          "date": "2026-12-26",
+          "localizedDescription": "v3.79.0 : Titres d'épisodes 100 % en français partout (listes d'épisodes, lecteur et encarts Épisode suivant / Épisode terminé) + arrière-plan HD raccord avec la série (logo officiel, miniature et synopsis FR) lors du passage à l'épisode suivant ou du retour à l'accueil.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.78.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.78.0 : Lancement vidéo accéléré (flux/sous-titres en parallèle, buffer d'amorçage réduit) et Voix HD opérationnelle dès la 1re réplique (préchauffage serveur automatique, préchargement à la position de reprise et secours vocal immédiat sur cold-start).",

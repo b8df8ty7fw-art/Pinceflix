@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.78.0";
+  const APP_VERSION = "3.79.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -1096,30 +1096,43 @@
     const low = ` ${t.toLowerCase()} `;
     const hasFrAccents = /[éèêëàâäîïôöùûüçœÉÈÊËÀÂÄÎÏÔÖÙÛÜÇŒ]/.test(t);
     const frWords = [" le ", " la ", " les ", " des ", " une ", " dans ", " pour ", " avec ", " qui ", " est ", " sont ", " son ", " ses ", " mais ", " sur ", " aux ", " par ", " l'", " d'", " qu'", " n'", " c'"];
-    const enWords = [" the ", " of ", " and ", " in ", " to ", " with ", " from ", " is ", " are ", " his ", " her ", " their ", " when ", " after ", " before ", " into ", " about ", " who ", " that ", " this ", " they ", " he ", " she ", " was ", " were ", " has ", " have ", " will ", " finds ", " must ", " life ", " world ", " death ", " battle ", " secret ", " episode ", " part ", " return ", " final ", " fight ", " attack ", " power ", " heaven ", " heavens ", " dark ", " night ", " day ", " king ", " war "];
+    const enWords = [" the ", " of ", " and ", " in ", " to ", " with ", " from ", " is ", " are ", " his ", " her ", " their ", " when ", " after ", " before ", " into ", " about ", " who ", " that ", " this ", " they ", " he ", " she ", " was ", " were ", " has ", " have ", " will ", " finds ", " must ", " life ", " world ", " death ", " battle ", " secret ", " episode ", " part ", " return ", " final ", " fight ", " attack ", " power ", " heaven ", " heavens ", " dark ", " night ", " day ", " king ", " war ", " appear ", " appears ", " android ", " androids ", " tremble ", " trembles ", " begins ", " rises ", " strikes ", " revenge ", " arrival ", " destiny ", " legend ", " shadow ", " fire ", " blood ", " truth ", " lies ", " heart ", " soul ", " time ", " end ", " last ", " first ", " new ", " old ", " home ", " away ", " back ", " down ", " out ", " over ", " under ", " never ", " forever ", " without ", " against ", " between ", " through ", " mystery ", " danger ", " trap ", " escape ", " hero ", " monster ", " warrior ", " dragon ", " earth ", " planet ", " space ", " future ", " past ", " dream ", " nightmare ", " game ", " over ", " dead ", " alive ", " save ", " kill ", " run ", " fall ", " rise ", " win ", " lose ", "'s "];
     const frHits = frWords.filter(w => low.includes(w)).length;
     const enHits = enWords.filter(w => low.includes(w)).length;
     if (enHits >= 2 && frHits === 0 && !hasFrAccents) return true;
-    if (enHits >= 1 && frHits === 0 && !hasFrAccents && t.length <= 120) return true;
-    if (t.length <= 80 && !hasFrAccents && frHits === 0 && /[A-Za-z]/.test(t)) {
+    if (enHits >= 1 && frHits === 0 && !hasFrAccents && t.length <= 140) return true;
+    if (t.length <= 95 && !hasFrAccents && frHits === 0 && /[A-Za-z]/.test(t)) {
       if (!/^(Episode|Épisode|S\d+E\d+)\s*\d*$/i.test(t)) return true;
     }
     return false;
+  }
+  async function fetchWebGoogleGtxFrench(q, sourceLang) {
+    try {
+      const gtx = await fetchJson(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=fr&dt=t&q=${encodeURIComponent(q)}`, 7000);
+      if (Array.isArray(gtx) && Array.isArray(gtx[0])) {
+        const joined = gtx[0].map(p => (Array.isArray(p) && typeof p[0] === "string") ? p[0] : "").join("").trim();
+        if (joined) return joined;
+      }
+    } catch {}
+    return "";
   }
   async function translateWebToFrench(text) {
     const clean = String(text || "").trim();
     if (!clean) return clean;
     if (webFrTranslationCache.has(clean)) return webFrTranslationCache.get(clean);
-    try {
-      const gtx = await fetchJson(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=fr&dt=t&q=${encodeURIComponent(clean.slice(0, 1400))}`, 7000);
-      if (Array.isArray(gtx) && Array.isArray(gtx[0])) {
-        const joined = gtx[0].map(p => (Array.isArray(p) && typeof p[0] === "string") ? p[0] : "").join("").trim();
-        if (joined) {
-          webFrTranslationCache.set(clean, joined);
-          return joined;
-        }
+    const clipped = clean.slice(0, 1400);
+    const trAuto = await fetchWebGoogleGtxFrench(clipped, "auto");
+    if (trAuto) {
+      let best = trAuto;
+      if (trAuto.toLowerCase() === clean.toLowerCase() && needsWebFrenchTranslation(clean)) {
+        const trEn = await fetchWebGoogleGtxFrench(clipped, "en");
+        if (trEn) best = trEn;
       }
-    } catch {}
+      if (best.toLowerCase() !== clean.toLowerCase() || !needsWebFrenchTranslation(clean)) {
+        webFrTranslationCache.set(clean, best);
+        return best;
+      }
+    }
     try {
       const mm = await fetchJson(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 480))}&langpair=en|fr`, 8000);
       const tr = String(mm?.responseData?.translatedText || "").trim();
@@ -6074,21 +6087,44 @@
       if (!el) return;
       const frMap = await fetchTmdbSeasonFrench(meta.tmdbId, selectedSeason);
       const seasonList = videos.filter(v => (v.season ?? 1) === selectedSeason);
-      // Traduit en français tout titre ou résumé d'épisode encore en anglais
-      await Promise.allSettled(seasonList.slice(0, 24).map(async (ep) => {
+      // Traduit TOUS les titres de la saison en français par lots de 10 (y compris saisons longues > 24 épisodes)
+      const titleJobs = [];
+      const ovJobs = [];
+      seasonList.forEach(ep => {
         const epNum = ep.episode || 0;
         const cur = frMap[epNum] || {};
-        const rawT = cur.name || ep.title || ep.name || "";
-        const rawO = cur.overview || ep.overview || "";
-        if (rawT && needsWebFrenchTranslation(rawT)) {
-          const trT = await translateWebToFrench(rawT);
-          frMap[epNum] = Object.assign({}, cur, { name: trT });
+        const rawT = String(cur.name || ep.title || ep.name || "").trim();
+        const rawO = String(cur.overview || ep.overview || "").trim();
+        if (rawT && needsWebFrenchTranslation(rawT)) titleJobs.push([epNum, rawT]);
+        if (rawO && needsWebFrenchTranslation(rawO)) ovJobs.push([epNum, rawO]);
+      });
+      for (let i = 0; i < titleJobs.length; i += 10) {
+        const chunk = titleJobs.slice(i, i + 10);
+        const joined = chunk.map(x => x[1].replace(/\n+/g, " ")).join("\n");
+        const trJoined = await translateWebToFrench(joined);
+        const parts = trJoined.split("\n").map(s => s.trim());
+        if (parts.length === chunk.length) {
+          chunk.forEach(([epNum, orig], j) => {
+            frMap[epNum] = Object.assign({}, frMap[epNum] || {}, { name: parts[j] || orig });
+          });
+        } else {
+          await Promise.allSettled(chunk.map(async ([epNum, orig]) => {
+            const trT = await translateWebToFrench(orig);
+            frMap[epNum] = Object.assign({}, frMap[epNum] || {}, { name: trT });
+          }));
         }
-        if (rawO && needsWebFrenchTranslation(rawO)) {
-          const trO = await translateWebToFrench(rawO);
-          frMap[epNum] = Object.assign({}, frMap[epNum] || cur, { overview: trO });
-        }
+      }
+      await Promise.allSettled(ovJobs.slice(0, 24).map(async ([epNum, rawO]) => {
+        const trO = await translateWebToFrench(rawO);
+        frMap[epNum] = Object.assign({}, frMap[epNum] || {}, { overview: trO });
       }));
+      // Injecte les titres/résumés/miniatures FR dans state.currentEpisodes pour que le lecteur et « Épisode suivant » soient 100 % FR !
+      seasonList.forEach(ep => {
+        const fr = frMap[ep.episode] || {};
+        if (fr.name) { ep.title = fr.name; ep.name = fr.name; }
+        if (fr.overview) ep.overview = fr.overview;
+        if (fr.still && !ep.thumbnail) ep.thumbnail = fr.still;
+      });
       el.innerHTML = "";
       seasonList.forEach(ep => {
         const fr = frMap[ep.episode] || {};
@@ -12496,11 +12532,87 @@
 
   let webSkipSegments = [], webDismissedSkipIds = new Set(), webEndDismissed = false, webNextEpTimer = null, webNextEpSec = 10, webEndSuggestionsList = [];
   const btnSkipSeg = document.getElementById("btn-skip-segment");
+  const endBackdropEl = document.getElementById("nf-end-backdrop");
   const nextEpCard = document.getElementById("nf-next-ep-card");
+  const nextEpSeriesEl = document.getElementById("nf-next-ep-series");
+  const nextEpThumbEl = document.getElementById("nf-next-ep-thumb");
   const nextEpTitleEl = document.getElementById("nf-next-ep-title");
+  const nextEpOverviewEl = document.getElementById("nf-next-ep-overview");
   const nextEpTimerEl = document.getElementById("nf-next-ep-timer");
   const endSugOverlay = document.getElementById("nf-end-suggestions");
   const endSugGrid = document.getElementById("nf-end-grid");
+
+  function applyWebEndBackdrop(nextEp) {
+    if (!endBackdropEl) return;
+    const bgUrl = state.currentDetail?.background || nextEp?.thumbnail || state.currentPreview?.background || state.currentPreview?.poster || "";
+    if (bgUrl) {
+      endBackdropEl.style.backgroundImage = `url('${String(bgUrl).replace(/'/g, "%27")}')`;
+    } else {
+      endBackdropEl.style.backgroundImage = "";
+    }
+    endBackdropEl.classList.remove("hidden");
+  }
+  function populateWebNextEpContent(nextEp, isEnded) {
+    if (!nextEp) return;
+    const prefix = `S${String(nextEp.season || 1).padStart(2, "0")}E${String(nextEp.episode || 1).padStart(2, "0")}`;
+    const rawT = String(nextEp.title || nextEp.name || "").trim();
+    const rawO = String(nextEp.overview || "").trim();
+    if (nextEpTitleEl) nextEpTitleEl.textContent = rawT ? `${prefix} • ${rawT}` : prefix;
+    if (nextEpOverviewEl) {
+      if (isEnded && rawO) {
+        nextEpOverviewEl.textContent = rawO;
+        nextEpOverviewEl.classList.remove("hidden");
+      } else {
+        nextEpOverviewEl.textContent = "";
+        nextEpOverviewEl.classList.add("hidden");
+      }
+    }
+    if (nextEpSeriesEl) {
+      if (isEnded) {
+        const metaRef = state.currentDetail || state.currentPreview;
+        if (metaRef) {
+          nextEpSeriesEl.innerHTML = buildOfficialTitleHtml(metaRef, "div", "nf-next-ep-series-text", "official-title-logo-detail");
+          bindOfficialLogoFallbacks(nextEpSeriesEl);
+          nextEpSeriesEl.classList.remove("hidden");
+        }
+      } else {
+        nextEpSeriesEl.classList.add("hidden");
+      }
+    }
+    if (nextEpThumbEl) {
+      const thumbUrl = nextEp.thumbnail || state.currentDetail?.background || state.currentPreview?.background || state.currentPreview?.poster || "";
+      if (isEnded && thumbUrl) {
+        nextEpThumbEl.src = thumbUrl;
+        nextEpThumbEl.classList.remove("hidden");
+      } else {
+        nextEpThumbEl.classList.add("hidden");
+      }
+    }
+    // Sécurité 100 % FR à la volée si le titre ou le résumé de l'épisode suivant est encore en anglais
+    const targetEpId = nextEp.id;
+    if (rawT && needsWebFrenchTranslation(rawT)) {
+      translateWebToFrench(rawT).then((frT) => {
+        if (!frT) return;
+        nextEp.title = frT;
+        nextEp.name = frT;
+        const curNext = getNextEpisodeObj();
+        if (curNext && curNext.id === targetEpId && nextEpTitleEl) {
+          nextEpTitleEl.textContent = `${prefix} • ${frT}`;
+        }
+      }).catch(() => {});
+    }
+    if (isEnded && rawO && needsWebFrenchTranslation(rawO)) {
+      translateWebToFrench(rawO).then((frO) => {
+        if (!frO) return;
+        nextEp.overview = frO;
+        const curNext = getNextEpisodeObj();
+        if (curNext && curNext.id === targetEpId && nextEpOverviewEl && nextEpCard?.classList.contains("is-ended")) {
+          nextEpOverviewEl.textContent = frO;
+          nextEpOverviewEl.classList.remove("hidden");
+        }
+      }).catch(() => {});
+    }
+  }
 
   function cancelWebNextEpCountdown() { if (webNextEpTimer) { clearInterval(webNextEpTimer); webNextEpTimer = null; } }
   function resetPlayerNetflixOverlays() {
@@ -12509,6 +12621,7 @@
     webDismissedSkipIds = new Set();
     webEndDismissed = false;
     btnSkipSeg?.classList.add("hidden");
+    endBackdropEl?.classList.add("hidden");
     nextEpCard?.classList.remove("is-ended");
     nextEpCard?.classList.add("hidden");
     endSugOverlay?.classList.add("hidden");
@@ -12599,6 +12712,7 @@
       }
     }
     btnSkipSeg?.classList.add("hidden");
+    applyWebEndBackdrop(null);
     endSugOverlay.classList.remove("hidden");
   }
   function evaluateWebSkipAndEndOverlays(cur, dur, forceEnd) {
@@ -12628,9 +12742,10 @@
     if (forceEnd) {
       if (nextEp && nextEpCard) {
         btnSkipSeg?.classList.add("hidden");
+        applyWebEndBackdrop(nextEp);
         nextEpCard.classList.add("is-ended");
         if (badgeEl) badgeEl.textContent = isShortEp ? "ÉPISODE COURT TERMINÉ" : "ÉPISODE TERMINÉ";
-        if (nextEpTitleEl) nextEpTitleEl.textContent = `S${String(nextEp.season || 1).padStart(2, "0")}E${String(nextEp.episode || 1).padStart(2, "0")} • ${nextEp.title || nextEp.name || ""}`;
+        populateWebNextEpContent(nextEp, true);
         nextEpCard.classList.remove("hidden");
         if (autoNext) {
           startWebNextEpCountdown(btnPlayNext, isShortEp);
@@ -12665,9 +12780,10 @@
 
     if (nextEp && nextEpCard) {
       btnSkipSeg?.classList.add("hidden");
+      endBackdropEl?.classList.add("hidden");
       nextEpCard.classList.remove("is-ended");
       if (badgeEl) badgeEl.textContent = isShortEp ? "ÉPISODE SUIVANT (COURT)" : "ÉPISODE SUIVANT";
-      if (nextEpTitleEl) nextEpTitleEl.textContent = `S${String(nextEp.season || 1).padStart(2, "0")}E${String(nextEp.episode || 1).padStart(2, "0")} • ${nextEp.title || nextEp.name || ""}`;
+      populateWebNextEpContent(nextEp, false);
       nextEpCard.classList.remove("hidden");
       if (autoNext) {
         startWebNextEpCountdown(btnPlayNext, isShortEp);
@@ -12715,6 +12831,7 @@
     e.stopPropagation();
     stopSpeech();
     cancelWebNextEpCountdown();
+    endBackdropEl?.classList.add("hidden");
     nextEpCard?.classList.remove("is-ended");
     nextEpCard?.classList.add("hidden");
     btnNextEpisode.click();
@@ -12763,11 +12880,13 @@
     e.stopPropagation();
     cancelWebNextEpCountdown();
     webEndDismissed = true;
+    endBackdropEl?.classList.add("hidden");
     nextEpCard?.classList.add("hidden");
     parkVoiceOverFocusOffscreen();
   });
   document.getElementById("btn-end-credits")?.addEventListener("click", (e) => {
     e.stopPropagation();
+    endBackdropEl?.classList.add("hidden");
     webEndDismissed = true;
     endSugOverlay?.classList.add("hidden");
     parkVoiceOverFocusOffscreen();

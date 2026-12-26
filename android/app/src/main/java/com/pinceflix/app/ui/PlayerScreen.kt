@@ -2699,23 +2699,67 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             }
         }
 
-        // ÉCRAN / CARTE « ÉPISODE SUIVANT » (sans enchaînement automatique par défaut + retour Accueil direct)
+        // ÉCRAN / CARTE « ÉPISODE SUIVANT » (traduit 100 % en français + arrière-plan raccord avec la série à la fin !)
         if (showNextEpOverlay && nextEpisode != null) {
+            var nextEpFr by remember(nextEpisode.id) { mutableStateOf(nextEpisode) }
+            LaunchedEffect(nextEpisode.id) {
+                val rawT = nextEpisode.title?.takeIf { it.isNotBlank() } ?: nextEpisode.name
+                val needsT = StremioClient.needsFrenchTranslation(rawT)
+                val needsO = StremioClient.needsFrenchTranslation(nextEpisode.overview)
+                if (needsT || needsO) {
+                    val trList = StremioClient.translateEpisodesToFrench(listOf(nextEpisode))
+                    trList.firstOrNull()?.let { nextEpFr = it }
+                }
+            }
+            val endBackdropUrl = request.preview.background ?: nextEpFr.thumbnail ?: request.preview.poster
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(if (isEpisodeEndedFullScreen) Color.Black.copy(alpha = 0.88f) else Color.Transparent),
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = if (isEpisodeEndedFullScreen) Alignment.Center else Alignment.BottomEnd
             ) {
+                if (isEpisodeEndedFullScreen) {
+                    // Arrière-plan cinématique raccord avec la série (fanart HD + dégradé sombre élégant)
+                    if (!endBackdropUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = endBackdropUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0xA608080F),
+                                        Color(0xCC0A0A12),
+                                        Color(0xEB08080E)
+                                    )
+                                )
+                            )
+                    )
+                }
+
                 Column(
                     modifier = Modifier
                         .padding(if (isEpisodeEndedFullScreen) 24.dp else 28.dp)
-                        .widthIn(max = if (isEpisodeEndedFullScreen) 580.dp else 440.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF14141E))
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .widthIn(max = if (isEpisodeEndedFullScreen) 660.dp else 540.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(if (isEpisodeEndedFullScreen) 0xDD12121C else 0xF014141E))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    if (isEpisodeEndedFullScreen) {
+                        OfficialTitleLogo(
+                            item = request.preview,
+                            apiKey = appState.effectiveTmdbApiKey,
+                            maxHeight = if (appState.isTV) 72.dp else 48.dp,
+                            maxWidth = if (appState.isTV) 360.dp else 240.dp,
+                            fallbackFontSize = if (appState.isTV) 24.sp else 18.sp
+                        )
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             if (isEpisodeEndedFullScreen) "ÉPISODE TERMINÉ" else "ÉPISODE SUIVANT",
@@ -2731,32 +2775,61 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                 shouldAutoAdvanceNext -> "dans ${nextEpCountdown}s"
                                 else -> "Enchaînement manuel"
                             },
-                            color = Color.White.copy(alpha = 0.7f),
+                            color = Color.White.copy(alpha = 0.72f),
                             fontSize = 12.sp
                         )
                     }
-                    Text(nextEpisode.displayTitle, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        if (isEpisodeEndedFullScreen && !nextEpFr.thumbnail.isNullOrBlank()) {
+                            AsyncImage(
+                                model = nextEpFr.thumbnail,
+                                contentDescription = nextEpFr.displayTitle,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(width = if (appState.isTV) 176.dp else 118.dp, height = if (appState.isTV) 100.dp else 68.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                            )
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                nextEpFr.displayTitle,
+                                color = Color.White,
+                                fontSize = if (isEpisodeEndedFullScreen) 19.sp else 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (isEpisodeEndedFullScreen && !nextEpFr.overview.isNullOrBlank()) {
+                                Text(
+                                    nextEpFr.overview!!,
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 13.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PinceflixFocusButton(
                             text = if (shouldAutoAdvanceNext) "▶ Épisode suivant (${nextEpCountdown}s)" else "▶ Lancer l'épisode suivant",
                             primary = true,
-                            onClick = { loadNextEpisodeNow(nextEpisode) },
+                            onClick = { loadNextEpisodeNow(nextEpFr) },
                             modifier = Modifier.focusRequester(nextEpFocus)
                         )
                         PinceflixFocusButton(
-                            text = "🏠 Revenir à l'accueil",
+                            text = "🏠 Accueil",
                             onClick = {
-                                val nextEp = nextEpisode
-                                if (nextEp != null) {
-                                    hasQueuedNextEpisode = true
-                                    val curEp = request.allEpisodes.firstOrNull { it.id == activeEpId }
-                                    if (curEp != null) {
-                                        appState.markEpisodeWatched(request.preview, curEp, request.allEpisodes, request.canonicalContentId)
-                                    } else {
-                                        appState.queueNextEpisodeInContinueWatching(request.preview, nextEp, request.canonicalContentId)
-                                    }
+                                hasQueuedNextEpisode = true
+                                val curEp = request.allEpisodes.firstOrNull { it.id == activeEpId }
+                                if (curEp != null) {
+                                    appState.markEpisodeWatched(request.preview, curEp, request.allEpisodes, request.canonicalContentId)
                                 } else {
-                                    persistProgressNow()
+                                    appState.queueNextEpisodeInContinueWatching(request.preview, nextEpFr, request.canonicalContentId)
                                 }
                                 appState.returnToHome()
                             }
@@ -2772,15 +2845,32 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             }
         }
 
-        // ÉCRAN FIN DE FILM / FIN DE SÉRIE : « À REGARDER ENSUITE » + J'AIME / J'AIME PAS + RETOUR ACCUEIL
+        // ÉCRAN FIN DE FILM / FIN DE SÉRIE : ARRIÈRE-PLAN RACCORD + « À REGARDER ENSUITE » + J'AIME / J'AIME PAS + RETOUR ACCUEIL
         if (showEndSuggestions) {
+            val sugBgUrl = request.preview.background ?: request.preview.poster
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.88f))
-                    .padding(if (appState.isTV) 42.dp else 18.dp),
+                modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center
             ) {
+                if (!sugBgUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = sugBgUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xB808080F), Color(0xE00A0A12), Color(0xF508080E))
+                            )
+                        )
+                        .padding(if (appState.isTV) 42.dp else 18.dp),
+                    contentAlignment = Alignment.Center
+                ) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Column(Modifier.weight(1f)) {
@@ -2817,6 +2907,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                             })
                         }
                     }
+                }
                 }
             }
         }
