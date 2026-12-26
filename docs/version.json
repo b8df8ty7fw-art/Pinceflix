@@ -1,8 +1,8 @@
 {
-  "version": "3.75.0",
-  "build": 129,
+  "version": "3.76.0",
+  "build": 130,
   "releaseDate": "2026-12-26",
-  "notes": "v3.75.0 : Défilement rapide ultra-fluide sans saccades ni plantages en appui maintenu flèches haut/bas/gauche/droite sur toutes les plateformes (cadencement D-Pad, images redimensionnées en RAM, marquee uniquement sur l'affiche focusée, zéro re-rend global) + navigation télécommande corrigée dans le Calendrier des sorties (circulation fluide entre les filtres Tout/Mes suivis/Pour vous/Séries/Films et toute la liste des dates et horaires).",
+  "notes": "v3.76.0 : Ajout du Top 10 des films en France aujourd'hui et du Top 10 des séries en France aujourd'hui sur toutes les plateformes (Android TV / Chromecast, Apple TV tvOS, iPhone, iPad, Android mobile/tablette et Web App) : classement quotidien multi-plateformes (Netflix, Prime Video, Disney+, Apple TV+, Max, Canal+, Paramount+, Crunchyroll, OCS & cinéma) avec grands chiffres stylisés 1 à 10, actualisé automatiquement chaque jour.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

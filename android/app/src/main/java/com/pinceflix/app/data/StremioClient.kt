@@ -889,6 +889,95 @@ object StremioClient {
         if (kidsMode) raw.filter { isAllowedInKidsMode(it) } else raw
     }
 
+    fun todayParisIso(): String {
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        sdf.timeZone = java.util.TimeZone.getTimeZone("Europe/Paris")
+        return sdf.format(java.util.Date())
+    }
+
+    /**
+     * Top 10 Films / Top 10 Séries en France aujourd'hui, toutes plateformes confondues
+     * (Netflix, Prime Video, Disney+, Apple TV+, Max, Canal+, Paramount+, Crunchyroll, OCS/Ciné+ & cinéma),
+     * actualisé automatiquement chaque jour (fuseau Europe/Paris).
+     */
+    suspend fun fetchTop10France(type: String, apiKey: String?, kidsMode: Boolean = false): List<MetaPreview> = withContext(Dispatchers.IO) {
+        val isMovie = (type == "movie")
+        val ep = if (isMovie) "movie" else "tv"
+        val providers = "8|119|337|350|1899|381|531|283|56"
+        val key = apiKey?.trim().orEmpty()
+
+        val scoreMap = LinkedHashMap<String, Pair<MetaPreview, Double>>()
+        fun addRanked(list: List<MetaPreview>, weight: Double) {
+            list.forEachIndexed { idx, raw ->
+                if (raw.poster.isNullOrBlank() && raw.background.isNullOrBlank()) return@forEachIndexed
+                if (kidsMode && !isAllowedInKidsMode(raw)) return@forEachIndexed
+                val rankScore = ((25 - idx).coerceAtLeast(1)) * weight
+                val ratingVal = raw.imdbRating?.replace(',', '.')?.toDoubleOrNull() ?: 0.0
+                val qualityBonus = when {
+                    ratingVal >= 7.6 -> 10.0
+                    ratingVal >= 6.8 -> 6.0
+                    ratingVal >= 6.0 -> 2.0
+                    ratingVal in 0.1..5.3 -> -7.0
+                    else -> 0.0
+                }
+                val hasLatin = raw.name.any { it in 'A'..'Z' || it in 'a'..'z' }
+                val langPenalty = if (hasLatin) 0.0 else -18.0
+                val k = raw.uniqueKey
+                val prev = scoreMap[k]
+                if (prev == null) {
+                    scoreMap[k] = raw to (rankScore + qualityBonus + langPenalty)
+                } else {
+                    val bestMeta = if (prev.first.poster.isNullOrBlank() && !raw.poster.isNullOrBlank()) raw else prev.first
+                    scoreMap[k] = bestMeta to (prev.second + rankScore)
+                }
+            }
+        }
+
+        coroutineScope {
+            if (key.isNotEmpty()) {
+                val trendUrl = if (kidsMode) {
+                    if (isMovie) "https://api.themoviedb.org/3/discover/movie?api_key=$key&language=fr-FR&region=FR&with_genres=16,10751&certification_country=FR&certification.lte=U&sort_by=popularity.desc"
+                    else "https://api.themoviedb.org/3/discover/tv?api_key=$key&language=fr-FR&with_genres=10762&sort_by=popularity.desc"
+                } else {
+                    "https://api.themoviedb.org/3/trending/$ep/day?api_key=$key&language=fr-FR"
+                }
+                val frAllUrl = if (kidsMode) {
+                    if (isMovie) "https://api.themoviedb.org/3/discover/movie?api_key=$key&language=fr-FR&region=FR&watch_region=FR&with_watch_providers=$providers&with_genres=10751&certification_country=FR&certification.lte=U&sort_by=popularity.desc"
+                    else "https://api.themoviedb.org/3/discover/tv?api_key=$key&language=fr-FR&watch_region=FR&with_watch_providers=$providers&with_genres=16,10762&sort_by=popularity.desc"
+                } else {
+                    "https://api.themoviedb.org/3/discover/$ep?api_key=$key&language=fr-FR&region=FR&watch_region=FR&with_watch_providers=$providers&with_watch_monetization_types=flatrate|free|ads&sort_by=popularity.desc&vote_count.gte=40"
+                }
+                val ratedUrl = if (kidsMode) {
+                    if (isMovie) "https://api.themoviedb.org/3/discover/movie?api_key=$key&language=fr-FR&region=FR&with_genres=10751&certification_country=FR&certification.lte=U&sort_by=vote_average.desc&vote_count.gte=150"
+                    else "https://api.themoviedb.org/3/discover/tv?api_key=$key&language=fr-FR&with_genres=10762&sort_by=vote_average.desc&vote_count.gte=80"
+                } else {
+                    "https://api.themoviedb.org/3/discover/$ep?api_key=$key&language=fr-FR&region=FR&watch_region=FR&with_watch_providers=$providers&with_watch_monetization_types=flatrate|free|ads&sort_by=vote_average.desc&vote_count.gte=300"
+                }
+                val d1 = async { parseTmdbList(getString(trendUrl), type) }
+                val d2 = async { parseTmdbList(getString(frAllUrl), type) }
+                val d3 = async { parseTmdbList(getString(ratedUrl), type) }
+                addRanked(d1.await(), 2.6)
+                addRanked(d2.await(), 2.1)
+                addRanked(d3.await(), 0.9)
+            }
+
+            if (scoreMap.size < 10) {
+                val p1 = async { getString("$PUBLIC_TMDB_FR_BASE/catalog/$type/tmdb.trending.json")?.let { parseMetasArray(it, type) } ?: emptyList() }
+                val p2 = async { getString("$PUBLIC_TMDB_FR_BASE/catalog/$type/tmdb.popular.json")?.let { parseMetasArray(it, type) } ?: emptyList() }
+                val p3 = async { getString("$PUBLIC_TMDB_FR_BASE/catalog/$type/tmdb.top.json")?.let { parseMetasArray(it, type) } ?: emptyList() }
+                addRanked(p1.await(), 2.6)
+                addRanked(p2.await(), 2.0)
+                addRanked(p3.await(), 0.8)
+            }
+        }
+
+        scoreMap.values
+            .sortedByDescending { it.second }
+            .map { it.first }
+            .distinctBy { it.name.lowercase().trim() }
+            .take(10)
+    }
+
     suspend fun fetchHeroReleases(apiKey: String?, kidsMode: Boolean = false): List<HeroSlide> = coroutineScope {
         val slides = mutableListOf<HeroSlide>()
         val seen = HashSet<String>()

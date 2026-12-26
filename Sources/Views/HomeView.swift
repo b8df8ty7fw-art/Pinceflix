@@ -202,6 +202,64 @@ struct PosterCardView: View {
     }
 }
 
+struct Top10RankCardView: View {
+    @EnvironmentObject var appState: AppState
+    let rank: Int
+    let item: MetaPreview
+
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var hSizeClass
+    #endif
+
+    private var posterHeight: CGFloat {
+        #if os(tvOS)
+        return appState.posterCardSize.tvWidth * 1.5
+        #else
+        let w = hSizeClass == .regular ? appState.posterCardSize.ipadWidth : appState.posterCardSize.iphoneWidth
+        return w * 1.5
+        #endif
+    }
+
+    private var numFontSize: CGFloat {
+        #if os(tvOS)
+        return rank >= 10 ? 96 : 132
+        #else
+        return rank >= 10 ? 64 : 88
+        #endif
+    }
+
+    private var numWidth: CGFloat {
+        #if os(tvOS)
+        return rank >= 10 ? 98 : 74
+        #else
+        return rank >= 10 ? 66 : 50
+        #endif
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: -14) {
+            ZStack(alignment: .bottomTrailing) {
+                let s = "\(rank)"
+                let f = Font.system(size: numFontSize, weight: .black, design: .rounded)
+                // Contour blanc-argenté net (4 directions) + cœur sombre façon Top 10 Netflix
+                Group {
+                    Text(s).font(f).foregroundStyle(Color.white.opacity(0.78)).offset(x: -2, y: 0)
+                    Text(s).font(f).foregroundStyle(Color.white.opacity(0.78)).offset(x: 2, y: 0)
+                    Text(s).font(f).foregroundStyle(Color.white.opacity(0.78)).offset(x: 0, y: -2)
+                    Text(s).font(f).foregroundStyle(Color.white.opacity(0.78)).offset(x: 0, y: 2)
+                    Text(s).font(f).foregroundStyle(Color(red: 0.08, green: 0.08, blue: 0.12))
+                }
+                .tracking(rank >= 10 ? -6 : 0)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            }
+            .frame(width: numWidth, height: posterHeight, alignment: .bottomTrailing)
+
+            PosterCardView(item: item)
+        }
+    }
+}
+
 struct HomeView: View {
     @EnvironmentObject var appState: AppState
     @Environment(\.openURL) private var openURL
@@ -346,6 +404,82 @@ struct HomeView: View {
                                     }
                                 }
                                 .id("home_row_cw")
+                            }
+
+                            // Top 10 des films en France aujourd'hui (toutes plateformes, actualisé chaque jour)
+                            let top10Movies = appState.top10FranceMovies.filter { !appState.isDisliked($0) }.prefix(10)
+                            if !top10Movies.isEmpty {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    top10RowHeader(title: appState.activeProfileIsKidsMode ? "Top 10 des films Jeunesse en France" : "Top 10 des films en France aujourd'hui")
+
+                                    ScrollViewReader { rowProxy in
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            LazyHStack(alignment: .top, spacing: rowSpacing + 6) {
+                                                ForEach(Array(top10Movies.enumerated()), id: \.element.uniqueKey) { idx, item in
+                                                    let cardId = "top10_m::\(item.uniqueKey)"
+                                                    NavigationLink(destination: DetailView(preview: item)) {
+                                                        Top10RankCardView(rank: idx + 1, item: item)
+                                                    }
+                                                    .id(cardId)
+                                                    #if os(tvOS)
+                                                    .focused($focusedHomeCardId, equals: cardId)
+                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                                    #else
+                                                    .buttonStyle(.plain)
+                                                    #endif
+                                                    .simultaneousGesture(TapGesture().onEnded {
+                                                        appState.rememberHomeCard(rowId: "home_row_top10_m", cardId: cardId)
+                                                    })
+                                                }
+                                            }
+                                            .padding(.horizontal)
+                                        }
+                                        .onChange(of: appState.restoreHomeCardNonce) { _, _ in
+                                            if appState.lastOpenedHomeRowId == "home_row_top10_m", let cid = appState.lastOpenedHomeCardId {
+                                                rowProxy.scrollTo(cid, anchor: .center)
+                                            }
+                                        }
+                                    }
+                                }
+                                .id("home_row_top10_m")
+                            }
+
+                            // Top 10 des séries en France aujourd'hui (toutes plateformes, actualisé chaque jour)
+                            let top10Series = appState.top10FranceSeries.filter { !appState.isDisliked($0) }.prefix(10)
+                            if !top10Series.isEmpty {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    top10RowHeader(title: appState.activeProfileIsKidsMode ? "Top 10 des séries Jeunesse en France" : "Top 10 des séries en France aujourd'hui")
+
+                                    ScrollViewReader { rowProxy in
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            LazyHStack(alignment: .top, spacing: rowSpacing + 6) {
+                                                ForEach(Array(top10Series.enumerated()), id: \.element.uniqueKey) { idx, item in
+                                                    let cardId = "top10_s::\(item.uniqueKey)"
+                                                    NavigationLink(destination: DetailView(preview: item)) {
+                                                        Top10RankCardView(rank: idx + 1, item: item)
+                                                    }
+                                                    .id(cardId)
+                                                    #if os(tvOS)
+                                                    .focused($focusedHomeCardId, equals: cardId)
+                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                                    #else
+                                                    .buttonStyle(.plain)
+                                                    #endif
+                                                    .simultaneousGesture(TapGesture().onEnded {
+                                                        appState.rememberHomeCard(rowId: "home_row_top10_s", cardId: cardId)
+                                                    })
+                                                }
+                                            }
+                                            .padding(.horizontal)
+                                        }
+                                        .onChange(of: appState.restoreHomeCardNonce) { _, _ in
+                                            if appState.lastOpenedHomeRowId == "home_row_top10_s", let cid = appState.lastOpenedHomeCardId {
+                                                rowProxy.scrollTo(cid, anchor: .center)
+                                            }
+                                        }
+                                    }
+                                }
+                                .id("home_row_top10_s")
                             }
 
                             // Lignes personnalisées « Films pour vous » et « Séries pour vous » (basées sur vos visionnages, J'aime et Ma liste)
@@ -508,6 +642,10 @@ struct HomeView: View {
                         guard let newId else { return }
                         if newId.hasPrefix("cw::") {
                             appState.rememberHomeCard(rowId: "home_row_cw", cardId: newId)
+                        } else if newId.hasPrefix("top10_m::") {
+                            appState.rememberHomeCard(rowId: "home_row_top10_m", cardId: newId)
+                        } else if newId.hasPrefix("top10_s::") {
+                            appState.rememberHomeCard(rowId: "home_row_top10_s", cardId: newId)
                         } else if newId.hasPrefix("rec_m::") {
                             appState.rememberHomeCard(rowId: "home_row_rec_m", cardId: newId)
                         } else if newId.hasPrefix("rec_s::") {
@@ -632,6 +770,30 @@ struct HomeView: View {
             } message: {
                 Text("La nouvelle version v\(appState.availableUpdateVersion ?? "") est disponible.\n\n\(appState.availableUpdateNotes)\n\nInstallez la mise à jour depuis SideStore / AltStore ou GitHub Releases (Pinceflix-tvOS.ipa).")
             }
+    }
+
+    @ViewBuilder
+    private func top10RowHeader(title: String) -> some View {
+        HStack(spacing: 10) {
+            Text("TOP 10")
+                .font(.caption2.weight(.black))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Color(red: 0.90, green: 0.04, blue: 0.08))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+            Text(title)
+                .font(.headline.weight(.black))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            #if os(tvOS)
+            Text("• Toutes plateformes • Mis à jour aujourd'hui")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.55))
+                .lineLimit(1)
+            #endif
+        }
+        .padding(.horizontal)
     }
 
     @ViewBuilder

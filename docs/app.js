@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.75.0";
+  const APP_VERSION = "3.76.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -2565,6 +2565,7 @@
       for (const r of cachedRows) appendRowSafe(r, frag);
       rowsEl.appendChild(frag);
       state.allCatalogItems = Array.from(poolMap.values());
+      refreshWebTop10FranceRows();
       refreshWebRecommendedRow();
       loadHeroReleases(state.allCatalogItems);
       // Rafraîchir le manifeste silencieusement pour la recherche/détails
@@ -2603,6 +2604,7 @@
       }
       rowsEl.appendChild(w1Frag);
       state.allCatalogItems = Array.from(poolMap.values());
+      refreshWebTop10FranceRows();
       refreshWebRecommendedRow();
       loadHeroReleases(state.allCatalogItems);
 
@@ -12080,10 +12082,193 @@
       return node;
     };
 
-    const cw = document.getElementById("continue-watching-row");
-    const mNode = upsertRow("recommended-movies-row", "✨ Films pour vous", rankedMovies, cw);
-    upsertRow("recommended-series-row", "✨ Séries pour vous", rankedSeries, mNode || cw);
+    const anchor = document.getElementById("top10-fr-series-row")
+      || document.getElementById("top10-fr-movies-row")
+      || document.getElementById("continue-watching-row");
+    const mNode = upsertRow("recommended-movies-row", "✨ Films pour vous", rankedMovies, anchor);
+    upsertRow("recommended-series-row", "✨ Séries pour vous", rankedSeries, mNode || anchor);
   }
+
+  // ==================== TOP 10 FILMS & SÉRIES EN FRANCE AUJOURD'HUI (TOUTES PLATEFORMES, ACTUALISÉ CHAQUE JOUR) ====================
+  function todayParisIsoWeb() {
+    try {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Europe/Paris",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit"
+      }).formatToParts(new Date());
+      const y = parts.find(p => p.type === "year")?.value || "2026";
+      const m = parts.find(p => p.type === "month")?.value || "01";
+      const d = parts.find(p => p.type === "day")?.value || "01";
+      return `${y}-${m}-${d}`;
+    } catch {
+      return new Date().toISOString().slice(0, 10);
+    }
+  }
+
+  async function fetchWebTop10France(type, tmdbKey, kidsMode = false) {
+    const today = todayParisIsoWeb();
+    const cacheKey = `pinceflix_top10_fr_v1_${type}_${kidsMode ? "kids" : "std"}_${today}`;
+    try {
+      const cachedRaw = localStorage.getItem(cacheKey);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw);
+        if (Array.isArray(parsed) && parsed.length >= 6) return parsed.slice(0, 10);
+      }
+    } catch {}
+
+    const isMovie = type === "movie";
+    const ep = isMovie ? "movie" : "tv";
+    const providers = "8|119|337|350|1899|381|531|283|56";
+    const key = (tmdbKey || "").trim();
+    const scoreMap = new Map();
+
+    const addRanked = (list, weight) => {
+      (list || []).forEach((raw, idx) => {
+        if (!raw || !(raw.poster || raw.background)) return;
+        if (kidsMode && !isAllowedInWebKidsMode(raw)) return;
+        const rankScore = Math.max(1, 25 - idx) * weight;
+        const ratingVal = parseFloat(String(raw.imdbRating || "").replace(",", ".")) || 0;
+        const qualityBonus = ratingVal >= 7.6 ? 10 : (ratingVal >= 6.8 ? 6 : (ratingVal >= 6.0 ? 2 : (ratingVal > 0 && ratingVal <= 5.3 ? -7 : 0)));
+        const hasLatin = /[A-Za-z]/.test(raw.name || "");
+        const langPenalty = hasLatin ? 0 : -18;
+        const k = `${raw.type || type}:${raw.id}`;
+        const prev = scoreMap.get(k);
+        if (!prev) {
+          scoreMap.set(k, { item: raw, score: rankScore + qualityBonus + langPenalty });
+        } else {
+          if (!prev.item.poster && raw.poster) prev.item = raw;
+          prev.score += rankScore;
+        }
+      });
+    };
+
+    const parseTmdbArr = (data) => (data?.results || []).map(x => tmdbResultToMeta(x, type, "")).filter(Boolean);
+
+    if (key) {
+      const k = encodeURIComponent(key);
+      const trendUrl = kidsMode
+        ? (isMovie
+            ? `https://api.themoviedb.org/3/discover/movie?api_key=${k}&language=fr-FR&region=FR&with_genres=16,10751&certification_country=FR&certification.lte=U&sort_by=popularity.desc`
+            : `https://api.themoviedb.org/3/discover/tv?api_key=${k}&language=fr-FR&with_genres=10762&sort_by=popularity.desc`)
+        : `https://api.themoviedb.org/3/trending/${ep}/day?api_key=${k}&language=fr-FR`;
+      const frAllUrl = kidsMode
+        ? (isMovie
+            ? `https://api.themoviedb.org/3/discover/movie?api_key=${k}&language=fr-FR&region=FR&watch_region=FR&with_watch_providers=${providers}&with_genres=10751&certification_country=FR&certification.lte=U&sort_by=popularity.desc`
+            : `https://api.themoviedb.org/3/discover/tv?api_key=${k}&language=fr-FR&watch_region=FR&with_watch_providers=${providers}&with_genres=16,10762&sort_by=popularity.desc`)
+        : `https://api.themoviedb.org/3/discover/${ep}?api_key=${k}&language=fr-FR&region=FR&watch_region=FR&with_watch_providers=${providers}&with_watch_monetization_types=flatrate|free|ads&sort_by=popularity.desc&vote_count.gte=40`;
+      const ratedUrl = kidsMode
+        ? (isMovie
+            ? `https://api.themoviedb.org/3/discover/movie?api_key=${k}&language=fr-FR&region=FR&with_genres=10751&certification_country=FR&certification.lte=U&sort_by=vote_average.desc&vote_count.gte=150`
+            : `https://api.themoviedb.org/3/discover/tv?api_key=${k}&language=fr-FR&with_genres=10762&sort_by=vote_average.desc&vote_count.gte=80`)
+        : `https://api.themoviedb.org/3/discover/${ep}?api_key=${k}&language=fr-FR&region=FR&watch_region=FR&with_watch_providers=${providers}&with_watch_monetization_types=flatrate|free|ads&sort_by=vote_average.desc&vote_count.gte=300`;
+      const [r1, r2, r3] = await Promise.allSettled([
+        fetchJson(trendUrl, 9000),
+        fetchJson(frAllUrl, 9000),
+        fetchJson(ratedUrl, 9000)
+      ]);
+      if (r1.status === "fulfilled") addRanked(parseTmdbArr(r1.value), 2.6);
+      if (r2.status === "fulfilled") addRanked(parseTmdbArr(r2.value), 2.1);
+      if (r3.status === "fulfilled") addRanked(parseTmdbArr(r3.value), 0.9);
+    }
+
+    if (scoreMap.size < 10) {
+      const [p1, p2, p3] = await Promise.allSettled([
+        fetchJson(`${PUBLIC_TMDB_FR_BASE}/catalog/${type}/tmdb.trending.json`, 9000),
+        fetchJson(`${PUBLIC_TMDB_FR_BASE}/catalog/${type}/tmdb.popular.json`, 9000),
+        fetchJson(`${PUBLIC_TMDB_FR_BASE}/catalog/${type}/tmdb.top.json`, 9000)
+      ]);
+      if (p1.status === "fulfilled") addRanked(p1.value?.metas || [], 2.6);
+      if (p2.status === "fulfilled") addRanked(p2.value?.metas || [], 2.0);
+      if (p3.status === "fulfilled") addRanked(p3.value?.metas || [], 0.8);
+    }
+
+    const sorted = Array.from(scoreMap.values()).sort((a, b) => b.score - a.score).map(x => x.item);
+    const seenNames = new Set();
+    const out = [];
+    for (const m of sorted) {
+      const n = String(m.name || "").toLowerCase().trim();
+      if (n && !seenNames.has(n)) {
+        seenNames.add(n);
+        out.push(m);
+        if (out.length >= 10) break;
+      }
+    }
+    if (out.length) {
+      try { localStorage.setItem(cacheKey, JSON.stringify(out)); } catch {}
+    }
+    return out;
+  }
+
+  function createTop10RowElement(rowId, title, items) {
+    const block = document.createElement("div");
+    block.className = "row-block top10-row-block";
+    block.id = rowId;
+    block.innerHTML = `
+      <div class="top10-header">
+        <span class="top10-badge">TOP 10</span>
+        <h3 class="row-title" style="margin:0">${escapeHtml(title)}</h3>
+        <span class="top10-sub">Toutes plateformes • Mis à jour aujourd'hui</span>
+      </div>
+      <div class="row-scroll top10-row-scroll"></div>
+    `;
+    const scroller = block.querySelector(".row-scroll");
+    const frag = document.createDocumentFragment();
+    items.slice(0, 10).forEach((item, idx) => {
+      const rank = idx + 1;
+      const slot = document.createElement("div");
+      slot.className = "top10-slot";
+      const num = document.createElement("span");
+      num.className = `top10-num${rank >= 10 ? " is-ten" : ""}`;
+      num.setAttribute("aria-hidden", "true");
+      num.textContent = String(rank);
+      const card = createPosterCard(item);
+      card.setAttribute("aria-label", `Numéro ${rank} : ${item.name || ""}`);
+      slot.appendChild(num);
+      slot.appendChild(card);
+      frag.appendChild(slot);
+    });
+    scroller.appendChild(frag);
+    return block;
+  }
+
+  async function refreshWebTop10FranceRows() {
+    const rowsEl = document.getElementById("home-rows");
+    const p = activeProfile();
+    if (!rowsEl || !p || isProfileTvMode(p)) return;
+    const kidsMode = isProfileKidsMode(p);
+    const [mRaw, sRaw] = await Promise.all([
+      fetchWebTop10France("movie", p.tmdbKey, kidsMode),
+      fetchWebTop10France("series", p.tmdbKey, kidsMode)
+    ]);
+    if (!activeProfile() || activeProfile().id !== p.id || isProfileTvMode(activeProfile())) return;
+    const top10M = (mRaw || []).filter(m => !isDislikedItem(m)).slice(0, 10);
+    const top10S = (sRaw || []).filter(m => !isDislikedItem(m)).slice(0, 10);
+
+    const upsertTop10 = (rowId, title, list, afterEl) => {
+      const old = document.getElementById(rowId);
+      if (!list.length) { if (old) old.remove(); return afterEl; }
+      const node = createTop10RowElement(rowId, title, list);
+      if (old) { old.replaceWith(node); return node; }
+      if (afterEl && afterEl.nextSibling) rowsEl.insertBefore(node, afterEl.nextSibling);
+      else if (afterEl) rowsEl.appendChild(node);
+      else rowsEl.prepend(node);
+      return node;
+    };
+
+    const cw = document.getElementById("continue-watching-row");
+    const mTitle = kidsMode ? "Top 10 des films Jeunesse en France" : "Top 10 des films en France aujourd'hui";
+    const sTitle = kidsMode ? "Top 10 des séries Jeunesse en France" : "Top 10 des séries en France aujourd'hui";
+    const mNode = upsertTop10("top10-fr-movies-row", mTitle, top10M, cw);
+    upsertTop10("top10-fr-series-row", sTitle, top10S, mNode || cw);
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && activeProfile() && !isProfileTvMode(activeProfile())) {
+      refreshWebTop10FranceRows().catch(() => {});
+    }
+  });
 
   let webSkipSegments = [], webDismissedSkipIds = new Set(), webEndDismissed = false, webNextEpTimer = null, webNextEpSec = 10, webEndSuggestionsList = [];
   const btnSkipSeg = document.getElementById("btn-skip-segment");

@@ -381,7 +381,10 @@ struct PinceflixApp: App {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active && !appState.showIntroNow {
-                    Task { await appState.refreshWatchProgressQuick() }
+                    Task {
+                        await appState.refreshWatchProgressQuick()
+                        await appState.refreshTop10FranceIfNewDay()
+                    }
                 }
             }
             .onOpenURL { url in

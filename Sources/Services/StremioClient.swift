@@ -1038,6 +1038,99 @@ final class StremioClient {
         return kidsMode ? metas.filter { Self.isAllowedInKidsMode($0) } : metas
     }
 
+    static func todayParisIso() -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = TimeZone(identifier: "Europe/Paris")
+        df.dateFormat = "yyyy-MM-dd"
+        return df.string(from: Date())
+    }
+
+    /// Top 10 Films / Top 10 Séries en France aujourd'hui, toutes plateformes confondues
+    /// (Netflix, Prime Video, Disney+, Apple TV+, Max, Canal+, Paramount+, Crunchyroll, OCS/Ciné+ & cinéma),
+    /// actualisé automatiquement chaque jour (fuseau Europe/Paris).
+    func fetchTop10France(type: String, apiKey: String?, kidsMode: Bool = false) async -> [MetaPreview] {
+        let isMovie = (type == "movie")
+        let ep = isMovie ? "movie" : "tv"
+        let providers = "8|119|337|350|1899|381|531|283|56"
+        let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        var order: [String] = []
+        var scoreMap: [String: (MetaPreview, Double)] = [:]
+
+        func addRanked(_ list: [MetaPreview], weight: Double) {
+            for (idx, raw) in list.enumerated() {
+                guard raw.poster != nil || raw.background != nil else { continue }
+                if kidsMode && !Self.isAllowedInKidsMode(raw) { continue }
+                let rankScore = Double(max(1, 25 - idx)) * weight
+                let ratingVal = Double((raw.imdbRating ?? "").replacingOccurrences(of: ",", with: ".")) ?? 0
+                let qualityBonus: Double = {
+                    if ratingVal >= 7.6 { return 10.0 }
+                    if ratingVal >= 6.8 { return 6.0 }
+                    if ratingVal >= 6.0 { return 2.0 }
+                    if ratingVal > 0 && ratingVal <= 5.3 { return -7.0 }
+                    return 0.0
+                }()
+                let hasLatin = raw.name.unicodeScalars.contains { ($0.value >= 65 && $0.value <= 90) || ($0.value >= 97 && $0.value <= 122) }
+                let langPenalty: Double = hasLatin ? 0.0 : -18.0
+                let k = raw.uniqueKey
+                if let prev = scoreMap[k] {
+                    let best = (prev.0.poster == nil && raw.poster != nil) ? raw : prev.0
+                    scoreMap[k] = (best, prev.1 + rankScore)
+                } else {
+                    order.append(k)
+                    scoreMap[k] = (raw, rankScore + qualityBonus + langPenalty)
+                }
+            }
+        }
+
+        if !key.isEmpty {
+            let trendUrl: String = kidsMode
+                ? (isMovie
+                    ? "https://api.themoviedb.org/3/discover/movie?api_key=\(key)&language=fr-FR&region=FR&with_genres=16,10751&certification_country=FR&certification.lte=U&sort_by=popularity.desc"
+                    : "https://api.themoviedb.org/3/discover/tv?api_key=\(key)&language=fr-FR&with_genres=10762&sort_by=popularity.desc")
+                : "https://api.themoviedb.org/3/trending/\(ep)/day?api_key=\(key)&language=fr-FR"
+            let frAllUrl: String = kidsMode
+                ? (isMovie
+                    ? "https://api.themoviedb.org/3/discover/movie?api_key=\(key)&language=fr-FR&region=FR&watch_region=FR&with_watch_providers=\(providers)&with_genres=10751&certification_country=FR&certification.lte=U&sort_by=popularity.desc"
+                    : "https://api.themoviedb.org/3/discover/tv?api_key=\(key)&language=fr-FR&watch_region=FR&with_watch_providers=\(providers)&with_genres=16,10762&sort_by=popularity.desc")
+                : "https://api.themoviedb.org/3/discover/\(ep)?api_key=\(key)&language=fr-FR&region=FR&watch_region=FR&with_watch_providers=\(providers)&with_watch_monetization_types=flatrate|free|ads&sort_by=popularity.desc&vote_count.gte=40"
+            let ratedUrl: String = kidsMode
+                ? (isMovie
+                    ? "https://api.themoviedb.org/3/discover/movie?api_key=\(key)&language=fr-FR&region=FR&with_genres=10751&certification_country=FR&certification.lte=U&sort_by=vote_average.desc&vote_count.gte=150"
+                    : "https://api.themoviedb.org/3/discover/tv?api_key=\(key)&language=fr-FR&with_genres=10762&sort_by=vote_average.desc&vote_count.gte=80")
+                : "https://api.themoviedb.org/3/discover/\(ep)?api_key=\(key)&language=fr-FR&region=FR&watch_region=FR&with_watch_providers=\(providers)&with_watch_monetization_types=flatrate|free|ads&sort_by=vote_average.desc&vote_count.gte=300"
+
+            async let d1: TMDBListResponse? = try? fetch(trendUrl)
+            async let d2: TMDBListResponse? = try? fetch(frAllUrl)
+            async let d3: TMDBListResponse? = try? fetch(ratedUrl)
+            addRanked((await d1?.results ?? []).map { $0.toMetaPreview(type: type) }, weight: 2.6)
+            addRanked((await d2?.results ?? []).map { $0.toMetaPreview(type: type) }, weight: 2.1)
+            addRanked((await d3?.results ?? []).map { $0.toMetaPreview(type: type) }, weight: 0.9)
+        }
+
+        if scoreMap.count < 10 {
+            async let p1: CatalogResponse? = try? fetch("\(Self.publicTmdbAddonBase)/catalog/\(type)/tmdb.trending.json")
+            async let p2: CatalogResponse? = try? fetch("\(Self.publicTmdbAddonBase)/catalog/\(type)/tmdb.popular.json")
+            async let p3: CatalogResponse? = try? fetch("\(Self.publicTmdbAddonBase)/catalog/\(type)/tmdb.top.json")
+            addRanked(await p1?.metas ?? [], weight: 2.6)
+            addRanked(await p2?.metas ?? [], weight: 2.0)
+            addRanked(await p3?.metas ?? [], weight: 0.8)
+        }
+
+        let sorted = order.compactMap { scoreMap[$0] }.sorted { $0.1 > $1.1 }.map(\.0)
+        var seenNames = Set<String>()
+        var finalOut: [MetaPreview] = []
+        for item in sorted {
+            let norm = item.name.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            if !norm.isEmpty && seenNames.insert(norm).inserted {
+                finalOut.append(item)
+                if finalOut.count >= 10 { break }
+            }
+        }
+        return finalOut
+    }
+
     func fetchHeroReleases(apiKey: String?, kidsMode: Bool = false) async -> [HeroSlide] {
         var slides: [HeroSlide] = []
         var seen = Set<String>()

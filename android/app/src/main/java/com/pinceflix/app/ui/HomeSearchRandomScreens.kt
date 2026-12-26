@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -42,6 +43,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -357,9 +359,17 @@ fun HomeScreen(appState: AppState) {
     val listState = rememberLazyListState()
     val heroPlayFocus = remember { FocusRequester() }
     val cw = appState.continueWatchingItems
+    val top10M = remember(appState.top10FranceMovies, appState.contentRatings) {
+        appState.top10FranceMovies.filterNot { appState.isDisliked(it) }.take(10)
+    }
+    val top10S = remember(appState.top10FranceSeries, appState.contentRatings) {
+        appState.top10FranceSeries.filterNot { appState.isDisliked(it) }.take(10)
+    }
     val firstVisibleHomeRowId = appState.homeRows.firstOrNull { row -> row.items.any { !appState.isDisliked(it) } }?.id
     val firstRowKey = when {
         cw.isNotEmpty() -> "cw"
+        top10M.isNotEmpty() -> "top10_m"
+        top10S.isNotEmpty() -> "top10_s"
         appState.recommendedMoviesForYou.isNotEmpty() -> "rec_m"
         appState.recommendedSeriesForYou.isNotEmpty() -> "rec_s"
         firstVisibleHomeRowId != null -> "row_$firstVisibleHomeRowId"
@@ -572,6 +582,68 @@ fun HomeScreen(appState: AppState) {
             }
         }
 
+        // Top 10 des films en France aujourd'hui (toutes plateformes, actualisé chaque jour)
+        if (top10M.isNotEmpty()) {
+            item(key = "home_top10_fr_movies", contentType = "top10_row") {
+                Column(modifier = Modifier.snapHeroOnUp(firstRowKey == "top10_m")) {
+                    Top10FranceRowHeader(
+                        title = if (appState.activeProfileIsKidsMode) "Top 10 des films Jeunesse en France" else "Top 10 des films en France aujourd'hui",
+                        isTV = appState.isTV,
+                        hPad = hPad
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = hPad),
+                        horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 22.dp else 14.dp)
+                    ) {
+                        itemsIndexed(top10M, key = { _, m -> "top10_m_${m.uniqueKey}" }, contentType = { _, _ -> "top10_card" }) { idx, m ->
+                            val originKey = "top10_m::${m.uniqueKey}"
+                            Top10RankPosterCard(
+                                rank = idx + 1,
+                                item = m,
+                                isTV = appState.isTV,
+                                posterSize = appState.posterCardSize,
+                                modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                                onClick = { appState.openDetail(m, originKey = originKey) },
+                                onLongClick = { posterMenuTarget = m }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Top 10 des séries en France aujourd'hui (toutes plateformes, actualisé chaque jour)
+        if (top10S.isNotEmpty()) {
+            item(key = "home_top10_fr_series", contentType = "top10_row") {
+                Column(modifier = Modifier.snapHeroOnUp(firstRowKey == "top10_s")) {
+                    Top10FranceRowHeader(
+                        title = if (appState.activeProfileIsKidsMode) "Top 10 des séries Jeunesse en France" else "Top 10 des séries en France aujourd'hui",
+                        isTV = appState.isTV,
+                        hPad = hPad
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = hPad),
+                        horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 22.dp else 14.dp)
+                    ) {
+                        itemsIndexed(top10S, key = { _, m -> "top10_s_${m.uniqueKey}" }, contentType = { _, _ -> "top10_card" }) { idx, m ->
+                            val originKey = "top10_s::${m.uniqueKey}"
+                            Top10RankPosterCard(
+                                rank = idx + 1,
+                                item = m,
+                                isTV = appState.isTV,
+                                posterSize = appState.posterCardSize,
+                                modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                                onClick = { appState.openDetail(m, originKey = originKey) },
+                                onLongClick = { posterMenuTarget = m }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Lignes personnalisées « Films pour vous » et « Séries pour vous » (basées sur vos visionnages, J'aime et Ma liste)
         if (appState.recommendedMoviesForYou.isNotEmpty()) {
             item(key = "home_rec_movies_row", contentType = "catalog_row") {
@@ -719,6 +791,120 @@ fun HomeScreen(appState: AppState) {
     }
     posterMenuTarget?.let { target ->
         PosterCardActionDialog(appState = appState, item = target, onDismiss = { posterMenuTarget = null })
+    }
+}
+
+@Composable
+private fun Top10FranceRowHeader(
+    title: String,
+    isTV: Boolean,
+    hPad: androidx.compose.ui.unit.Dp
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.padding(horizontal = hPad)
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFFE50914))
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Text(
+                "TOP 10",
+                color = Color.White,
+                fontSize = if (isTV) 12.sp else 10.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.8.sp
+            )
+        }
+        Text(
+            title,
+            color = Color.White,
+            fontSize = if (isTV) 20.sp else 17.sp,
+            fontWeight = FontWeight.Black,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (isTV) {
+            Text(
+                "• Toutes plateformes • Mis à jour aujourd'hui",
+                color = Color.White.copy(alpha = 0.56f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun Top10RankPosterCard(
+    rank: Int,
+    item: MetaPreview,
+    isTV: Boolean,
+    posterSize: PosterCardSize,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
+    val baseW = if (isTV) posterSize.tvWidthDp else posterSize.mobileWidthDp
+    val posterH = (baseW * 3 / 2).dp
+    val numW = if (rank >= 10) (if (isTV) 86.dp else 62.dp) else (if (isTV) 62.dp else 46.dp)
+    val numSize = if (rank >= 10) (if (isTV) 82.sp else 58.sp) else (if (isTV) 112.sp else 78.sp)
+    val overlap = if (isTV) 16.dp else 11.dp
+
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier.wrapContentWidth()
+    ) {
+        Box(
+            contentAlignment = Alignment.BottomEnd,
+            modifier = Modifier
+                .width(numW)
+                .height(posterH)
+                .padding(bottom = 2.dp)
+        ) {
+            val rankStr = rank.toString()
+            val letterSp = if (rank >= 10) (-6).sp else 0.sp
+            // Contour blanc-argenté net façon classement Netflix
+            Text(
+                text = rankStr,
+                style = androidx.compose.ui.text.TextStyle(
+                    color = Color(0xFFD4D4DD),
+                    fontSize = numSize,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = letterSp,
+                    drawStyle = Stroke(width = if (isTV) 5.5f else 4f)
+                ),
+                maxLines = 1,
+                softWrap = false
+            )
+            // Remplissage sombre élégant à l'intérieur du chiffre
+            Text(
+                text = rankStr,
+                style = androidx.compose.ui.text.TextStyle(
+                    color = Color(0xFF14141E),
+                    fontSize = numSize,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = letterSp
+                ),
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        Box(modifier = Modifier.offset(x = -overlap)) {
+            PosterCard(
+                item = item,
+                isTV = isTV,
+                posterSize = posterSize,
+                modifier = modifier,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+        }
     }
 }
 

@@ -120,7 +120,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        lifecycleScope.launch { appState.refreshWatchProgressQuick() }
+        lifecycleScope.launch {
+            appState.refreshWatchProgressQuick()
+            appState.refreshTop10FranceIfNewDay()
+        }
         // Si l'utilisateur vient d'autoriser « Sources inconnues » pour Pinceflix, relance immédiatement la mise à jour !
         if (appState.pendingAutoInstallAfterPermission) {
             if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {

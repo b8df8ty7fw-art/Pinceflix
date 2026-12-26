@@ -142,6 +142,9 @@ final class AppState: ObservableObject {
     @Published var recommendedForYou: [MetaPreview] = []
     @Published var recommendedMoviesForYou: [MetaPreview] = []
     @Published var recommendedSeriesForYou: [MetaPreview] = []
+    @Published var top10FranceMovies: [MetaPreview] = []
+    @Published var top10FranceSeries: [MetaPreview] = []
+    var top10FranceDateIso: String = ""
 
     @Published var playIntroOnLaunch: Bool = true
     @Published var introSoundMode: IntroSoundMode = .custom
@@ -3961,9 +3964,11 @@ final class AppState: ObservableObject {
                 .filter { !StremioClient.shouldExcludeHomeCatalog(title: StremioClient.translateCatalogTitle($0.displayName, type: $0.type), id: $0.id) }
                 .prefix(10))
 
-            // Chargement parallèle : lignes plateformes & thèmes intégrées + catalogues AIOStreams propres (filtrés si Mode Enfant)
+            // Chargement parallèle : Top 10 France multi-plateformes + lignes intégrées + catalogues AIOStreams propres
             let kidsMode = isProfileKidsMode(profile)
             async let builtInRowsTask = StremioClient.shared.fetchBuiltInHomeRows(apiKey: effectiveTmdbApiKey, maxItems: 42, kidsMode: kidsMode)
+            async let top10MoviesTask = StremioClient.shared.fetchTop10France(type: "movie", apiKey: effectiveTmdbApiKey, kidsMode: kidsMode)
+            async let top10SeriesTask = StremioClient.shared.fetchTop10France(type: "series", apiKey: effectiveTmdbApiKey, kidsMode: kidsMode)
             let indexedAddonRows: [(Int, HomeRow)] = kidsMode ? [] : await withTaskGroup(of: (Int, HomeRow?).self) { group in
                 for (index, cat) in visibleCatalogs.enumerated() {
                     group.addTask {
@@ -3984,7 +3989,12 @@ final class AppState: ObservableObject {
                 return collected.sorted { $0.0 < $1.0 }
             }
             let builtInRows = await builtInRowsTask
+            let top10M = await top10MoviesTask
+            let top10S = await top10SeriesTask
             guard gen == refreshHomeGeneration else { return }
+            if !top10M.isEmpty { self.top10FranceMovies = top10M }
+            if !top10S.isEmpty { self.top10FranceSeries = top10S }
+            self.top10FranceDateIso = StremioClient.todayParisIso()
 
             var seenTitles = Set<String>()
             var rows: [HomeRow] = []
@@ -4037,6 +4047,20 @@ final class AppState: ObservableObject {
         }
     }
 
+    func refreshTop10FranceIfNewDay() async {
+        guard let profile = activeProfile, !isProfileTvMode(profile) else { return }
+        let today = StremioClient.todayParisIso()
+        if top10FranceDateIso == today && !top10FranceMovies.isEmpty && !top10FranceSeries.isEmpty { return }
+        let kidsMode = isProfileKidsMode(profile)
+        async let tm = StremioClient.shared.fetchTop10France(type: "movie", apiKey: effectiveTmdbApiKey, kidsMode: kidsMode)
+        async let ts = StremioClient.shared.fetchTop10France(type: "series", apiKey: effectiveTmdbApiKey, kidsMode: kidsMode)
+        let m = await tm
+        let s = await ts
+        if !m.isEmpty { self.top10FranceMovies = m }
+        if !s.isEmpty { self.top10FranceSeries = s }
+        if !m.isEmpty || !s.isEmpty { self.top10FranceDateIso = today }
+    }
+
     private func refreshTvHome(profile: AddonProfile) async {
         refreshHomeGeneration &+= 1
         let gen = refreshHomeGeneration
@@ -4048,6 +4072,8 @@ final class AppState: ObservableObject {
         recommendedForYou = []
         recommendedMoviesForYou = []
         recommendedSeriesForYou = []
+        top10FranceMovies = []
+        top10FranceSeries = []
         loadTvScopedData(for: profile)
 
         let tk = tvScopeKey(for: profile)

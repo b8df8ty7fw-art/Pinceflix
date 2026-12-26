@@ -69,6 +69,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var recommendedForYou by mutableStateOf<List<MetaPreview>>(emptyList())
     var recommendedMoviesForYou by mutableStateOf<List<MetaPreview>>(emptyList())
     var recommendedSeriesForYou by mutableStateOf<List<MetaPreview>>(emptyList())
+    var top10FranceMovies by mutableStateOf<List<MetaPreview>>(emptyList())
+    var top10FranceSeries by mutableStateOf<List<MetaPreview>>(emptyList())
+    var top10FranceDateIso by mutableStateOf("")
 
     // Navigation & overlays
     var showIntroNow by mutableStateOf(true)
@@ -1814,8 +1817,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 .filterNot { StremioClient.shouldExcludeHomeCatalog(StremioClient.translateCatalogTitle(it.name, it.type), it.id) }
                 .take(maxAddonRows)
             val kids = activeProfileIsKidsMode
-            val (builtInRows, addonRows) = coroutineScope {
+            var builtInRows: List<HomeRow> = emptyList()
+            var addonRows: List<HomeRow> = emptyList()
+            var top10M: List<MetaPreview> = emptyList()
+            var top10S: List<MetaPreview> = emptyList()
+            coroutineScope {
                 val builtInDeferred = async { StremioClient.fetchBuiltInHomeRows(effectiveTmdbApiKey, maxItems, kidsMode = kids) }
+                val top10MDeferred = async { StremioClient.fetchTop10France("movie", effectiveTmdbApiKey, kidsMode = kids) }
+                val top10SDeferred = async { StremioClient.fetchTop10France("series", effectiveTmdbApiKey, kidsMode = kids) }
                 val addonDeferred = async {
                     if (kids) emptyList()
                     else visibleCats.mapIndexed { idx, cat ->
@@ -1828,8 +1837,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
                         }
                     }.awaitAll().filterNotNull().sortedBy { it.first }.map { it.second }
                 }
-                builtInDeferred.await() to addonDeferred.await()
+                builtInRows = builtInDeferred.await()
+                addonRows = addonDeferred.await()
+                top10M = top10MDeferred.await()
+                top10S = top10SDeferred.await()
             }
+            if (top10M.isNotEmpty()) top10FranceMovies = top10M
+            if (top10S.isNotEmpty()) top10FranceSeries = top10S
+            top10FranceDateIso = StremioClient.todayParisIso()
             val seenTitles = mutableSetOf<String>()
             val merged = mutableListOf<HomeRow>()
             for (r in builtInRows + addonRows) {
@@ -1857,6 +1872,22 @@ class AppState(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun refreshTop10FranceIfNewDay() {
+        val prof = activeProfile ?: return
+        if (isProfileTvMode(prof)) return
+        val today = StremioClient.todayParisIso()
+        if (top10FranceDateIso == today && top10FranceMovies.isNotEmpty() && top10FranceSeries.isNotEmpty()) return
+        val kids = activeProfileIsKidsMode
+        coroutineScope {
+            val dm = async { StremioClient.fetchTop10France("movie", effectiveTmdbApiKey, kidsMode = kids) }
+            val ds = async { StremioClient.fetchTop10France("series", effectiveTmdbApiKey, kidsMode = kids) }
+            val m = dm.await(); val s = ds.await()
+            if (m.isNotEmpty()) top10FranceMovies = m
+            if (s.isNotEmpty()) top10FranceSeries = s
+            if (m.isNotEmpty() || s.isNotEmpty()) top10FranceDateIso = today
+        }
+    }
+
     private suspend fun refreshTvHome(prof: AddonProfile) {
         tvStatusMessage = ""
         errorMessage = null
@@ -1866,6 +1897,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
         recommendedForYou = emptyList()
         recommendedMoviesForYou = emptyList()
         recommendedSeriesForYou = emptyList()
+        top10FranceMovies = emptyList()
+        top10FranceSeries = emptyList()
 
         // Affichage INSTANTANÉ (< 30 ms) depuis le cache local si déjà chargé pour ce profil TV !
         val tk = tvPrefKey(prof)
