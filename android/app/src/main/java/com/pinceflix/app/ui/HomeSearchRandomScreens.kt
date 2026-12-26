@@ -42,6 +42,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -60,6 +62,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.pinceflix.app.data.CastMember
 import com.pinceflix.app.data.ContentRating
 import com.pinceflix.app.data.MetaPreview
@@ -117,22 +121,20 @@ fun OfficialTitleLogo(
 @Composable
 fun rememberCardRestoreFocusModifier(appState: AppState, originKey: String): Modifier {
     val req = remember(originKey) { FocusRequester() }
-    LaunchedEffect(
-        appState.restoreFocusNonce,
-        appState.activeDetailPreview,
-        appState.activePlayback,
-        appState.activePerson,
-        appState.activeCollectionRow,
-        appState.showProfilePicker
-    ) {
-        val noOverlay = appState.activeDetailPreview == null &&
-            appState.activePlayback == null &&
-            appState.activePerson == null &&
-            appState.activeCollectionRow == null &&
-            !appState.showProfilePicker
-        if (noOverlay && appState.isTV && appState.restoreFocusNonce > 0 && appState.lastOpenedOriginKey == originKey) {
-            delay(65)
-            runCatching { req.requestFocus() }
+    val shouldRestore = appState.isTV &&
+        appState.restoreFocusNonce > 0 &&
+        appState.lastOpenedOriginKey == originKey
+    if (shouldRestore) {
+        LaunchedEffect(appState.restoreFocusNonce) {
+            val noOverlay = appState.activeDetailPreview == null &&
+                appState.activePlayback == null &&
+                appState.activePerson == null &&
+                appState.activeCollectionRow == null &&
+                !appState.showProfilePicker
+            if (noOverlay && appState.lastOpenedOriginKey == originKey) {
+                delay(65)
+                runCatching { req.requestFocus() }
+            }
         }
     }
     return Modifier.focusRequester(req)
@@ -150,21 +152,42 @@ fun PosterCard(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
     val interactionSource = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.07f else 1.0f,
-        animationSpec = tween(durationMillis = 85),
+        targetValue = if (focused) 1.06f else 1.0f,
+        animationSpec = tween(durationMillis = 65),
         label = "posterFocusScale"
     )
     val baseW = if (isTV) posterSize.tvWidthDp else posterSize.mobileWidthDp
     val w = baseW.dp
     val h = (baseW * 3 / 2).dp
+    val posterUrl = item.poster ?: item.background
+    val wPx = remember(baseW, density) { with(density) { (baseW.dp.toPx() * 1.15f).toInt().coerceIn(140, 460) } }
+    val hPx = remember(wPx) { (wPx * 3) / 2 }
+    val imageRequest = remember(posterUrl, wPx, hPx) {
+        if (posterUrl.isNullOrBlank()) null
+        else ImageRequest.Builder(context)
+            .data(posterUrl)
+            .size(wPx, hPx)
+            .precision(Precision.INEXACT)
+            .allowHardware(true)
+            .crossfade(false)
+            .build()
+    }
+    val effectiveNote = remember(subtitleNote, item.releaseInfo) {
+        subtitleNote?.takeIf { it.isNotBlank() } ?: StremioClient.formatFrenchDate(item.releaseInfo)
+    }
 
     Column(
         modifier = modifier
             .zIndex(if (focused) 10f else 0f)
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .width(w)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .onDpadLongPress(onLongClick)
@@ -186,18 +209,17 @@ fun PosterCard(
             modifier = Modifier
                 .width(w)
                 .height(h)
-                .then(if (focused) Modifier.shadow(16.dp, RoundedCornerShape(12.dp), ambientColor = Color.White, spotColor = Color.White) else Modifier)
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFF1A1A22))
                 .border(
-                    width = if (focused) 4.dp else 0.dp,
+                    width = if (focused) 3.5.dp else 0.dp,
                     color = if (focused) Color.White else Color.Transparent,
                     shape = RoundedCornerShape(12.dp)
                 )
         ) {
-            if (!item.poster.isNullOrBlank() || !item.background.isNullOrBlank()) {
+            if (imageRequest != null) {
                 AsyncImage(
-                    model = item.poster ?: item.background,
+                    model = imageRequest,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -235,6 +257,25 @@ fun PosterCard(
             }
         }
         Spacer(Modifier.height(6.dp))
+        // Sur TV : marquee actif UNIQUEMENT sur l'affiche focusée (zéro surcharge CPU/layout pendant le défilement rapide !)
+        val titleModifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (focused) Color.White else Color.Transparent)
+            .padding(horizontal = if (focused) 8.dp else 0.dp, vertical = if (focused) 3.dp else 0.dp)
+            .then(
+                if (focused || (!isTV && item.name.length > 18)) {
+                    Modifier.basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        animationMode = MarqueeAnimationMode.Immediately,
+                        initialDelayMillis = if (focused) 700 else 1500,
+                        repeatDelayMillis = 1500,
+                        velocity = 28.dp
+                    )
+                } else {
+                    Modifier
+                }
+            )
         Text(
             item.name,
             color = if (focused) Color.Black else Color.White,
@@ -242,21 +283,9 @@ fun PosterCard(
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (focused) Color.White else Color.Transparent)
-                .padding(horizontal = if (focused) 8.dp else 0.dp, vertical = if (focused) 3.dp else 0.dp)
-                .basicMarquee(
-                    iterations = Int.MAX_VALUE,
-                    animationMode = MarqueeAnimationMode.Immediately,
-                    initialDelayMillis = 1200,
-                    repeatDelayMillis = 1500,
-                    velocity = 28.dp
-                )
+            overflow = TextOverflow.Ellipsis,
+            modifier = titleModifier
         )
-        val effectiveNote = subtitleNote?.takeIf { it.isNotBlank() }
-            ?: StremioClient.formatFrenchDate(item.releaseInfo)
         if (!effectiveNote.isNullOrBlank()) {
             Text(
                 effectiveNote,
@@ -336,15 +365,18 @@ fun HomeScreen(appState: AppState) {
         firstVisibleHomeRowId != null -> "row_$firstVisibleHomeRowId"
         else -> ""
     }
+    // Helper : quand on appuie sur Flèche Haut depuis la 1re ligne sous le Hero, remonte l'en-tête complètement
+    // (uniquement sur appui franc, jamais en rafale pendant un appui maintenu !)
     fun Modifier.snapHeroOnUp(isFirstRow: Boolean): Modifier {
         if (!isFirstRow || !appState.isTV || appState.heroSlides.isEmpty()) return this
         return this.onPreviewKeyEvent { ev ->
             if (ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp &&
+                ev.nativeKeyEvent.repeatCount == 0 &&
                 (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
             ) {
                 scope.launch {
                     listState.animateScrollToItem(0, 0)
-                    delay(90)
+                    delay(80)
                     runCatching { heroPlayFocus.requestFocus() }
                 }
                 true
@@ -508,7 +540,7 @@ fun HomeScreen(appState: AppState) {
 
         // Ligne « Reprendre la lecture »
         if (cw.isNotEmpty()) {
-            item {
+            item(key = "home_cw_row", contentType = "catalog_row") {
                 Column(modifier = Modifier.snapHeroOnUp(firstRowKey == "cw")) {
                     Text(
                         "Reprendre la lecture",
@@ -522,7 +554,7 @@ fun HomeScreen(appState: AppState) {
                         contentPadding = PaddingValues(horizontal = hPad),
                         horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
                     ) {
-                        items(cw, key = { it.item.uniqueKey }) { entry ->
+                        items(cw, key = { it.item.uniqueKey }, contentType = { "poster_card" }) { entry ->
                             val originKey = "cw::${entry.item.uniqueKey}"
                             PosterCard(
                                 item = entry.item,
@@ -542,7 +574,7 @@ fun HomeScreen(appState: AppState) {
 
         // Lignes personnalisées « Films pour vous » et « Séries pour vous » (basées sur vos visionnages, J'aime et Ma liste)
         if (appState.recommendedMoviesForYou.isNotEmpty()) {
-            item {
+            item(key = "home_rec_movies_row", contentType = "catalog_row") {
                 Column(modifier = Modifier.snapHeroOnUp(firstRowKey == "rec_m")) {
                     Text(
                         "✨ Films pour vous",
@@ -556,7 +588,7 @@ fun HomeScreen(appState: AppState) {
                         contentPadding = PaddingValues(horizontal = hPad),
                         horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
                     ) {
-                        items(appState.recommendedMoviesForYou, key = { "rec_m_${it.uniqueKey}" }) { m ->
+                        items(appState.recommendedMoviesForYou, key = { "rec_m_${it.uniqueKey}" }, contentType = { "poster_card" }) { m ->
                             val originKey = "rec_m::${m.uniqueKey}"
                             PosterCard(
                                 item = m,
@@ -572,7 +604,7 @@ fun HomeScreen(appState: AppState) {
             }
         }
         if (appState.recommendedSeriesForYou.isNotEmpty()) {
-            item {
+            item(key = "home_rec_series_row", contentType = "catalog_row") {
                 Column(modifier = Modifier.snapHeroOnUp(firstRowKey == "rec_s")) {
                     Text(
                         "✨ Séries pour vous",
@@ -586,7 +618,7 @@ fun HomeScreen(appState: AppState) {
                         contentPadding = PaddingValues(horizontal = hPad),
                         horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
                     ) {
-                        items(appState.recommendedSeriesForYou, key = { "rec_s_${it.uniqueKey}" }) { m ->
+                        items(appState.recommendedSeriesForYou, key = { "rec_s_${it.uniqueKey}" }, contentType = { "poster_card" }) { m ->
                             val originKey = "rec_s::${m.uniqueKey}"
                             PosterCard(
                                 item = m,
@@ -602,9 +634,11 @@ fun HomeScreen(appState: AppState) {
             }
         }
 
-        // Catalogues AIOStreams (en masquant les titres dislikés)
-        items(appState.homeRows, key = { it.id }) { row ->
-            val visible = row.items.filterNot { appState.isDisliked(it) }
+        // Catalogues AIOStreams (en masquant les titres dislikés, mémorisé pour zéro réallocation en défilement rapide)
+        items(appState.homeRows, key = { it.id }, contentType = { "catalog_row" }) { row ->
+            val visible = remember(row.items, appState.contentRatings) {
+                row.items.filterNot { appState.isDisliked(it) }
+            }
             if (visible.isNotEmpty()) {
                 Column(modifier = Modifier.snapHeroOnUp(firstRowKey == "row_${row.id}")) {
                     Text(
@@ -619,7 +653,7 @@ fun HomeScreen(appState: AppState) {
                         contentPadding = PaddingValues(horizontal = hPad),
                         horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
                     ) {
-                        items(visible, key = { it.uniqueKey }) { m ->
+                        items(visible, key = { it.uniqueKey }, contentType = { "poster_card" }) { m ->
                             val originKey = "row_${row.id}::${m.uniqueKey}"
                             PosterCard(
                                 item = m,

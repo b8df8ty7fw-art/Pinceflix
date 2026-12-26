@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "3.75.0",
+          "date": "2026-12-26",
+          "localizedDescription": "v3.75.0 : Défilement rapide ultra-fluide sans saccade ni plantage en maintenant les flèches (Android TV, Apple TV, iOS/iPadOS, Web) + navigation fluide dans le Calendrier des sorties (filtres Mes suivis/Pour vous et parcours complet de toutes les dates/horaires).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.74.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.74.0 : Retour exact sur la ligne et l'affiche précise après avoir quitté un film, une série ou une chaîne (ex. ligne Films K-Drama), sans jamais repartir au début de l'accueil — appliqué sur TV, mobile, tablette et Web.",

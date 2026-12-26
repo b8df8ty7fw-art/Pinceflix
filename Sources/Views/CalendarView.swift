@@ -637,6 +637,10 @@ private extension String {
 struct CalendarView: View {
     @EnvironmentObject var appState: AppState
     @State private var filter: String = "all" // all | followed | episode | movie
+    #if os(tvOS)
+    @FocusState private var focusedCalEntryId: String?
+    @State private var lastCalEntryId: String? = nil
+    #endif
 
     private var isTV: Bool {
         #if os(tvOS)
@@ -719,6 +723,19 @@ struct CalendarView: View {
                 .padding(.horizontal, isTV ? 42 : 16)
                 .padding(.top, isTV ? 14 : 8)
 
+                #if os(tvOS)
+                HStack(spacing: 10) {
+                    filterPill(id: "all", label: "Tout (\(allEntries.count))", icon: "calendar")
+                    filterPill(id: "followed", label: "Mes suivis (\(followedCount))", icon: "star.fill")
+                    filterPill(id: "foryou", label: "Pour vous (\(forYouCount))", icon: "sparkles")
+                    filterPill(id: "episode", label: "Séries (\(epCount))", icon: "tv")
+                    filterPill(id: "movie", label: "Films cinéma (\(movCount))", icon: "film")
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 42)
+                .padding(.vertical, 4)
+                .focusSection()
+                #else
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 10) {
                         filterPill(id: "all", label: "Tout (\(allEntries.count))", icon: "calendar")
@@ -727,9 +744,10 @@ struct CalendarView: View {
                         filterPill(id: "episode", label: "Séries (\(epCount))", icon: "tv")
                         filterPill(id: "movie", label: "Films cinéma (\(movCount))", icon: "film")
                     }
-                    .padding(.horizontal, isTV ? 42 : 16)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 2)
                 }
+                #endif
 
                 if appState.isLoadingCalendar && allEntries.isEmpty {
                     Spacer()
@@ -760,30 +778,35 @@ struct CalendarView: View {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 12) {
                                 Color.clear.frame(height: 1).id("calendar_top")
-                                ForEach(groupedDates, id: \.0) { dateIso, items in
-                                    HStack(spacing: 10) {
-                                        Text(CalendarService.formatFrenchDateHeader(dateIso))
-                                            .font(isTV ? .headline.weight(.black) : .subheadline.weight(.black))
-                                            .foregroundStyle(.white)
-                                        let cd = CalendarService.countdownLabel(dateIso)
-                                        if !cd.isEmpty {
-                                            Text(cd)
-                                                .font(.caption2.weight(.bold))
-                                                .foregroundStyle(Color(red: 0.99, green: 0.65, blue: 0.65))
-                                                .padding(.horizontal, 9)
-                                                .padding(.vertical, 3)
-                                                .background(Color(red: 0.90, green: 0.04, blue: 0.08).opacity(0.24))
-                                                .clipShape(Capsule())
+                                ForEach(Array(visibleEntries.enumerated()), id: \.element.id) { idx, entry in
+                                    let showHeader = (idx == 0 || visibleEntries[idx - 1].dateIso != entry.dateIso)
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        if showHeader {
+                                            HStack(spacing: 10) {
+                                                Text(CalendarService.formatFrenchDateHeader(entry.dateIso))
+                                                    .font(isTV ? .headline.weight(.black) : .subheadline.weight(.black))
+                                                    .foregroundStyle(.white)
+                                                let cd = CalendarService.countdownLabel(entry.dateIso)
+                                                if !cd.isEmpty {
+                                                    Text(cd)
+                                                        .font(.caption2.weight(.bold))
+                                                        .foregroundStyle(Color(red: 0.99, green: 0.65, blue: 0.65))
+                                                        .padding(.horizontal, 9)
+                                                        .padding(.vertical, 3)
+                                                        .background(Color(red: 0.90, green: 0.04, blue: 0.08).opacity(0.24))
+                                                        .clipShape(Capsule())
+                                                }
+                                            }
+                                            .padding(.top, idx == 0 ? 2 : 10)
                                         }
-                                    }
-                                    .padding(.top, 8)
 
-                                    ForEach(items) { entry in
                                         NavigationLink(destination: DetailView(preview: entry.preview)) {
                                             calendarRowCard(entry)
                                         }
+                                        .id(entry.id)
                                         #if os(tvOS)
-                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 16))
+                                        .focused($focusedCalEntryId, equals: entry.id)
+                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 16, scaleOnFocus: 1.02))
                                         #else
                                         .buttonStyle(.plain)
                                         #endif
@@ -803,7 +826,29 @@ struct CalendarView: View {
                             .padding(.horizontal, isTV ? 42 : 16)
                             .padding(.bottom, 36)
                         }
+                        #if os(tvOS)
+                        .focusSection()
+                        .onChange(of: focusedCalEntryId) { _, newId in
+                            if let newId { lastCalEntryId = newId }
+                        }
+                        .onAppear {
+                            if let lid = lastCalEntryId {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                                    focusedCalEntryId = lid
+                                }
+                            }
+                        }
+                        #endif
+                        .onChange(of: filter) { _, _ in
+                            #if os(tvOS)
+                            lastCalEntryId = nil
+                            #endif
+                            proxy.scrollTo("calendar_top", anchor: .top)
+                        }
                         .onChange(of: appState.homeScrollToTopNonce) { _, _ in
+                            #if os(tvOS)
+                            lastCalEntryId = nil
+                            #endif
                             withAnimation(.easeOut(duration: 0.25)) {
                                 proxy.scrollTo("calendar_top", anchor: .top)
                             }
@@ -839,15 +884,7 @@ struct CalendarView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 10)
                     .fill(Color(red: 0.14, green: 0.15, blue: 0.22))
-                if let p = entry.poster, let url = URL(string: p) {
-                    AsyncImage(url: url) { phase in
-                        if case .success(let img) = phase {
-                            img.resizable().scaledToFill()
-                        } else {
-                            Image(systemName: entry.kind == "movie" ? "film" : "tv").foregroundStyle(.white.opacity(0.45))
-                        }
-                    }
-                } else {
+                CachedAsyncImage(urlString: entry.poster) {
                     Image(systemName: entry.kind == "movie" ? "film" : "tv").foregroundStyle(.white.opacity(0.45))
                 }
             }

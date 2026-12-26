@@ -2,11 +2,12 @@ package com.pinceflix.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -15,13 +16,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.pinceflix.app.data.CalendarEntry
 import com.pinceflix.app.data.MetaPreview
 import com.pinceflix.app.data.StremioClient
@@ -762,8 +769,19 @@ fun CalendarScreen(appState: AppState) {
         }
     }
 
-    val grouped = remember(visible) {
-        visible.groupBy { it.dateIso }.entries.toList()
+    val firstEntryRequester = remember { FocusRequester() }
+    val filterRequesters = remember {
+        listOf("all", "followed", "foryou", "episode", "movie").associateWith { FocusRequester() }
+    }
+    val calListState = rememberLazyListState()
+
+    LaunchedEffect(filter) {
+        runCatching { calListState.scrollToItem(0) }
+    }
+    LaunchedEffect(appState.homeScrollToTopNonce) {
+        if (appState.homeScrollToTopNonce > 0) {
+            runCatching { calListState.animateScrollToItem(0) }
+        }
     }
 
     menuItem?.let { target ->
@@ -799,71 +817,82 @@ fun CalendarScreen(appState: AppState) {
                 text = if (appState.isLoadingCalendar) "Mise à jour..." else "Actualiser",
                 icon = Icons.Default.Refresh,
                 primary = false,
+                modifier = Modifier.focusProperties {
+                    filterRequesters[filter]?.let { down = it }
+                },
                 onClick = { if (!appState.isLoadingCalendar) scope.launch { appState.refreshCalendar(force = true) } }
             )
         }
 
-        // Filtres ergonomiques : Tout (fusion chronologique) | Mes suivis | Séries | Films au cinéma
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            item {
-                PinceflixFocusPill(
-                    text = "Tout (${all.size})",
-                    icon = Icons.Default.CalendarMonth,
-                    selected = filter == "all",
-                    onClick = { filter = "all" },
-                    fontSize = 13.sp,
-                    horizontalPadding = 14.dp,
-                    verticalPadding = 8.dp
-                )
-            }
-            item {
-                PinceflixFocusPill(
-                    text = "Mes suivis ($followedCount)",
-                    icon = Icons.Default.Star,
-                    selected = filter == "followed",
-                    accentColor = Color(0xFFCA8A04),
-                    onClick = { filter = "followed" },
-                    fontSize = 13.sp,
-                    horizontalPadding = 14.dp,
-                    verticalPadding = 8.dp
-                )
-            }
-            item {
-                PinceflixFocusPill(
-                    text = "Pour vous ($forYouCount)",
-                    icon = Icons.Default.AutoAwesome,
-                    selected = filter == "foryou",
-                    accentColor = Color(0xFF9333EA),
-                    onClick = { filter = "foryou" },
-                    fontSize = 13.sp,
-                    horizontalPadding = 14.dp,
-                    verticalPadding = 8.dp
-                )
-            }
-            item {
-                PinceflixFocusPill(
-                    text = "Séries ($epCount)",
-                    icon = Icons.Default.Tv,
-                    selected = filter == "episode",
-                    accentColor = Color(0xFF2563EB),
-                    onClick = { filter = "episode" },
-                    fontSize = 13.sp,
-                    horizontalPadding = 14.dp,
-                    verticalPadding = 8.dp
-                )
-            }
-            item {
-                PinceflixFocusPill(
-                    text = "Films cinéma ($movCount)",
-                    icon = Icons.Default.Movie,
-                    selected = filter == "movie",
-                    accentColor = Color(0xFF16A34A),
-                    onClick = { filter = "movie" },
-                    fontSize = 13.sp,
-                    horizontalPadding = 14.dp,
-                    verticalPadding = 8.dp
-                )
-            }
+        // Filtres ergonomiques en Row directe (zéro piège de focus TV) avec liaison explicite Flèche Bas -> 1re sortie du calendrier !
+        val firstVisibleIsZero by remember { derivedStateOf { calListState.firstVisibleItemIndex == 0 } }
+        val filterDownMod = if (visible.isNotEmpty() && firstVisibleIsZero) {
+            Modifier.focusProperties { down = firstEntryRequester }
+        } else {
+            Modifier
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(vertical = 2.dp)
+        ) {
+            PinceflixFocusPill(
+                text = "Tout (${all.size})",
+                icon = Icons.Default.CalendarMonth,
+                selected = filter == "all",
+                onClick = { filter = "all" },
+                modifier = Modifier.focusRequester(filterRequesters["all"]!!).then(filterDownMod),
+                fontSize = 13.sp,
+                horizontalPadding = 14.dp,
+                verticalPadding = 8.dp
+            )
+            PinceflixFocusPill(
+                text = "Mes suivis ($followedCount)",
+                icon = Icons.Default.Star,
+                selected = filter == "followed",
+                accentColor = Color(0xFFCA8A04),
+                onClick = { filter = "followed" },
+                modifier = Modifier.focusRequester(filterRequesters["followed"]!!).then(filterDownMod),
+                fontSize = 13.sp,
+                horizontalPadding = 14.dp,
+                verticalPadding = 8.dp
+            )
+            PinceflixFocusPill(
+                text = "Pour vous ($forYouCount)",
+                icon = Icons.Default.AutoAwesome,
+                selected = filter == "foryou",
+                accentColor = Color(0xFF9333EA),
+                onClick = { filter = "foryou" },
+                modifier = Modifier.focusRequester(filterRequesters["foryou"]!!).then(filterDownMod),
+                fontSize = 13.sp,
+                horizontalPadding = 14.dp,
+                verticalPadding = 8.dp
+            )
+            PinceflixFocusPill(
+                text = "Séries ($epCount)",
+                icon = Icons.Default.Tv,
+                selected = filter == "episode",
+                accentColor = Color(0xFF2563EB),
+                onClick = { filter = "episode" },
+                modifier = Modifier.focusRequester(filterRequesters["episode"]!!).then(filterDownMod),
+                fontSize = 13.sp,
+                horizontalPadding = 14.dp,
+                verticalPadding = 8.dp
+            )
+            PinceflixFocusPill(
+                text = "Films cinéma ($movCount)",
+                icon = Icons.Default.Movie,
+                selected = filter == "movie",
+                accentColor = Color(0xFF16A34A),
+                onClick = { filter = "movie" },
+                modifier = Modifier.focusRequester(filterRequesters["movie"]!!).then(filterDownMod),
+                fontSize = 13.sp,
+                horizontalPadding = 14.dp,
+                verticalPadding = 8.dp
+            )
         }
 
         if (appState.isLoadingCalendar && all.isEmpty()) {
@@ -878,6 +907,7 @@ fun CalendarScreen(appState: AppState) {
                 Text(
                     when (filter) {
                         "followed" -> "Aucun prochain épisode ou sortie cinéma détecté pour vos séries/films suivis. Ajoutez vos séries en cours dans Ma liste pour les suivre ici !"
+                        "foryou" -> "Aucune sortie personnalisée pour l'instant. Regardez ou ajoutez des titres à Ma liste."
                         "episode" -> "Aucun épisode à venir trouvé pour le moment."
                         "movie" -> "Aucune sortie cinéma trouvée pour le moment."
                         else -> "Aucune sortie trouvée pour le moment."
@@ -887,53 +917,60 @@ fun CalendarScreen(appState: AppState) {
                 )
             }
         } else {
-            val calListState = rememberLazyListState()
-            LaunchedEffect(appState.homeScrollToTopNonce) {
-                if (appState.homeScrollToTopNonce > 0) {
-                    runCatching { calListState.animateScrollToItem(0) }
-                }
-            }
+            // Chaque item du LazyColumn est 100 % focusable (l'en-tête de date est intégré au 1er élément de chaque jour) :
+            // zéro bloc non-focusable entre deux dates -> la bulle blanche circule sans jamais se bloquer !
             LazyColumn(
                 state = calListState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 36.dp)
+                contentPadding = PaddingValues(top = 4.dp, bottom = 42.dp)
             ) {
-                grouped.forEach { (dateIso, dayItems) ->
-                    item(key = "hdr_$dateIso") {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
-                        ) {
-                            Text(
-                                CalendarService.formatFrenchDateHeader(dateIso),
-                                color = Color.White,
-                                fontWeight = FontWeight.Black,
-                                fontSize = if (appState.isTV) 17.sp else 15.sp
-                            )
-                            val cd = CalendarService.countdownLabel(dateIso)
-                            if (cd.isNotBlank()) {
+                itemsIndexed(visible, key = { _, e -> e.id }, contentType = { _, _ -> "cal_entry" }) { idx, entry ->
+                    val showDateHeader = idx == 0 || visible[idx - 1].dateIso != entry.dateIso
+                    val originKey = "cal::${entry.id}"
+                    val cardModifier = rememberCardRestoreFocusModifier(appState, originKey)
+                        .then(if (idx == 0) Modifier.focusRequester(firstEntryRequester) else Modifier)
+                        .then(
+                            if (idx == 0) {
+                                Modifier.focusProperties {
+                                    filterRequesters[filter]?.let { up = it }
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (showDateHeader) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(top = if (idx == 0) 2.dp else 10.dp, bottom = 2.dp)
+                            ) {
                                 Text(
-                                    cd,
-                                    color = Color(0xFFFCA5A5),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(Color(0xFFE50914).copy(alpha = 0.22f))
-                                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                                    CalendarService.formatFrenchDateHeader(entry.dateIso),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = if (appState.isTV) 17.sp else 15.sp
                                 )
+                                val cd = CalendarService.countdownLabel(entry.dateIso)
+                                if (cd.isNotBlank()) {
+                                    Text(
+                                        cd,
+                                        color = Color(0xFFFCA5A5),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color(0xFFE50914).copy(alpha = 0.22f))
+                                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
                         }
-                    }
-
-                    items(dayItems, key = { it.id }) { entry ->
-                        val originKey = "cal::${entry.id}"
                         CalendarEntryRow(
                             entry = entry,
                             isTV = appState.isTV,
-                            modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                            modifier = cardModifier,
                             onClick = { appState.openDetail(entry.preview, originKey = originKey) },
                             onLongClick = { menuItem = entry.preview }
                         )
@@ -978,9 +1015,20 @@ private fun CalendarEntryRow(
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xFF222538))
         ) {
-            if (!entry.poster.isNullOrBlank()) {
+            val ctx = LocalContext.current
+            val posterReq = remember(entry.poster) {
+                if (entry.poster.isNullOrBlank()) null
+                else ImageRequest.Builder(ctx)
+                    .data(entry.poster)
+                    .size(160, 240)
+                    .precision(Precision.INEXACT)
+                    .allowHardware(true)
+                    .crossfade(false)
+                    .build()
+            }
+            if (posterReq != null) {
                 AsyncImage(
-                    model = entry.poster,
+                    model = posterReq,
                     contentDescription = entry.title,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

@@ -6,6 +6,7 @@ struct MarqueeText: View {
     let font: Font
     let color: Color
     let containerWidth: CGFloat
+    var active: Bool = true
 
     @State private var textWidth: CGFloat = 0
     @State private var animate = false
@@ -15,31 +16,40 @@ struct MarqueeText: View {
     }
 
     var body: some View {
-        ZStack(alignment: .leading) {
+        if !active {
             Text(text)
                 .font(font)
                 .foregroundStyle(color)
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .background(
-                    GeometryReader { geo in
-                        Color.clear
-                            .onAppear { updateWidth(geo.size.width) }
-                            .onChange(of: text) { _, _ in updateWidth(geo.size.width) }
-                    }
-                )
-                .offset(x: animate && overflow > 2 ? -(overflow + 8) : 0)
-                .animation(
-                    overflow > 2
-                        ? Animation.linear(duration: max(3.0, Double(overflow) / 24.0))
-                            .delay(1.1)
-                            .repeatForever(autoreverses: true)
-                        : .default,
-                    value: animate
-                )
+                .truncationMode(.tail)
+                .frame(width: containerWidth, alignment: .leading)
+        } else {
+            ZStack(alignment: .leading) {
+                Text(text)
+                    .font(font)
+                    .foregroundStyle(color)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .background(
+                        GeometryReader { geo in
+                            Color.clear
+                                .onAppear { updateWidth(geo.size.width) }
+                                .onChange(of: text) { _, _ in updateWidth(geo.size.width) }
+                        }
+                    )
+                    .offset(x: animate && overflow > 2 ? -(overflow + 8) : 0)
+                    .animation(
+                        overflow > 2
+                            ? Animation.linear(duration: max(3.0, Double(overflow) / 24.0))
+                                .delay(0.8)
+                                .repeatForever(autoreverses: true)
+                            : .default,
+                        value: animate
+                    )
+            }
+            .frame(width: containerWidth, alignment: .leading)
+            .clipped()
         }
-        .frame(width: containerWidth, alignment: .leading)
-        .clipped()
     }
 
     private func updateWidth(_ w: CGFloat) {
@@ -63,6 +73,8 @@ struct PosterCardView: View {
 
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSizeClass
+    #else
+    @Environment(\.isFocused) private var cardIsFocused
     #endif
 
     var body: some View {
@@ -109,12 +121,23 @@ struct PosterCardView: View {
                 }
             }
 
+            #if os(tvOS)
             MarqueeText(
                 text: item.name,
                 font: .caption.weight(.semibold),
                 color: .white,
-                containerWidth: posterWidth
+                containerWidth: posterWidth,
+                active: cardIsFocused
             )
+            #else
+            MarqueeText(
+                text: item.name,
+                font: .caption.weight(.semibold),
+                color: .white,
+                containerWidth: posterWidth,
+                active: item.name.count > 18
+            )
+            #endif
 
             let effectiveNote = (subtitleNote?.isEmpty == false)
                 ? subtitleNote
@@ -184,6 +207,8 @@ struct HomeView: View {
     @Environment(\.openURL) private var openURL
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSizeClass
+    #else
+    @Environment(\.isFocused) private var cardIsFocused
     #endif
     @State private var heroIndex: Int = 0
     @State private var showTvUpdateInfo: Bool = false

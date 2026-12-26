@@ -2653,3 +2653,24 @@ input.input:focus-visible {
   gap: 12px;
   margin-top: 24px;
 }
+
+/* Optimisations de défilement rapide (TV / PC / mobile / tablette) + focus Calendrier haute-visibilité */
+.catalog-row {
+  content-visibility: auto;
+  contain-intrinsic-size: 320px;
+}
+body.pf-fast-scrolling .poster-title-inner.is-marquee {
+  animation-play-state: paused !important;
+}
+body.pf-fast-scrolling .poster-card,
+body.pf-fast-scrolling .tv-channel-card,
+body.pf-fast-scrolling .calendar-card {
+  transition: none !important;
+}
+.calendar-card:focus,
+.calendar-card:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+  background: rgba(255, 255, 255, 0.16);
+  transform: scale(1.012);
+}

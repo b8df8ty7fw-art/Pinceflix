@@ -78,18 +78,18 @@ struct PinceflixFocusCardButtonStyle: ButtonStyle {
 
         var body: some View {
             let active = isFocused || configuration.isPressed
+            // Padding constant pour éviter tout recalcul de layout de la grille / rangée en défilement rapide !
             configuration.label
-                .padding(active ? 4 : 0)
+                .padding(4)
                 .background(active ? Color.white.opacity(0.16) : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius + 4, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius + 4, style: .continuous)
-                        .stroke(active ? Color.white : Color.clear, lineWidth: active ? 4.5 : 0)
+                        .stroke(active ? Color.white : Color.clear, lineWidth: active ? 4 : 0)
                 )
-                .shadow(color: active ? Color.white.opacity(0.65) : .clear, radius: active ? 18 : 0)
                 .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? scaleOnFocus : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.easeOut(duration: 0.12), value: isFocused)
+                .animation(.easeOut(duration: 0.08), value: isFocused)
         }
     }
 }

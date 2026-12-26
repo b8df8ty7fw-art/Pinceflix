@@ -46,11 +46,13 @@ final class PosterImageCache {
             return hit
         }
         guard let (data, resp) = try? await session.data(from: url),
+              !Task.isCancelled,
               let http = resp as? HTTPURLResponse,
               (200...299).contains(http.statusCode),
               let raw = UIImage(data: data) else {
             return nil
         }
+        if Task.isCancelled { return nil }
         let decoded = await raw.byPreparingForDisplay() ?? raw
         let cost = Int(decoded.size.width * decoded.size.height * decoded.scale * decoded.scale * 4)
         cache.setObject(decoded, forKey: clean as NSString, cost: max(1, cost))

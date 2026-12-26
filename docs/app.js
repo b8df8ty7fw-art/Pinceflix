@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.74.0";
+  const APP_VERSION = "3.75.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -5158,6 +5158,8 @@
       filterRow.querySelectorAll("[data-cf]").forEach(b => b.addEventListener("click", () => {
         webCalendarFilter = b.dataset.cf;
         renderWebCalendar();
+        const refocused = filterRow.querySelector(`[data-cf="${webCalendarFilter}"]`);
+        if (refocused && typeof refocused.focus === "function") refocused.focus({ preventScroll: true });
       }));
     }
 
@@ -5209,7 +5211,7 @@
         const timeHtml = (entry.kind === "episode" && entry.airTime) ? `<span class="calendar-time-pill">🕒 ${escapeHtml(entry.airTime)}</span>` : "";
         const cdInline = cd ? `<span class="calendar-cd-inline">• ${escapeHtml(cd)}</span>` : "";
         card.innerHTML = `
-          <div class="calendar-poster">${entry.poster ? `<img src="${escapeHtml(entry.poster)}" alt="" loading="lazy" />` : (entry.kind === "movie" ? "🎬" : "📺")}</div>
+          <div class="calendar-poster">${entry.poster ? `<img src="${escapeHtml(entry.poster)}" alt="" loading="lazy" decoding="async" />` : (entry.kind === "movie" ? "🎬" : "📺")}</div>
           <div class="calendar-info">
             <div class="calendar-title-line">
               <span class="calendar-badge ${bCls}">${bLbl}</span>
@@ -9330,6 +9332,96 @@
       const homeBtn = document.querySelector('.top-nav .nav-btn[data-tab="home"]');
       if (homeBtn && typeof homeBtn.focus === "function") {
         homeBtn.focus({ preventScroll: true });
+      }
+    }
+  });
+
+  // Défilement rapide fluide sans saccade (pause marquee/transitions pendant le scroll continu)
+  // + navigation directionnelle télécommande / clavier dans le Calendrier et les listes
+  let fastScrollTimer = null;
+  function markFastScrolling() {
+    if (!document.body.classList.contains("pf-fast-scrolling")) {
+      document.body.classList.add("pf-fast-scrolling");
+    }
+    clearTimeout(fastScrollTimer);
+    fastScrollTimer = setTimeout(() => document.body.classList.remove("pf-fast-scrolling"), 180);
+  }
+  window.addEventListener("scroll", markFastScrolling, { passive: true });
+
+  let lastNavArrowAt = 0;
+  document.addEventListener("keydown", (e) => {
+    if (!playerOverlay.classList.contains("hidden")) return;
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const tag = (e.target && e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    const appShellEl = document.getElementById("app-shell");
+    if (!appShellEl || appShellEl.classList.contains("hidden")) return;
+    if (!detailOverlay.classList.contains("hidden") || !personOverlay?.classList.contains("hidden") || !collectionOverlay?.classList.contains("hidden")) return;
+
+    const now = performance.now();
+    if (e.repeat) {
+      markFastScrolling();
+      const minGap = (e.key === "ArrowUp" || e.key === "ArrowDown") ? 95 : 70;
+      if (now - lastNavArrowAt < minGap) {
+        e.preventDefault();
+        return;
+      }
+    }
+    lastNavArrowAt = now;
+
+    // Navigation dédiée dans l'onglet Calendrier : filtres <-> liste complète des sorties (sans blocage !)
+    const calTab = document.getElementById("tab-calendar");
+    if (calTab && !calTab.classList.contains("hidden")) {
+      const ae = document.activeElement;
+      const cards = Array.from(calTab.querySelectorAll("#calendar-list .calendar-card"));
+      const filters = Array.from(calTab.querySelectorAll("#calendar-filter-row .pill-btn"));
+      const activeFilterBtn = calTab.querySelector("#calendar-filter-row .pill-btn.active") || filters[0];
+
+      if (e.key === "ArrowDown") {
+        if (ae && ae.closest("#calendar-filter-row")) {
+          if (cards.length) {
+            e.preventDefault();
+            cards[0].focus({ preventScroll: true });
+            cards[0].scrollIntoView({ behavior: e.repeat ? "auto" : "smooth", block: "center" });
+          }
+          return;
+        }
+        const idx = cards.indexOf(ae);
+        if (idx >= 0) {
+          e.preventDefault();
+          const next = cards[Math.min(cards.length - 1, idx + 1)];
+          next.focus({ preventScroll: true });
+          next.scrollIntoView({ behavior: e.repeat ? "auto" : "smooth", block: "nearest" });
+          return;
+        }
+        if (ae && ae.closest(".top-bar") && activeFilterBtn) {
+          e.preventDefault();
+          activeFilterBtn.focus({ preventScroll: true });
+          return;
+        }
+      } else if (e.key === "ArrowUp") {
+        const idx = cards.indexOf(ae);
+        if (idx > 0) {
+          e.preventDefault();
+          const prev = cards[idx - 1];
+          prev.focus({ preventScroll: true });
+          prev.scrollIntoView({ behavior: e.repeat ? "auto" : "smooth", block: "nearest" });
+          return;
+        }
+        if (idx === 0 && activeFilterBtn) {
+          e.preventDefault();
+          activeFilterBtn.focus({ preventScroll: true });
+          window.scrollTo({ top: 0, behavior: e.repeat ? "auto" : "smooth" });
+          return;
+        }
+      } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        const fIdx = filters.indexOf(ae);
+        if (fIdx >= 0) {
+          e.preventDefault();
+          const nxt = filters[Math.max(0, Math.min(filters.length - 1, fIdx + (e.key === "ArrowRight" ? 1 : -1)))];
+          nxt.focus({ preventScroll: true });
+          return;
+        }
       }
     }
   });

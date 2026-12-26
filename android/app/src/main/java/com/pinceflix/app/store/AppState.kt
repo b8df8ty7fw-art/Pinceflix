@@ -109,7 +109,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var showScreensaverNow by mutableStateOf(false)
     var homeScrollToTopNonce by mutableIntStateOf(0)
     var posterCardSize by mutableStateOf(PosterCardSize.STANDARD)
-    var lastUserActivityMs by mutableStateOf(System.currentTimeMillis())
+    @Volatile
+    var lastUserActivityMs: Long = System.currentTimeMillis()
     var watchedEpisodeKeys by mutableStateOf<Set<String>>(emptySet())
     var globalTmdbApiKey by mutableStateOf("")
 

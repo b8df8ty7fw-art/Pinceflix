@@ -54,6 +54,39 @@ private val PinceflixDarkScheme = darkColorScheme(
 
 class MainActivity : ComponentActivity() {
     private val appState: AppState by viewModels()
+    private var lastDpadRepeatAcceptedMs: Long = 0L
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // Cadencement fluide de l'appui maintenu D-Pad (haut/bas/gauche/droite) sur Android TV / Chromecast :
+        // - Appui simple (repeatCount == 0) : 0 ms de latence, immédiat.
+        // - Appui maintenu (repeatCount > 0) : rythme régulier (115 ms vertical / 80 ms horizontal) pour
+        //   éviter la saturation du FocusManager, les saccades et les plantages pendant le défilement rapide.
+        if (appState.isTV && appState.activePlayback == null) {
+            val code = event.keyCode
+            val isVertical = code == android.view.KeyEvent.KEYCODE_DPAD_UP || code == android.view.KeyEvent.KEYCODE_DPAD_DOWN
+            val isHorizontal = code == android.view.KeyEvent.KEYCODE_DPAD_LEFT || code == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+            if (isVertical || isHorizontal) {
+                when (event.action) {
+                    android.view.KeyEvent.ACTION_DOWN -> {
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (event.repeatCount == 0) {
+                            lastDpadRepeatAcceptedMs = now
+                        } else {
+                            val minIntervalMs = if (isVertical) 115L else 80L
+                            if (now - lastDpadRepeatAcceptedMs < minIntervalMs) {
+                                return true
+                            }
+                            lastDpadRepeatAcceptedMs = now
+                        }
+                    }
+                    android.view.KeyEvent.ACTION_UP -> {
+                        lastDpadRepeatAcceptedMs = 0L
+                    }
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

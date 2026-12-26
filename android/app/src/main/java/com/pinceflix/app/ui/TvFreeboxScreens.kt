@@ -35,6 +35,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.pinceflix.app.data.TvCatalogOrganizer
 import com.pinceflix.app.data.TvChannelEpg
 import com.pinceflix.app.data.TvChannelItem
@@ -163,10 +166,24 @@ fun TvFreeboxChannelCard(
     }
     val curProg = epg?.current
 
+    val context = LocalContext.current
+    val logoReq = remember(logoUrl) {
+        if (logoUrl.isNullOrBlank()) null
+        else ImageRequest.Builder(context)
+            .data(logoUrl)
+            .size(280, 180)
+            .precision(Precision.INEXACT)
+            .allowHardware(true)
+            .crossfade(false)
+            .build()
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(16.dp))
             .background(bgColor)
             .border(if (focused) 3.dp else 1.dp, borderColor, RoundedCornerShape(16.dp))
@@ -190,9 +207,9 @@ fun TvFreeboxChannelCard(
                     else Color(0xFF1F2233)
                 )
         ) {
-            if (!logoUrl.isNullOrBlank()) {
+            if (logoReq != null) {
                 AsyncImage(
-                    model = logoUrl,
+                    model = logoReq,
                     contentDescription = channel.name,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
@@ -303,13 +320,18 @@ fun TvFreeboxChannelCard(
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
-                modifier = Modifier.basicMarquee(
-                    iterations = Int.MAX_VALUE,
-                    animationMode = MarqueeAnimationMode.Immediately,
-                    initialDelayMillis = 1200,
-                    repeatDelayMillis = 1500,
-                    velocity = 28.dp
-                )
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (focused || (!isTV && channel.name.length > 18)) {
+                    Modifier.basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        animationMode = MarqueeAnimationMode.Immediately,
+                        initialDelayMillis = if (focused) 700 else 1500,
+                        repeatDelayMillis = 1500,
+                        velocity = 28.dp
+                    )
+                } else {
+                    Modifier
+                }
             )
             Text(
                 text = curProg?.title ?: channel.category.ifBlank { "TV en direct" },

@@ -29,6 +29,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -484,8 +485,8 @@ fun PinceflixFocusRow(
     var rawFocused by remember { mutableStateOf(false) }
     val isFocused = rawFocused || interactionFocused
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.03f else 1.0f,
-        animationSpec = tween(durationMillis = 85),
+        targetValue = if (isFocused) 1.02f else 1.0f,
+        animationSpec = tween(durationMillis = 65),
         label = "rowFocusScale"
     )
     val bg = when {
@@ -497,12 +498,14 @@ fun PinceflixFocusRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .zIndex(if (isFocused) 10f else 0f)
-            .scale(scale)
-            .then(if (isFocused) Modifier.shadow(16.dp, shape, ambientColor = Color.White, spotColor = Color.White) else Modifier)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .background(bg)
             .border(
-                width = if (isFocused) 4.dp else if (selected) 1.5.dp else 1.dp,
+                width = if (isFocused) 3.5.dp else if (selected) 1.5.dp else 1.dp,
                 color = if (isFocused) Color.White else if (selected) PinceflixRed else Color.White.copy(alpha = 0.14f),
                 shape = shape
             )

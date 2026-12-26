@@ -1,8 +1,8 @@
 {
-  "version": "3.74.0",
-  "build": 128,
+  "version": "3.75.0",
+  "build": 129,
   "releaseDate": "2026-12-26",
-  "notes": "v3.74.0 : Position exacte et focus préservés en quittant un film, une série ou une chaîne sur toutes les plateformes (Android TV / Chromecast, Apple TV tvOS, iPhone, iPad, Android mobile/tablette et Web App) : vous revenez précisément sur la ligne que vous parcouriez (ex. Films K-Drama) et directement sur l'affiche exacte où vous étiez, sans repartir du début.",
+  "notes": "v3.75.0 : Défilement rapide ultra-fluide sans saccades ni plantages en appui maintenu flèches haut/bas/gauche/droite sur toutes les plateformes (cadencement D-Pad, images redimensionnées en RAM, marquee uniquement sur l'affiche focusée, zéro re-rend global) + navigation télécommande corrigée dans le Calendrier des sorties (circulation fluide entre les filtres Tout/Mes suivis/Pour vous/Séries/Films et toute la liste des dates et horaires).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

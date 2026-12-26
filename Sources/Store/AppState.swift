@@ -195,7 +195,7 @@ final class AppState: ObservableObject {
     private var calendarLoadedProfileId: UUID? = nil
 
     @Published var watchedEpisodeKeys: Set<String> = []
-    @Published var lastUserActivityAt: Date = Date()
+    var lastUserActivityAt: Date = Date()
     @Published var audioDelayMs: Int = 0
     @Published var headphoneAudioMode: HeadphoneAudioMode = .auto
     @Published var showProfilePicker: Bool = true
@@ -203,8 +203,8 @@ final class AppState: ObservableObject {
     @Published var pendingDeepLink: DeepLinkTarget?
     @Published var returnToHomeTrigger: Int = 0
     @Published var homeScrollToTopNonce: Int = 0
-    @Published var lastOpenedHomeRowId: String? = nil
-    @Published var lastOpenedHomeCardId: String? = nil
+    var lastOpenedHomeRowId: String? = nil
+    var lastOpenedHomeCardId: String? = nil
     @Published var restoreHomeCardNonce: Int = 0
     var isRestoringHomeCard: Bool = false
 
