@@ -1324,7 +1324,7 @@ struct DetailView: View {
         let candidates = buildStreamCandidates(for: targetId, season: se?.0, episode: se?.1)
         let streamType = (preview.type == "movie") ? "movie" : "series"
         if appState.autoReadSubtitles {
-            SubtitleEngine.warmUpNeuralServer()
+            SubtitleVoiceController.warmUpNeuralServer()
         }
 
         // Parallélisation complète : sous-titres récupérés EN MÊME TEMPS que les flux (gain 1 à 2 s au démarrage !)
