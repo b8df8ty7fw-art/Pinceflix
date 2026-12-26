@@ -98,6 +98,9 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     suspend fun loadStreamsFor(targetId: String, season: Int?, episode: Int?, autoPlayNow: Boolean) {
         val base = appState.activeBaseURL ?: return
         isLoading = true
+        if (appState.autoReadSubtitles) {
+            com.pinceflix.app.data.TalkBackSubtitleEngine.warmUpNeuralServer()
+        }
         val candidates = mutableListOf(targetId)
         val streamBase = detail?.streamId
         if (!streamBase.isNullOrBlank() && season != null && episode != null) {
@@ -106,8 +109,13 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
         } else if (!streamBase.isNullOrBlank() && !candidates.contains(streamBase)) {
             candidates.add(streamBase)
         }
+        val subIdFirst = candidates.firstOrNull { it.startsWith("tt") } ?: candidates.first()
+        // Parallélisation complète : sous-titres lancés en même temps que les flux (0 ms d'attente supplémentaire !)
+        val subJob = scope.launch {
+            val s = StremioClient.fetchSubtitles(base, preview.type, subIdFirst)
+            if (s.isNotEmpty()) subtitles = s
+        }
         var foundStreams = emptyList<StremioStream>()
-        var foundSubs = emptyList<StremioSubtitle>()
         var winningId = candidates.first()
         for (cid in candidates) {
             val res = StremioClient.fetchStreams(base, preview.type, cid)
@@ -117,16 +125,18 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                 break
             }
         }
-        val subJob = scope.launch {
-            val s = StremioClient.fetchSubtitles(base, preview.type, winningId)
-            if (s.isNotEmpty()) subtitles = s
+        // Si les sous-titres sont déjà prêts on les utilise aussitôt, sinon on attend au plus 250 ms (jamais 2,2 s !)
+        if (subtitles.isEmpty()) {
+            withTimeoutOrNull(250L) { subJob.join() }
         }
-        foundSubs = withTimeoutOrNull(2200L) {
-            subJob.join()
-            subtitles
-        } ?: subtitles
+        if (subtitles.isEmpty() && winningId != subIdFirst) {
+            scope.launch {
+                val s2 = StremioClient.fetchSubtitles(base, preview.type, winningId)
+                if (s2.isNotEmpty()) subtitles = s2
+            }
+        }
+        val foundSubs = subtitles
         streams = foundStreams
-        if (foundSubs.isNotEmpty()) subtitles = foundSubs
         val resolvedOrigLang = detail?.originalLanguage ?: preview.originalLanguage
         val prefLang = appState.preferredLanguageMode(preview, detail?.streamId)
         val langSel = StremioClient.selectStreamForLanguage(foundStreams, foundSubs, prefLang, resolvedOrigLang)
@@ -144,6 +154,9 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
 
     LaunchedEffect(preview.uniqueKey) {
         try { playFocusRequester.requestFocus() } catch (_: Exception) {}
+        if (appState.autoReadSubtitles) {
+            com.pinceflix.app.data.TalkBackSubtitleEngine.warmUpNeuralServer()
+        }
         launch { appState.refreshWatchProgressQuick() }
         val base = appState.activeBaseURL
         isLoading = true

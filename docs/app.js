@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.77.0";
+  const APP_VERSION = "3.78.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -5709,8 +5709,19 @@
   }
   document.getElementById("btn-close-detail").addEventListener("click", closeDetailOverlay);
 
+  let lastGatewayWarmUpAt = 0;
+  function warmUpWebNeuralGateway() {
+    const now = Date.now();
+    if (now - lastGatewayWarmUpAt < 180000) return;
+    const gw = getActiveGateway();
+    if (!gw) return;
+    lastGatewayWarmUpAt = now;
+    fetch(`${gw}/health`, { cache: "no-store" }).catch(() => {});
+  }
+
   async function openDetail(preview, forceAutoPlay = false, resumeEpisodeId = null) {
     captureHomeReturnOrigin();
+    warmUpWebNeuralGateway();
     const p = activeProfile();
     if (!p) return;
     const base = baseUrl(p.manifestUrl);
@@ -8071,6 +8082,9 @@
 
     await loadOnce();
     if (mySubGen !== subLoadGen) return;
+    if (state.cues.length && state.voiceStActive) {
+      prefetchUpcomingTtsAtTime(Math.max(realCurrentTime(), Number(state.pendingResumeSeconds) || 0));
+    }
     if (isEmbedded && !isDone) {
       const schedulePoll = (delay) => {
         embeddedSubRefreshTimers.push(setTimeout(async () => {
@@ -8450,6 +8464,7 @@
   }
 
   async function playStreamAtIndex(idx, opts = {}) {
+    warmUpWebNeuralGateway();
     if (!state.activeStreams.length || playerOverlay.classList.contains("hidden")) return;
     const myGen = ++activePlayGeneration;
     destroyHls();
@@ -12472,6 +12487,7 @@
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && activeProfile()) {
       syncWebProfileConfigsQuickIfNeeded().catch(() => {});
+      if (state.settings?.autoRead) warmUpWebNeuralGateway();
       if (!isProfileTvMode(activeProfile())) {
         refreshWebTop10FranceRows().catch(() => {});
       }

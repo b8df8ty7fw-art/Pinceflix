@@ -299,14 +299,14 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
-        // Seek ultra-rapide + ZÉRO écran noir :
-        // - Back-buffer 45 s en streaming, 180 s (3 min) en Mode TV Direct pour le retour arrière Freebox Pop !
-        // - Reprise après seek en 900 ms (au lieu de 2000 ms) + SeekParameters.CLOSEST_SYNC (5x-10x plus rapide sur Chromecast 4K) !
+        // Démarrage quasi-instantané + Seek ultra-rapide + ZÉRO écran noir :
+        // - Buffer de démarrage réduit à 350 ms (au lieu de 600 ms) et reprise seek à 650 ms (au lieu de 900 ms)
+        // - setPrioritizeTimeOverSizeThresholds(true) : un gros MKV 4K HDR ne bloque jamais sur le seuil octets !
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(8_000, 25_000, 600, 900)
+            .setBufferDurationsMs(6_000, 22_000, 350, 650)
             .setBackBuffer(if (isLiveTv) 180_000 else 45_000, true)
             .setTargetBufferBytes(if (isLiveTv) 40 * 1024 * 1024 else 28 * 1024 * 1024)
-            .setPrioritizeTimeOverSizeThresholds(false)
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         ExoPlayer.Builder(context, renderersFactory)
@@ -818,10 +818,25 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         currentSubtitleText = ""
         subEngine.stopSpeaking()
         subEngine.resetSpokenTracking()
-        subEngine.startNativeMkvLookahead(url)
-        exoPlayer.setMediaItem(MediaItem.fromUri(url), (startSec * 1000.0).toLong().coerceAtLeast(0L))
+        val startMs = (startSec * 1000.0).toLong().coerceAtLeast(0L)
+        if (isVoiceReadingOn && !isLiveTv) {
+            TalkBackSubtitleEngine.warmUpNeuralServer()
+        }
+        // Lancer ExoPlayer EN PREMIER avec 100 % de la bande passante (pas de 2e connexion MKV concurrente à t=0 !)
+        exoPlayer.setMediaItem(MediaItem.fromUri(url), startMs)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
+        // Décaler le lookahead MKV de 450 ms et ne l'ouvrir que si les sous-titres / Voix HD sont utiles (jamais en Live TV)
+        if (!isLiveTv) {
+            scope.launch {
+                delay(450L)
+                if (activeStreams.getOrNull(currentIdx)?.url == url &&
+                    (activeLangMode == PlaybackLanguageMode.VOSTFR || isVoiceReadingOn || selectedSubKey != "off")
+                ) {
+                    subEngine.startNativeMkvLookahead(url, startMs)
+                }
+            }
+        }
     }
 
     fun loadSkipSegmentsNow() {
@@ -984,11 +999,18 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             }
             val chosenSub = request.selectedSubtitle?.takeIf { it.isFrench } ?: subsList.firstOrNull { it.isFrench }
             if (chosenSub != null) {
-                val count = subEngine.loadExternalSubtitles(chosenSub.url)
+                val targetStartMs = maxOf(
+                    exoPlayer.currentPosition.coerceAtLeast(0L),
+                    (request.startAtSeconds * 1000.0).toLong().coerceAtLeast(0L)
+                )
+                val count = subEngine.loadExternalSubtitles(chosenSub.url, aroundMs = targetStartMs)
                 if (count > 0 && activeLangMode == PlaybackLanguageMode.VOSTFR && (selectedSubKey == "auto" || selectedSubKey == "off")) {
                     useExternalSubs = true
                     selectedSubKey = "ext:0"
                     subEngine.isReadingEnabled = isVoiceReadingOn
+                    if (isVoiceReadingOn) {
+                        subEngine.prefetchAround(targetStartMs, true)
+                    }
                 }
             }
         }

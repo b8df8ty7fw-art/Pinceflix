@@ -253,6 +253,37 @@ class TalkBackSubtitleEngine(private val context: Context) {
     private var activeMediaPlayer: MediaPlayer? = null
     private var activeLoudness: LoudnessEnhancer? = null
 
+    companion object {
+        @Volatile
+        private var lastWarmUpAtMs: Long = 0L
+        private val warmUpHttp = OkHttpClient.Builder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .build()
+        private val warmUpExec = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "Pinceflix-TtsWarmup").apply { isDaemon = true }
+        }
+
+        /** Réveille silencieusement le serveur Voix HD (Render) avant le lancement de l'épisode (throttlé 3 min). */
+        fun warmUpNeuralServer() {
+            val now = System.currentTimeMillis()
+            if (now - lastWarmUpAtMs < 180_000L) return
+            lastWarmUpAtMs = now
+            warmUpExec.execute {
+                try {
+                    val req = Request.Builder()
+                        .url("https://pinceflix-hls-v3.onrender.com/health")
+                        .header("User-Agent", "PinceflixAndroid/3.78")
+                        .build()
+                    warmUpHttp.newCall(req).execute().use { it.body?.close() }
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    @Volatile
+    private var mkvPrefetchAnchorMs: Long = 0L
+
     fun applyNeuralVolume(vol: Float) {
         val clamped = vol.coerceIn(0.10f, 1.50f)
         neuralVolume = clamped
@@ -331,8 +362,9 @@ class TalkBackSubtitleEngine(private val context: Context) {
 
     // ==================== PRÉCHARGEMENT MKV NATIF (IDENTIQUE APPLE TV) ====================
 
-    fun startNativeMkvLookahead(streamUrl: String) {
+    fun startNativeMkvLookahead(streamUrl: String, startAtMs: Long = 0L) {
         stopNativeMkvLookahead()
+        mkvPrefetchAnchorMs = startAtMs.coerceAtLeast(0L)
         if (!streamUrl.startsWith("http://") && !streamUrl.startsWith("https://")) return
         mkvStreamer.start(
             url = streamUrl,
@@ -366,8 +398,11 @@ class TalkBackSubtitleEngine(private val context: Context) {
                         updatedSelected = sorted
                     }
                 }
-                if (updatedSelected != null && readMode == SubtitleReadMode.NEURAL && isReadingEnabled && updatedSelected!!.size <= 16) {
-                    prefetchUpcomingAround(updatedSelected!!, 0L)
+                if (updatedSelected != null && readMode == SubtitleReadMode.NEURAL && isReadingEnabled) {
+                    val anchor = mkvPrefetchAnchorMs + offsetMs
+                    if (mkvMaxEndMs >= anchor) {
+                        prefetchUpcomingAround(updatedSelected!!, anchor)
+                    }
                 }
             },
             onFinished = { }
@@ -395,13 +430,13 @@ class TalkBackSubtitleEngine(private val context: Context) {
         return mkvMaxEndMs >= (positionMs + offsetMs + 1500L)
     }
 
-    suspend fun loadExternalSubtitles(url: String): Int = withContext(Dispatchers.IO) {
+    suspend fun loadExternalSubtitles(url: String, aroundMs: Long = 0L): Int = withContext(Dispatchers.IO) {
         val raw = StremioClient.getString(url) ?: return@withContext 0
         val parsed = SubtitleParser.parse(raw)
         externalCues = parsed
         lastSpokenKey = ""
         if (parsed.isNotEmpty() && readMode == SubtitleReadMode.NEURAL && isReadingEnabled) {
-            prefetchUpcomingAround(parsed, 0L)
+            prefetchUpcomingAround(parsed, (aroundMs + offsetMs).coerceAtLeast(0L))
         }
         parsed.size
     }
@@ -949,10 +984,28 @@ class TalkBackSubtitleEngine(private val context: Context) {
             playDecodedPcm(cached, myGen, force)
             return
         }
+        // Secours instantané sur cold-start serveur Render :
+        // si la Voix HD ne répond pas sous 650 ms (réveil du serveur), lit immédiatement cette 1re réplique
+        // avec la voix FR locale pour éviter tout silence au lancement, pendant que la Voix HD se réveille !
+        val localFallbackFired = java.util.concurrent.atomic.AtomicBoolean(false)
+        val fallbackRunnable = Runnable {
+            if (myGen == neuralGen.get() && (force || isReadingEnabled) && ttsReady && localFallbackFired.compareAndSet(false, true)) {
+                try {
+                    tts?.setSpeechRate(speechRate.coerceIn(0.6f, 2.0f))
+                    tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "pf_hd_fb_$myGen")
+                } catch (_: Exception) {}
+            }
+        }
+        if (!force && ttsReady) {
+            mainHandler.postDelayed(fallbackRunnable, 650L)
+        }
         neuralFetchPool.execute {
-            val decoded = fetchAndDecodeNeuralBlocking(text, voice, rate) ?: return@execute
-            if (myGen == neuralGen.get() && (force || isReadingEnabled)) {
+            val decoded = fetchAndDecodeNeuralBlocking(text, voice, rate)
+            mainHandler.removeCallbacks(fallbackRunnable)
+            if (decoded != null && !localFallbackFired.get() && myGen == neuralGen.get() && (force || isReadingEnabled)) {
                 playDecodedPcm(decoded, myGen, force)
+            } else if (decoded == null && !localFallbackFired.get() && myGen == neuralGen.get() && (force || isReadingEnabled) && ttsReady) {
+                mainHandler.post(fallbackRunnable)
             }
         }
     }

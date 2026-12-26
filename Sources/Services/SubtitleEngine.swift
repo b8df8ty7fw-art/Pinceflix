@@ -346,7 +346,22 @@ final class SubtitleVoiceController: ObservableObject {
         statusMessage = list.isEmpty ? "\(lbl) (chargement...)" : "\(lbl) • \(list.count) lignes"
     }
 
-    func load(from urlString: String, isGrowingVTT: Bool = false) async {
+    private static var lastWarmUpAt: Date = .distantPast
+
+    /// Réveille silencieusement le serveur Voix HD (Render) avant le lancement de l'épisode (throttlé 3 min).
+    static func warmUpNeuralServer() {
+        let now = Date()
+        guard now.timeIntervalSince(lastWarmUpAt) >= 180 else { return }
+        lastWarmUpAt = now
+        guard let url = URL(string: "https://pinceflix-hls-v3.onrender.com/health") else { return }
+        Task.detached(priority: .utility) {
+            var req = URLRequest(url: url)
+            req.timeoutInterval = 8
+            _ = try? await URLSession.shared.data(for: req)
+        }
+    }
+
+    func load(from urlString: String, isGrowingVTT: Bool = false, aroundTime: Double = 0) async {
         growingRefreshTask?.cancel()
         growingRefreshTask = nil
         isLoadingSubtitles = true
@@ -361,6 +376,9 @@ final class SubtitleVoiceController: ObservableObject {
             self.currentText = ""
             self.lastSpokenCueId = nil
             self.statusMessage = parsed.isEmpty ? "Sous-titres en cours d'extraction..." : "\(parsed.count) lignes chargées"
+            if !parsed.isEmpty && isReadingEnabled && readMode == .neural {
+                prefetchUpcomingNeuralTts(aroundTime: max(0, aroundTime + timeOffset))
+            }
 
             if isGrowingVTT || (urlString.contains("/hls/") && urlString.hasSuffix(".vtt")) {
                 growingRefreshTask = Task { [weak self] in
@@ -618,12 +636,31 @@ final class SubtitleVoiceController: ObservableObject {
             startNeuralAudioPlayer(data: cached)
             return
         }
+        // Secours instantané sur cold-start serveur Render :
+        // si la Voix HD met > 700 ms (réveil du serveur), lit la 1re réplique immédiatement avec la voix FR locale
+        // afin d'éviter tout délai silencieux au démarrage de l'épisode !
+        var fallbackFired = false
+        let fallbackTask: Task<Void, Never>? = force ? nil : Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled, let self, myGen == self.neuralPlayGen, self.isReadingEnabled, !fallbackFired else { return }
+            fallbackFired = true
+            self.speakWithSynthesizer(text)
+        }
         Task { [weak self] in
             guard let self else { return }
-            if let data = await self.fetchNeuralMp3(text: text, voice: voice, rate: rate),
+            let data = await self.fetchNeuralMp3(text: text, voice: voice, rate: rate)
+            fallbackTask?.cancel()
+            if let data,
+               !fallbackFired,
                myGen == self.neuralPlayGen,
                (force || self.isReadingEnabled) {
                 self.startNeuralAudioPlayer(data: data)
+            } else if data == nil,
+                      !fallbackFired,
+                      myGen == self.neuralPlayGen,
+                      (force || self.isReadingEnabled) {
+                fallbackFired = true
+                self.speakWithSynthesizer(text)
             }
         }
     }

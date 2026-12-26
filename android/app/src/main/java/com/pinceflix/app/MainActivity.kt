@@ -120,6 +120,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (appState.autoReadSubtitles) {
+            com.pinceflix.app.data.TalkBackSubtitleEngine.warmUpNeuralServer()
+        }
         lifecycleScope.launch {
             appState.refreshWatchProgressQuick()
             appState.refreshTop10FranceIfNewDay()

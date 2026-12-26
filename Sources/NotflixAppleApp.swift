@@ -381,6 +381,9 @@ struct PinceflixApp: App {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active && !appState.showIntroNow {
+                    if appState.autoReadSubtitles {
+                        SubtitleEngine.warmUpNeuralServer()
+                    }
                     Task {
                         await appState.refreshWatchProgressQuick()
                         await appState.refreshTop10FranceIfNewDay()
