@@ -1,8 +1,8 @@
 {
-  "version": "3.73.0",
-  "build": 127,
+  "version": "3.74.0",
+  "build": 128,
   "releaseDate": "2026-12-26",
-  "notes": "v3.73.0 : Navigation télécommande améliorée sur toutes les versions (Android TV / Chromecast, Apple TV tvOS et Web App TV) : appuyer sur Retour/Menu lorsque vous êtes descendu dans la page ne quitte plus l'application mais remonte automatiquement en haut de l'écran et ramène le focus sur la barre supérieure (puis sur Accueil / TV en direct si vous êtes sur un autre onglet).",
+  "notes": "v3.74.0 : Position exacte et focus préservés en quittant un film, une série ou une chaîne sur toutes les plateformes (Android TV / Chromecast, Apple TV tvOS, iPhone, iPad, Android mobile/tablette et Web App) : vous revenez précisément sur la ligne que vous parcouriez (ex. Films K-Drama) et directement sur l'affiche exacte où vous étiez, sans repartir du début.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

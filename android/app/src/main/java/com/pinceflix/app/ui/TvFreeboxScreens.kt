@@ -137,6 +137,7 @@ fun TvFreeboxChannelCard(
     epg: TvChannelEpg?,
     isFavorite: Boolean,
     isTV: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
     onToggleFavorite: () -> Unit
@@ -163,7 +164,7 @@ fun TvFreeboxChannelCard(
     val curProg = epg?.current
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .scale(scale)
             .clip(RoundedCornerShape(16.dp))
@@ -617,6 +618,7 @@ fun TvFreeboxHomeScreen(appState: AppState) {
                 val logo = remember(ch.uniqueKey, epgVersion) { appState.bestLogoForChannel(ch) }
                 val epg = remember(ch.uniqueKey, epgVersion) { appState.epgForChannel(ch) }
                 val isFav = remember(ch.uniqueKey, appState.tvFavorites) { appState.isTvFavorite(ch) }
+                val originKey = "tv_home::${ch.uniqueKey}"
                 TvFreeboxChannelCard(
                     channel = ch,
                     displayNumber = if (ch.channelNumber > 0) ch.channelNumber else (idx + 1),
@@ -624,7 +626,11 @@ fun TvFreeboxHomeScreen(appState: AppState) {
                     epg = epg,
                     isFavorite = isFav,
                     isTV = appState.isTV,
-                    onClick = { appState.openTvChannel(ch) },
+                    modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                    onClick = {
+                        appState.lastOpenedOriginKey = originKey
+                        appState.openTvChannel(ch)
+                    },
                     onLongPress = { actionMenuChannel = ch },
                     onToggleFavorite = { appState.toggleTvFavorite(ch) }
                 )
@@ -685,6 +691,7 @@ fun TvFavoritesScreen(appState: AppState) {
             )
         }
         itemsIndexed(favs, key = { idx, ch -> "${ch.uniqueKey}_$idx" }) { idx, ch ->
+            val originKey = "tv_fav::${ch.uniqueKey}"
             TvFreeboxChannelCard(
                 channel = ch,
                 displayNumber = if (ch.channelNumber > 0) ch.channelNumber else (idx + 1),
@@ -692,7 +699,11 @@ fun TvFavoritesScreen(appState: AppState) {
                 epg = appState.epgForChannel(ch),
                 isFavorite = true,
                 isTV = appState.isTV,
-                onClick = { appState.openTvChannel(ch) },
+                modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                onClick = {
+                    appState.lastOpenedOriginKey = originKey
+                    appState.openTvChannel(ch)
+                },
                 onLongPress = { actionMenuChannel = ch },
                 onToggleFavorite = { appState.toggleTvFavorite(ch) }
             )
@@ -861,6 +872,7 @@ fun TvSearchScreen(appState: AppState) {
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             itemsIndexed(combined, key = { idx, ch -> "${ch.uniqueKey}_$idx" }) { idx, ch ->
+                val originKey = "tv_search::${ch.uniqueKey}"
                 TvFreeboxChannelCard(
                     channel = ch,
                     displayNumber = if (ch.channelNumber > 0) ch.channelNumber else (idx + 1),
@@ -868,7 +880,9 @@ fun TvSearchScreen(appState: AppState) {
                     epg = appState.epgForChannel(ch),
                     isFavorite = appState.isTvFavorite(ch),
                     isTV = appState.isTV,
+                    modifier = rememberCardRestoreFocusModifier(appState, originKey),
                     onClick = {
+                        appState.lastOpenedOriginKey = originKey
                         if (query.isNotBlank()) appState.addTvRecentSearch(query)
                         appState.openTvChannel(ch)
                     },

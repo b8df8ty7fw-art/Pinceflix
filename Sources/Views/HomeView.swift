@@ -187,8 +187,10 @@ struct HomeView: View {
     #endif
     @State private var heroIndex: Int = 0
     @State private var showTvUpdateInfo: Bool = false
+    @State private var didAppearHomeOnce: Bool = false
     #if os(tvOS)
     @FocusState private var heroFocusTarget: String?
+    @FocusState private var focusedHomeCardId: String?
     #endif
 
     var body: some View {
@@ -285,26 +287,40 @@ struct HomeView: View {
                                         .foregroundStyle(.white)
                                         .padding(.horizontal)
 
-                                    ScrollView(.horizontal, showsIndicators: false) {
-                                        LazyHStack(alignment: .top, spacing: rowSpacing) {
-                                            ForEach(appState.continueWatchingItems) { entry in
-                                                NavigationLink(destination: DetailView(preview: entry.item, autoResumeEpisodeId: entry.episodeId)) {
-                                                    PosterCardView(
-                                                        item: entry.item,
-                                                        progress: entry.progressFraction,
-                                                        subtitleNote: entry.episodeTitle
-                                                    )
+                                    ScrollViewReader { rowProxy in
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            LazyHStack(alignment: .top, spacing: rowSpacing) {
+                                                ForEach(appState.continueWatchingItems) { entry in
+                                                    let cardId = "cw::\(entry.item.uniqueKey)"
+                                                    NavigationLink(destination: DetailView(preview: entry.item, autoResumeEpisodeId: entry.episodeId)) {
+                                                        PosterCardView(
+                                                            item: entry.item,
+                                                            progress: entry.progressFraction,
+                                                            subtitleNote: entry.episodeTitle
+                                                        )
+                                                    }
+                                                    .id(cardId)
+                                                    #if os(tvOS)
+                                                    .focused($focusedHomeCardId, equals: cardId)
+                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                                    #else
+                                                    .buttonStyle(.plain)
+                                                    #endif
+                                                    .simultaneousGesture(TapGesture().onEnded {
+                                                        appState.rememberHomeCard(rowId: "home_row_cw", cardId: cardId)
+                                                    })
                                                 }
-                                                #if os(tvOS)
-                                                .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
-                                                #else
-                                                .buttonStyle(.plain)
-                                                #endif
+                                            }
+                                            .padding(.horizontal)
+                                        }
+                                        .onChange(of: appState.restoreHomeCardNonce) { _, _ in
+                                            if appState.lastOpenedHomeRowId == "home_row_cw", let cid = appState.lastOpenedHomeCardId {
+                                                rowProxy.scrollTo(cid, anchor: .center)
                                             }
                                         }
-                                        .padding(.horizontal)
                                     }
                                 }
+                                .id("home_row_cw")
                             }
 
                             // Lignes personnalisées « Films pour vous » et « Séries pour vous » (basées sur vos visionnages, J'aime et Ma liste)
@@ -320,22 +336,36 @@ struct HomeView: View {
                                     }
                                     .padding(.horizontal)
 
-                                    ScrollView(.horizontal, showsIndicators: false) {
-                                        LazyHStack(alignment: .top, spacing: rowSpacing) {
-                                            ForEach(appState.recommendedMoviesForYou, id: \.uniqueKey) { item in
-                                                NavigationLink(destination: DetailView(preview: item)) {
-                                                    PosterCardView(item: item)
+                                    ScrollViewReader { rowProxy in
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            LazyHStack(alignment: .top, spacing: rowSpacing) {
+                                                ForEach(appState.recommendedMoviesForYou, id: \.uniqueKey) { item in
+                                                    let cardId = "rec_m::\(item.uniqueKey)"
+                                                    NavigationLink(destination: DetailView(preview: item)) {
+                                                        PosterCardView(item: item)
+                                                    }
+                                                    .id(cardId)
+                                                    #if os(tvOS)
+                                                    .focused($focusedHomeCardId, equals: cardId)
+                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                                    #else
+                                                    .buttonStyle(.plain)
+                                                    #endif
+                                                    .simultaneousGesture(TapGesture().onEnded {
+                                                        appState.rememberHomeCard(rowId: "home_row_rec_m", cardId: cardId)
+                                                    })
                                                 }
-                                                #if os(tvOS)
-                                                .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
-                                                #else
-                                                .buttonStyle(.plain)
-                                                #endif
+                                            }
+                                            .padding(.horizontal)
+                                        }
+                                        .onChange(of: appState.restoreHomeCardNonce) { _, _ in
+                                            if appState.lastOpenedHomeRowId == "home_row_rec_m", let cid = appState.lastOpenedHomeCardId {
+                                                rowProxy.scrollTo(cid, anchor: .center)
                                             }
                                         }
-                                        .padding(.horizontal)
                                     }
                                 }
+                                .id("home_row_rec_m")
                             }
 
                             if !appState.recommendedSeriesForYou.isEmpty {
@@ -350,58 +380,93 @@ struct HomeView: View {
                                     }
                                     .padding(.horizontal)
 
-                                    ScrollView(.horizontal, showsIndicators: false) {
-                                        LazyHStack(alignment: .top, spacing: rowSpacing) {
-                                            ForEach(appState.recommendedSeriesForYou, id: \.uniqueKey) { item in
-                                                NavigationLink(destination: DetailView(preview: item)) {
-                                                    PosterCardView(item: item)
+                                    ScrollViewReader { rowProxy in
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            LazyHStack(alignment: .top, spacing: rowSpacing) {
+                                                ForEach(appState.recommendedSeriesForYou, id: \.uniqueKey) { item in
+                                                    let cardId = "rec_s::\(item.uniqueKey)"
+                                                    NavigationLink(destination: DetailView(preview: item)) {
+                                                        PosterCardView(item: item)
+                                                    }
+                                                    .id(cardId)
+                                                    #if os(tvOS)
+                                                    .focused($focusedHomeCardId, equals: cardId)
+                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                                    #else
+                                                    .buttonStyle(.plain)
+                                                    #endif
+                                                    .simultaneousGesture(TapGesture().onEnded {
+                                                        appState.rememberHomeCard(rowId: "home_row_rec_s", cardId: cardId)
+                                                    })
                                                 }
-                                                #if os(tvOS)
-                                                .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
-                                                #else
-                                                .buttonStyle(.plain)
-                                                #endif
+                                            }
+                                            .padding(.horizontal)
+                                        }
+                                        .onChange(of: appState.restoreHomeCardNonce) { _, _ in
+                                            if appState.lastOpenedHomeRowId == "home_row_rec_s", let cid = appState.lastOpenedHomeCardId {
+                                                rowProxy.scrollTo(cid, anchor: .center)
                                             }
                                         }
-                                        .padding(.horizontal)
                                     }
                                 }
+                                .id("home_row_rec_s")
                             }
 
                             // Catalogues (les titres dislikés sont masqués des suggestions)
                             ForEach(appState.homeRows) { row in
                                 let visibleItems = row.items.filter { !appState.isDisliked($0) }
                                 if !visibleItems.isEmpty {
+                                    let rowAnchorId = "home_row_\(row.id)"
                                     VStack(alignment: .leading, spacing: 10) {
                                         Text(row.title)
                                             .font(.headline)
                                             .foregroundStyle(.white)
                                             .padding(.horizontal)
 
-                                        ScrollView(.horizontal, showsIndicators: false) {
-                                            LazyHStack(alignment: .top, spacing: rowSpacing) {
-                                                ForEach(visibleItems, id: \.uniqueKey) { item in
-                                                    NavigationLink(destination: DetailView(preview: item)) {
-                                                        PosterCardView(item: item)
+                                        ScrollViewReader { rowProxy in
+                                            ScrollView(.horizontal, showsIndicators: false) {
+                                                LazyHStack(alignment: .top, spacing: rowSpacing) {
+                                                    ForEach(visibleItems, id: \.uniqueKey) { item in
+                                                        let cardId = "row_\(row.id)::\(item.uniqueKey)"
+                                                        NavigationLink(destination: DetailView(preview: item)) {
+                                                            PosterCardView(item: item)
+                                                        }
+                                                        .id(cardId)
+                                                        #if os(tvOS)
+                                                        .focused($focusedHomeCardId, equals: cardId)
+                                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                                        #else
+                                                        .buttonStyle(.plain)
+                                                        #endif
+                                                        .simultaneousGesture(TapGesture().onEnded {
+                                                            appState.rememberHomeCard(rowId: rowAnchorId, cardId: cardId)
+                                                        })
                                                     }
+                                                    let moreCardId = "more_\(row.id)"
+                                                    NavigationLink(destination: CollectionView(row: row)) {
+                                                        seeAllCollectionCard(row: row)
+                                                    }
+                                                    .id(moreCardId)
                                                     #if os(tvOS)
+                                                    .focused($focusedHomeCardId, equals: moreCardId)
                                                     .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
                                                     #else
                                                     .buttonStyle(.plain)
                                                     #endif
+                                                    .simultaneousGesture(TapGesture().onEnded {
+                                                        appState.rememberHomeCard(rowId: rowAnchorId, cardId: moreCardId)
+                                                    })
                                                 }
-                                                NavigationLink(destination: CollectionView(row: row)) {
-                                                    seeAllCollectionCard(row: row)
-                                                }
-                                                #if os(tvOS)
-                                                .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
-                                                #else
-                                                .buttonStyle(.plain)
-                                                #endif
+                                                .padding(.horizontal)
                                             }
-                                            .padding(.horizontal)
+                                            .onChange(of: appState.restoreHomeCardNonce) { _, _ in
+                                                if appState.lastOpenedHomeRowId == rowAnchorId, let cid = appState.lastOpenedHomeCardId {
+                                                    rowProxy.scrollTo(cid, anchor: .center)
+                                                }
+                                            }
                                         }
                                     }
+                                    .id(rowAnchorId)
                                 }
                             }
                             } // LazyVStack
@@ -414,22 +479,100 @@ struct HomeView: View {
                     }
                     #endif
                     #if os(tvOS)
+                    .onChange(of: focusedHomeCardId) { _, newId in
+                        guard let newId else { return }
+                        if newId.hasPrefix("cw::") {
+                            appState.rememberHomeCard(rowId: "home_row_cw", cardId: newId)
+                        } else if newId.hasPrefix("rec_m::") {
+                            appState.rememberHomeCard(rowId: "home_row_rec_m", cardId: newId)
+                        } else if newId.hasPrefix("rec_s::") {
+                            appState.rememberHomeCard(rowId: "home_row_rec_s", cardId: newId)
+                        } else if newId.hasPrefix("row_"), let sep = newId.range(of: "::") {
+                            let rId = String(newId[newId.index(newId.startIndex, offsetBy: 4)..<sep.lowerBound])
+                            appState.rememberHomeCard(rowId: "home_row_\(rId)", cardId: newId)
+                        } else if newId.hasPrefix("more_") {
+                            let rId = String(newId.dropFirst(5))
+                            appState.rememberHomeCard(rowId: "home_row_\(rId)", cardId: newId)
+                        }
+                    }
                     .onChange(of: heroFocusTarget) { _, target in
-                        if target != nil {
+                        if target != nil && !appState.isRestoringHomeCard {
                             withAnimation(.easeOut(duration: 0.28)) {
                                 scrollProxy.scrollTo("home_top_anchor", anchor: .top)
                             }
                         }
                     }
                     #endif
+                    .onAppear {
+                        if didAppearHomeOnce, let rowId = appState.lastOpenedHomeRowId, let cardId = appState.lastOpenedHomeCardId {
+                            appState.isRestoringHomeCard = true
+                            scrollProxy.scrollTo(rowId, anchor: .center)
+                            appState.restoreHomeCardNonce &+= 1
+                            #if os(tvOS)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                                focusedHomeCardId = cardId
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+                                if focusedHomeCardId != cardId {
+                                    focusedHomeCardId = cardId
+                                }
+                                appState.isRestoringHomeCard = false
+                            }
+                            #else
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+                                appState.isRestoringHomeCard = false
+                            }
+                            #endif
+                        }
+                        didAppearHomeOnce = true
+                    }
+                    .onChange(of: appState.restoreHomeCardNonce) { _, _ in
+                        guard let rowId = appState.lastOpenedHomeRowId, let cardId = appState.lastOpenedHomeCardId else { return }
+                        appState.isRestoringHomeCard = true
+                        scrollProxy.scrollTo(rowId, anchor: .center)
+                        #if os(tvOS)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) {
+                            focusedHomeCardId = cardId
+                        }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+                            if focusedHomeCardId != cardId {
+                                focusedHomeCardId = cardId
+                            }
+                            appState.isRestoringHomeCard = false
+                        }
+                        #else
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+                            appState.isRestoringHomeCard = false
+                        }
+                        #endif
+                    }
                     .onChange(of: appState.homeScrollToTopNonce) { _, _ in
+                        appState.clearRememberedHomeCard()
                         withAnimation(.easeOut(duration: 0.28)) {
                             scrollProxy.scrollTo("home_top_anchor", anchor: .top)
                         }
                     }
                     .onChange(of: appState.returnToHomeTrigger) { _, _ in
-                        withAnimation(.easeOut(duration: 0.28)) {
-                            scrollProxy.scrollTo("home_top_anchor", anchor: .top)
+                        if let rowId = appState.lastOpenedHomeRowId, let cardId = appState.lastOpenedHomeCardId {
+                            appState.isRestoringHomeCard = true
+                            scrollProxy.scrollTo(rowId, anchor: .center)
+                            appState.restoreHomeCardNonce &+= 1
+                            #if os(tvOS)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                                focusedHomeCardId = cardId
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
+                                appState.isRestoringHomeCard = false
+                            }
+                            #else
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
+                                appState.isRestoringHomeCard = false
+                            }
+                            #endif
+                        } else {
+                            withAnimation(.easeOut(duration: 0.28)) {
+                                scrollProxy.scrollTo("home_top_anchor", anchor: .top)
+                            }
                         }
                     }
                     } // ScrollViewReader
@@ -438,6 +581,8 @@ struct HomeView: View {
             } // ZStack
             .onChange(of: appState.activeProfileId) { _, _ in
                 heroIndex = 0
+                didAppearHomeOnce = false
+                appState.clearRememberedHomeCard()
             }
             .task {
                 if appState.homeRows.isEmpty && appState.activeProfile != nil {

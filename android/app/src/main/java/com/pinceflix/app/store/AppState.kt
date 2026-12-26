@@ -78,6 +78,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var activeDetailResumeEpId by mutableStateOf<String?>(null)
     var activePerson by mutableStateOf<CastMember?>(null)
     var activePlayback by mutableStateOf<PlaybackRequest?>(null)
+    var lastOpenedOriginKey by mutableStateOf<String?>(null)
+    var restoreFocusNonce by mutableIntStateOf(0)
 
     // Recherche persistante (jamais réinitialisée au retour d'une fiche !) + historique + filtres + personnalités
     var searchQuery by mutableStateOf("")
@@ -168,12 +170,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
     // Vue « Voir toute la collection » (pagination infinie par catégorie)
     var activeCollectionRow by mutableStateOf<HomeRow?>(null)
 
-    fun openCollection(row: HomeRow) {
+    fun openCollection(row: HomeRow, originKey: String? = null) {
+        if (originKey != null) lastOpenedOriginKey = originKey
         activeCollectionRow = row
     }
 
     fun closeCollection() {
         activeCollectionRow = null
+        restoreFocusNonce++
     }
 
     private var nuvioPollJob: Job? = null
@@ -775,7 +779,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
 
     // MARK: - Navigation
 
-    fun openDetail(preview: MetaPreview, resumeEpId: String? = null) {
+    fun openDetail(preview: MetaPreview, resumeEpId: String? = null, originKey: String? = null) {
+        if (originKey != null) lastOpenedOriginKey = originKey
         activeDetailPreview = preview
         activeDetailResumeEpId = resumeEpId
     }
@@ -783,9 +788,11 @@ class AppState(application: Application) : AndroidViewModel(application) {
     fun closeDetail() {
         activeDetailPreview = null
         activeDetailResumeEpId = null
+        restoreFocusNonce++
     }
 
-    fun openPerson(person: CastMember) {
+    fun openPerson(person: CastMember, originKey: String? = null) {
+        if (originKey != null) lastOpenedOriginKey = originKey
         activeDetailPreview = null
         activeDetailResumeEpId = null
         activePerson = person
@@ -793,6 +800,11 @@ class AppState(application: Application) : AndroidViewModel(application) {
 
     fun closePerson() {
         activePerson = null
+        restoreFocusNonce++
+    }
+
+    fun triggerRestoreFocus() {
+        restoreFocusNonce++
     }
 
     fun returnToHome() {
@@ -802,6 +814,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         activePerson = null
         activeCollectionRow = null
         selectedTab = 0
+        restoreFocusNonce++
     }
 
     fun addRecentSearch(term: String) {

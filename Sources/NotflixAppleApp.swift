@@ -39,6 +39,7 @@ private struct TVRootShell: View {
         appState.recordUserActivity()
         if focusedTopTarget == nil {
             // Descendu dans la page -> remonte tout en haut et ramène le focus sur la barre supérieure (sans quitter l'app !)
+            appState.clearRememberedHomeCard()
             appState.homeScrollToTopNonce += 1
             justReturnedToTopBar = true
             focusedTopTarget = .tab(selectedTab)
@@ -48,6 +49,7 @@ private struct TVRootShell: View {
         } else if selectedTab != .home {
             // Déjà sur la barre supérieure sur un autre onglet -> revient sur Accueil / TV en direct tout en haut
             selectedTab = .home
+            appState.clearRememberedHomeCard()
             appState.homeScrollToTopNonce += 1
             justReturnedToTopBar = true
             focusedTopTarget = .tab(.home)
@@ -186,15 +188,19 @@ private struct TVRootShell: View {
             }
         }
         .onChange(of: focusedTopTarget) { _, target in
-            if target != nil && selectedTab == .home {
+            if target != nil && selectedTab == .home && !appState.isRestoringHomeCard {
                 appState.homeScrollToTopNonce += 1
             }
         }
         .onChange(of: appState.returnToHomeTrigger) { _, _ in
             appState.recordUserActivity()
             selectedTab = .home
-            appState.homeScrollToTopNonce += 1
-            focusedTopTarget = .tab(.home)
+            if appState.lastOpenedHomeCardId != nil {
+                appState.restoreHomeCardNonce &+= 1
+            } else {
+                appState.homeScrollToTopNonce += 1
+                focusedTopTarget = .tab(.home)
+            }
         }
     }
 }

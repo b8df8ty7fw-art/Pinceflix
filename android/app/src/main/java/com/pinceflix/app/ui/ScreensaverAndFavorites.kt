@@ -125,11 +125,13 @@ fun FavoritesScreen(appState: AppState) {
                 contentPadding = PaddingValues(bottom = 48.dp)
             ) {
                 items(filteredFavs, key = { it.uniqueKey }) { item ->
+                    val originKey = "fav::${item.uniqueKey}"
                     PosterCard(
                         item = item,
                         isTV = appState.isTV,
                         posterSize = appState.posterCardSize,
-                        onClick = { appState.openDetail(item) },
+                        modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                        onClick = { appState.openDetail(item, originKey = originKey) },
                         onLongClick = { menuItem = item }
                     )
                 }

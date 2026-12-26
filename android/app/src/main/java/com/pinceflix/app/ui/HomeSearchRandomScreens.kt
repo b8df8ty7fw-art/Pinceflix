@@ -114,6 +114,30 @@ fun OfficialTitleLogo(
     }
 }
 
+@Composable
+fun rememberCardRestoreFocusModifier(appState: AppState, originKey: String): Modifier {
+    val req = remember(originKey) { FocusRequester() }
+    LaunchedEffect(
+        appState.restoreFocusNonce,
+        appState.activeDetailPreview,
+        appState.activePlayback,
+        appState.activePerson,
+        appState.activeCollectionRow,
+        appState.showProfilePicker
+    ) {
+        val noOverlay = appState.activeDetailPreview == null &&
+            appState.activePlayback == null &&
+            appState.activePerson == null &&
+            appState.activeCollectionRow == null &&
+            !appState.showProfilePicker
+        if (noOverlay && appState.isTV && appState.restoreFocusNonce > 0 && appState.lastOpenedOriginKey == originKey) {
+            delay(65)
+            runCatching { req.requestFocus() }
+        }
+    }
+    return Modifier.focusRequester(req)
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterCard(
@@ -122,6 +146,7 @@ fun PosterCard(
     posterSize: PosterCardSize = PosterCardSize.STANDARD,
     progress: Double? = null,
     subtitleNote: String? = null,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -137,7 +162,7 @@ fun PosterCard(
     val h = (baseW * 3 / 2).dp
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .zIndex(if (focused) 10f else 0f)
             .scale(scale)
             .width(w)
@@ -498,13 +523,15 @@ fun HomeScreen(appState: AppState) {
                         horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
                     ) {
                         items(cw, key = { it.item.uniqueKey }) { entry ->
+                            val originKey = "cw::${entry.item.uniqueKey}"
                             PosterCard(
                                 item = entry.item,
                                 isTV = appState.isTV,
                                 posterSize = appState.posterCardSize,
                                 progress = entry.progressFraction,
                                 subtitleNote = entry.episodeTitle,
-                                onClick = { appState.openDetail(entry.item, entry.episodeId) },
+                                modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                                onClick = { appState.openDetail(entry.item, entry.episodeId, originKey = originKey) },
                                 onLongClick = { posterMenuTarget = entry.item }
                             )
                         }
@@ -530,7 +557,15 @@ fun HomeScreen(appState: AppState) {
                         horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
                     ) {
                         items(appState.recommendedMoviesForYou, key = { "rec_m_${it.uniqueKey}" }) { m ->
-                            PosterCard(item = m, isTV = appState.isTV, posterSize = appState.posterCardSize, onClick = { appState.openDetail(m) }, onLongClick = { posterMenuTarget = m })
+                            val originKey = "rec_m::${m.uniqueKey}"
+                            PosterCard(
+                                item = m,
+                                isTV = appState.isTV,
+                                posterSize = appState.posterCardSize,
+                                modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                                onClick = { appState.openDetail(m, originKey = originKey) },
+                                onLongClick = { posterMenuTarget = m }
+                            )
                         }
                     }
                 }
@@ -552,7 +587,15 @@ fun HomeScreen(appState: AppState) {
                         horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
                     ) {
                         items(appState.recommendedSeriesForYou, key = { "rec_s_${it.uniqueKey}" }) { m ->
-                            PosterCard(item = m, isTV = appState.isTV, posterSize = appState.posterCardSize, onClick = { appState.openDetail(m) }, onLongClick = { posterMenuTarget = m })
+                            val originKey = "rec_s::${m.uniqueKey}"
+                            PosterCard(
+                                item = m,
+                                isTV = appState.isTV,
+                                posterSize = appState.posterCardSize,
+                                modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                                onClick = { appState.openDetail(m, originKey = originKey) },
+                                onLongClick = { posterMenuTarget = m }
+                            )
                         }
                     }
                 }
@@ -577,9 +620,18 @@ fun HomeScreen(appState: AppState) {
                         horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
                     ) {
                         items(visible, key = { it.uniqueKey }) { m ->
-                            PosterCard(item = m, isTV = appState.isTV, posterSize = appState.posterCardSize, onClick = { appState.openDetail(m) }, onLongClick = { posterMenuTarget = m })
+                            val originKey = "row_${row.id}::${m.uniqueKey}"
+                            PosterCard(
+                                item = m,
+                                isTV = appState.isTV,
+                                posterSize = appState.posterCardSize,
+                                modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                                onClick = { appState.openDetail(m, originKey = originKey) },
+                                onLongClick = { posterMenuTarget = m }
+                            )
                         }
                         item(key = "more_${row.id}") {
+                            val moreOriginKey = "more_${row.id}"
                             val baseW = if (appState.isTV) appState.posterCardSize.tvWidthDp else appState.posterCardSize.mobileWidthDp
                             val cardW = baseW.dp
                             val cardH = (baseW * 3 / 2).dp
@@ -590,7 +642,7 @@ fun HomeScreen(appState: AppState) {
                                 label = "moreCardScale"
                             )
                             Box(
-                                modifier = Modifier
+                                modifier = rememberCardRestoreFocusModifier(appState, moreOriginKey)
                                     .zIndex(if (moreFocused) 10f else 0f)
                                     .scale(moreScale)
                                     .size(width = cardW, height = cardH)
@@ -602,7 +654,7 @@ fun HomeScreen(appState: AppState) {
                                         color = if (moreFocused) Color.White else Color(0xFFE50914).copy(alpha = 0.6f),
                                         shape = RoundedCornerShape(12.dp)
                                     )
-                                    .clickable { appState.openCollection(row) }
+                                    .clickable { appState.openCollection(row, originKey = moreOriginKey) }
                                     .padding(12.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -954,11 +1006,13 @@ fun SearchScreen(appState: AppState) {
                 // PRIORITÉ AU CONTENU (Films & Séries en premier !)
                 if (filteredResults.isNotEmpty()) {
                     items(filteredResults, key = { it.uniqueKey }) { m ->
+                        val originKey = "search::${m.uniqueKey}"
                         PosterCard(
                             item = m,
                             isTV = appState.isTV,
                             posterSize = appState.posterCardSize,
-                            onClick = { appState.openDetail(m) },
+                            modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                            onClick = { appState.openDetail(m, originKey = originKey) },
                             onLongClick = { menuItem = m }
                         )
                     }

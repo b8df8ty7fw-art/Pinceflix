@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -101,58 +102,94 @@ class MainActivity : ComponentActivity() {
 private fun PinceflixRoot(appState: AppState) {
     BackHandler(enabled = appState.activePlayback != null || appState.activeDetailPreview != null || appState.activePerson != null || (appState.showProfilePicker && appState.activeProfile != null)) {
         when {
-            appState.activePlayback != null -> appState.activePlayback = null
+            appState.activePlayback != null -> {
+                appState.activePlayback = null
+                if (appState.activeDetailPreview == null) appState.triggerRestoreFocus()
+            }
             appState.activeDetailPreview != null -> appState.closeDetail()
             appState.activePerson != null -> appState.closePerson()
-            appState.showProfilePicker && appState.activeProfile != null -> appState.showProfilePicker = false
+            appState.showProfilePicker && appState.activeProfile != null -> {
+                appState.showProfilePicker = false
+                appState.triggerRestoreFocus()
+            }
         }
     }
+
+    val hasFullscreenOverlay = appState.showProfilePicker ||
+        appState.activePlayback != null ||
+        appState.activeDetailPreview != null ||
+        appState.activePerson != null ||
+        appState.activeCollectionRow != null
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(if (appState.showIntroNow) Color.Black else Color(0xFF0A0A0F))
     ) {
-        when {
-            appState.showIntroNow -> {
-                IntroScreen(appState = appState) {
-                    appState.showIntroNow = false
+        if (appState.showIntroNow) {
+            IntroScreen(appState = appState) {
+                appState.showIntroNow = false
+            }
+        } else {
+            // Garder MainShell monté en arrière-plan tant qu'un profil est actif :
+            // en quittant un film, une fiche détail ou une collection, on retrouve EXACTEMENT
+            // la ligne (ex. Films K-Drama), le scroll horizontal/vertical et l'affiche précise !
+            if (appState.activeProfile != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .focusProperties { canFocus = !hasFullscreenOverlay }
+                ) {
+                    MainShell(appState = appState, isOccluded = hasFullscreenOverlay)
                 }
             }
-            appState.showProfilePicker || appState.activeProfile == null -> {
-                ProfilePickerScreen(appState = appState)
-            }
-            appState.activePlayback != null -> {
-                val pb = appState.activePlayback!!
-                key(pb.tvChannel?.uniqueKey ?: "${pb.preview.id}_${pb.episodeId}_${pb.title}") {
-                    PlayerScreen(
-                        appState = appState,
-                        request = pb,
-                        onExit = { appState.activePlayback = null }
-                    )
+
+            when {
+                appState.showProfilePicker || appState.activeProfile == null -> {
+                    Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0F))) {
+                        ProfilePickerScreen(appState = appState)
+                    }
                 }
-            }
-            appState.activeDetailPreview != null -> {
-                DetailScreen(
-                    appState = appState,
-                    preview = appState.activeDetailPreview!!,
-                    autoResumeEpId = appState.activeDetailResumeEpId
-                )
-            }
-            appState.activePerson != null -> {
-                PersonDetailScreen(
-                    appState = appState,
-                    person = appState.activePerson!!
-                )
-            }
-            appState.activeCollectionRow != null -> {
-                CollectionScreen(
-                    appState = appState,
-                    row = appState.activeCollectionRow!!
-                )
-            }
-            else -> {
-                MainShell(appState = appState)
+                appState.activePlayback != null -> {
+                    val pb = appState.activePlayback!!
+                    Box(Modifier.fillMaxSize().background(Color.Black)) {
+                        key(pb.tvChannel?.uniqueKey ?: "${pb.preview.id}_${pb.episodeId}_${pb.title}") {
+                            PlayerScreen(
+                                appState = appState,
+                                request = pb,
+                                onExit = {
+                                    appState.activePlayback = null
+                                    if (appState.activeDetailPreview == null) appState.triggerRestoreFocus()
+                                }
+                            )
+                        }
+                    }
+                }
+                appState.activeDetailPreview != null -> {
+                    Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0F))) {
+                        DetailScreen(
+                            appState = appState,
+                            preview = appState.activeDetailPreview!!,
+                            autoResumeEpId = appState.activeDetailResumeEpId
+                        )
+                    }
+                }
+                appState.activePerson != null -> {
+                    Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0F))) {
+                        PersonDetailScreen(
+                            appState = appState,
+                            person = appState.activePerson!!
+                        )
+                    }
+                }
+                appState.activeCollectionRow != null -> {
+                    Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0F))) {
+                        CollectionScreen(
+                            appState = appState,
+                            row = appState.activeCollectionRow!!
+                        )
+                    }
+                }
             }
         }
         if (appState.showScreensaverNow && appState.activePlayback == null && !appState.showIntroNow && !appState.activeProfileIsTvMode) {
@@ -253,7 +290,7 @@ private fun PinceflixRoot(appState: AppState) {
 }
 
 @Composable
-private fun MainShell(appState: AppState) {
+private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
     val tvProfile = appState.activeProfileIsTvMode
     val tabs = if (tvProfile) {
         listOf(
@@ -305,12 +342,13 @@ private fun MainShell(appState: AppState) {
         // 1) Si on est descendu dans le contenu -> remonte en haut et renvoie le focus sur la barre supérieure (sans quitter l'app !)
         // 2) Si on est déjà dans la barre supérieure sur un autre onglet -> revient sur Accueil / TV en direct tout en haut
         // 3) Si on est déjà tout en haut sur Accueil / TV en direct -> 2e appui Retour sous 2,5 s pour quitter proprement
-        BackHandler(enabled = true) {
+        BackHandler(enabled = !isOccluded) {
             appState.recordUserActivity()
             val now = System.currentTimeMillis()
             when {
                 !topBarHasFocus -> {
                     showExitHint = false
+                    appState.lastOpenedOriginKey = null
                     appState.homeScrollToTopNonce++
                     returnedToTopBarAtMs = now
                     scope.launch {
@@ -321,6 +359,7 @@ private fun MainShell(appState: AppState) {
                 }
                 appState.selectedTab != 0 -> {
                     showExitHint = false
+                    appState.lastOpenedOriginKey = null
                     appState.selectedTab = 0
                     appState.homeScrollToTopNonce++
                     returnedToTopBarAtMs = now

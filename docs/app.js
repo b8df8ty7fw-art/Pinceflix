@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.73.0";
+  const APP_VERSION = "3.74.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -4168,6 +4168,9 @@
     collectionOverlay?.classList.add("hidden");
     if (webColObserver) { webColObserver.disconnect(); webColObserver = null; }
     webColState = null;
+    if (detailOverlay?.classList.contains("hidden") && playerOverlay?.classList.contains("hidden")) {
+      restoreHomeReturnOrigin();
+    }
   }
   document.getElementById("btn-close-collection")?.addEventListener("click", closeWebCollectionModal);
   collectionOverlay?.addEventListener("click", (e) => { if (e.target === collectionOverlay) closeWebCollectionModal(); });
@@ -5596,9 +5599,70 @@
   // ==================== DÉTAIL, AUTO-PLAY & CHOIX DE FLUX ====================
   const detailOverlay = document.getElementById("detail-overlay");
   const detailContent = document.getElementById("detail-content");
-  document.getElementById("btn-close-detail").addEventListener("click", () => detailOverlay.classList.add("hidden"));
+
+  // Mémorisation de la ligne et de l'affiche exacte (TV, PC, mobile, tablette) avant d'ouvrir une fiche ou un film
+  let lastReturnOrigin = null;
+  function captureHomeReturnOrigin(candidateEl) {
+    const anyOverlayOpen =
+      (detailOverlay && !detailOverlay.classList.contains("hidden")) ||
+      (playerOverlay && !playerOverlay.classList.contains("hidden")) ||
+      (collectionOverlay && !collectionOverlay.classList.contains("hidden")) ||
+      (personOverlay && !personOverlay.classList.contains("hidden"));
+    if (anyOverlayOpen) return;
+    const mainEl = document.getElementById("main-content");
+    let el = candidateEl || document.activeElement;
+    if (el && mainEl && !mainEl.contains(el)) el = null;
+    if (el && el.closest) {
+      el = el.closest(".poster-card, .tv-channel-card, .calendar-card, .see-all-card, button, a") || el;
+    }
+    const rowScroller = el?.closest?.(".row-scroller, .cards-row, .row-track") || null;
+    lastReturnOrigin = {
+      el: el || null,
+      rowScroller,
+      rowScrollLeft: rowScroller ? rowScroller.scrollLeft : 0,
+      scrollY: window.scrollY || document.documentElement.scrollTop || 0
+    };
+  }
+  function restoreHomeReturnOrigin() {
+    const orig = lastReturnOrigin;
+    if (!orig) return;
+    requestAnimationFrame(() => {
+      if (orig.rowScroller && document.contains(orig.rowScroller)) {
+        orig.rowScroller.scrollLeft = orig.rowScrollLeft;
+      }
+      if (orig.el && document.contains(orig.el)) {
+        const rect = orig.el.getBoundingClientRect();
+        const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+        const outsideView = rect.top < 72 || rect.bottom > (vh - 24);
+        if (outsideView) {
+          try { orig.el.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" }); }
+          catch { orig.el.scrollIntoView({ block: "center", inline: "nearest" }); }
+        } else {
+          window.scrollTo(0, orig.scrollY);
+        }
+        if (typeof orig.el.focus === "function") {
+          try { orig.el.focus({ preventScroll: true }); } catch {}
+        }
+      } else {
+        window.scrollTo(0, orig.scrollY);
+      }
+    });
+  }
+  document.addEventListener("pointerdown", (ev) => {
+    const card = ev.target?.closest?.(".poster-card, .tv-channel-card, .calendar-card, .see-all-card");
+    if (card) captureHomeReturnOrigin(card);
+  }, true);
+
+  function closeDetailOverlay() {
+    detailOverlay.classList.add("hidden");
+    if (playerOverlay?.classList.contains("hidden")) {
+      restoreHomeReturnOrigin();
+    }
+  }
+  document.getElementById("btn-close-detail").addEventListener("click", closeDetailOverlay);
 
   async function openDetail(preview, forceAutoPlay = false, resumeEpisodeId = null) {
+    captureHomeReturnOrigin();
     const p = activeProfile();
     if (!p) return;
     const base = baseUrl(p.manifestUrl);
@@ -9240,7 +9304,7 @@
     }
     if (isVisible(collectionOverlay)) { e.preventDefault(); closeWebCollectionModal(); return; }
     if (isVisible(personOverlay)) { e.preventDefault(); personOverlay.classList.add("hidden"); return; }
-    if (isVisible(detailOverlay)) { e.preventDefault(); detailOverlay.classList.add("hidden"); return; }
+    if (isVisible(detailOverlay)) { e.preventDefault(); closeDetailOverlay(); return; }
 
     const appShellEl = document.getElementById("app-shell");
     if (!isVisible(appShellEl)) return;
@@ -9251,6 +9315,7 @@
 
     if (!inTopBar || scrolledDown) {
       e.preventDefault();
+      lastReturnOrigin = null;
       window.scrollTo({ top: 0, behavior: "smooth" });
       if (activeNavBtn && typeof activeNavBtn.focus === "function") {
         activeNavBtn.focus({ preventScroll: true });
@@ -9393,6 +9458,9 @@
     sourcesDrawer.classList.add("hidden");
     avDrawer.classList.add("hidden");
     if (!wasLiveTv) refreshOpenDetailResumeButton();
+    if (detailOverlay.classList.contains("hidden")) {
+      restoreHomeReturnOrigin();
+    }
   }
 
   document.getElementById("btn-close-player").addEventListener("click", closePlayer);

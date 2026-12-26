@@ -203,6 +203,20 @@ final class AppState: ObservableObject {
     @Published var pendingDeepLink: DeepLinkTarget?
     @Published var returnToHomeTrigger: Int = 0
     @Published var homeScrollToTopNonce: Int = 0
+    @Published var lastOpenedHomeRowId: String? = nil
+    @Published var lastOpenedHomeCardId: String? = nil
+    @Published var restoreHomeCardNonce: Int = 0
+    var isRestoringHomeCard: Bool = false
+
+    func rememberHomeCard(rowId: String, cardId: String) {
+        lastOpenedHomeRowId = rowId
+        lastOpenedHomeCardId = cardId
+    }
+
+    func clearRememberedHomeCard() {
+        lastOpenedHomeRowId = nil
+        lastOpenedHomeCardId = nil
+    }
     @Published var nuvioEmail: String? = nil
     @Published var isSyncingNuvio: Bool = false
     @Published var nuvioSyncStatus: String = ""

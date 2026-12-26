@@ -929,10 +929,12 @@ fun CalendarScreen(appState: AppState) {
                     }
 
                     items(dayItems, key = { it.id }) { entry ->
+                        val originKey = "cal::${entry.id}"
                         CalendarEntryRow(
                             entry = entry,
                             isTV = appState.isTV,
-                            onClick = { appState.openDetail(entry.preview) },
+                            modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                            onClick = { appState.openDetail(entry.preview, originKey = originKey) },
                             onLongClick = { menuItem = entry.preview }
                         )
                     }
@@ -946,6 +948,7 @@ fun CalendarScreen(appState: AppState) {
 private fun CalendarEntryRow(
     entry: CalendarEntry,
     isTV: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
@@ -967,7 +970,7 @@ private fun CalendarEntryRow(
         unfocusedBg = Color(0xFF141522),
         shape = RoundedCornerShape(16.dp),
         contentPadding = PaddingValues(if (isTV) 14.dp else 10.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) { isFocused ->
         Box(
             modifier = Modifier
