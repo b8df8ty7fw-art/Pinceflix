@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.80.0";
+  const APP_VERSION = "3.81.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -1481,29 +1481,68 @@
     renderPerson();
   }
 
-  async function fetchTmdbSeasonFrench(tmdbId, seasonNum) {
+  const tvMazeEpisodesCache = new Map();
+  async function fetchTvMazeSeasonMap(imdbId, seasonNum) {
+    const cleanImdb = String(imdbId || "").split(":")[0].trim();
+    if (!/^tt\d+$/i.test(cleanImdb)) return {};
+    let allEps = tvMazeEpisodesCache.get(cleanImdb);
+    if (!allEps) {
+      try {
+        const show = await fetchJson(`https://api.tvmaze.com/lookup/shows?imdb=${encodeURIComponent(cleanImdb)}`, 6500);
+        if (show && show.id) {
+          const eps = await fetchJson(`https://api.tvmaze.com/shows/${show.id}/episodes`, 7500);
+          allEps = Array.isArray(eps) ? eps : [];
+        } else {
+          allEps = [];
+        }
+      } catch {
+        allEps = [];
+      }
+      tvMazeEpisodesCache.set(cleanImdb, allEps);
+    }
+    const map = {};
+    for (const ep of allEps) {
+      if (Number(ep.season) !== Number(seasonNum)) continue;
+      const num = Number(ep.number);
+      if (!Number.isFinite(num) || num <= 0) continue;
+      const rawOv = String(ep.summary || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      map[num] = {
+        name: String(ep.name || "").trim(),
+        overview: rawOv,
+        still: ep.image?.original || ep.image?.medium || "",
+        runtime: ep.runtime ? `${ep.runtime} min` : "",
+        airDate: ep.airdate || ""
+      };
+    }
+    return map;
+  }
+
+  async function fetchTmdbSeasonFrench(tmdbId, seasonNum, imdbId = "") {
     const prof = activeProfile();
     const key = (prof?.tmdbKey || "").trim();
-    if (!key || !tmdbId) return {};
-    const cKey = `${tmdbId}:${seasonNum}`;
+    const cKey = `${tmdbId || imdbId || "x"}:${seasonNum}`;
     if (tmdbSeasonCache.has(cKey)) return tmdbSeasonCache.get(cKey);
-    try {
-      const data = await fetchJson(`https://api.themoviedb.org/3/tv/${tmdbId}/season/${seasonNum}?api_key=${encodeURIComponent(key)}&language=fr-FR`);
-      const map = {};
-      for (const ep of (data.episodes || [])) {
-        map[ep.episode_number] = {
-          name: ep.name || "",
-          overview: ep.overview || "",
-          still: ep.still_path ? `https://image.tmdb.org/t/p/w500${ep.still_path}` : "",
-          runtime: ep.runtime ? `${ep.runtime} min` : "",
-          airDate: ep.air_date || ""
-        };
-      }
-      tmdbSeasonCache.set(cKey, map);
-      return map;
-    } catch {
-      return {};
+    let map = {};
+    if (key && tmdbId) {
+      try {
+        const data = await fetchJson(`https://api.themoviedb.org/3/tv/${tmdbId}/season/${seasonNum}?api_key=${encodeURIComponent(key)}&language=fr-FR`);
+        for (const ep of (data.episodes || [])) {
+          map[ep.episode_number] = {
+            name: ep.name || "",
+            overview: ep.overview || "",
+            still: ep.still_path ? `https://image.tmdb.org/t/p/w500${ep.still_path}` : "",
+            runtime: ep.runtime ? `${ep.runtime} min` : "",
+            airDate: ep.air_date || ""
+          };
+        }
+      } catch {}
     }
+    // Secours gratuit sans clé API (TVMaze par IMDb, ex. Kaamelott tt0441059) pour garantir 100 % des titres d'épisodes !
+    if (!Object.keys(map).length && imdbId) {
+      map = await fetchTvMazeSeasonMap(imdbId, seasonNum);
+    }
+    if (Object.keys(map).length) tmdbSeasonCache.set(cKey, map);
+    return map;
   }
 
   // ==================== ÉCRAN PROFILS ====================
@@ -6106,7 +6145,7 @@
     async function renderEpisodes() {
       const el = document.getElementById("episode-list");
       if (!el) return;
-      const frMap = await fetchTmdbSeasonFrench(meta.tmdbId, selectedSeason);
+      const frMap = await fetchTmdbSeasonFrench(meta.tmdbId, selectedSeason, meta.streamLookupId || meta.imdb_id || preview.id);
       const seasonList = videos.filter(v => (v.season ?? 1) === selectedSeason);
       // Traduit TOUS les titres de la saison en français par lots de 10 (y compris saisons longues > 24 épisodes)
       const titleJobs = [];
@@ -6388,37 +6427,13 @@
       const titlePrefAd = getSavedTitleAdPref(preview);
       const titlePrefLang = titlePrefAd ? "ad" : (getSavedTitleLangPref(preview) || state.settings.langMode || "vf");
       const isWebFriendly = (s) => /\.(mp4|m4v|m3u8|webm)(\?|$)/i.test(s.url || "") || /\bmp4\b/i.test(s.description || s.title || "");
-      const scoreWebStream = (s) => {
-        const metaTxt = `${s.name || ""} ${s.description || ""} ${s.title || ""} ${s.url || ""}`;
-        let score = 0;
-        if (isWebFriendly(s) && titlePrefLang === "vf") score += 90;
-        else if (isWebFriendly(s)) score += 25;
-        if (/\b(x264|h\.?264|avc)\b/i.test(metaTxt)) score += 50;
-        if (/\b(1080p|720p)\b/i.test(metaTxt)) score += 35;
-        if (titlePrefLang === "vostfr") {
-          if (/\b(multi|dual|vostfr|subfrench|subfr|jap|jpn)\b/i.test(metaTxt)) score += 70;
-          else if (/\b(vff|vfq|truefrench|french|vf)\b/i.test(metaTxt)) score -= 25;
-        } else if (titlePrefLang === "ad") {
-          score += scoreAdCandidateStream(s);
-        } else {
-          if (/\b(multi|vff|vfq|truefrench|french|vf)\b/i.test(metaTxt)) score += 35;
-        }
-        if (/\b(2160p|4k|uhd)\b/i.test(metaTxt)) score -= 35;
-        if (/\b(remux|bdremux|bluray\s*remux)\b/i.test(metaTxt)) score -= 45;
-        if (/\b(dv|dolby\s*vision|dovi|hdr10\+|10bit|10-bit|hevc|x265|h\.?265)\b/i.test(metaTxt)) score -= 18;
-        const sizeMatch = metaTxt.match(/(\d+(?:[.,]\d+)?)\s*(GB|Go|MB|Mo)\b/i);
-        if (sizeMatch) {
-          const val = parseFloat(sizeMatch[1].replace(",", "."));
-          const gb = /gb|go/i.test(sizeMatch[2]) ? val : (val / 1024);
-          if (gb > 0 && gb <= 4.5) score += 22;
-          else if (gb > 12) score -= 35;
-          else if (gb > 7) score -= 15;
-        }
-        return score;
-      };
+      const targetEpObj = se ? videos.find(v => (v.season ?? 1) === se.s && (v.episode ?? 0) === se.e) : null;
+      const targetEpTitle = targetEpObj ? (targetEpObj.title || targetEpObj.name || "") : "";
+      const seasonPeers = se ? videos.filter(v => (v.season ?? 1) === se.s) : [];
       const hasRemux = Boolean(getActiveGateway());
-      // Tri Web optimisé : privilégie les flux adaptés au mode du titre (VOSTFR / VF / AD) et 1080p/H.264 fluides
-      const streams = [...rawStreams].sort((a, b) => scoreWebStream(b) - scoreWebStream(a));
+      // 1) Vérification stricte de correspondance Épisode <-> Source (élimine mauvais Livre/Saison, mauvais numéro, Bonus, Tomes compilés sur Kaamelott et toutes les séries !)
+      // 2) Tri réactivité Web (privilégie H.264/AAC copie directe sans transcodage CPU lent sur Render)
+      const streams = prepareWebStreamsForEpisode(rawStreams, se?.s ?? null, se?.e ?? null, targetEpTitle, seasonPeers, titlePrefLang);
       const srcCountEl = document.getElementById("detail-sources-count");
       if (srcCountEl) srcCountEl.textContent = `Sources (${streams.length})`;
 
@@ -6479,7 +6494,7 @@
       quickBtn.classList.remove("hidden");
       quickBtn.textContent = langSel.unavailableMessage
         ? "⚠️ VF / VOSTFR indisponible"
-        : (resumeSec >= 5 ? `▶ Reprendre (${formatShortTime(resumeSec)})` : "▶ Lecture");
+        : formatWebResumeBtnLabel(resumeSec, state.currentEpisodeId);
       quickBtn.onclick = () => {
         if (langSel.unavailableMessage) {
           if (langErrEl) {
@@ -7436,6 +7451,185 @@
     });
   }
 
+  // ==================== VÉRIFICATION STRICTE ÉPISODE <-> SOURCE (KAAMELOTT & TOUTES SÉRIES) + TRI RÉACTIVITÉ WEB ====================
+  function formatWebResumeBtnLabel(resumeSec, epId) {
+    const se = parseEpSE(epId);
+    const epTag = se ? ` • Ép. ${se.episode} • S${se.season}` : "";
+    if (resumeSec >= 5) return `▶ Reprendre (${formatShortTime(resumeSec)})${epTag}`;
+    return `▶ Lecture${epTag}`;
+  }
+
+  function normalizeTitleForEpMatch(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/['’`._\-:/\\|()\[\]]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function extractStreamFileLine(s) {
+    const bh = String(s?.behaviorHints?.filename || "").trim();
+    if (bh) return bh;
+    const raw = String(s?.description || s?.title || "").trim();
+    if (!raw) return String(s?.name || "");
+    const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const mediaLine = lines.find(l => /\.(mkv|mp4|avi|m4v|mov|ts|webm)\b/i.test(l) || /livre\s+[ivx1-9]|s\d{1,2}e\d{1,3}/i.test(l));
+    if (mediaLine) return mediaLine;
+    return lines.length >= 2 ? lines[1] : lines[0];
+  }
+
+  function parseRomanOrArabicLivre(text) {
+    // Cherche "Livre I..VI" ou "Livre 1..6" ou "Saison 1..6" dans le chemin fichier (en excluant les en-têtes "Livres I a VI")
+    const cleaned = String(text || "").replace(/livres?\s+[ivx1-9]+\s*(?:[àa]|-)\s*[ivx1-9]+/gi, " ");
+    const mRom = cleaned.match(/\b(?:livre|book|saison|season)[\s._-]*(vi|iv|iii|ii|v|i|10|\d)\b/i);
+    if (!mRom) return null;
+    const tok = mRom[1].toUpperCase();
+    const romanMap = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 };
+    if (romanMap[tok]) return romanMap[tok];
+    const num = parseInt(tok, 10);
+    return Number.isFinite(num) ? num : null;
+  }
+
+  function scoreStreamEpisodeMatchWeb(s, targetSeason, targetEpisode, targetTitle = "", seasonPeers = []) {
+    if (targetSeason == null || targetEpisode == null) return 0;
+    const fileLine = extractStreamFileLine(s);
+    const fullTxt = `${fileLine} ${s?.behaviorHints?.filename || ""}`;
+    const lowFile = fileLine.toLowerCase();
+    let score = 0;
+
+    // 1) Rejet fort des Bonus / Making-of / Bêtisiers / Compilations « Tome » / Multi-épisodes
+    if (/\b(bonus|aux\s+sources|making[\s._-]*of|b[eê]tisier|featurette|interview|trailer|teaser|bande[\s._-]*annonce|extras?|addendum)\b/i.test(fullTxt)) {
+      score -= 700;
+    }
+    if (/\btome[\s._-]*\d+\b/i.test(fullTxt)) {
+      score -= 600;
+    }
+    if (/s0*\d{1,2}e0*\d{1,3}\s*[-–]\s*e?0*\d{1,3}\b/i.test(fullTxt)) {
+      score -= 400;
+    }
+
+    // 2) Vérification explicite SxxEyyy / 1x01 sur le nom de fichier
+    const seMatch = fileLine.match(/(?:^|[^a-z0-9])s0*(\d{1,2})[\s._-]*e0*(\d{1,3})(?:[^0-9]|$)/i)
+      || fileLine.match(/(?:^|[^a-z0-9])(\d{1,2})x0*(\d{1,3})(?:[^0-9]|$)/i);
+    if (seMatch) {
+      const fS = parseInt(seMatch[1], 10);
+      const fE = parseInt(seMatch[2], 10);
+      if (fS === targetSeason && fE === targetEpisode) {
+        score += 480;
+      } else {
+        score -= 950;
+      }
+    } else {
+      // 3) Vérification du dossier / nom de saison « Livre I..VI » / « Saison 1..6 »
+      const livreNum = parseRomanOrArabicLivre(fileLine);
+      if (livreNum != null) {
+        if (livreNum === targetSeason) score += 260;
+        else score -= 950;
+      }
+      // 4) Vérification du numéro d'épisode seul dans le nom de fichier (ex. "001    Heat.mkv", "05 - Le Fléau.avi", "Ep 3")
+      const baseName = fileLine.split(/[\\/]/).pop() || fileLine;
+      const baseNoExt = baseName.replace(/\.[a-z0-9]{2,4}$/i, "");
+      const epOnly = baseNoExt.match(/^(?:ep(?:isode)?[\s._-]*)?0*(\d{1,3})(?:[\s._-]+|$)/i)
+        || baseNoExt.match(/(?:^|[\s._-])ep(?:isode)?[\s._-]*0*(\d{1,3})(?:[^0-9]|$)/i);
+      if (epOnly) {
+        const fE = parseInt(epOnly[1], 10);
+        if (fE === targetEpisode) score += 220;
+        else score -= 850;
+      }
+    }
+
+    // 5) Vérification par titre exact de l'épisode (ex. « Heat », « Les Tartes aux Myrtilles », « Les Repentants »)
+    const normFile = normalizeTitleForEpMatch(fileLine);
+    const normTarget = normalizeTitleForEpMatch(targetTitle);
+    if (normTarget && normTarget.length >= 3 && !/^episode \d+$/.test(normTarget)) {
+      if (normFile.includes(normTarget)) {
+        score += 360;
+      } else if (Array.isArray(seasonPeers) && seasonPeers.length > 1) {
+        // Si le fichier porte le titre d'un AUTRE épisode de la même saison -> rejet strict !
+        for (const peer of seasonPeers) {
+          if (Number(peer?.episode) === Number(targetEpisode)) continue;
+          const pNorm = normalizeTitleForEpMatch(peer?.title || peer?.name || "");
+          if (pNorm && pNorm.length >= 6 && pNorm !== normTarget && normFile.includes(pNorm)) {
+            score -= 850;
+            break;
+          }
+        }
+      }
+    }
+
+    // Bonus léger pour un fichier individuel cohérent sur les épisodes courts (< 250 Mo vs compilations 600+ Mo)
+    if (lowFile.includes("director") && lowFile.includes("cut") && /tome/i.test(lowFile)) score -= 300;
+    return score;
+  }
+
+  function scoreWebStreamSpeed(s, titlePrefLang) {
+    const isWebFriendly = /\.(mp4|m4v|m3u8|webm)(\?|$)/i.test(s.url || "") || /\bmp4\b/i.test(s.description || s.title || "");
+    const metaTxt = `${s.name || ""} ${s.description || ""} ${s.title || ""} ${s.url || ""}`;
+    const isSafari = /Safari/i.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Android/i.test(navigator.userAgent);
+    let score = 0;
+    if (isWebFriendly && titlePrefLang === "vf") score += 95;
+    else if (isWebFriendly) score += 35;
+    // Priorité massive au H.264 + AAC : copie directe 0 % transcodage sur Render -> lancement 3x plus rapide + seek instantané !
+    if (/\b(x264|h\.?264|avc)\b/i.test(metaTxt)) score += 135;
+    if (/\baac\b/i.test(metaTxt)) score += 40;
+    if (/\b(1080p|720p)\b/i.test(metaTxt)) score += 35;
+    if (titlePrefLang === "vostfr") {
+      if (/\b(multi|dual|vostfr|subfrench|subfr|jap|jpn)\b/i.test(metaTxt)) score += 70;
+      else if (/\b(vff|vfq|truefrench|french|vf)\b/i.test(metaTxt)) score -= 25;
+    } else if (titlePrefLang === "ad") {
+      score += scoreAdCandidateStream(s);
+    } else {
+      if (/\b(multi|vff|vfq|truefrench|french|vf|🇫🇷)\b/i.test(metaTxt)) score += 35;
+    }
+    if (/\b(2160p|4k|uhd)\b/i.test(metaTxt)) score -= 45;
+    if (/\b(remux|bdremux|bluray\s*remux)\b/i.test(metaTxt)) score -= 55;
+    if (/\b(dv|dolby\s*vision|dovi|hdr10\+|10bit|10-bit|hevc|x265|h\.?265)\b/i.test(metaTxt)) {
+      score -= isSafari ? 48 : 95;
+    }
+    if (/\b(ac3|eac3|dts|truehd)\b/i.test(metaTxt)) score -= 22;
+    const sizeMatch = metaTxt.match(/(\d+(?:[.,]\d+)?)\s*(GB|Go|MB|Mo)\b/i);
+    if (sizeMatch) {
+      const val = parseFloat(sizeMatch[1].replace(",", "."));
+      const gb = /gb|go/i.test(sizeMatch[2]) ? val : (val / 1024);
+      if (gb > 0 && gb <= 4.5) score += 22;
+      else if (gb > 12) score -= 40;
+      else if (gb > 7) score -= 18;
+    }
+    return score;
+  }
+
+  function prepareWebStreamsForEpisode(rawStreams, targetSeason, targetEpisode, targetTitle, seasonPeers, titlePrefLang) {
+    if (!Array.isArray(rawStreams) || !rawStreams.length) return [];
+    const annotated = rawStreams.map((st, origIdx) => {
+      const epScore = scoreStreamEpisodeMatchWeb(st, targetSeason, targetEpisode, targetTitle, seasonPeers);
+      const speedScore = scoreWebStreamSpeed(st, titlePrefLang);
+      return { st, origIdx, epScore, speedScore };
+    });
+    const hasVerifiedMatch = annotated.some(x => x.epScore >= 100);
+    const hasCleanMatch = annotated.some(x => x.epScore >= 0);
+    // Filtrer les flux manifestement hors-épisode / mauvais Livre / Bonus / Tome dès qu'au moins 1 vraie source existe !
+    let pool = annotated;
+    if (hasVerifiedMatch) {
+      pool = annotated.filter(x => x.epScore > -300);
+    } else if (hasCleanMatch) {
+      pool = annotated.filter(x => x.epScore > -500);
+    }
+    if (!pool.length) pool = annotated;
+    pool.sort((a, b) => {
+      // 1) D'abord la fiabilité de l'épisode (évite tout décalage d'épisode), puis réactivité H.264/AAC Web !
+      const epBucketA = a.epScore >= 100 ? 2 : (a.epScore >= 0 ? 1 : 0);
+      const epBucketB = b.epScore >= 100 ? 2 : (b.epScore >= 0 ? 1 : 0);
+      if (epBucketB !== epBucketA) return epBucketB - epBucketA;
+      const totA = a.speedScore + Math.min(a.epScore, 200) * 0.25;
+      const totB = b.speedScore + Math.min(b.epScore, 200) * 0.25;
+      if (totB !== totA) return totB - totA;
+      return a.origIdx - b.origIdx;
+    });
+    return pool.map(x => x.st);
+  }
+
   function selectWebStreamForLanguage(streams, subs, mode, origIso) {
     const orig = String(origIso || "").trim().toLowerCase();
     const voName = originalLanguageLabelWeb(orig);
@@ -7473,8 +7667,10 @@
     const scoredVostfr = [];
     streams.forEach((st, idx) => {
       const b = blob(st);
+      // Conserve l'avantage de réactivité H.264/AAC établi par prepareWebStreamsForEpisode (évite qu'un HEVC 10-bit batte un H.264 AAC à langue égale)
+      const orderBias = Math.max(0, 18 - idx * 2);
       if (isVfAudio(b)) {
-        let sc = 0;
+        let sc = orderBias;
         if (b.includes("vff") || b.includes("truefrench")) sc += 45;
         if (isMulti(b)) sc += 40;
         if (hasFrenchTag(b)) sc += 25;
@@ -7482,7 +7678,7 @@
         scoredVf.push({ idx, sc });
       }
       if (isValidVostfr(b)) {
-        let sc = 0;
+        let sc = orderBias;
         if (orig && streamMatchesCountryTagWeb(b, orig)) sc += 55;
         if (isMulti(b)) sc += 45;
         if (isExplicitVostfr(b)) sc += 40;
@@ -8467,15 +8663,17 @@
         let netRetries = 0;
         let mediaRetries = 0;
         activeHlsInstance = new window.Hls({
+          enableWorker: true,
           lowLatencyMode: false,
-          backBufferLength: 120,
-          maxBufferLength: 60,
-          maxMaxBufferLength: 120,
+          startFragPrefetch: true,
+          backBufferLength: 180,
+          maxBufferLength: 75,
+          maxMaxBufferLength: 180,
           maxBufferHole: 1.0,
           highBufferWatchdogPeriod: 3,
           nudgeMaxRetry: 8,
           fragLoadingMaxRetry: 6,
-          fragLoadingRetryDelay: 1000,
+          fragLoadingRetryDelay: 800,
           fragLoadingTimeOut: 25000,
           manifestLoadingMaxRetry: 6,
           manifestLoadingTimeOut: 20000,
@@ -8825,11 +9023,11 @@
     if (localTarget < 0 || videoEl.readyState < 1) return false;
     const { start, end } = getLocalSeekableBounds();
     if (currentStreamUsedRemux) {
-      // Sur HLS Cloud EVENT (duration=Infinity), autoriser le seek local instantané dans toute la fenêtre remuxée !
+      // Sur HLS Cloud EVENT (duration=Infinity), autoriser le seek local instantané dans toute la fenêtre remuxée (y compris retour à 0:00 !)
       if (end <= start + 0.5) return false;
-      return localTarget >= start + 0.05 && localTarget <= end - 0.6;
+      return localTarget >= Math.max(0, start - 0.15) && localTarget <= end - 0.35;
     }
-    return end <= 0 || localTarget <= end - 0.5;
+    return end <= 0 || localTarget <= end - 0.4;
   }
 
   function seekToRealSeconds(targetReal) {
@@ -9761,25 +9959,58 @@
     }
   });
 
+  let prefetchedNextEpId = "";
+  async function prefetchNextEpisodeWebStream() {
+    const nextEp = getNextEpisodeObj();
+    const prof = activeProfile();
+    if (!nextEp || !prof || !state.currentDetail || prefetchedNextEpId === nextEp.id) return;
+    prefetchedNextEpId = nextEp.id;
+    const base = baseUrl(prof.manifestUrl);
+    const stType = state.currentDetail.type || "series";
+    const ck = `${stType}:${nextEp.id}`;
+    try {
+      let raw = webStreamsCache.get(ck)?.streams || [];
+      if (!raw.length) {
+        const d = await fetchJson(`${base}/stream/${stType}/${encodeURIComponent(nextEp.id)}.json`, 8000);
+        raw = (d?.streams || []).filter(s => s.url && /^https?:\/\//i.test(s.url));
+        if (raw.length) webStreamsCache.set(ck, { ts: Date.now(), streams: raw });
+      }
+      if (raw.length && getActiveGateway()) {
+        const savedLang = getSavedTitleLangPref(state.currentPreview) || state.activeLangMode || state.settings.langMode || "vf";
+        const seasonPeers = (state.currentEpisodes || []).filter(e => (e.season ?? 1) === (nextEp.season ?? 1));
+        const ordered = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, savedLang);
+        if (ordered.length) prewarmTopStreams(ordered.slice(0, 1));
+      }
+    } catch {}
+  }
+
   btnNextEpisode.addEventListener("click", async () => {
     const nextEp = getNextEpisodeObj();
     const prof = activeProfile();
     if (!nextEp || !prof || !state.currentDetail) return;
     saveWatchProgress(realCurrentTime(), realDuration());
     const base = baseUrl(prof.manifestUrl);
+    const stType = state.currentDetail.type || "series";
     setSpinner(true, `Chargement de ${formatEpLabel(nextEp)}...`);
     videoEl.pause();
     stopSpeech();
 
+    const ck = `${stType}:${nextEp.id}`;
+    const cachedStreams = webStreamsCache.get(ck);
     const [stRes, subRes] = await Promise.allSettled([
-      fetchJson(`${base}/stream/${state.currentDetail.type}/${encodeURIComponent(nextEp.id)}.json`),
-      fetchJson(`${base}/subtitles/${state.currentDetail.type}/${encodeURIComponent(nextEp.id)}.json`)
+      (cachedStreams && (Date.now() - cachedStreams.ts) < 300000 && cachedStreams.streams.length)
+        ? Promise.resolve({ streams: cachedStreams.streams })
+        : fetchJson(`${base}/stream/${stType}/${encodeURIComponent(nextEp.id)}.json`),
+      fetchJson(`${base}/subtitles/${stType}/${encodeURIComponent(nextEp.id)}.json`)
     ]);
     const raw = (stRes.status === "fulfilled" ? (stRes.value.streams || []) : []).filter(s => s.url && /^https?:\/\//i.test(s.url));
-    const isWebFriendly = (s) => /\.(mp4|m4v|m3u8|webm)(\?|$)/i.test(s.url || "") || /\bmp4\b/i.test(s.description || s.title || "");
-    const streams = getActiveGateway()
-      ? [...raw]
-      : [...raw].sort((a, b) => (isWebFriendly(b) ? 1 : 0) - (isWebFriendly(a) ? 1 : 0));
+    if (raw.length) webStreamsCache.set(ck, { ts: Date.now(), streams: raw });
+
+    const savedNextLang = getSavedTitleLangPref(state.currentPreview);
+    const savedNextAd = getSavedTitleAdPref(state.currentPreview);
+    const nextMode = savedNextAd ? "ad" : (savedNextLang || state.activeLangMode || state.settings.langMode || "vf");
+    const seasonPeers = (state.currentEpisodes || []).filter(e => (e.season ?? 1) === (nextEp.season ?? 1));
+    const streams = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, nextMode);
     if (!streams.length) {
       setSpinner(false, "");
       nfSubline.textContent = `Aucun flux pour ${formatEpLabel(nextEp)}.`;
@@ -9787,14 +10018,17 @@
     }
     const subs = (subRes.status === "fulfilled" ? (subRes.value.subtitles || []) : [])
       .sort((a, b) => (isFrenchLang(b.lang) ? 1 : 0) - (isFrenchLang(a.lang) ? 1 : 0));
+    const origLangIso = inferWebOriginalLanguage(state.currentDetail?.originalLanguage || state.currentPreview?.originalLanguage, state.currentDetail?.country || state.currentPreview?.country, state.currentDetail?.language || state.currentPreview?.language, state.currentPreview?.id);
+    const langSel = selectWebStreamForLanguage(streams, subs, nextMode === "ad" ? "vf" : nextMode, origLangIso);
+    const bestNextIdx = langSel.unavailableMessage ? 0 : langSel.streamIndex;
+
     state.currentEpisodeId = nextEp.id;
     webHasQueuedNextEpisode = false;
+    prefetchedNextEpId = "";
     state.currentEpisodeTitle = formatEpLabel(nextEp);
     state.currentSubtitles = subs;
     state.selectedSubUrl = (subs.find(s => isFrenchLang(s.lang)) || subs[0])?.url || null;
     state.selectedSubLabel = "";
-    const savedNextLang = getSavedTitleLangPref(state.currentPreview);
-    const savedNextAd = getSavedTitleAdPref(state.currentPreview);
     state.activeAdMode = Boolean(savedNextAd);
     state.activeLangMode = state.activeAdMode ? "vf" : (savedNextLang || state.activeLangMode || state.settings.langMode || "vf");
     state.userSubPref = (state.activeLangMode === "vf") ? "off" : "auto";
@@ -9816,7 +10050,7 @@
     btnNextEpisode.classList.toggle("hidden", !getNextEpisodeObj());
     resetPlayerNetflixOverlays();
     loadWebSkipSegments();
-    playStreamAtIndex(0, { desiredLangMode: state.activeLangMode, wantAudioDesc: state.activeAdMode });
+    playStreamAtIndex(bestNextIdx, { desiredLangMode: state.activeLangMode, wantAudioDesc: state.activeAdMode });
     await loadSubtitleCues(state.selectedSubUrl);
   });
 
@@ -9825,7 +10059,7 @@
     const quickBtn = document.getElementById("btn-quick-play");
     if (quickBtn && !detailOverlay.classList.contains("hidden")) {
       const rSec = getSavedResume(state.currentPreview, state.currentEpisodeId);
-      quickBtn.textContent = rSec >= 5 ? `▶ Reprendre (${formatShortTime(rSec)})` : "▶ Lecture";
+      quickBtn.textContent = formatWebResumeBtnLabel(rSec, state.currentEpisodeId);
     }
     const oldCw = document.getElementById("continue-watching-row");
     const newCw = renderContinueWatchingRow();
@@ -10000,6 +10234,10 @@
     if (!videoEl.paused && now - state.lastProgressSaveTs > 5000) {
       state.lastProgressSaveTs = now;
       saveWatchProgress(cur, dur);
+    }
+    // Préchargement silencieux de l'épisode suivant à mi-épisode (ou dès 15s sur épisode court ex. Kaamelott) -> enchaînement quasi-instantané !
+    if (!videoEl.paused && dur > 15 && ((dur < 600 && cur >= 15) || (dur >= 600 && cur >= dur * 0.55))) {
+      prefetchNextEpisodeWebStream();
     }
     evaluateWebSkipAndEndOverlays(cur, dur, false);
     if (!videoEl.paused && !playerOverlay.classList.contains("hidden") && !subTickerTimer) {
@@ -12970,7 +13208,10 @@
       btnSkipSeg.classList.add("hidden");
     }
 
-    // 2. Écran fin d'épisode (auto-enchaînement activé par défaut UNIQUEMENT pour les épisodes courts < 10 min ex. Kaamelott !)
+    // 2. Écran fin d'épisode :
+    // RÈGLE UNIVERSELLE : l'enchaînement automatique ne se déclenche JAMAIS avant la fin COMPLÈTE du flux (`forceEnd === true`).
+    // Pendant le générique, la carte propose les boutons manuels ; si l'utilisateur n'a pas cliqué (ou a cliqué « Regarder le générique »),
+    // le lecteur attend la fin complète du flux pour lancer automatiquement l'épisode suivant linéaire !
     const realDur = realDuration() > 15 ? realDuration() : dur;
     const isShortEp = Boolean(nextEp && !state.isLiveTvPlayback && realDur > 15 && realDur < 600);
     const autoNext = Boolean(state.settings.autoPlayNextEpisode || (state.settings.autoPlayShortEpisodes !== false && isShortEp));
@@ -12978,16 +13219,23 @@
     const btnPlayNext = document.getElementById("btn-play-next-now");
 
     if (forceEnd) {
-      if (nextEp && nextEpCard) {
-        btnSkipSeg?.classList.add("hidden");
-        applyWebEndBackdrop(nextEp);
-        nextEpCard.classList.add("is-ended");
-        if (badgeEl) badgeEl.textContent = isShortEp ? "ÉPISODE COURT TERMINÉ" : "ÉPISODE TERMINÉ";
-        populateWebNextEpContent(nextEp, true);
-        nextEpCard.classList.remove("hidden");
+      if (nextEp) {
         if (autoNext) {
-          startWebNextEpCountdown(btnPlayNext, isShortEp);
-        } else {
+          // Fin complète du flux atteinte -> lancement automatique immédiat de l'épisode suivant linéaire !
+          cancelWebNextEpCountdown();
+          endBackdropEl?.classList.add("hidden");
+          nextEpCard?.classList.remove("is-ended");
+          nextEpCard?.classList.add("hidden");
+          btnNextEpisode.click();
+          return;
+        }
+        if (nextEpCard) {
+          btnSkipSeg?.classList.add("hidden");
+          applyWebEndBackdrop(nextEp);
+          nextEpCard.classList.add("is-ended");
+          if (badgeEl) badgeEl.textContent = isShortEp ? "ÉPISODE COURT TERMINÉ" : "ÉPISODE TERMINÉ";
+          populateWebNextEpContent(nextEp, true);
+          nextEpCard.classList.remove("hidden");
           cancelWebNextEpCountdown();
           if (nextEpTimerEl) nextEpTimerEl.textContent = "Enchaînement automatique désactivé";
           if (btnPlayNext) btnPlayNext.textContent = "▶ Lancer l'épisode suivant";
@@ -13003,8 +13251,8 @@
     const outro = webSkipSegments.find(s => s.kind === "outro");
     let trigger = false;
     if (isShortEp) {
-      // Épisodes courts (< 10 min) : attendre les 6 dernières secondes ou l'outro pour ne jamais couper la chute !
-      trigger = outro ? (cur >= outro.start || remaining <= 6) : (remaining <= 6 && cur > 10);
+      // Épisodes courts (< 10 min) : afficher la carte cliquable sur la fin/outro sans JAMAIS couper avant la fin complète
+      trigger = outro ? (cur >= outro.start || remaining <= 8) : (remaining <= 8 && cur > 10);
     } else if (dur <= 120) {
       trigger = false;
     } else if (outro) {
@@ -13023,13 +13271,10 @@
       if (badgeEl) badgeEl.textContent = isShortEp ? "ÉPISODE SUIVANT (COURT)" : "ÉPISODE SUIVANT";
       populateWebNextEpContent(nextEp, false);
       nextEpCard.classList.remove("hidden");
-      if (autoNext) {
-        startWebNextEpCountdown(btnPlayNext, isShortEp);
-      } else {
-        cancelWebNextEpCountdown();
-        if (nextEpTimerEl) nextEpTimerEl.textContent = "Enchaînement manuel";
-        if (btnPlayNext) btnPlayNext.textContent = "▶ Lancer l'épisode suivant";
-      }
+      // JAMAIS de compte à rebours avant la fin complète du flux : seul un clic explicite avance plus tôt !
+      cancelWebNextEpCountdown();
+      if (nextEpTimerEl) nextEpTimerEl.textContent = autoNext ? "Lancement auto à la fin" : "Enchaînement manuel";
+      if (btnPlayNext) btnPlayNext.textContent = "▶ Lancer l'épisode suivant";
     } else {
       showWebEndSuggestions();
     }

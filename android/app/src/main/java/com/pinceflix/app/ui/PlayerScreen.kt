@@ -863,8 +863,16 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         currentSubtitleText = ""
         isBuffering = true
         scope.launch {
-            val newStreams = StremioClient.fetchStreams(base, request.preview.type, ep.id)
+            val rawStreams = StremioClient.fetchStreams(base, request.preview.type, ep.id)
             val newSubs = StremioClient.fetchSubtitles(base, request.preview.type, ep.id)
+            val seasonPeers = request.allEpisodes.filter { (it.season ?: 1) == (ep.season ?: 1) }
+            val newStreams = StremioClient.filterAndSortStreamsForEpisode(
+                streams = rawStreams,
+                targetSeason = ep.season,
+                targetEpisode = ep.episode,
+                targetTitle = ep.title ?: ep.name,
+                seasonPeers = seasonPeers
+            )
             if (newStreams.isEmpty()) {
                 showToast("Aucun flux disponible pour ${ep.displayTitle}")
                 isBuffering = false
@@ -919,10 +927,19 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_ENDED) {
                     persistProgressNow()
-                    if (nextEpisode != null) {
-                        showControls = false
-                        isEpisodeEndedFullScreen = true
-                        showNextEpOverlay = true
+                    val epNext = nextEpisode
+                    val realDurSec = (if (durationMs > 0L) durationMs else exoPlayer.duration.coerceAtLeast(0L)) / 1000.0
+                    val isShortNow = !isLiveTv && epNext != null && realDurSec > 15.0 && realDurSec < 600.0
+                    val autoNextNow = appState.autoPlayNextEpisode || (appState.autoPlayShortEpisodes && isShortNow)
+                    if (epNext != null) {
+                        if (autoNextNow) {
+                            // Fin complète du flux atteinte -> lancement automatique de l'épisode suivant linéaire (même si « Regarder le générique » avait été cliqué) !
+                            loadNextEpisodeNow(epNext)
+                        } else {
+                            showControls = false
+                            isEpisodeEndedFullScreen = true
+                            showNextEpOverlay = true
+                        }
                     } else {
                         showControls = false
                         showEndSuggestions = true
@@ -1107,22 +1124,8 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     val isCurrentShortEpisode = !isLiveTv && nextEpisode != null && currentDurSec > 15.0 && currentDurSec < 600.0
     val shouldAutoAdvanceNext = appState.autoPlayNextEpisode || (appState.autoPlayShortEpisodes && isCurrentShortEpisode)
 
-    // Compte à rebours : activé si autoPlayNextEpisode global OU épisode court (< 10 min) avec autoPlayShortEpisodes activé !
-    LaunchedEffect(showNextEpOverlay, shouldAutoAdvanceNext, isCurrentShortEpisode, nextEpisode?.id) {
-        if (showNextEpOverlay && shouldAutoAdvanceNext && nextEpisode != null) {
-            val startSec = if (isCurrentShortEpisode) 3 else 10
-            nextEpCountdown = startSec
-            for (s in (startSec - 1) downTo 0) {
-                delay(1000)
-                if (!showNextEpOverlay || !shouldAutoAdvanceNext) return@LaunchedEffect
-                nextEpCountdown = s
-                if (s == 0) {
-                    loadNextEpisodeNow(nextEpisode)
-                }
-            }
-        }
-    }
-
+    // RÈGLE UNIVERSELLE : aucun lancement automatique anticipé avant la fin COMPLÈTE du flux (STATE_ENDED).
+    // L'encart pendant le générique reste strictement manuel ; à STATE_ENDED, si auto-enchaînement actif, l'épisode suivant démarre immédiatement.
     LaunchedEffect(showNextEpOverlay) {
         if (showNextEpOverlay) {
             delay(80)
@@ -2771,8 +2774,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                         Spacer(Modifier.weight(1f))
                         Text(
                             when {
-                                shouldAutoAdvanceNext && isCurrentShortEpisode -> "Épisode court • dans ${nextEpCountdown}s"
-                                shouldAutoAdvanceNext -> "dans ${nextEpCountdown}s"
+                                shouldAutoAdvanceNext && !isEpisodeEndedFullScreen -> "Lancement auto à la fin"
                                 else -> "Enchaînement manuel"
                             },
                             color = Color.White.copy(alpha = 0.72f),
@@ -2816,7 +2818,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PinceflixFocusButton(
-                            text = if (shouldAutoAdvanceNext) "▶ Épisode suivant (${nextEpCountdown}s)" else "▶ Lancer l'épisode suivant",
+                            text = "▶ Lancer l'épisode suivant",
                             primary = true,
                             onClick = { loadNextEpisodeNow(nextEpFr) },
                             modifier = Modifier.focusRequester(nextEpFocus)

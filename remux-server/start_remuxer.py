@@ -297,8 +297,8 @@ def _probe_with_ffprobe(direct_url: str) -> dict | None:
         "-print_format", "json",
         "-show_format",
         "-show_streams",
-        "-probesize", "500000",
-        "-analyzeduration", "1000000",
+        "-probesize", "350000",
+        "-analyzeduration", "600000",
         "-user_agent", "Mozilla/5.0",
         direct_url,
     ]
@@ -839,7 +839,8 @@ def _cloud_ram_guard_loop():
                     seg_files.append((int(m.group(1)), entry, sz))
                     total_bytes += sz
 
-                if total_bytes > prune_water and last_seg > 25:
+                is_short_ep = 0 < float(sess.get("duration") or 0) < 600
+                if not is_short_ep and total_bytes > prune_water and last_seg > 25:
                     cutoff = last_seg - 25
                     for idx, fpath, sz in seg_files:
                         if idx < cutoff:

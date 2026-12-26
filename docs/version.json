@@ -1,8 +1,8 @@
 {
-  "version": "3.80.0",
-  "build": 134,
+  "version": "3.81.0",
+  "build": 135,
   "releaseDate": "2026-12-26",
-  "notes": "v3.80.0 : Navigation télécommande & focus 100 % fiables partout (Accueil, Ma liste, Calendrier, Recherche, Collection) — fin définitive de la bulle blanche qui disparaît ou se bloque en descendant, verrouillage propre des bords de ligne (plus de remontée involontaire en haut après « Voir toute la collection → » + ouverture directe sur appui franc Droite), et ouverture de la collection complète directement sur la suite des nouveaux titres avec bouton Début.",
+  "notes": "v3.81.0 : Correspondance stricte Épisode <-> Source sur Kaamelott et toutes les séries (élimine les mauvais Livres/Saisons, mauvais numéros, Bonus et compilations + secours titres TVMaze), bouton Reprendre affichant Timer + Ép. X • S Y, enchaînement automatique strictement à la fin complète du flux (jamais avant, même après « Regarder le générique »), et lecteur Web App fortement accéléré (priorité H.264/AAC copie directe, seek local 0:00 instantané et préchargement de l'épisode suivant).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

@@ -97,9 +97,16 @@ struct DetailView: View {
     }
 
     private var playButtonTitle: String {
-        let epPart = selectedEpisodeBadge.map { " \($0)" } ?? ""
+        let epPart: String
+        if let ep = currentEpisodeObj {
+            epPart = " • Ép. \(ep.episode ?? 1) • S\(ep.season ?? 1)"
+        } else if let badge = selectedEpisodeBadge {
+            epPart = " • \(badge)"
+        } else {
+            epPart = ""
+        }
         if savedResumeSeconds >= 5 {
-            return "Reprendre\(epPart) (\(formatShortTime(savedResumeSeconds)))"
+            return "Reprendre (\(formatShortTime(savedResumeSeconds)))\(epPart)"
         }
         return "Lecture\(epPart)"
     }
@@ -1059,14 +1066,13 @@ struct DetailView: View {
     }
 
     private func loadFrenchSeason(_ season: Int) async {
-        var baseMap: [Int: TMDBFrenchEpisode] = [:]
-        if let tid = resolvedTmdbId {
-            baseMap = await StremioClient.shared.fetchSeasonFrench(
-                tmdbId: tid,
-                season: season,
-                apiKey: appState.effectiveTmdbApiKey
-            )
-        }
+        let imdbFallback = resolvedStreamBaseId ?? detail?.imdb_id ?? preview.id
+        let baseMap = await StremioClient.shared.fetchSeasonFrench(
+            tmdbId: resolvedTmdbId ?? 0,
+            season: season,
+            apiKey: appState.effectiveTmdbApiKey,
+            imdbId: imdbFallback
+        )
         frenchEpisodes = baseMap
         let seasonEps = sortedAllEpisodes.filter { ($0.season ?? 1) == season }
         if !seasonEps.isEmpty {
@@ -1366,8 +1372,22 @@ struct DetailView: View {
             }
         }
 
-        streams = foundStreams
-        if foundStreams.isEmpty, let lastError {
+        let epObjForFilter = currentEpisodeObj
+        let epTitleForFilter = epObjForFilter.flatMap { ep in
+            ep.episode.flatMap { frenchEpisodes[$0]?.name } ?? ep.title ?? ep.name
+        }
+        let seasonPeersForFilter = epObjForFilter.map { ep in
+            sortedAllEpisodes.filter { ($0.season ?? 1) == (ep.season ?? 1) }
+        } ?? []
+        let verifiedStreams = StremioClient.filterAndSortStreamsForEpisode(
+            foundStreams,
+            targetSeason: epObjForFilter?.season,
+            targetEpisode: epObjForFilter?.episode,
+            targetTitle: epTitleForFilter,
+            seasonPeers: seasonPeersForFilter
+        )
+        streams = verifiedStreams
+        if verifiedStreams.isEmpty, let lastError {
             errorMessage = lastError
         }
 
@@ -2606,17 +2626,9 @@ struct PlayerScreen: View {
                                             .foregroundStyle(.white.opacity(0.76))
                                             .lineLimit(2)
                                     }
-                                    if shouldAutoAdvanceNext {
-                                        Text(isCurrentShortEpisode
-                                             ? "Épisode court (< 10 min) • Lancement auto dans \(nextEpisodeCountdown) s"
-                                             : "Lancement automatique dans \(nextEpisodeCountdown) s")
-                                            .font(.caption.monospacedDigit().bold())
-                                            .foregroundStyle(Color(red: 0.95, green: 0.72, blue: 0.20))
-                                    } else {
-                                        Text("Enchaînement manuel (modifiable dans Réglages)")
-                                            .font(.caption)
-                                            .foregroundStyle(.white.opacity(0.62))
-                                    }
+                                    Text("Enchaînement manuel (modifiable dans Réglages)")
+                                        .font(.caption)
+                                        .foregroundStyle(.white.opacity(0.62))
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -2628,12 +2640,7 @@ struct PlayerScreen: View {
                                     isEpisodeEndedScreen = false
                                     Task { await loadNextEpisode(epToShow) }
                                 } label: {
-                                    Label(
-                                        shouldAutoAdvanceNext
-                                            ? "Lancer l'épisode suivant (\(nextEpisodeCountdown)s)"
-                                            : "Lancer l'épisode suivant",
-                                        systemImage: "play.fill"
-                                    )
+                                    Label("Lancer l'épisode suivant", systemImage: "play.fill")
                                     .font(isPlayerTV ? .headline.bold() : .subheadline.bold())
                                     #if !os(tvOS)
                                     .padding(.horizontal, 18)
@@ -2758,8 +2765,8 @@ struct PlayerScreen: View {
                                         .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
                                     Spacer()
                                     if shouldAutoAdvanceNext {
-                                        Text(isCurrentShortEpisode ? "Épisode court • \(nextEpisodeCountdown)s" : "dans \(nextEpisodeCountdown)s")
-                                            .font(.caption.monospacedDigit().bold())
+                                        Text("Lancement auto à la fin")
+                                            .font(.caption2.bold())
                                             .foregroundStyle(.white.opacity(0.75))
                                     } else {
                                         Text("Enchaînement manuel")
@@ -2780,10 +2787,7 @@ struct PlayerScreen: View {
                                         isEpisodeEndedScreen = false
                                         Task { await loadNextEpisode(epToShow) }
                                     } label: {
-                                        Label(
-                                            shouldAutoAdvanceNext ? "Épisode suivant (\(nextEpisodeCountdown)s)" : "Lancer l'épisode suivant",
-                                            systemImage: "play.fill"
-                                        )
+                                        Label("Lancer l'épisode suivant", systemImage: "play.fill")
                                         .font(isPlayerTV ? .callout.bold() : .caption.bold())
                                         #if !os(tvOS)
                                         .padding(.horizontal, 12)
@@ -3574,7 +3578,15 @@ struct PlayerScreen: View {
         async let fetchedStreams = try? StremioClient.shared.fetchStreams(base: base, type: request.preview.type, id: ep.id)
         async let fetchedSubs = try? StremioClient.shared.fetchSubtitles(base: base, type: request.preview.type, id: ep.id)
 
-        let newStreams = (await fetchedStreams ?? []).filter { $0.playableURL != nil }
+        let rawNewStreams = (await fetchedStreams ?? []).filter { $0.playableURL != nil }
+        let seasonPeers = request.allEpisodes.filter { ($0.season ?? 1) == (ep.season ?? 1) }
+        let newStreams = StremioClient.filterAndSortStreamsForEpisode(
+            rawNewStreams,
+            targetSeason: ep.season,
+            targetEpisode: ep.episode,
+            targetTitle: ep.title ?? ep.name,
+            seasonPeers: seasonPeers
+        )
         let newSubs = await fetchedSubs ?? []
 
         guard !newStreams.isEmpty else {
@@ -4691,8 +4703,8 @@ struct PlayerScreen: View {
         let shortEp = nextEpisode != nil && realDur > 15 && realDur < 600
         let autoAdvance = appState.autoPlayNextEpisode || (appState.autoPlayShortEpisodes && shortEp)
 
-        // Si la vidéo arrive réellement à la fin (forceEnd), on affiche TOUJOURS l'écran de fin
-        // (même si l'utilisateur avait cliqué « Regarder le générique » pendant les crédits) pour éviter un écran noir !
+        // RÈGLE UNIVERSELLE : l'enchaînement automatique ne se déclenche JAMAIS avant la fin COMPLÈTE du flux (`forceEnd == true`).
+        // Même si l'utilisateur avait cliqué « Regarder le générique », une fois la fin complète atteinte, l'épisode suivant démarre !
         if forceEnd {
             if let nextEp = nextEpisode {
                 hasQueuedNextEpisode = true
@@ -4711,17 +4723,19 @@ struct PlayerScreen: View {
                         canonicalContentId: request.canonicalContentId
                     )
                 }
+                cancelNextEpisodeCountdown()
+                if autoAdvance {
+                    showNextEpisodeCard = false
+                    isEpisodeEndedScreen = false
+                    Task { await loadNextEpisode(nextEp) }
+                    return
+                }
                 if showNextEpisodeCard && isEpisodeEndedScreen { return }
                 withAnimation(.easeOut(duration: 0.22)) {
                     showControls = false
                     showEndSuggestions = false
                     isEpisodeEndedScreen = true
                     showNextEpisodeCard = true
-                }
-                if autoAdvance {
-                    startNextEpisodeCountdownIfEnabled(for: nextEp, shortEpisode: shortEp)
-                } else {
-                    cancelNextEpisodeCountdown()
                 }
             } else if !showEndSuggestions {
                 withAnimation(.easeOut(duration: 0.22)) {
@@ -4740,17 +4754,15 @@ struct PlayerScreen: View {
 
         let shouldTrigger: Bool
         if shortEp {
-            // Série à épisodes courts (< 10 min, ex. Kaamelott / Bref) : attendre les 6 dernières secondes ou l'outro
+            // Série à épisodes courts (< 10 min, ex. Kaamelott) : carte cliquable sans JAMAIS couper avant la fin complète
             if let outro = outroSeg {
-                shouldTrigger = seconds >= outro.startSeconds || remaining <= 6
+                shouldTrigger = seconds >= outro.startSeconds || remaining <= 8
             } else {
-                shouldTrigger = remaining <= 6 && seconds > 10
+                shouldTrigger = remaining <= 8 && seconds > 10
             }
         } else if duration <= 120 {
             shouldTrigger = false
         } else if let outro = outroSeg {
-            // S'il y a une scène post-générique / aperçu après l'outro (>12s avant la fin),
-            // laisser d'abord le bouton cliquable « Passer l'outro », puis afficher la carte de fin après l'outro !
             if outro.endSeconds < duration - 12 {
                 shouldTrigger = seconds >= outro.endSeconds || remaining <= 20
             } else {
@@ -4764,16 +4776,12 @@ struct PlayerScreen: View {
         }
         guard shouldTrigger else { return }
 
-        if let nextEp = nextEpisode {
+        if nextEpisode != nil {
+            cancelNextEpisodeCountdown()
             withAnimation(.easeOut(duration: 0.25)) {
                 showControls = false
                 isEpisodeEndedScreen = false
                 showNextEpisodeCard = true
-            }
-            if autoAdvance {
-                startNextEpisodeCountdownIfEnabled(for: nextEp, shortEpisode: shortEp)
-            } else {
-                cancelNextEpisodeCountdown()
             }
         } else {
             withAnimation(.easeOut(duration: 0.25)) {

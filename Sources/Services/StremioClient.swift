@@ -553,17 +553,69 @@ final class StremioClient {
         }
     }
 
-    func fetchSeasonFrench(tmdbId: Int, season: Int, apiKey: String?) async -> [Int: TMDBFrenchEpisode] {
-        guard let rawKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !rawKey.isEmpty else {
-            return [:]
-        }
-        let url = "https://api.themoviedb.org/3/tv/\(tmdbId)/season/\(season)?api_key=\(rawKey)&language=fr-FR"
-        guard let resp: TMDBSeasonResponse = try? await fetch(url) else { return [:] }
-        var map: [Int: TMDBFrenchEpisode] = [:]
-        for ep in (resp.episodes ?? []) {
-            if let num = ep.episode_number {
-                map[num] = ep
+    private actor TvMazeCacheStore {
+        private var cache: [String: [[String: Any]]] = [:]
+        func get(_ imdb: String) -> [[String: Any]]? { cache[imdb] }
+        func set(_ imdb: String, eps: [[String: Any]]) { cache[imdb] = eps }
+    }
+    private static let tvMazeStore = TvMazeCacheStore()
+
+    func fetchTvMazeSeasonMap(imdbId: String, season: Int) async -> [Int: TMDBFrenchEpisode] {
+        let clean = imdbId.components(separatedBy: ":").first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard clean.hasPrefix("tt") else { return [:] }
+        var allEps: [[String: Any]]
+        if let cached = await Self.tvMazeStore.get(clean) {
+            allEps = cached
+        } else {
+            allEps = []
+            if let showTxt = await fetchRawString("https://api.tvmaze.com/lookup/shows?imdb=\(clean)"),
+               let showData = showTxt.data(using: .utf8),
+               let showObj = try? JSONSerialization.jsonObject(with: showData) as? [String: Any],
+               let showId = showObj["id"] as? Int, showId > 0,
+               let epsTxt = await fetchRawString("https://api.tvmaze.com/shows/\(showId)/episodes"),
+               let epsData = epsTxt.data(using: .utf8),
+               let arr = try? JSONSerialization.jsonObject(with: epsData) as? [[String: Any]] {
+                allEps = arr
             }
+            await Self.tvMazeStore.set(clean, eps: allEps)
+        }
+        var map: [Int: TMDBFrenchEpisode] = [:]
+        for o in allEps {
+            guard let s = o["season"] as? Int, s == season,
+                  let e = o["number"] as? Int, e > 0 else { continue }
+            let nm = (o["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawSum = (o["summary"] as? String) ?? ""
+            let sum = rawSum.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let air = (o["airdate"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rt = o["runtime"] as? Int
+            map[e] = TMDBFrenchEpisode(
+                episode_number: e,
+                name: (nm?.isEmpty == false) ? nm : nil,
+                overview: sum.isEmpty ? nil : sum,
+                still_path: nil,
+                runtime: rt,
+                air_date: (air?.isEmpty == false) ? air : nil
+            )
+        }
+        return map
+    }
+
+    func fetchSeasonFrench(tmdbId: Int, season: Int, apiKey: String?, imdbId: String? = nil) async -> [Int: TMDBFrenchEpisode] {
+        var map: [Int: TMDBFrenchEpisode] = [:]
+        if let rawKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !rawKey.isEmpty, tmdbId > 0 {
+            let url = "https://api.themoviedb.org/3/tv/\(tmdbId)/season/\(season)?api_key=\(rawKey)&language=fr-FR"
+            if let resp: TMDBSeasonResponse = try? await fetch(url) {
+                for ep in (resp.episodes ?? []) {
+                    if let num = ep.episode_number {
+                        map[num] = ep
+                    }
+                }
+            }
+        }
+        if map.isEmpty, let imdb = imdbId, !imdb.isEmpty {
+            map = await fetchTvMazeSeasonMap(imdbId: imdb, season: season)
         }
         return map
     }
@@ -1478,6 +1530,145 @@ final class StremioClient {
             }
             return streamMatchesCountryTag(b, iso: iso)
         }
+    }
+
+    private static func normalizeTitleForEpMatch(_ raw: String?) -> String {
+        guard let raw, !raw.isEmpty else { return "" }
+        let folded = raw.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
+        return folded
+            .replacingOccurrences(of: "['’`._\\-:/\\\\|()\\[\\]]+", with: " ", options: .regularExpression)
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func extractStreamFileLine(_ s: StremioStream) -> String {
+        let raw = (s.description ?? s.title ?? s.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.isEmpty { return "" }
+        let lines = raw.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        if let mediaLine = lines.first(where: {
+            $0.range(of: "\\.(mkv|mp4|avi|m4v|mov|ts|webm)\\b", options: [.regularExpression, .caseInsensitive]) != nil ||
+            $0.range(of: "livre\\s+[ivx1-9]|s\\d{1,2}e\\d{1,3}", options: [.regularExpression, .caseInsensitive]) != nil
+        }) {
+            return mediaLine
+        }
+        return lines.count >= 2 ? lines[1] : (lines.first ?? "")
+    }
+
+    private static func firstRegexCaptures(_ pattern: String, in text: String) -> [String]? {
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        let ns = text as NSString
+        let range = NSRange(location: 0, length: ns.length)
+        guard let m = re.firstMatch(in: text, options: [], range: range) else { return nil }
+        var out: [String] = []
+        for i in 1..<m.numberOfRanges {
+            let r = m.range(at: i)
+            out.append(r.location != NSNotFound ? ns.substring(with: r) : "")
+        }
+        return out
+    }
+
+    private static func parseRomanOrArabicLivre(_ text: String) -> Int? {
+        let cleaned = text.replacingOccurrences(of: "livres?\\s+[ivx1-9]+\\s*(?:[àa]|-)\\s*[ivx1-9]+", with: " ", options: [.regularExpression, .caseInsensitive])
+        guard let caps = firstRegexCaptures("\\b(?:livre|book|saison|season)[\\s._-]*(vi|iv|iii|ii|v|i|10|\\d)\\b", in: cleaned),
+              let tok = caps.first?.uppercased() else { return nil }
+        switch tok {
+        case "I": return 1
+        case "II": return 2
+        case "III": return 3
+        case "IV": return 4
+        case "V": return 5
+        case "VI": return 6
+        default: return Int(tok)
+        }
+    }
+
+    static func scoreStreamEpisodeMatch(
+        _ s: StremioStream,
+        targetSeason: Int?,
+        targetEpisode: Int?,
+        targetTitle: String? = nil,
+        seasonPeers: [VideoEpisode] = []
+    ) -> Int {
+        guard let targetSeason, let targetEpisode else { return 0 }
+        let fileLine = extractStreamFileLine(s)
+        var score = 0
+
+        if fileLine.range(of: "\\b(bonus|aux\\s+sources|making[\\s._-]*of|b[eê]tisier|featurette|interview|trailer|teaser|bande[\\s._-]*annonce|extras?|addendum)\\b", options: [.regularExpression, .caseInsensitive]) != nil {
+            score -= 700
+        }
+        if fileLine.range(of: "\\btome[\\s._-]*\\d+\\b", options: [.regularExpression, .caseInsensitive]) != nil {
+            score -= 600
+        }
+        if fileLine.range(of: "s0*\\d{1,2}e0*\\d{1,3}\\s*[-–]\\s*e?0*\\d{1,3}\\b", options: [.regularExpression, .caseInsensitive]) != nil {
+            score -= 400
+        }
+
+        let seCaps = firstRegexCaptures("(?:^|[^a-z0-9])s0*(\\d{1,2})[\\s._-]*e0*(\\d{1,3})(?:[^0-9]|$)", in: fileLine)
+            ?? firstRegexCaptures("(?:^|[^a-z0-9])(\\d{1,2})x0*(\\d{1,3})(?:[^0-9]|$)", in: fileLine)
+        if let caps = seCaps, caps.count >= 2, let fS = Int(caps[0]), let fE = Int(caps[1]) {
+            if fS == targetSeason && fE == targetEpisode { score += 480 }
+            else { score -= 950 }
+        } else {
+            if let livreNum = parseRomanOrArabicLivre(fileLine) {
+                if livreNum == targetSeason { score += 260 }
+                else { score -= 950 }
+            }
+            let baseName = fileLine.components(separatedBy: CharacterSet(charactersIn: "/\\")).last ?? fileLine
+            let baseNoExt = baseName.replacingOccurrences(of: "\\.[a-z0-9]{2,4}$", with: "", options: [.regularExpression, .caseInsensitive])
+            let epCaps = firstRegexCaptures("^(?:ep(?:isode)?[\\s._-]*)?0*(\\d{1,3})(?:[\\s._-]+|$)", in: baseNoExt)
+                ?? firstRegexCaptures("(?:^|[\\s._-])ep(?:isode)?[\\s._-]*0*(\\d{1,3})(?:[^0-9]|$)", in: baseNoExt)
+            if let caps = epCaps, let rawE = caps.first, let fE = Int(rawE) {
+                if fE == targetEpisode { score += 220 }
+                else { score -= 850 }
+            }
+        }
+
+        let normFile = normalizeTitleForEpMatch(fileLine)
+        let normTarget = normalizeTitleForEpMatch(targetTitle)
+        if normTarget.count >= 3 && normTarget.range(of: "^episode \\d+$", options: .regularExpression) == nil {
+            if normFile.contains(normTarget) {
+                score += 360
+            } else if seasonPeers.count > 1 {
+                for peer in seasonPeers {
+                    if peer.episode == targetEpisode { continue }
+                    let pNorm = normalizeTitleForEpMatch(peer.title ?? peer.name)
+                    if pNorm.count >= 6 && pNorm != normTarget && normFile.contains(pNorm) {
+                        score -= 850
+                        break
+                    }
+                }
+            }
+        }
+        return score
+    }
+
+    static func filterAndSortStreamsForEpisode(
+        _ streams: [StremioStream],
+        targetSeason: Int?,
+        targetEpisode: Int?,
+        targetTitle: String? = nil,
+        seasonPeers: [VideoEpisode] = []
+    ) -> [StremioStream] {
+        guard streams.count > 1, let targetSeason, let targetEpisode else { return streams }
+        let annotated = streams.enumerated().map { (idx, st) in
+            (st: st, idx: idx, sc: scoreStreamEpisodeMatch(st, targetSeason: targetSeason, targetEpisode: targetEpisode, targetTitle: targetTitle, seasonPeers: seasonPeers))
+        }
+        let hasVerified = annotated.contains(where: { $0.sc >= 100 })
+        let hasClean = annotated.contains(where: { $0.sc >= 0 })
+        var filtered = annotated
+        if hasVerified {
+            filtered = annotated.filter { $0.sc > -300 }
+        } else if hasClean {
+            filtered = annotated.filter { $0.sc > -500 }
+        }
+        if filtered.isEmpty { filtered = annotated }
+        return filtered.sorted { a, b in
+            let bA = a.sc >= 100 ? 2 : (a.sc >= 0 ? 1 : 0)
+            let bB = b.sc >= 100 ? 2 : (b.sc >= 0 ? 1 : 0)
+            if bA != bB { return bA > bB }
+            if a.sc != b.sc { return a.sc > b.sc }
+            return a.idx < b.idx
+        }.map(\.st)
     }
 
     static func selectStreamForLanguage(

@@ -366,6 +366,26 @@ object StremioClient {
             }
         }
 
+        // Secours gratuit sans clé API (TVMaze par IMDb, ex. Kaamelott tt0441059) quand Cinemeta/TMDB laisse les titres d'épisodes vides !
+        if (!isMovie && videos.isNotEmpty() && videos.count { it.title.isNullOrBlank() && it.name.isNullOrBlank() } >= (videos.size / 2).coerceAtLeast(1)) {
+            val imdbBase = listOf(streamId, meta.id).firstOrNull { it.startsWith("tt") }?.substringBefore(":")
+            if (!imdbBase.isNullOrBlank()) {
+                val tvMazeMap = fetchTvMazeEpisodesByImdb(imdbBase)
+                if (tvMazeMap.isNotEmpty()) {
+                    videos = videos.map { ep ->
+                        val hit = tvMazeMap[(ep.season ?: 1) to (ep.episode ?: -1)]
+                        if (hit != null) ep.copy(
+                            title = ep.title?.takeIf { it.isNotBlank() } ?: hit.title,
+                            name = ep.name?.takeIf { it.isNotBlank() } ?: hit.title,
+                            overview = ep.overview?.takeIf { it.isNotBlank() } ?: hit.overview,
+                            thumbnail = ep.thumbnail?.takeIf { it.startsWith("http") } ?: hit.thumbnail,
+                            released = ep.released?.takeIf { it.isNotBlank() } ?: hit.released
+                        ) else ep
+                    }
+                }
+            }
+        }
+
         // Garantit que le synopsis du film/série est toujours en français (traduction auto si source EN uniquement)
         val finalDesc = if (!desc.isNullOrBlank() && needsFrenchTranslation(desc)) {
             translateToFrench(desc)
@@ -413,11 +433,20 @@ object StremioClient {
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val url = o.optString("url").takeIf { it.startsWith("http") } ?: continue
+                val rawDesc = o.optString("description").takeIf { it.isNotBlank() }
+                val rawTitle = o.optString("title").takeIf { it.isNotBlank() }
+                val bhFile = o.optJSONObject("behaviorHints")?.optString("filename")?.takeIf { it.isNotBlank() }
+                val mergedDesc = when {
+                    rawDesc != null && bhFile != null && !rawDesc.contains(bhFile, ignoreCase = true) -> "$rawDesc\n$bhFile"
+                    rawDesc != null -> rawDesc
+                    rawTitle != null && bhFile != null && !rawTitle.contains(bhFile, ignoreCase = true) -> "$rawTitle\n$bhFile"
+                    else -> bhFile
+                }
                 out.add(
                     StremioStream(
                         name = o.optString("name").takeIf { it.isNotBlank() },
-                        title = o.optString("title").takeIf { it.isNotBlank() },
-                        description = o.optString("description").takeIf { it.isNotBlank() },
+                        title = rawTitle,
+                        description = mergedDesc,
                         url = url
                     )
                 )
@@ -1255,6 +1284,180 @@ object StremioClient {
                 streamMatchesCountryTag(b, iso)
             }
         }
+    }
+
+    private val tvMazeEpisodesCache = java.util.concurrent.ConcurrentHashMap<String, Map<Pair<Int, Int>, VideoEpisode>>()
+
+    private suspend fun fetchTvMazeEpisodesByImdb(imdbId: String): Map<Pair<Int, Int>, VideoEpisode> {
+        val clean = imdbId.substringBefore(":").trim()
+        if (!clean.startsWith("tt")) return emptyMap()
+        tvMazeEpisodesCache[clean]?.let { return it }
+        val result = try {
+            val showTxt = getString("https://api.tvmaze.com/lookup/shows?imdb=${URLEncoder.encode(clean, "UTF-8")}")
+            val showId = if (!showTxt.isNullOrBlank()) JSONObject(showTxt).optInt("id", -1) else -1
+            if (showId <= 0) emptyMap()
+            else {
+                val epsTxt = getString("https://api.tvmaze.com/shows/$showId/episodes")
+                if (epsTxt.isNullOrBlank()) emptyMap()
+                else {
+                    val arr = JSONArray(epsTxt)
+                    val map = HashMap<Pair<Int, Int>, VideoEpisode>()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val s = o.optInt("season", -1)
+                        val e = o.optInt("number", -1)
+                        if (s < 0 || e <= 0) continue
+                        val nm = o.optString("name").trim().takeIf { it.isNotEmpty() }
+                        val sum = o.optString("summary").replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim().takeIf { it.isNotEmpty() }
+                        val imgObj = o.optJSONObject("image")
+                        val thumb = (imgObj?.optString("original")?.takeIf { it.startsWith("http") }
+                            ?: imgObj?.optString("medium")?.takeIf { it.startsWith("http") })
+                        val air = o.optString("airdate").trim().takeIf { it.isNotEmpty() }
+                        map[s to e] = VideoEpisode(
+                            id = "$clean:$s:$e",
+                            title = nm,
+                            name = nm,
+                            season = s,
+                            episode = e,
+                            released = air,
+                            overview = sum,
+                            thumbnail = thumb
+                        )
+                    }
+                    map
+                }
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+        tvMazeEpisodesCache[clean] = result
+        return result
+    }
+
+    private fun normalizeTitleForEpMatch(raw: String?): String {
+        if (raw.isNullOrBlank()) return ""
+        val decomposed = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
+        return decomposed
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase()
+            .replace(Regex("['’`._\\-:/\\\\|()\\[\\]]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    private fun extractStreamFileLine(s: StremioStream): String {
+        val raw = (s.description ?: s.title ?: s.name ?: "").trim()
+        if (raw.isEmpty()) return ""
+        val lines = raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val mediaLine = lines.firstOrNull {
+            Regex("\\.(mkv|mp4|avi|m4v|mov|ts|webm)\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) ||
+                Regex("livre\\s+[ivx1-9]|s\\d{1,2}e\\d{1,3}", RegexOption.IGNORE_CASE).containsMatchIn(it)
+        }
+        return mediaLine ?: if (lines.size >= 2) lines[1] else lines[0]
+    }
+
+    private fun parseRomanOrArabicLivre(text: String): Int? {
+        val cleaned = text.replace(Regex("livres?\\s+[ivx1-9]+\\s*(?:[àa]|-)\\s*[ivx1-9]+", RegexOption.IGNORE_CASE), " ")
+        val m = Regex("\\b(?:livre|book|saison|season)[\\s._-]*(vi|iv|iii|ii|v|i|10|\\d)\\b", RegexOption.IGNORE_CASE).find(cleaned)
+            ?: return null
+        return when (m.groupValues[1].uppercase()) {
+            "I" -> 1; "II" -> 2; "III" -> 3; "IV" -> 4; "V" -> 5; "VI" -> 6
+            else -> m.groupValues[1].toIntOrNull()
+        }
+    }
+
+    fun scoreStreamEpisodeMatch(
+        s: StremioStream,
+        targetSeason: Int?,
+        targetEpisode: Int?,
+        targetTitle: String? = null,
+        seasonPeers: List<VideoEpisode> = emptyList()
+    ): Int {
+        if (targetSeason == null || targetEpisode == null) return 0
+        val fileLine = extractStreamFileLine(s)
+        var score = 0
+
+        if (Regex("\\b(bonus|aux\\s+sources|making[\\s._-]*of|b[eê]tisier|featurette|interview|trailer|teaser|bande[\\s._-]*annonce|extras?|addendum)\\b", RegexOption.IGNORE_CASE).containsMatchIn(fileLine)) {
+            score -= 700
+        }
+        if (Regex("\\btome[\\s._-]*\\d+\\b", RegexOption.IGNORE_CASE).containsMatchIn(fileLine)) {
+            score -= 600
+        }
+        if (Regex("s0*\\d{1,2}e0*\\d{1,3}\\s*[-–]\\s*e?0*\\d{1,3}\\b", RegexOption.IGNORE_CASE).containsMatchIn(fileLine)) {
+            score -= 400
+        }
+
+        val seMatch = Regex("(?:^|[^a-z0-9])s0*(\\d{1,2})[\\s._-]*e0*(\\d{1,3})(?:[^0-9]|$)", RegexOption.IGNORE_CASE).find(fileLine)
+            ?: Regex("(?:^|[^a-z0-9])(\\d{1,2})x0*(\\d{1,3})(?:[^0-9]|$)", RegexOption.IGNORE_CASE).find(fileLine)
+        if (seMatch != null) {
+            val fS = seMatch.groupValues[1].toIntOrNull()
+            val fE = seMatch.groupValues[2].toIntOrNull()
+            if (fS == targetSeason && fE == targetEpisode) score += 480 else score -= 950
+        } else {
+            val livreNum = parseRomanOrArabicLivre(fileLine)
+            if (livreNum != null) {
+                if (livreNum == targetSeason) score += 260 else score -= 950
+            }
+            val baseName = fileLine.substringAfterLast('/').substringAfterLast('\\')
+            val baseNoExt = baseName.replace(Regex("\\.[a-z0-9]{2,4}$", RegexOption.IGNORE_CASE), "")
+            val epOnly = Regex("^(?:ep(?:isode)?[\\s._-]*)?0*(\\d{1,3})(?:[\\s._-]+|$)", RegexOption.IGNORE_CASE).find(baseNoExt)
+                ?: Regex("(?:^|[\\s._-])ep(?:isode)?[\\s._-]*0*(\\d{1,3})(?:[^0-9]|$)", RegexOption.IGNORE_CASE).find(baseNoExt)
+            if (epOnly != null) {
+                val fE = epOnly.groupValues[1].toIntOrNull()
+                if (fE == targetEpisode) score += 220 else score -= 850
+            }
+        }
+
+        val normFile = normalizeTitleForEpMatch(fileLine)
+        val normTarget = normalizeTitleForEpMatch(targetTitle)
+        if (normTarget.length >= 3 && !Regex("^episode \\d+$").matches(normTarget)) {
+            if (normFile.contains(normTarget)) {
+                score += 360
+            } else if (seasonPeers.size > 1) {
+                for (peer in seasonPeers) {
+                    if (peer.episode == targetEpisode) continue
+                    val pNorm = normalizeTitleForEpMatch(peer.title ?: peer.name)
+                    if (pNorm.length >= 6 && pNorm != normTarget && normFile.contains(pNorm)) {
+                        score -= 850
+                        break
+                    }
+                }
+            }
+        }
+        return score
+    }
+
+    /**
+     * Filtre et trie les sources d'un épisode (Kaamelott & toutes séries) :
+     * écarte les mauvais Livres/Saisons, mauvais numéros, Bonus et compilations dès qu'une vraie source correspondante existe.
+     */
+    fun filterAndSortStreamsForEpisode(
+        streams: List<StremioStream>,
+        targetSeason: Int?,
+        targetEpisode: Int?,
+        targetTitle: String? = null,
+        seasonPeers: List<VideoEpisode> = emptyList()
+    ): List<StremioStream> {
+        if (streams.size <= 1 || targetSeason == null || targetEpisode == null) return streams
+        val annotated = streams.mapIndexed { idx, st ->
+            Triple(st, idx, scoreStreamEpisodeMatch(st, targetSeason, targetEpisode, targetTitle, seasonPeers))
+        }
+        val hasVerified = annotated.any { it.third >= 100 }
+        val hasClean = annotated.any { it.third >= 0 }
+        val filtered = when {
+            hasVerified -> annotated.filter { it.third > -300 }
+            hasClean -> annotated.filter { it.third > -500 }
+            else -> annotated
+        }.ifEmpty { annotated }
+        return filtered
+            .sortedWith(compareByDescending<Triple<StremioStream, Int, Int>> {
+                when {
+                    it.third >= 100 -> 2
+                    it.third >= 0 -> 1
+                    else -> 0
+                }
+            }.thenByDescending { it.third }.thenBy { it.second })
+            .map { it.first }
     }
 
     fun selectStreamForLanguage(

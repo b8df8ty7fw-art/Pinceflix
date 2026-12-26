@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "3.81.0",
+          "date": "2026-12-26",
+          "localizedDescription": "v3.81.0 : Correspondance stricte Épisode <-> Source sur Kaamelott et toutes les séries (rejet des mauvais Livres/Saisons, mauvais numéros, Bonus et compilations), bouton Reprendre avec Timer + Ép. X • S Y, enchaînement automatique uniquement à la fin complète du flux (même après « Regarder le générique ») et réactivité Web App renforcée.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.80.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.80.0 : Navigation télécommande & bulle blanche 100 % fiables partout (Accueil, Ma liste, Calendrier, Recherche, Collection), fin des remontées involontaires en bout de ligne après « Voir toute la collection → » (+ ouverture directe sur appui franc Droite) et positionnement automatique sur la suite des nouveaux titres dans la collection complète.",

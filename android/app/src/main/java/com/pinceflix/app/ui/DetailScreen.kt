@@ -138,17 +138,29 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
             }
         }
         val foundSubs = subtitles
-        streams = foundStreams
+        val seasonPeers = if (season != null) allEpisodes.filter { (it.season ?: 1) == season } else emptyList()
+        val matchedEpObj = if (season != null && episode != null) {
+            allEpisodes.firstOrNull { (it.season ?: 1) == season && it.episode == episode }
+        } else null
+        val matchedEpTitle = matchedEpObj?.let { translatedByEpId[it.id]?.title ?: it.title ?: it.name }
+        val verifiedStreams = StremioClient.filterAndSortStreamsForEpisode(
+            streams = foundStreams,
+            targetSeason = season,
+            targetEpisode = episode,
+            targetTitle = matchedEpTitle,
+            seasonPeers = seasonPeers
+        )
+        streams = verifiedStreams
         val resolvedOrigLang = detail?.originalLanguage ?: preview.originalLanguage
         val prefLang = appState.preferredLanguageMode(preview, detail?.streamId)
-        val langSel = StremioClient.selectStreamForLanguage(foundStreams, foundSubs, prefLang, resolvedOrigLang)
+        val langSel = StremioClient.selectStreamForLanguage(verifiedStreams, foundSubs, prefLang, resolvedOrigLang)
         unavailableLangMessage = langSel.unavailableMessage
         isLoading = false
         if (autoPlayNow || pendingAutoLaunch) {
             pendingAutoLaunch = false
             if (langSel.unavailableMessage != null) {
                 showUnavailableDialog = true
-            } else if (foundStreams.isNotEmpty()) {
+            } else if (verifiedStreams.isNotEmpty()) {
                 launchPlayer(langSel.streamIndex, resume = resumeSeconds >= 5.0)
             }
         }
@@ -205,10 +217,15 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     }
 
     val displayMeta = detail?.toPreview() ?: preview
+    val epSeasonTag = currentEpObj?.let { ep ->
+        val sNum = ep.season ?: 1
+        val eNum = ep.episode ?: 1
+        " • Ép. $eNum • S$sNum"
+    } ?: ""
     val playLabel = when {
         pendingAutoLaunch && streams.isEmpty() -> "Lancement..."
-        resumeSeconds >= 5.0 -> "Reprendre (${formatShortMinSec(resumeSeconds)})"
-        currentEpObj != null -> "Lecture ${currentEpObj.displayTitle.substringBefore(" •")}"
+        resumeSeconds >= 5.0 -> "Reprendre (${formatShortMinSec(resumeSeconds)})$epSeasonTag"
+        currentEpObj != null -> "Lecture$epSeasonTag"
         else -> "Lecture"
     }
 
