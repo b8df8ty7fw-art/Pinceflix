@@ -305,14 +305,24 @@ final class AppState: ObservableObject {
 
     func setProfileKidsMode(_ profile: AddonProfile?, enabled: Bool, pushCloud: Bool = true) {
         guard let profile else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
         var dict = UserDefaults.standard.dictionary(forKey: kidsModeMapKey) as? [String: Bool] ?? [:]
         dict[profile.id.uuidString] = enabled
         if let idx = profile.nuvioProfileIndex {
             dict["nuvio_\(idx)"] = enabled
         }
         UserDefaults.standard.set(dict, forKey: kidsModeMapKey)
+        setProfileKidsModeUpdatedAt(for: profile, ts: nowMs)
+        if enabled {
+            var tvDict = UserDefaults.standard.dictionary(forKey: tvModeMapKey) as? [String: Bool] ?? [:]
+            tvDict[profile.id.uuidString] = false
+            if let idx = profile.nuvioProfileIndex { tvDict["nuvio_\(idx)"] = false }
+            UserDefaults.standard.set(tvDict, forKey: tvModeMapKey)
+            setProfileTvModeUpdatedAt(for: profile, ts: nowMs)
+        }
         if let i = profiles.firstIndex(where: { $0.id == profile.id }) {
             profiles[i].isKidsMode = enabled
+            if enabled { profiles[i].isTvMode = false }
         }
         kidsModeVersion &+= 1
         if activeProfileId == profile.id {
@@ -345,12 +355,14 @@ final class AppState: ObservableObject {
 
     func setProfileTvMode(_ profile: AddonProfile?, enabled: Bool, pushCloud: Bool = true) {
         guard let profile else { return }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
         var dict = UserDefaults.standard.dictionary(forKey: tvModeMapKey) as? [String: Bool] ?? [:]
         dict[profile.id.uuidString] = enabled
         if let idx = profile.nuvioProfileIndex {
             dict["nuvio_\(idx)"] = enabled
         }
         UserDefaults.standard.set(dict, forKey: tvModeMapKey)
+        setProfileTvModeUpdatedAt(for: profile, ts: nowMs)
         if let i = profiles.firstIndex(where: { $0.id == profile.id }) {
             profiles[i].isTvMode = enabled
         }
@@ -3026,6 +3038,56 @@ final class AppState: ObservableObject {
         }
     }
 
+    private func clearNuvioAccountScopedLocalState() {
+        let defaults = UserDefaults.standard
+        var tvMap = defaults.dictionary(forKey: tvModeMapKey) as? [String: Bool] ?? [:]
+        var kidsMap = defaults.dictionary(forKey: kidsModeMapKey) as? [String: Bool] ?? [:]
+        var avMap = defaults.dictionary(forKey: profileAvatarsMapKey) as? [String: String] ?? [:]
+        var avUrlMap = defaults.dictionary(forKey: profileAvatarUrlsMapKey) as? [String: String] ?? [:]
+        var tmdbMap = defaults.dictionary(forKey: profileTmdbKeysMapKey) as? [String: String] ?? [:]
+        let oldNuvioIds = Set(profiles.filter { $0.nuvioProfileIndex != nil }.map { $0.id.uuidString })
+        for k in Array(tvMap.keys) where k.hasPrefix("nuvio_") || oldNuvioIds.contains(k) { tvMap.removeValue(forKey: k) }
+        for k in Array(kidsMap.keys) where k.hasPrefix("nuvio_") || oldNuvioIds.contains(k) { kidsMap.removeValue(forKey: k) }
+        for k in Array(avMap.keys) where k.hasPrefix("nuvio_") || oldNuvioIds.contains(k) { avMap.removeValue(forKey: k) }
+        for k in Array(avUrlMap.keys) where k.hasPrefix("nuvio_") || oldNuvioIds.contains(k) { avUrlMap.removeValue(forKey: k) }
+        for k in Array(tmdbMap.keys) where k.hasPrefix("nuvio_") || oldNuvioIds.contains(k) { tmdbMap.removeValue(forKey: k) }
+        defaults.set(tvMap, forKey: tvModeMapKey)
+        defaults.set(kidsMap, forKey: kidsModeMapKey)
+        defaults.set(avMap, forKey: profileAvatarsMapKey)
+        defaults.set(avUrlMap, forKey: profileAvatarUrlsMapKey)
+        defaults.set(tmdbMap, forKey: profileTmdbKeysMapKey)
+        for idx in 1...10 {
+            defaults.removeObject(forKey: "pf_cfg_ts_nuvio_\(idx)")
+            defaults.removeObject(forKey: "pf_tv_mode_ts_nuvio_\(idx)")
+            defaults.removeObject(forKey: "pf_kids_mode_ts_nuvio_\(idx)")
+            defaults.removeObject(forKey: "pf_avatar_del_nuvio_\(idx)")
+            defaults.removeObject(forKey: "pf_avatar_ts_nuvio_\(idx)")
+        }
+        for uid in oldNuvioIds {
+            defaults.removeObject(forKey: "pf_cfg_ts_\(uid)")
+            defaults.removeObject(forKey: "pf_tv_mode_ts_\(uid)")
+            defaults.removeObject(forKey: "pf_kids_mode_ts_\(uid)")
+        }
+        profiles.removeAll { $0.nuvioProfileIndex != nil }
+        if activeProfileId == nil || !profiles.contains(where: { $0.id == activeProfileId }) {
+            activeProfileId = profiles.first?.id
+        }
+        tvModeVersion &+= 1
+        kidsModeVersion &+= 1
+        persist()
+    }
+
+    private func prepareAccountSwitchIfNeeded(newEmail: String?) {
+        let cleanNew = (newEmail ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let prev = (UserDefaults.standard.string(forKey: "pf_last_nuvio_email") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !cleanNew.isEmpty && !prev.isEmpty && prev != cleanNew {
+            clearNuvioAccountScopedLocalState()
+        }
+        if !cleanNew.isEmpty {
+            UserDefaults.standard.set(cleanNew, forKey: "pf_last_nuvio_email")
+        }
+    }
+
     // MARK: - Synchronisation Compte Nuvio (Apple TV / iPhone / iPad / Mac / Web)
     func signInNuvio(email: String, password: String) async {
         isSyncingNuvio = true
@@ -3033,6 +3095,7 @@ final class AppState: ObservableObject {
         defer { isSyncingNuvio = false }
         do {
             let sess = try await NuvioSyncService.shared.signIn(email: email, password: password)
+            prepareAccountSwitchIfNeeded(newEmail: sess.email)
             nuvioEmail = sess.email
             nuvioSyncStatus = "Connecté ! Import des profils et de l'historique..."
             await syncWithNuvio(pullProfiles: true)
@@ -3049,6 +3112,8 @@ final class AppState: ObservableObject {
         cancelNuvioQRLogin()
         NuvioSyncService.shared.signOut()
         nuvioEmail = nil
+        clearNuvioAccountScopedLocalState()
+        UserDefaults.standard.removeObject(forKey: "pf_last_nuvio_email")
         nuvioSyncStatus = "Déconnecté de Nuvio."
     }
 
@@ -3084,6 +3149,7 @@ final class AppState: ObservableObject {
                         nuvioQRStatus = "Autorisation reçue ! Connexion en cours..."
                         let sess = try await NuvioSyncService.shared.exchangeQRLogin(qr: qr)
                         guard !Task.isCancelled else { return }
+                        prepareAccountSwitchIfNeeded(newEmail: sess.email)
                         nuvioEmail = sess.email
                         nuvioQRSession = nil
                         nuvioQRStatus = ""
@@ -3458,6 +3524,32 @@ final class AppState: ObservableObject {
         }
     }
 
+    private func getProfileTvModeUpdatedAt(for profile: AddonProfile) -> Int64 {
+        let a = (UserDefaults.standard.object(forKey: "pf_tv_mode_ts_\(profile.id.uuidString)") as? NSNumber)?.int64Value ?? 0
+        let b = profile.nuvioProfileIndex.flatMap { (UserDefaults.standard.object(forKey: "pf_tv_mode_ts_nuvio_\($0)") as? NSNumber)?.int64Value } ?? 0
+        return max(a, b)
+    }
+
+    private func setProfileTvModeUpdatedAt(for profile: AddonProfile, ts: Int64) {
+        UserDefaults.standard.set(NSNumber(value: ts), forKey: "pf_tv_mode_ts_\(profile.id.uuidString)")
+        if let idx = profile.nuvioProfileIndex {
+            UserDefaults.standard.set(NSNumber(value: ts), forKey: "pf_tv_mode_ts_nuvio_\(idx)")
+        }
+    }
+
+    private func getProfileKidsModeUpdatedAt(for profile: AddonProfile) -> Int64 {
+        let a = (UserDefaults.standard.object(forKey: "pf_kids_mode_ts_\(profile.id.uuidString)") as? NSNumber)?.int64Value ?? 0
+        let b = profile.nuvioProfileIndex.flatMap { (UserDefaults.standard.object(forKey: "pf_kids_mode_ts_nuvio_\($0)") as? NSNumber)?.int64Value } ?? 0
+        return max(a, b)
+    }
+
+    private func setProfileKidsModeUpdatedAt(for profile: AddonProfile, ts: Int64) {
+        UserDefaults.standard.set(NSNumber(value: ts), forKey: "pf_kids_mode_ts_\(profile.id.uuidString)")
+        if let idx = profile.nuvioProfileIndex {
+            UserDefaults.standard.set(NSNumber(value: ts), forKey: "pf_kids_mode_ts_nuvio_\(idx)")
+        }
+    }
+
     private func buildProfileConfigDict(for profile: AddonProfile, updatedAtMs: Int64) -> [String: Any] {
         let isActive = (activeProfileId == profile.id)
         var sDict: [String: Any] = [:]
@@ -3563,11 +3655,15 @@ final class AppState: ObservableObject {
                 ]
             }
 
+        let tvTs = getProfileTvModeUpdatedAt(for: profile)
+        let kidsTs = getProfileKidsModeUpdatedAt(for: profile)
         var payload: [String: Any] = [
             "version": 1,
             "updatedAtMs": NSNumber(value: updatedAtMs),
             "isTvMode": isProfileTvMode(profile),
+            "tvModeUpdatedAtMs": NSNumber(value: tvTs > 0 ? tvTs : updatedAtMs),
             "isKidsMode": isProfileKidsMode(profile),
+            "kidsModeUpdatedAtMs": NSNumber(value: kidsTs > 0 ? kidsTs : updatedAtMs),
             "playIntro": (sDict["playIntroOnLaunch"] as? Bool) ?? true,
             "introSound": (sDict["introSoundMode"] as? String) ?? "custom",
             "autoPlayFirst": (sDict["autoPlayFirstStream"] as? Bool) ?? true,
@@ -3665,19 +3761,33 @@ final class AppState: ObservableObject {
         let remoteTs = (cfg["updatedAtMs"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970 * 1000.0)
         let isActive = (activeProfileId == profile.id)
         let prevTv = isProfileTvMode(profile)
-        let remoteTv = (cfg["isTvMode"] as? Bool) ?? prevTv
+        let hasRemoteTv = (cfg["isTvMode"] as? Bool) != nil
+        let remoteTvRaw = (cfg["isTvMode"] as? Bool) ?? prevTv
+        let remoteTvTs = (cfg["tvModeUpdatedAtMs"] as? NSNumber)?.int64Value ?? remoteTs
+        let localTvTs = getProfileTvModeUpdatedAt(for: profile)
+        let remoteTv = (hasRemoteTv && (remoteTvTs >= localTvTs || localTvTs == 0)) ? remoteTvRaw : prevTv
+
         let prevKids = isProfileKidsMode(profile)
-        let remoteKids = (cfg["isKidsMode"] as? Bool) ?? prevKids
+        let hasRemoteKids = (cfg["isKidsMode"] as? Bool) != nil
+        let remoteKidsRaw = (cfg["isKidsMode"] as? Bool) ?? prevKids
+        let remoteKidsTs = (cfg["kidsModeUpdatedAtMs"] as? NSNumber)?.int64Value ?? remoteTs
+        let localKidsTs = getProfileKidsModeUpdatedAt(for: profile)
+        let remoteKids = remoteTv ? false : ((hasRemoteKids && (remoteKidsTs >= localKidsTs || localKidsTs == 0)) ? remoteKidsRaw : prevKids)
+
         var needsBackfillPush = false
+        if localTvTs > remoteTvTs && prevTv != remoteTvRaw { needsBackfillPush = true }
+        if localKidsTs > remoteKidsTs && prevKids != remoteKidsRaw { needsBackfillPush = true }
 
         var tvMap = UserDefaults.standard.dictionary(forKey: tvModeMapKey) as? [String: Bool] ?? [:]
         tvMap[profile.id.uuidString] = remoteTv
         if let idx = profile.nuvioProfileIndex { tvMap["nuvio_\(idx)"] = remoteTv }
         UserDefaults.standard.set(tvMap, forKey: tvModeMapKey)
+        setProfileTvModeUpdatedAt(for: profile, ts: max(localTvTs, remoteTvTs))
 
         var kidsMap = UserDefaults.standard.dictionary(forKey: kidsModeMapKey) as? [String: Bool] ?? [:]
         kidsMap[profile.id.uuidString] = remoteKids
         if let idx = profile.nuvioProfileIndex { kidsMap["nuvio_\(idx)"] = remoteKids }
+        setProfileKidsModeUpdatedAt(for: profile, ts: max(localKidsTs, remoteKidsTs))
         UserDefaults.standard.set(kidsMap, forKey: kidsModeMapKey)
 
         let sDict: [String: Any] = [
@@ -3886,6 +3996,15 @@ final class AppState: ObservableObject {
         return needsBackfillPush
     }
 
+    private var lastQuickConfigSyncAt: Date = .distantPast
+
+    func syncProfileConfigsQuickIfNeeded() async {
+        guard nuvioEmail != nil else { return }
+        if Date().timeIntervalSince(lastQuickConfigSyncAt) < 25 { return }
+        lastQuickConfigSyncAt = Date()
+        await syncAllProfileConfigsWithNuvio()
+    }
+
     func syncAllProfileConfigsWithNuvio() async {
         guard nuvioEmail != nil else { return }
         let nuvioProfiles = profiles.filter { $0.nuvioProfileIndex != nil }
@@ -3895,6 +4014,7 @@ final class AppState: ObservableObject {
         for prof in nuvioProfiles {
             guard let idx = prof.nuvioProfileIndex else { continue }
             let localTs = getProfileConfigUpdatedAt(for: prof)
+            let localTvTs = getProfileTvModeUpdatedAt(for: prof)
             let hasLocalRatings = (UserDefaults.standard.data(forKey: scopedRatingsKey(for: prof.id))?.count ?? 0) > 4
             let hasLocalTvFavs = (UserDefaults.standard.data(forKey: tvFavsPrefix + tvScopeKey(for: prof))?.count ?? 0) > 4
             let hasLocalCustom = !(prof.avatarImageBase64 ?? "").isEmpty ||
@@ -3906,17 +4026,22 @@ final class AppState: ObservableObject {
                 hasLocalTvFavs
             if let remote = remoteMap[idx] {
                 let remoteTs = (remote["updatedAtMs"] as? NSNumber)?.int64Value ?? 0
-                if remoteTs > localTs || localTs == 0 {
+                let remoteTvTs = (remote["tvModeUpdatedAtMs"] as? NSNumber)?.int64Value ?? remoteTs
+                let remoteTvVal = remote["isTvMode"] as? Bool
+                let remoteTvFlagNewer = (remoteTvVal != nil) &&
+                    (remoteTvTs > localTvTs || (localTvTs == 0 && remoteTvVal! != isProfileTvMode(prof)))
+                if remoteTs > localTs || localTs == 0 || remoteTvFlagNewer {
                     let needsBackfill = applyRemoteProfileConfig(for: prof, cfg: remote)
-                    if needsBackfill {
+                    if needsBackfill || localTs > remoteTs {
                         let updatedProf = profiles.first(where: { $0.id == prof.id }) ?? prof
                         let pushTs = max(Int64(Date().timeIntervalSince1970 * 1000.0), remoteTs + 1)
                         setProfileConfigUpdatedAt(for: updatedProf, ts: pushTs)
                         let snapshot = buildProfileConfigDict(for: updatedProf, updatedAtMs: pushTs)
                         _ = await NuvioSyncService.shared.pushPinceflixProfileConfig(profileIndex: idx, config: snapshot)
                     }
-                } else if localTs > remoteTs {
-                    let snapshot = buildProfileConfigDict(for: prof, updatedAtMs: localTs)
+                } else if localTs > remoteTs || localTvTs > remoteTvTs {
+                    let pushTs = max(localTs, localTvTs)
+                    let snapshot = buildProfileConfigDict(for: prof, updatedAtMs: pushTs)
                     _ = await NuvioSyncService.shared.pushPinceflixProfileConfig(profileIndex: idx, config: snapshot)
                 }
             } else if localTs > 0 || hasLocalCustom {

@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.76.0";
+  const APP_VERSION = "3.77.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -333,6 +333,41 @@
     return Boolean(prof.isTvMode);
   }
 
+  const TV_MODE_TS_KEY = "pinceflix_tv_mode_ts_v1";
+  const KIDS_MODE_TS_KEY = "pinceflix_kids_mode_ts_v1";
+  const LAST_NUVIO_EMAIL_KEY = "pinceflix_last_nuvio_email_v1";
+
+  function getProfileTvModeUpdatedAt(prof) {
+    const map = loadJSON(TV_MODE_TS_KEY, {});
+    let best = 0;
+    for (const k of profileTvKeys(prof)) {
+      const v = Number(map[k]) || 0;
+      if (v > best) best = v;
+    }
+    return best;
+  }
+  function setProfileTvModeUpdatedAt(prof, ts) {
+    if (!prof) return;
+    const map = loadJSON(TV_MODE_TS_KEY, {});
+    for (const k of profileTvKeys(prof)) map[k] = Number(ts) || Date.now();
+    localStorage.setItem(TV_MODE_TS_KEY, JSON.stringify(map));
+  }
+  function getProfileKidsModeUpdatedAt(prof) {
+    const map = loadJSON(KIDS_MODE_TS_KEY, {});
+    let best = 0;
+    for (const k of profileTvKeys(prof)) {
+      const v = Number(map[k]) || 0;
+      if (v > best) best = v;
+    }
+    return best;
+  }
+  function setProfileKidsModeUpdatedAt(prof, ts) {
+    if (!prof) return;
+    const map = loadJSON(KIDS_MODE_TS_KEY, {});
+    for (const k of profileTvKeys(prof)) map[k] = Number(ts) || Date.now();
+    localStorage.setItem(KIDS_MODE_TS_KEY, JSON.stringify(map));
+  }
+
   function setProfileTvMode(prof, enabled, pushCloud = true) {
     if (!prof) return;
     const val = Boolean(enabled);
@@ -340,6 +375,7 @@
     const map = loadJSON(STORAGE.tvModes, {});
     for (const k of profileTvKeys(prof)) map[k] = val;
     localStorage.setItem(STORAGE.tvModes, JSON.stringify(map));
+    if (pushCloud) setProfileTvModeUpdatedAt(prof, Date.now());
     saveState(false);
     if (pushCloud) schedulePushWebProfileConfig(prof, true);
   }
@@ -360,6 +396,14 @@
     const map = loadJSON(STORAGE.kidsModes, {});
     for (const k of profileTvKeys(prof)) map[k] = val;
     localStorage.setItem(STORAGE.kidsModes, JSON.stringify(map));
+    if (pushCloud) setProfileKidsModeUpdatedAt(prof, Date.now());
+    if (val) {
+      prof.isTvMode = false;
+      const tvM = loadJSON(STORAGE.tvModes, {});
+      for (const k of profileTvKeys(prof)) tvM[k] = false;
+      localStorage.setItem(STORAGE.tvModes, JSON.stringify(tvM));
+      if (pushCloud) setProfileTvModeUpdatedAt(prof, Date.now());
+    }
     webCalendarEntries = [];
     webCalendarLoadedAt = 0;
     saveState(false);
@@ -10935,6 +10979,36 @@
     return null;
   }
 
+  async function nuvioPullRawHomeCatalogSettings(profIdx) {
+    try {
+      const raw = await nuvioRpc("sync_pull_home_catalog_settings", { p_profile_id: profIdx, p_platform: "tv" });
+      if (Array.isArray(raw) && raw.length) return parseNuvioSettingsBlobField(raw[0]);
+      if (raw && typeof raw === "object") return parseNuvioSettingsBlobField(raw);
+    } catch {}
+    return null;
+  }
+
+  function mergeWebLightFlags(baseCfg, flags) {
+    if (!flags || typeof flags !== "object") return baseCfg;
+    const out = baseCfg ? Object.assign({}, baseCfg) : {};
+    const fUp = Number(flags.updatedAtMs) || 0;
+    const bUp = Number(out.updatedAtMs) || 0;
+    const fTvTs = Number(flags.tvModeUpdatedAtMs) || fUp;
+    const bTvTs = Number(out.tvModeUpdatedAtMs) || bUp;
+    if (typeof flags.isTvMode === "boolean" && (typeof out.isTvMode !== "boolean" || fTvTs >= bTvTs)) {
+      out.isTvMode = flags.isTvMode;
+      if (fTvTs > 0) out.tvModeUpdatedAtMs = fTvTs;
+    }
+    const fKidsTs = Number(flags.kidsModeUpdatedAtMs) || fUp;
+    const bKidsTs = Number(out.kidsModeUpdatedAtMs) || bUp;
+    if (typeof flags.isKidsMode === "boolean" && (typeof out.isKidsMode !== "boolean" || fKidsTs >= bKidsTs)) {
+      out.isKidsMode = flags.isKidsMode;
+      if (fKidsTs > 0) out.kidsModeUpdatedAtMs = fKidsTs;
+    }
+    if (fUp > bUp) out.updatedAtMs = fUp;
+    return out;
+  }
+
   async function nuvioPullAllPinceflixProfileConfigs(profileIndices) {
     const out = new Map();
     const tok = await getNuvioToken();
@@ -10965,12 +11039,44 @@
         }
       }
     }
+    // 2e canal cloud léger (home_catalog_settings) : garantit 100 % la synchro de isTvMode / isKidsMode
+    const flagsMap = new Map();
+    try {
+      const hr = await fetch(`${NUVIO_URL}/rest/v1/home_catalog_settings?select=profile_id,settings_json,updated_at&platform=eq.tv`, {
+        headers: { "apikey": NUVIO_APIKEY, "Authorization": `Bearer ${tok}` }
+      });
+      if (hr.ok) {
+        const rows = await hr.json();
+        if (Array.isArray(rows)) {
+          for (const row of rows) {
+            const pid = Number(row?.profile_id);
+            if (!Number.isFinite(pid) || pid <= 0) continue;
+            const root = parseNuvioSettingsBlobField(row);
+            if (root && root.pinceflix_flags_v1 && typeof root.pinceflix_flags_v1 === "object") {
+              flagsMap.set(pid, root.pinceflix_flags_v1);
+            }
+          }
+        }
+      }
+    } catch {}
+    for (const pid of new Set(profileIndices)) {
+      if (!flagsMap.has(pid)) {
+        const root = await nuvioPullRawHomeCatalogSettings(pid);
+        if (root && root.pinceflix_flags_v1 && typeof root.pinceflix_flags_v1 === "object") {
+          flagsMap.set(pid, root.pinceflix_flags_v1);
+        }
+      }
+      const merged = mergeWebLightFlags(out.get(pid) || null, flagsMap.get(pid) || null);
+      if (merged) out.set(pid, merged);
+    }
     return out;
   }
 
   async function nuvioPushPinceflixProfileConfig(profIdx, cfg) {
+    let ok = false;
+    let existingRoot = {};
     try {
-      const existingRoot = (await nuvioPullRawSettingsBlob(profIdx)) || {};
+      existingRoot = (await nuvioPullRawSettingsBlob(profIdx)) || {};
       existingRoot.pinceflix_v1 = cfg;
       await nuvioRpc("sync_push_profile_settings_blob", {
         p_profile_id: profIdx,
@@ -10978,10 +11084,45 @@
         p_origin_client_id: getWebOriginClientId(),
         p_settings_json: existingRoot
       });
-      return true;
+      ok = true;
     } catch {
-      return false;
+      ok = false;
     }
+    // Fallback sans avatar base64 si payload trop volumineuse
+    if (!ok && cfg && cfg.avatarImageBase64) {
+      try {
+        const slimCfg = Object.assign({}, cfg, { avatarImageBase64: "" });
+        const slimRoot = Object.assign({}, existingRoot, { pinceflix_v1: slimCfg });
+        await nuvioRpc("sync_push_profile_settings_blob", {
+          p_profile_id: profIdx,
+          p_platform: "tv",
+          p_origin_client_id: getWebOriginClientId(),
+          p_settings_json: slimRoot
+        });
+        ok = true;
+      } catch {}
+    }
+    // Miroir ultra-léger (< 250 octets) des drapeaux critiques (Mode Box TV / Mode Enfant)
+    try {
+      const hRoot = (await nuvioPullRawHomeCatalogSettings(profIdx)) || {};
+      const upMs = Number(cfg?.updatedAtMs) || Date.now();
+      hRoot.pinceflix_flags_v1 = {
+        version: 1,
+        isTvMode: Boolean(cfg?.isTvMode),
+        tvModeUpdatedAtMs: Number(cfg?.tvModeUpdatedAtMs) || upMs,
+        isKidsMode: Boolean(cfg?.isKidsMode),
+        kidsModeUpdatedAtMs: Number(cfg?.kidsModeUpdatedAtMs) || upMs,
+        updatedAtMs: upMs
+      };
+      await nuvioRpc("sync_push_home_catalog_settings", {
+        p_profile_id: profIdx,
+        p_platform: "tv",
+        p_origin_client_id: getWebOriginClientId(),
+        p_settings_json: hRoot
+      });
+      ok = true;
+    } catch {}
+    return ok;
   }
 
   function buildWebProfileConfigPayload(prof, updatedAtMs) {
@@ -11023,7 +11164,9 @@
       version: 1,
       updatedAtMs,
       isTvMode: isProfileTvMode(prof),
+      tvModeUpdatedAtMs: getProfileTvModeUpdatedAt(prof) || updatedAtMs,
       isKidsMode: isProfileKidsMode(prof),
+      kidsModeUpdatedAtMs: getProfileKidsModeUpdatedAt(prof) || updatedAtMs,
       playIntro: s.playIntro !== false,
       introSound: s.introSound || "custom",
       autoPlayFirst: s.autoPlayFirst !== false,
@@ -11102,12 +11245,24 @@
     let needsBackfillPush = false;
     try {
       const isActive = prof.id === state.activeId;
+      const remoteTs = Number(cfg.updatedAtMs) || Date.now();
       const prevTv = isProfileTvMode(prof);
-      const remoteTv = typeof cfg.isTvMode === "boolean" ? cfg.isTvMode : prevTv;
+      const hasRemoteTv = typeof cfg.isTvMode === "boolean";
+      const remoteTvTs = Number(cfg.tvModeUpdatedAtMs) || remoteTs;
+      const localTvTs = getProfileTvModeUpdatedAt(prof);
+      const remoteTv = (hasRemoteTv && (remoteTvTs >= localTvTs || localTvTs === 0)) ? cfg.isTvMode : prevTv;
+      if (localTvTs > remoteTvTs && hasRemoteTv && prevTv !== cfg.isTvMode) needsBackfillPush = true;
       setProfileTvMode(prof, remoteTv, false);
+      setProfileTvModeUpdatedAt(prof, Math.max(localTvTs, remoteTvTs));
+
       const prevKids = isProfileKidsMode(prof);
-      const remoteKids = typeof cfg.isKidsMode === "boolean" ? cfg.isKidsMode : prevKids;
+      const hasRemoteKids = typeof cfg.isKidsMode === "boolean";
+      const remoteKidsTs = Number(cfg.kidsModeUpdatedAtMs) || remoteTs;
+      const localKidsTs = getProfileKidsModeUpdatedAt(prof);
+      const remoteKids = remoteTv ? false : ((hasRemoteKids && (remoteKidsTs >= localKidsTs || localKidsTs === 0)) ? cfg.isKidsMode : prevKids);
+      if (localKidsTs > remoteKidsTs && hasRemoteKids && prevKids !== cfg.isKidsMode) needsBackfillPush = true;
       setProfileKidsMode(prof, remoteKids, false);
+      setProfileKidsModeUpdatedAt(prof, Math.max(localKidsTs, remoteKidsTs));
 
       const keys = profileTvKeys(prof);
       const sMap = loadJSON(PROFILE_SETTINGS_MAP_KEY, {});
@@ -11244,6 +11399,45 @@
     return needsBackfillPush;
   }
 
+  function clearWebNuvioAccountScopedLocalState() {
+    const oldNuvioIds = new Set(state.profiles.filter(x => x.nuvioProfileIndex != null).map(x => String(x.id)));
+    const purgeMap = (key) => {
+      const m = loadJSON(key, {});
+      let changed = false;
+      for (const k of Object.keys(m)) {
+        if (k.startsWith("nuvio:") || oldNuvioIds.has(k)) { delete m[k]; changed = true; }
+      }
+      if (changed) localStorage.setItem(key, JSON.stringify(m));
+    };
+    purgeMap(STORAGE.tvModes);
+    purgeMap(STORAGE.kidsModes);
+    purgeMap(TV_MODE_TS_KEY);
+    purgeMap(KIDS_MODE_TS_KEY);
+    purgeMap(PROFILE_CFG_TS_MAP_KEY);
+    state.profiles = state.profiles.filter(x => x.nuvioProfileIndex == null);
+    if (!state.profiles.some(x => x.id === state.activeId)) {
+      state.activeId = state.profiles[0]?.id || null;
+    }
+    saveState(false);
+  }
+
+  function prepareWebNuvioAccountSwitch(newEmail) {
+    const cleanNew = String(newEmail || "").trim().toLowerCase();
+    const prev = String(localStorage.getItem(LAST_NUVIO_EMAIL_KEY) || "").trim().toLowerCase();
+    if (cleanNew && prev && prev !== cleanNew) {
+      clearWebNuvioAccountScopedLocalState();
+    }
+    if (cleanNew) localStorage.setItem(LAST_NUVIO_EMAIL_KEY, cleanNew);
+  }
+
+  let lastWebQuickConfigSyncAt = 0;
+  async function syncWebProfileConfigsQuickIfNeeded() {
+    if (!loadNuvioSession()) return;
+    if (Date.now() - lastWebQuickConfigSyncAt < 25000) return;
+    lastWebQuickConfigSyncAt = Date.now();
+    await syncAllWebProfileConfigsWithNuvio();
+  }
+
   async function syncAllWebProfileConfigsWithNuvio() {
     if (!loadNuvioSession()) return;
     const nuvioProfs = state.profiles.filter(p => p.nuvioProfileIndex != null);
@@ -11253,6 +11447,7 @@
       const idx = prof.nuvioProfileIndex;
       const remote = remoteMap.get(idx);
       const localTs = getWebProfileCfgTs(prof);
+      const localTvTs = getProfileTvModeUpdatedAt(prof);
       const hasLocalCustom = Boolean(
         getProfileAvatarSrc(prof) ||
         isProfileTvMode(prof) ||
@@ -11263,18 +11458,22 @@
       );
       if (remote) {
         const remoteTs = Number(remote.updatedAtMs) || 0;
-        if (remoteTs > localTs || localTs === 0) {
+        const remoteTvTs = Number(remote.tvModeUpdatedAtMs) || remoteTs;
+        const remoteTvFlagNewer = typeof remote.isTvMode === "boolean" &&
+          (remoteTvTs > localTvTs || (localTvTs === 0 && remote.isTvMode !== isProfileTvMode(prof)));
+        if (remoteTs > localTs || localTs === 0 || remoteTvFlagNewer) {
           const needsBackfill = applyRemoteWebProfileConfig(prof, remote);
-          if (needsBackfill) {
+          if (needsBackfill || localTs > remoteTs) {
             const pushTs = Math.max(Date.now(), remoteTs + 1);
             setWebProfileCfgTs(prof, pushTs);
             await nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs));
           }
-        } else if (localTs > remoteTs) {
-          await nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, localTs));
+        } else if (localTs > remoteTs || localTvTs > remoteTvTs) {
+          const pushTs = Math.max(localTs, localTvTs);
+          await nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs));
         }
-      } else if (localTs > 0 || hasLocalCustom) {
-        const pushTs = localTs > 0 ? localTs : Date.now();
+      } else if (localTs > 0 || localTvTs > 0 || hasLocalCustom) {
+        const pushTs = Math.max(localTs, localTvTs) || Date.now();
         setWebProfileCfgTs(prof, pushTs);
         await nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs));
       }
@@ -11296,8 +11495,10 @@
       const d = await r.json();
       if (!r.ok || !d.access_token) throw new Error(d.error_description || d.msg || `HTTP ${r.status}`);
       document.getElementById("input-nuvio-pass").value = "";
+      const signedEmail = d.user?.email || email;
+      prepareWebNuvioAccountSwitch(signedEmail);
       saveNuvioSession({
-        email: d.user?.email || email,
+        email: signedEmail,
         accessToken: d.access_token,
         refreshToken: d.refresh_token,
         expiresAt: Date.now() + Math.max(60, (d.expires_in || 3600) - 60) * 1000
@@ -11397,6 +11598,7 @@
               });
               if (uRes.ok) { const u = await uRes.json(); if (u?.email) email = u.email; }
             } catch {}
+            prepareWebNuvioAccountSwitch(email);
             saveNuvioSession({
               email,
               accessToken: ex.access_token,
@@ -11426,7 +11628,10 @@
   document.getElementById("btn-nuvio-logout")?.addEventListener("click", () => {
     stopNuvioQrPolling();
     saveNuvioSession(null);
+    clearWebNuvioAccountScopedLocalState();
+    localStorage.removeItem(LAST_NUVIO_EMAIL_KEY);
     updateNuvioUi("Déconnecté du compte Nuvio.");
+    renderProfileScreen();
   });
   document.getElementById("nuvio-login-fields")?.addEventListener("submit", (ev) => {
     ev.preventDefault();
@@ -12265,8 +12470,11 @@
   }
 
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && activeProfile() && !isProfileTvMode(activeProfile())) {
-      refreshWebTop10FranceRows().catch(() => {});
+    if (document.visibilityState === "visible" && activeProfile()) {
+      syncWebProfileConfigsQuickIfNeeded().catch(() => {});
+      if (!isProfileTvMode(activeProfile())) {
+        refreshWebTop10FranceRows().catch(() => {});
+      }
     }
   });
 

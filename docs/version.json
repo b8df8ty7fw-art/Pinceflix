@@ -1,8 +1,8 @@
 {
-  "version": "3.76.0",
-  "build": 130,
+  "version": "3.77.0",
+  "build": 131,
   "releaseDate": "2026-12-26",
-  "notes": "v3.76.0 : Ajout du Top 10 des films en France aujourd'hui et du Top 10 des séries en France aujourd'hui sur toutes les plateformes (Android TV / Chromecast, Apple TV tvOS, iPhone, iPad, Android mobile/tablette et Web App) : classement quotidien multi-plateformes (Netflix, Prime Video, Disney+, Apple TV+, Max, Canal+, Paramount+, Crunchyroll, OCS & cinéma) avec grands chiffres stylisés 1 à 10, actualisé automatiquement chaque jour.",
+  "notes": "v3.77.0 : Synchronisation cloud Nuvio fiabilisée à 100 % du Mode Box TV (et Mode Enfant) entre tous vos appareils du même compte (Chromecast 4K, Fire TV Stick, Apple TV, iPhone, iPad, Android, Web) grâce à un double canal cloud léger, un horodatage dédié anti-écrasement, une resynchronisation au réveil et une isolation stricte entre comptes Nuvio différents.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

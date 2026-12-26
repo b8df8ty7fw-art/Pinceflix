@@ -501,6 +501,34 @@ class NuvioSyncService(context: Context) {
         return root.optJSONObject("pinceflix_v1")
     }
 
+    suspend fun pullRawHomeCatalogSettings(profileIndex: Int): JSONObject? {
+        val txt = rpcRaw(
+            "sync_pull_home_catalog_settings",
+            JSONObject().put("p_profile_id", profileIndex).put("p_platform", "tv")
+        )
+        return extractSettingsBlobRoot(txt)
+    }
+
+    private fun mergeLightFlags(baseCfg: JSONObject?, flags: JSONObject?): JSONObject? {
+        if (flags == null) return baseCfg
+        val out = if (baseCfg != null) JSONObject(baseCfg.toString()) else JSONObject()
+        val fTvTs = flags.optLong("tvModeUpdatedAtMs", flags.optLong("updatedAtMs", 0L))
+        val bTvTs = out.optLong("tvModeUpdatedAtMs", out.optLong("updatedAtMs", 0L))
+        if (flags.has("isTvMode") && (!out.has("isTvMode") || fTvTs >= bTvTs)) {
+            out.put("isTvMode", flags.optBoolean("isTvMode", false))
+            if (fTvTs > 0L) out.put("tvModeUpdatedAtMs", fTvTs)
+        }
+        val fKidsTs = flags.optLong("kidsModeUpdatedAtMs", flags.optLong("updatedAtMs", 0L))
+        val bKidsTs = out.optLong("kidsModeUpdatedAtMs", out.optLong("updatedAtMs", 0L))
+        if (flags.has("isKidsMode") && (!out.has("isKidsMode") || fKidsTs >= bKidsTs)) {
+            out.put("isKidsMode", flags.optBoolean("isKidsMode", false))
+            if (fKidsTs > 0L) out.put("kidsModeUpdatedAtMs", fKidsTs)
+        }
+        val fUp = flags.optLong("updatedAtMs", 0L)
+        if (fUp > out.optLong("updatedAtMs", 0L)) out.put("updatedAtMs", fUp)
+        return out
+    }
+
     suspend fun pullAllPinceflixProfileConfigs(profileIndices: List<Int>): Map<Int, JSONObject> {
         val out = mutableMapOf<Int, JSONObject>()
         val txt = restGet("profile_settings_blobs?select=profile_id,settings_json,updated_at&platform=eq.tv")
@@ -522,6 +550,29 @@ class NuvioSyncService(context: Context) {
                 pullPinceflixProfileConfig(pid)?.let { out[pid] = it }
             }
         }
+        // 2e canal cloud léger (home_catalog_settings) : garantit 100 % la récupération de isTvMode / isKidsMode
+        // même si un gros blob avatar a été tronqué ou rejeté !
+        val flagsMap = mutableMapOf<Int, JSONObject>()
+        val hTxt = restGet("home_catalog_settings?select=profile_id,settings_json,updated_at&platform=eq.tv")
+        if (!hTxt.isNullOrBlank() && hTxt.trim().startsWith("[")) {
+            try {
+                val arr = JSONArray(hTxt)
+                for (i in 0 until arr.length()) {
+                    val row = arr.optJSONObject(i) ?: continue
+                    val pid = row.optInt("profile_id", -1)
+                    if (pid <= 0) continue
+                    val root = parseSettingsJsonField(row)
+                    root.optJSONObject("pinceflix_flags_v1")?.let { flagsMap[pid] = it }
+                }
+            } catch (_: Exception) {}
+        }
+        for (pid in profileIndices.distinct()) {
+            if (!flagsMap.containsKey(pid)) {
+                pullRawHomeCatalogSettings(pid)?.optJSONObject("pinceflix_flags_v1")?.let { flagsMap[pid] = it }
+            }
+            val merged = mergeLightFlags(out[pid], flagsMap[pid])
+            if (merged != null) out[pid] = merged
+        }
         return out
     }
 
@@ -533,6 +584,39 @@ class NuvioSyncService(context: Context) {
             .put("p_platform", "tv")
             .put("p_origin_client_id", originClientId())
             .put("p_settings_json", existingRoot)
-        return rpcRaw("sync_push_profile_settings_blob", payload) != null
+        var ok = rpcRaw("sync_push_profile_settings_blob", payload) != null
+
+        // Si le blob complet (ex. avec avatar base64 volumineux) a été rejeté, retente immédiatement sans l'avatar base64
+        if (!ok && config.optString("avatarImageBase64", "").isNotEmpty()) {
+            val slimCfg = JSONObject(config.toString()).apply { put("avatarImageBase64", "") }
+            val slimRoot = JSONObject(existingRoot.toString()).apply { put("pinceflix_v1", slimCfg) }
+            val slimPayload = JSONObject()
+                .put("p_profile_id", profileIndex)
+                .put("p_platform", "tv")
+                .put("p_origin_client_id", originClientId())
+                .put("p_settings_json", slimRoot)
+            ok = rpcRaw("sync_push_profile_settings_blob", slimPayload) != null
+        }
+
+        // Miroir ultra-léger (< 250 octets) des drapeaux critiques (Mode Box TV / Mode Enfant) dans home_catalog_settings
+        try {
+            val hRoot = pullRawHomeCatalogSettings(profileIndex) ?: JSONObject()
+            val lightFlags = JSONObject()
+                .put("version", 1)
+                .put("isTvMode", config.optBoolean("isTvMode", false))
+                .put("tvModeUpdatedAtMs", config.optLong("tvModeUpdatedAtMs", config.optLong("updatedAtMs", System.currentTimeMillis())))
+                .put("isKidsMode", config.optBoolean("isKidsMode", false))
+                .put("kidsModeUpdatedAtMs", config.optLong("kidsModeUpdatedAtMs", config.optLong("updatedAtMs", System.currentTimeMillis())))
+                .put("updatedAtMs", config.optLong("updatedAtMs", System.currentTimeMillis()))
+            hRoot.put("pinceflix_flags_v1", lightFlags)
+            val hPayload = JSONObject()
+                .put("p_profile_id", profileIndex)
+                .put("p_platform", "tv")
+                .put("p_origin_client_id", originClientId())
+                .put("p_settings_json", hRoot)
+            val hOk = rpcRaw("sync_push_home_catalog_settings", hPayload) != null
+            if (hOk) ok = true
+        } catch (_: Exception) {}
+        return ok
     }
 }

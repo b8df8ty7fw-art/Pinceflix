@@ -123,6 +123,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             appState.refreshWatchProgressQuick()
             appState.refreshTop10FranceIfNewDay()
+            appState.syncProfileConfigsQuickIfNeeded()
         }
         // Si l'utilisateur vient d'autoriser « Sources inconnues » pour Pinceflix, relance immédiatement la mise à jour !
         if (appState.pendingAutoInstallAfterPermission) {

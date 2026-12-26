@@ -208,11 +208,20 @@ class AppState(application: Application) : AndroidViewModel(application) {
 
     fun setProfileKidsMode(profile: AddonProfile?, enabled: Boolean, pushCloud: Boolean = true) {
         if (profile == null) return
+        val now = System.currentTimeMillis()
         val ed = prefs.edit().putBoolean("kids_mode_${profile.id}", enabled)
-        profile.nuvioProfileIndex?.let { idx -> ed.putBoolean("kids_mode_nuvio_$idx", enabled) }
+        ed.putLong("kids_mode_ts_${profile.id}", now)
+        profile.nuvioProfileIndex?.let { idx ->
+            ed.putBoolean("kids_mode_nuvio_$idx", enabled)
+            ed.putLong("kids_mode_ts_nuvio_$idx", now)
+        }
         if (enabled) {
             ed.putBoolean("tv_mode_${profile.id}", false)
-            profile.nuvioProfileIndex?.let { idx -> ed.putBoolean("tv_mode_nuvio_$idx", false) }
+            ed.putLong("tv_mode_ts_${profile.id}", now)
+            profile.nuvioProfileIndex?.let { idx ->
+                ed.putBoolean("tv_mode_nuvio_$idx", false)
+                ed.putLong("tv_mode_ts_nuvio_$idx", now)
+            }
         }
         ed.apply()
         profiles = profiles.map {
@@ -248,8 +257,13 @@ class AppState(application: Application) : AndroidViewModel(application) {
 
     fun setProfileTvMode(profile: AddonProfile?, enabled: Boolean, pushCloud: Boolean = true) {
         if (profile == null) return
+        val now = System.currentTimeMillis()
         val ed = prefs.edit().putBoolean("tv_mode_${profile.id}", enabled)
-        profile.nuvioProfileIndex?.let { idx -> ed.putBoolean("tv_mode_nuvio_$idx", enabled) }
+        ed.putLong("tv_mode_ts_${profile.id}", now)
+        profile.nuvioProfileIndex?.let { idx ->
+            ed.putBoolean("tv_mode_nuvio_$idx", enabled)
+            ed.putLong("tv_mode_ts_nuvio_$idx", now)
+        }
         ed.apply()
         profiles = profiles.map { if (it.id == profile.id) it.copy(isTvMode = enabled) else it }
         if (activeProfileId == profile.id) {
@@ -2000,13 +2014,55 @@ class AppState(application: Application) : AndroidViewModel(application) {
 
     // MARK: - Nuvio QR & Email Sync
 
+    private fun clearNuvioAccountScopedLocalState() {
+        val ed = prefs.edit()
+        for (k in prefs.all.keys.toList()) {
+            if (k.contains("_nuvio_") || k.startsWith("tv_mode_nuvio_") || k.startsWith("kids_mode_nuvio_") ||
+                k.startsWith("tv_mode_ts_nuvio_") || k.startsWith("kids_mode_ts_nuvio_") ||
+                k.startsWith("pf_cfg_ts_nuvio_") || k.startsWith("tmdb_key_nuvio_") ||
+                k.startsWith("avatar_b64_nuvio_") || k.startsWith("avatar_url_nuvio_") ||
+                k.startsWith("avatar_deleted_nuvio_") || k.startsWith("avatar_ts_nuvio_") ||
+                k.startsWith("tv_favs_nuvio_") || k.startsWith("tv_last_nuvio_") || k.startsWith("tv_cache_channels_nuvio_")
+            ) {
+                ed.remove(k)
+            }
+        }
+        // Purger aussi les drapeaux liés aux anciens IDs de profils Nuvio pour zéro fuite vers un autre compte (ex. Fato vs Yanis)
+        for (p in profiles.filter { it.nuvioProfileIndex != null }) {
+            ed.remove("tv_mode_${p.id}")
+            ed.remove("tv_mode_ts_${p.id}")
+            ed.remove("kids_mode_${p.id}")
+            ed.remove("kids_mode_ts_${p.id}")
+            ed.remove("pf_cfg_ts_${p.id}")
+        }
+        ed.apply()
+        profiles = profiles.filter { it.nuvioProfileIndex == null }
+        if (profiles.none { it.id == activeProfileId }) {
+            activeProfileId = profiles.firstOrNull()?.id
+        }
+        persistProfileScopedData()
+    }
+
+    private fun prepareAccountSwitchIfNeeded(newEmail: String?) {
+        val cleanNew = newEmail?.trim()?.lowercase().orEmpty()
+        val prev = prefs.getString("last_nuvio_email", null)?.trim()?.lowercase().orEmpty()
+        if (cleanNew.isNotEmpty() && prev.isNotEmpty() && prev != cleanNew) {
+            clearNuvioAccountScopedLocalState()
+        }
+        if (cleanNew.isNotEmpty()) {
+            prefs.edit().putString("last_nuvio_email", cleanNew).apply()
+        }
+    }
+
     fun signInNuvio(email: String, password: String) {
         viewModelScope.launch {
             isSyncingNuvio = true
             nuvioStatus = "Connexion à Nuvio..."
             val res = nuvio.signIn(email, password)
             if (res.isSuccess) {
-                nuvioEmail = res.getOrNull()?.email
+                val signedEmail = res.getOrNull()?.email
+                prepareAccountSwitchIfNeeded(signedEmail)
+                nuvioEmail = signedEmail
                 nuvioStatus = "Connecté ! Import des profils..."
                 syncWithNuvio(pullProfiles = true)
                 if (activeProfile != null) { showProfilePicker = false; refreshHome() }
@@ -2036,7 +2092,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
                         nuvioStatus = "Autorisation reçue ! Connexion..."
                         val ex = nuvio.exchangeQRLogin(qr)
                         if (ex.isSuccess) {
-                            nuvioEmail = ex.getOrNull()?.email
+                            val signedEmail = ex.getOrNull()?.email
+                            prepareAccountSwitchIfNeeded(signedEmail)
+                            nuvioEmail = signedEmail
                             nuvioQR = null
                             syncWithNuvio(pullProfiles = true)
                             if (activeProfile != null) { showProfilePicker = false; refreshHome() }
@@ -2058,7 +2116,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancelNuvioQR() { nuvioPollJob?.cancel(); nuvioQR = null }
-    fun signOutNuvio() { cancelNuvioQR(); nuvio.saveSession(null); nuvioEmail = null; nuvioStatus = "Déconnecté de Nuvio." }
+    fun signOutNuvio() {
+        cancelNuvioQR()
+        nuvio.saveSession(null)
+        nuvioEmail = null
+        clearNuvioAccountScopedLocalState()
+        prefs.edit().remove("last_nuvio_email").apply()
+        nuvioStatus = "Déconnecté de Nuvio."
+    }
 
     suspend fun syncWithNuvio(pullProfiles: Boolean) {
         if (nuvioEmail == null) return
@@ -2217,6 +2282,18 @@ class AppState(application: Application) : AndroidViewModel(application) {
         ed.apply()
     }
 
+    private fun getProfileTvModeUpdatedAt(profile: AddonProfile): Long {
+        val a = prefs.getLong("tv_mode_ts_${profile.id}", 0L)
+        val b = profile.nuvioProfileIndex?.let { prefs.getLong("tv_mode_ts_nuvio_$it", 0L) } ?: 0L
+        return maxOf(a, b)
+    }
+
+    private fun getProfileKidsModeUpdatedAt(profile: AddonProfile): Long {
+        val a = prefs.getLong("kids_mode_ts_${profile.id}", 0L)
+        val b = profile.nuvioProfileIndex?.let { prefs.getLong("kids_mode_ts_nuvio_$it", 0L) } ?: 0L
+        return maxOf(a, b)
+    }
+
     private fun buildProfileConfigJson(profile: AddonProfile, updatedAtMs: Long): JSONObject {
         val isActive = activeProfileId == profile.id
         val rawSettings = if (isActive) {
@@ -2275,7 +2352,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
         cfg.put("version", 1)
         cfg.put("updatedAtMs", updatedAtMs)
         cfg.put("isTvMode", isProfileTvMode(profile))
+        cfg.put("tvModeUpdatedAtMs", getProfileTvModeUpdatedAt(profile).takeIf { it > 0L } ?: updatedAtMs)
         cfg.put("isKidsMode", isProfileKidsMode(profile))
+        cfg.put("kidsModeUpdatedAtMs", getProfileKidsModeUpdatedAt(profile).takeIf { it > 0L } ?: updatedAtMs)
         cfg.put("playIntro", rawSettings.optBoolean("play_intro", true))
         cfg.put("introSound", rawSettings.optString("intro_sound", "custom"))
         cfg.put("autoPlayFirst", rawSettings.optBoolean("auto_play_first", true))
@@ -2373,12 +2452,30 @@ class AppState(application: Application) : AndroidViewModel(application) {
         var needsBackfillPush = false
 
         val remoteTv = if (cfg.has("isTvMode")) cfg.optBoolean("isTvMode", prevTv) else prevTv
+        val remoteTvTs = cfg.optLong("tvModeUpdatedAtMs", remoteTs)
+        val localTvTs = getProfileTvModeUpdatedAt(profile)
+        val finalTv = if (cfg.has("isTvMode") && (remoteTvTs >= localTvTs || localTvTs == 0L)) remoteTv else prevTv
+        if (localTvTs > remoteTvTs && prevTv != remoteTv) needsBackfillPush = true
+
         val remoteKids = if (cfg.has("isKidsMode")) cfg.optBoolean("isKidsMode", prevKids) else prevKids
+        val remoteKidsTs = cfg.optLong("kidsModeUpdatedAtMs", remoteTs)
+        val localKidsTs = getProfileKidsModeUpdatedAt(profile)
+        val finalKids = if (finalTv) false else if (cfg.has("isKidsMode") && (remoteKidsTs >= localKidsTs || localKidsTs == 0L)) remoteKids else prevKids
+        if (localKidsTs > remoteKidsTs && prevKids != remoteKids) needsBackfillPush = true
+
         val ed = prefs.edit()
-        ed.putBoolean("tv_mode_${profile.id}", remoteTv)
-        profile.nuvioProfileIndex?.let { ed.putBoolean("tv_mode_nuvio_$it", remoteTv) }
-        ed.putBoolean("kids_mode_${profile.id}", remoteKids)
-        profile.nuvioProfileIndex?.let { ed.putBoolean("kids_mode_nuvio_$it", remoteKids) }
+        ed.putBoolean("tv_mode_${profile.id}", finalTv)
+        ed.putLong("tv_mode_ts_${profile.id}", maxOf(localTvTs, remoteTvTs))
+        profile.nuvioProfileIndex?.let {
+            ed.putBoolean("tv_mode_nuvio_$it", finalTv)
+            ed.putLong("tv_mode_ts_nuvio_$it", maxOf(localTvTs, remoteTvTs))
+        }
+        ed.putBoolean("kids_mode_${profile.id}", finalKids)
+        ed.putLong("kids_mode_ts_${profile.id}", maxOf(localKidsTs, remoteKidsTs))
+        profile.nuvioProfileIndex?.let {
+            ed.putBoolean("kids_mode_nuvio_$it", finalKids)
+            ed.putLong("kids_mode_ts_nuvio_$it", maxOf(localKidsTs, remoteKidsTs))
+        }
 
         val sObj = JSONObject()
         sObj.put("play_intro", cfg.optBoolean("playIntro", true))
@@ -2525,8 +2622,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
             if (p.id == profile.id) {
                 p.copy(
                     colorHex = remoteColor,
-                    isTvMode = remoteTv,
-                    isKidsMode = remoteKids,
+                    isTvMode = finalTv,
+                    isKidsMode = finalKids,
                     tmdbApiKey = remoteTmdb,
                     avatarImageUrl = finalAvatarUrl,
                     avatarImageBase64 = finalAvatarB64
@@ -2536,8 +2633,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
 
         if (isActive) {
             loadProfileScopedSettings(profiles.firstOrNull { it.id == profile.id } ?: profile)
-            if (prevTv != remoteTv || prevKids != remoteKids) {
-                if (remoteTv && (selectedTab == 3 || selectedTab == 5)) selectedTab = 0
+            if (prevTv != finalTv || prevKids != finalKids) {
+                if (finalTv && (selectedTab == 3 || selectedTab == 5)) selectedTab = 0
                 homeRows = emptyList()
                 heroSlides = emptyList()
                 tvChannels = emptyList()
@@ -2591,6 +2688,17 @@ class AppState(application: Application) : AndroidViewModel(application) {
         return needsBackfillPush
     }
 
+    @Volatile
+    private var lastQuickConfigSyncMs: Long = 0L
+
+    suspend fun syncProfileConfigsQuickIfNeeded() {
+        if (nuvioEmail == null) return
+        val now = System.currentTimeMillis()
+        if (now - lastQuickConfigSyncMs < 25_000L) return
+        lastQuickConfigSyncMs = now
+        syncAllProfileConfigsWithNuvio()
+    }
+
     suspend fun syncAllProfileConfigsWithNuvio() {
         if (nuvioEmail == null) return
         val nuvioProfiles = profiles.filter { it.nuvioProfileIndex != null }
@@ -2600,6 +2708,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
             val idx = prof.nuvioProfileIndex ?: continue
             val remote = remoteMap[idx]
             val localTs = getProfileConfigUpdatedAt(prof)
+            val localTvTs = getProfileTvModeUpdatedAt(prof)
             val hasLocalCustom = !prof.avatarImageBase64.isNullOrBlank() ||
                 !prof.avatarImageUrl.isNullOrBlank() ||
                 isProfileTvMode(prof) ||
@@ -2609,19 +2718,23 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 decodeTvChannels(prefs.getString("tv_favs_${tvPrefKey(prof)}", null)).isNotEmpty()
             if (remote != null) {
                 val remoteTs = remote.optLong("updatedAtMs", 0L)
-                if (remoteTs > localTs || localTs == 0L) {
+                val remoteTvTs = remote.optLong("tvModeUpdatedAtMs", remoteTs)
+                val remoteTvFlagNewer = remote.has("isTvMode") &&
+                    (remoteTvTs > localTvTs || (localTvTs == 0L && remote.optBoolean("isTvMode", false) != isProfileTvMode(prof)))
+                if (remoteTs > localTs || localTs == 0L || remoteTvFlagNewer) {
                     val needsBackfill = applyRemoteProfileConfig(prof, remote)
-                    if (needsBackfill) {
+                    if (needsBackfill || localTs > remoteTs) {
                         val updatedProf = profiles.firstOrNull { it.id == prof.id } ?: prof
                         val pushTs = maxOf(System.currentTimeMillis(), remoteTs + 1L)
                         setProfileConfigUpdatedAt(updatedProf, pushTs)
                         try { nuvio.pushPinceflixProfileConfig(idx, buildProfileConfigJson(updatedProf, pushTs)) } catch (_: Exception) {}
                     }
-                } else if (localTs > remoteTs) {
-                    try { nuvio.pushPinceflixProfileConfig(idx, buildProfileConfigJson(prof, localTs)) } catch (_: Exception) {}
+                } else if (localTs > remoteTs || localTvTs > remoteTvTs) {
+                    val pushTs = maxOf(localTs, localTvTs)
+                    try { nuvio.pushPinceflixProfileConfig(idx, buildProfileConfigJson(prof, pushTs)) } catch (_: Exception) {}
                 }
-            } else if (localTs > 0L || hasLocalCustom) {
-                val pushTs = if (localTs > 0L) localTs else System.currentTimeMillis()
+            } else if (localTs > 0L || localTvTs > 0L || hasLocalCustom) {
+                val pushTs = maxOf(localTs, localTvTs).takeIf { it > 0L } ?: System.currentTimeMillis()
                 setProfileConfigUpdatedAt(prof, pushTs)
                 try { nuvio.pushPinceflixProfileConfig(idx, buildProfileConfigJson(prof, pushTs)) } catch (_: Exception) {}
             }

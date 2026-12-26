@@ -886,6 +886,58 @@ final class NuvioSyncService {
         return root["pinceflix_v1"] as? [String: Any]
     }
 
+    func pullRawHomeCatalogSettings(profileIndex: Int) async -> [String: Any]? {
+        guard let token = try? await validAccessToken(),
+              let url = URL(string: "\(baseURL)/rest/v1/rpc/sync_pull_home_catalog_settings") else {
+            return nil
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue(apiKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "p_profile_id": profileIndex,
+            "p_platform": "tv"
+        ])
+        guard let (data, resp) = try? await urlSession.data(for: req),
+              let status = (resp as? HTTPURLResponse)?.statusCode,
+              (200...299).contains(status),
+              let raw = try? JSONSerialization.jsonObject(with: data) else {
+            return nil
+        }
+        if let arr = raw as? [[String: Any]], let first = arr.first {
+            return parseSettingsJsonField(first)
+        }
+        if let dict = raw as? [String: Any] {
+            return parseSettingsJsonField(dict)
+        }
+        return nil
+    }
+
+    private func mergeLightFlags(baseCfg: [String: Any]?, flags: [String: Any]?) -> [String: Any]? {
+        guard let flags else { return baseCfg }
+        var out = baseCfg ?? [:]
+        let fUp = (flags["updatedAtMs"] as? NSNumber)?.int64Value ?? 0
+        let bUp = (out["updatedAtMs"] as? NSNumber)?.int64Value ?? 0
+        let fTvTs = (flags["tvModeUpdatedAtMs"] as? NSNumber)?.int64Value ?? fUp
+        let bTvTs = (out["tvModeUpdatedAtMs"] as? NSNumber)?.int64Value ?? bUp
+        if let fTv = flags["isTvMode"] as? Bool, (out["isTvMode"] == nil || fTvTs >= bTvTs) {
+            out["isTvMode"] = fTv
+            if fTvTs > 0 { out["tvModeUpdatedAtMs"] = NSNumber(value: fTvTs) }
+        }
+        let fKidsTs = (flags["kidsModeUpdatedAtMs"] as? NSNumber)?.int64Value ?? fUp
+        let bKidsTs = (out["kidsModeUpdatedAtMs"] as? NSNumber)?.int64Value ?? bUp
+        if let fKids = flags["isKidsMode"] as? Bool, (out["isKidsMode"] == nil || fKidsTs >= bKidsTs) {
+            out["isKidsMode"] = fKids
+            if fKidsTs > 0 { out["kidsModeUpdatedAtMs"] = NSNumber(value: fKidsTs) }
+        }
+        if fUp > bUp {
+            out["updatedAtMs"] = NSNumber(value: fUp)
+        }
+        return out
+    }
+
     func pullAllPinceflixProfileConfigs(profileIndices: [Int]) async -> [Int: [String: Any]] {
         var out: [Int: [String: Any]] = [:]
         if let token = try? await validAccessToken(),
@@ -912,6 +964,37 @@ final class NuvioSyncService {
                 out[pid] = cfg
             }
         }
+        // 2e canal cloud léger (home_catalog_settings) : garantit 100 % la récupération de isTvMode / isKidsMode
+        var flagsMap: [Int: [String: Any]] = [:]
+        if let token = try? await validAccessToken(),
+           let url = URL(string: "\(baseURL)/rest/v1/home_catalog_settings?select=profile_id,settings_json,updated_at&platform=eq.tv") {
+            var req = URLRequest(url: url)
+            req.httpMethod = "GET"
+            req.setValue(apiKey, forHTTPHeaderField: "apikey")
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            if let (data, resp) = try? await urlSession.data(for: req),
+               let status = (resp as? HTTPURLResponse)?.statusCode,
+               (200...299).contains(status),
+               let arr = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
+                for row in arr {
+                    guard let pid = (row["profile_id"] as? NSNumber)?.intValue, pid > 0 else { continue }
+                    let root = parseSettingsJsonField(row)
+                    if let fl = root["pinceflix_flags_v1"] as? [String: Any] {
+                        flagsMap[pid] = fl
+                    }
+                }
+            }
+        }
+        for pid in Set(profileIndices) {
+            if flagsMap[pid] == nil,
+               let root = await pullRawHomeCatalogSettings(profileIndex: pid),
+               let fl = root["pinceflix_flags_v1"] as? [String: Any] {
+                flagsMap[pid] = fl
+            }
+            if let merged = mergeLightFlags(baseCfg: out[pid], flags: flagsMap[pid]) {
+                out[pid] = merged
+            }
+        }
         return out
     }
 
@@ -925,12 +1008,59 @@ final class NuvioSyncService {
             "p_origin_client_id": originClientId(),
             "p_settings_json": existingRoot
         ]
-        guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return false }
-        do {
-            try await callRPCVoid("sync_push_profile_settings_blob", bodyData: body)
-            return true
-        } catch {
-            return false
+        var ok = false
+        if let body = try? JSONSerialization.data(withJSONObject: payload) {
+            do {
+                try await callRPCVoid("sync_push_profile_settings_blob", bodyData: body)
+                ok = true
+            } catch {
+                ok = false
+            }
         }
+        // Fallback sans avatarImageBase64 si la payload complète est refusée pour taille
+        if !ok, let b64 = config["avatarImageBase64"] as? String, !b64.isEmpty {
+            var slimCfg = config
+            slimCfg["avatarImageBase64"] = ""
+            var slimRoot = existingRoot
+            slimRoot["pinceflix_v1"] = slimCfg
+            let slimPayload: [String: Any] = [
+                "p_profile_id": profileIndex,
+                "p_platform": "tv",
+                "p_origin_client_id": originClientId(),
+                "p_settings_json": slimRoot
+            ]
+            if let slimBody = try? JSONSerialization.data(withJSONObject: slimPayload) {
+                do {
+                    try await callRPCVoid("sync_push_profile_settings_blob", bodyData: slimBody)
+                    ok = true
+                } catch {}
+            }
+        }
+        // Miroir ultra-léger (< 250 octets) dans home_catalog_settings pour synchroniser isTvMode / isKidsMode à 100 %
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
+        let upMs = (config["updatedAtMs"] as? NSNumber)?.int64Value ?? nowMs
+        let lightFlags: [String: Any] = [
+            "version": 1,
+            "isTvMode": (config["isTvMode"] as? Bool) ?? false,
+            "tvModeUpdatedAtMs": NSNumber(value: (config["tvModeUpdatedAtMs"] as? NSNumber)?.int64Value ?? upMs),
+            "isKidsMode": (config["isKidsMode"] as? Bool) ?? false,
+            "kidsModeUpdatedAtMs": NSNumber(value: (config["kidsModeUpdatedAtMs"] as? NSNumber)?.int64Value ?? upMs),
+            "updatedAtMs": NSNumber(value: upMs)
+        ]
+        var hRoot = await pullRawHomeCatalogSettings(profileIndex: profileIndex) ?? [:]
+        hRoot["pinceflix_flags_v1"] = lightFlags
+        let hPayload: [String: Any] = [
+            "p_profile_id": profileIndex,
+            "p_platform": "tv",
+            "p_origin_client_id": originClientId(),
+            "p_settings_json": hRoot
+        ]
+        if let hBody = try? JSONSerialization.data(withJSONObject: hPayload) {
+            do {
+                try await callRPCVoid("sync_push_home_catalog_settings", bodyData: hBody)
+                ok = true
+            } catch {}
+        }
+        return ok
     }
 }

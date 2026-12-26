@@ -384,6 +384,7 @@ struct PinceflixApp: App {
                     Task {
                         await appState.refreshWatchProgressQuick()
                         await appState.refreshTop10FranceIfNewDay()
+                        await appState.syncProfileConfigsQuickIfNeeded()
                     }
                 }
             }

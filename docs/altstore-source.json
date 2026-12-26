@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "3.77.0",
+          "date": "2026-12-26",
+          "localizedDescription": "v3.77.0 : Synchronisation cloud Nuvio 100 % fiable du Mode Box TV entre tous vos appareils du même compte (Chromecast 4K, Fire TV Stick, Apple TV, iPhone, iPad, Web), avec isolation stricte entre comptes Nuvio différents.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.76.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.76.0 : Ajout du Top 10 des films en France aujourd'hui et du Top 10 des séries en France aujourd'hui (toutes plateformes confondues : Netflix, Prime Video, Disney+, Apple TV+, Max, Canal+, Paramount+, Crunchyroll, OCS & cinéma), actualisés automatiquement chaque jour avec grands chiffres 1 à 10 sur toutes les plateformes.",
