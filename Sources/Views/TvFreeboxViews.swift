@@ -266,51 +266,59 @@ struct TvFreeboxHomeView: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        if let newVer = appState.availableUpdateVersion, !appState.updateDismissedForSession {
-                            updateBanner(version: newVer)
-                        }
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            Color.clear.frame(height: 1).id("tv_home_top")
+                            if let newVer = appState.availableUpdateVersion, !appState.updateDismissedForSession {
+                                updateBanner(version: newVer)
+                            }
 
-                        headerCard
+                            headerCard
 
-                        categoryBar
+                            categoryBar
 
-                        if appState.tvSportDisciplines.count > 1 && (isSportSelected || appState.tvSelectedCategory == "__all__") {
-                            sportDisciplineBar
-                        }
+                            if appState.tvSportDisciplines.count > 1 && (isSportSelected || appState.tvSelectedCategory == "__all__") {
+                                sportDisciplineBar
+                            }
 
-                        if visibleChannels.isEmpty {
-                            Text(
-                                appState.tvSelectedCategory == "__favs__"
-                                ? "Aucune chaîne favorite. Maintenez OK sur une chaîne pour l'épingler ici."
-                                : "Aucune chaîne trouvée dans cette catégorie pour ce profil TV."
-                            )
-                            .foregroundStyle(.secondary)
-                            .padding(.vertical, 24)
-                        } else {
-                            LazyVGrid(columns: columns, spacing: 18) {
-                                ForEach(Array(visibleChannels.enumerated()), id: \.element.uniqueKey) { idx, ch in
-                                    TvFreeboxChannelCard(
-                                        channel: ch,
-                                        displayNumber: ch.channelNumber > 0 ? ch.channelNumber : (idx + 1),
-                                        logoUrl: appState.bestLogoForChannel(ch),
-                                        epg: appState.epgForChannel(ch),
-                                        isFavorite: appState.isTvFavorite(ch),
-                                        onTap: { appState.openTvChannel(ch) },
-                                        onToggleFavorite: { appState.toggleTvFavorite(ch) }
-                                    )
+                            if visibleChannels.isEmpty {
+                                Text(
+                                    appState.tvSelectedCategory == "__favs__"
+                                    ? "Aucune chaîne favorite. Maintenez OK sur une chaîne pour l'épingler ici."
+                                    : "Aucune chaîne trouvée dans cette catégorie pour ce profil TV."
+                                )
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 24)
+                            } else {
+                                LazyVGrid(columns: columns, spacing: 18) {
+                                    ForEach(Array(visibleChannels.enumerated()), id: \.element.uniqueKey) { idx, ch in
+                                        TvFreeboxChannelCard(
+                                            channel: ch,
+                                            displayNumber: ch.channelNumber > 0 ? ch.channelNumber : (idx + 1),
+                                            logoUrl: appState.bestLogoForChannel(ch),
+                                            epg: appState.epgForChannel(ch),
+                                            isFavorite: appState.isTvFavorite(ch),
+                                            onTap: { appState.openTvChannel(ch) },
+                                            onToggleFavorite: { appState.toggleTvFavorite(ch) }
+                                        )
+                                    }
                                 }
                             }
                         }
+                        #if os(tvOS)
+                        .padding(.horizontal, 42)
+                        .padding(.vertical, 20)
+                        #else
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                        #endif
                     }
-                    #if os(tvOS)
-                    .padding(.horizontal, 42)
-                    .padding(.vertical, 20)
-                    #else
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                    #endif
+                    .onChange(of: appState.homeScrollToTopNonce) { _, _ in
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            proxy.scrollTo("tv_home_top", anchor: .top)
+                        }
+                    }
                 }
             }
         }
@@ -542,26 +550,34 @@ struct TvFavoritesView: View {
                     .multilineTextAlignment(.center)
                     .padding(32)
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("Favoris TV (\(appState.tvFavorites.count))")
-                            .font(.title2.weight(.black))
-                            .foregroundStyle(.white)
-                        LazyVGrid(columns: columns, spacing: 18) {
-                            ForEach(Array(appState.tvFavorites.enumerated()), id: \.element.uniqueKey) { idx, ch in
-                                TvFreeboxChannelCard(
-                                    channel: ch,
-                                    displayNumber: ch.channelNumber > 0 ? ch.channelNumber : (idx + 1),
-                                    logoUrl: appState.bestLogoForChannel(ch),
-                                    epg: appState.epgForChannel(ch),
-                                    isFavorite: true,
-                                    onTap: { appState.openTvChannel(ch) },
-                                    onToggleFavorite: { appState.toggleTvFavorite(ch) }
-                                )
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Text("Favoris TV (\(appState.tvFavorites.count))")
+                                .font(.title2.weight(.black))
+                                .foregroundStyle(.white)
+                                .id("tv_favs_top")
+                            LazyVGrid(columns: columns, spacing: 18) {
+                                ForEach(Array(appState.tvFavorites.enumerated()), id: \.element.uniqueKey) { idx, ch in
+                                    TvFreeboxChannelCard(
+                                        channel: ch,
+                                        displayNumber: ch.channelNumber > 0 ? ch.channelNumber : (idx + 1),
+                                        logoUrl: appState.bestLogoForChannel(ch),
+                                        epg: appState.epgForChannel(ch),
+                                        isFavorite: true,
+                                        onTap: { appState.openTvChannel(ch) },
+                                        onToggleFavorite: { appState.toggleTvFavorite(ch) }
+                                    )
+                                }
                             }
                         }
+                        .padding(24)
                     }
-                    .padding(24)
+                    .onChange(of: appState.homeScrollToTopNonce) { _, _ in
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            proxy.scrollTo("tv_favs_top", anchor: .top)
+                        }
+                    }
                 }
             }
         }
@@ -669,25 +685,35 @@ struct TvSearchView: View {
                     }
                 }
 
-                ScrollView {
-                    LazyVGrid(columns: columns, spacing: 18) {
-                        ForEach(Array(combinedResults.enumerated()), id: \.element.uniqueKey) { idx, ch in
-                            TvFreeboxChannelCard(
-                                channel: ch,
-                                displayNumber: ch.channelNumber > 0 ? ch.channelNumber : (idx + 1),
-                                logoUrl: appState.bestLogoForChannel(ch),
-                                epg: appState.epgForChannel(ch),
-                                isFavorite: appState.isTvFavorite(ch),
-                                onTap: {
-                                    let qTrim = appState.tvSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    if !qTrim.isEmpty { appState.addTvRecentSearch(qTrim) }
-                                    appState.openTvChannel(ch)
-                                },
-                                onToggleFavorite: { appState.toggleTvFavorite(ch) }
-                            )
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            Color.clear.frame(height: 1).id("tv_search_top")
+                            LazyVGrid(columns: columns, spacing: 18) {
+                                ForEach(Array(combinedResults.enumerated()), id: \.element.uniqueKey) { idx, ch in
+                                    TvFreeboxChannelCard(
+                                        channel: ch,
+                                        displayNumber: ch.channelNumber > 0 ? ch.channelNumber : (idx + 1),
+                                        logoUrl: appState.bestLogoForChannel(ch),
+                                        epg: appState.epgForChannel(ch),
+                                        isFavorite: appState.isTvFavorite(ch),
+                                        onTap: {
+                                            let qTrim = appState.tvSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                                            if !qTrim.isEmpty { appState.addTvRecentSearch(qTrim) }
+                                            appState.openTvChannel(ch)
+                                        },
+                                        onToggleFavorite: { appState.toggleTvFavorite(ch) }
+                                    )
+                                }
+                            }
+                            .padding(.vertical, 6)
                         }
                     }
-                    .padding(.vertical, 6)
+                    .onChange(of: appState.homeScrollToTopNonce) { _, _ in
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            proxy.scrollTo("tv_search_top", anchor: .top)
+                        }
+                    }
                 }
             }
             .padding(24)

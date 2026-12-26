@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -886,7 +887,14 @@ fun CalendarScreen(appState: AppState) {
                 )
             }
         } else {
+            val calListState = rememberLazyListState()
+            LaunchedEffect(appState.homeScrollToTopNonce) {
+                if (appState.homeScrollToTopNonce > 0) {
+                    runCatching { calListState.animateScrollToItem(0) }
+                }
+            }
             LazyColumn(
+                state = calListState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 36.dp)

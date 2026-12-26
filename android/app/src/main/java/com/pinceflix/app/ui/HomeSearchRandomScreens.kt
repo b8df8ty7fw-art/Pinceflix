@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -937,7 +938,14 @@ fun SearchScreen(appState: AppState) {
             }
         } else {
             val minColDp = ((if (appState.isTV) appState.posterCardSize.tvWidthDp else appState.posterCardSize.mobileWidthDp) + 6).dp
+            val searchGridState = rememberLazyGridState()
+            LaunchedEffect(appState.homeScrollToTopNonce) {
+                if (appState.homeScrollToTopNonce > 0) {
+                    runCatching { searchGridState.animateScrollToItem(0) }
+                }
+            }
             LazyVerticalGrid(
+                state = searchGridState,
                 columns = GridCells.Adaptive(minColDp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),

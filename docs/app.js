@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.72.0";
+  const APP_VERSION = "3.73.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -9210,6 +9210,61 @@
       } else if (!document.fullscreenElement) {
         // 2e appui lorsque l'interface est déjà masquée -> quitte l'épisode / la chaîne
         closePlayer();
+      }
+    }
+  });
+
+  // Navigation Retour télécommande / clavier dans l'application (hors lecteur) :
+  // Ferme d'abord les fenêtres ouvertes, sinon remonte en haut de page et place le focus sur la barre supérieure (sans quitter l'app !)
+  document.addEventListener("keydown", (e) => {
+    if (!playerOverlay.classList.contains("hidden")) return;
+    const isBackKey = (e.key === "Escape" || e.key === "BrowserBack" || e.key === "GoBack");
+    if (!isBackKey) return;
+
+    const tag = (e.target && e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") {
+      if (e.key === "Escape" && typeof e.target.blur === "function") {
+        e.preventDefault();
+        e.target.blur();
+      }
+      return;
+    }
+
+    const isVisible = (el) => !!(el && !el.classList.contains("hidden"));
+    const ssEl = document.getElementById("screensaver-overlay");
+    if (isVisible(ssEl)) { e.preventDefault(); ssEl.classList.add("hidden"); return; }
+
+    for (const modalId of ["pf-watched-modal", "pf-action-modal", "nuvio-modal", "profile-modal"]) {
+      const m = document.getElementById(modalId);
+      if (isVisible(m)) { e.preventDefault(); m.classList.add("hidden"); return; }
+    }
+    if (isVisible(collectionOverlay)) { e.preventDefault(); closeWebCollectionModal(); return; }
+    if (isVisible(personOverlay)) { e.preventDefault(); personOverlay.classList.add("hidden"); return; }
+    if (isVisible(detailOverlay)) { e.preventDefault(); detailOverlay.classList.add("hidden"); return; }
+
+    const appShellEl = document.getElementById("app-shell");
+    if (!isVisible(appShellEl)) return;
+
+    const inTopBar = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest(".top-bar"));
+    const activeNavBtn = document.querySelector(".top-nav .nav-btn.active:not(.hidden)") || document.querySelector(".top-nav .nav-btn:not(.hidden)");
+    const scrolledDown = (window.scrollY || document.documentElement.scrollTop || 0) > 40;
+
+    if (!inTopBar || scrolledDown) {
+      e.preventDefault();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      if (activeNavBtn && typeof activeNavBtn.focus === "function") {
+        activeNavBtn.focus({ preventScroll: true });
+      }
+      return;
+    }
+
+    if (activeNavBtn && activeNavBtn.dataset.tab && activeNavBtn.dataset.tab !== "home") {
+      e.preventDefault();
+      switchTab("home");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      const homeBtn = document.querySelector('.top-nav .nav-btn[data-tab="home"]');
+      if (homeBtn && typeof homeBtn.focus === "function") {
+        homeBtn.focus({ preventScroll: true });
       }
     }
   });

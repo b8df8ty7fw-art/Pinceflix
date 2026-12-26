@@ -99,11 +99,12 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun PinceflixRoot(appState: AppState) {
-    BackHandler(enabled = appState.activePlayback != null || appState.activeDetailPreview != null || appState.activePerson != null) {
+    BackHandler(enabled = appState.activePlayback != null || appState.activeDetailPreview != null || appState.activePerson != null || (appState.showProfilePicker && appState.activeProfile != null)) {
         when {
             appState.activePlayback != null -> appState.activePlayback = null
             appState.activeDetailPreview != null -> appState.closeDetail()
             appState.activePerson != null -> appState.closePerson()
+            appState.showProfilePicker && appState.activeProfile != null -> appState.showProfilePicker = false
         }
     }
 
@@ -275,8 +276,16 @@ private fun MainShell(appState: AppState) {
     if (appState.isTV) {
         // Barre unique tout en haut sur Android TV / Google TV :
         // Ne force le focus sur l'onglet actif qu'au tout premier lancement (jamais de retour involontaire vers Accueil !)
-        val tabRequesters = remember { tabs.associate { it.first to androidx.compose.ui.focus.FocusRequester() } }
+        val tabRequesters = remember(tvProfile) { tabs.associate { it.first to androidx.compose.ui.focus.FocusRequester() } }
         var didInitialTabFocus by remember { mutableStateOf(false) }
+        var topBarHasFocus by remember { mutableStateOf(false) }
+        var returnedToTopBarAtMs by remember { mutableLongStateOf(0L) }
+        var lastExitPromptMs by remember { mutableLongStateOf(0L) }
+        var showExitHint by remember { mutableStateOf(false) }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val activity = remember(context) { context as? ComponentActivity }
+        val scope = rememberCoroutineScope()
+
         LaunchedEffect(Unit) {
             if (!didInitialTabFocus) {
                 didInitialTabFocus = true
@@ -285,75 +294,143 @@ private fun MainShell(appState: AppState) {
                 runCatching { targetReq?.requestFocus() }
             }
         }
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF08080D))
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-            ) {
-                Text(
-                    if (tvProfile) "PINCEFLIX TV" else "PINCEFLIX",
-                    color = Color(0xFFE50914),
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.2.sp,
-                    maxLines = 1,
-                    softWrap = false
-                )
-                Spacer(Modifier.weight(1f))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    tabs.forEach { (idx, title, icon) ->
-                        val tabReq = tabRequesters[idx]
-                        PinceflixFocusPill(
-                            text = title,
-                            icon = icon,
-                            selected = appState.selectedTab == idx,
-                            onClick = {
-                                appState.recordUserActivity()
-                                if (idx == 0 && appState.selectedTab == 0) appState.homeScrollToTopNonce++
-                                appState.selectedTab = idx
-                            },
-                            modifier = if (tabReq != null) Modifier.focusRequester(tabReq) else Modifier,
-                            onFocused = {
-                                if (idx == 0 && appState.selectedTab == 0) {
-                                    appState.homeScrollToTopNonce++
-                                }
-                            },
-                            fontSize = 12.sp,
-                            iconSize = 14.dp,
-                            iconSpacing = 5.dp,
-                            horizontalPadding = 10.dp,
-                            verticalPadding = 8.dp
-                        )
+        LaunchedEffect(showExitHint) {
+            if (showExitHint) {
+                kotlinx.coroutines.delay(2500L)
+                showExitHint = false
+            }
+        }
+
+        // Retour télécommande (Chromecast / Android TV / Google TV) :
+        // 1) Si on est descendu dans le contenu -> remonte en haut et renvoie le focus sur la barre supérieure (sans quitter l'app !)
+        // 2) Si on est déjà dans la barre supérieure sur un autre onglet -> revient sur Accueil / TV en direct tout en haut
+        // 3) Si on est déjà tout en haut sur Accueil / TV en direct -> 2e appui Retour sous 2,5 s pour quitter proprement
+        BackHandler(enabled = true) {
+            appState.recordUserActivity()
+            val now = System.currentTimeMillis()
+            when {
+                !topBarHasFocus -> {
+                    showExitHint = false
+                    appState.homeScrollToTopNonce++
+                    returnedToTopBarAtMs = now
+                    scope.launch {
+                        kotlinx.coroutines.delay(45)
+                        val req = tabRequesters[appState.selectedTab] ?: tabRequesters[0]
+                        runCatching { req?.requestFocus() }
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                ProfileTopRightAvatar(appState)
+                appState.selectedTab != 0 -> {
+                    showExitHint = false
+                    appState.selectedTab = 0
+                    appState.homeScrollToTopNonce++
+                    returnedToTopBarAtMs = now
+                    scope.launch {
+                        kotlinx.coroutines.delay(45)
+                        runCatching { tabRequesters[0]?.requestFocus() }
+                    }
+                }
+                else -> {
+                    if (now - returnedToTopBarAtMs < 450L) return@BackHandler
+                    if (showExitHint && (now - lastExitPromptMs) <= 2600L) {
+                        activity?.finish()
+                    } else {
+                        lastExitPromptMs = now
+                        showExitHint = true
+                    }
+                }
             }
-            HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 1.dp)
-            Box(Modifier.weight(1f)) {
-                if (tvProfile) {
-                    when (appState.selectedTab) {
-                        0 -> TvFreeboxHomeScreen(appState)
-                        1 -> TvFavoritesScreen(appState)
-                        2 -> TvSearchScreen(appState)
-                        else -> SettingsScreen(appState)
+        }
+
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF08080D))
+                        .onFocusChanged { topBarHasFocus = it.hasFocus }
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                ) {
+                    Text(
+                        if (tvProfile) "PINCEFLIX TV" else "PINCEFLIX",
+                        color = Color(0xFFE50914),
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.2.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        tabs.forEach { (idx, title, icon) ->
+                            val tabReq = tabRequesters[idx]
+                            PinceflixFocusPill(
+                                text = title,
+                                icon = icon,
+                                selected = appState.selectedTab == idx,
+                                onClick = {
+                                    appState.recordUserActivity()
+                                    if (idx == 0 && appState.selectedTab == 0) appState.homeScrollToTopNonce++
+                                    appState.selectedTab = idx
+                                },
+                                modifier = if (tabReq != null) Modifier.focusRequester(tabReq) else Modifier,
+                                onFocused = {
+                                    if (idx == 0 && appState.selectedTab == 0) {
+                                        appState.homeScrollToTopNonce++
+                                    }
+                                },
+                                fontSize = 12.sp,
+                                iconSize = 14.dp,
+                                iconSpacing = 5.dp,
+                                horizontalPadding = 10.dp,
+                                verticalPadding = 8.dp
+                            )
+                        }
                     }
-                } else {
-                    when (appState.selectedTab) {
-                        0 -> HomeScreen(appState)
-                        1 -> FavoritesScreen(appState)
-                        5 -> CalendarScreen(appState)
-                        2 -> SearchScreen(appState)
-                        3 -> RandomPickerScreen(appState)
-                        else -> SettingsScreen(appState)
+                    Spacer(Modifier.weight(1f))
+                    ProfileTopRightAvatar(appState)
+                }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 1.dp)
+                Box(Modifier.weight(1f)) {
+                    if (tvProfile) {
+                        when (appState.selectedTab) {
+                            0 -> TvFreeboxHomeScreen(appState)
+                            1 -> TvFavoritesScreen(appState)
+                            2 -> TvSearchScreen(appState)
+                            else -> SettingsScreen(appState)
+                        }
+                    } else {
+                        when (appState.selectedTab) {
+                            0 -> HomeScreen(appState)
+                            1 -> FavoritesScreen(appState)
+                            5 -> CalendarScreen(appState)
+                            2 -> SearchScreen(appState)
+                            3 -> RandomPickerScreen(appState)
+                            else -> SettingsScreen(appState)
+                        }
                     }
+                }
+            }
+            if (showExitHint) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 28.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xE614141D))
+                        .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        "Appuyez à nouveau sur Retour pour quitter Pinceflix",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -389,7 +390,14 @@ fun TvFreeboxHomeScreen(appState: AppState) {
     }
 
     val colCount = if (appState.isTV) 4 else 2
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(appState.homeScrollToTopNonce) {
+        if (appState.homeScrollToTopNonce > 0) {
+            runCatching { gridState.animateScrollToItem(0) }
+        }
+    }
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Fixed(colCount),
         modifier = Modifier
             .fillMaxSize()
@@ -653,7 +661,14 @@ fun TvFavoritesScreen(appState: AppState) {
         return
     }
     val colCount = if (appState.isTV) 4 else 2
+    val favGridState = rememberLazyGridState()
+    LaunchedEffect(appState.homeScrollToTopNonce) {
+        if (appState.homeScrollToTopNonce > 0) {
+            runCatching { favGridState.animateScrollToItem(0) }
+        }
+    }
     LazyVerticalGrid(
+        state = favGridState,
         columns = GridCells.Fixed(colCount),
         modifier = Modifier.fillMaxSize().background(Color(0xFF0A0A0F)),
         contentPadding = PaddingValues(if (appState.isTV) 28.dp else 14.dp),
@@ -831,7 +846,14 @@ fun TvSearchScreen(appState: AppState) {
             }
         }
 
+        val searchGridState = rememberLazyGridState()
+        LaunchedEffect(appState.homeScrollToTopNonce) {
+            if (appState.homeScrollToTopNonce > 0) {
+                runCatching { searchGridState.animateScrollToItem(0) }
+            }
+        }
         LazyVerticalGrid(
+            state = searchGridState,
             columns = GridCells.Fixed(colCount),
             modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 16.dp else 10.dp),

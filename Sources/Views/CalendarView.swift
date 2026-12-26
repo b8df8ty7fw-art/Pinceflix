@@ -756,50 +756,58 @@ struct CalendarView: View {
                     .frame(maxWidth: .infinity)
                     Spacer()
                 } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 12) {
-                            ForEach(groupedDates, id: \.0) { dateIso, items in
-                                HStack(spacing: 10) {
-                                    Text(CalendarService.formatFrenchDateHeader(dateIso))
-                                        .font(isTV ? .headline.weight(.black) : .subheadline.weight(.black))
-                                        .foregroundStyle(.white)
-                                    let cd = CalendarService.countdownLabel(dateIso)
-                                    if !cd.isEmpty {
-                                        Text(cd)
-                                            .font(.caption2.weight(.bold))
-                                            .foregroundStyle(Color(red: 0.99, green: 0.65, blue: 0.65))
-                                            .padding(.horizontal, 9)
-                                            .padding(.vertical, 3)
-                                            .background(Color(red: 0.90, green: 0.04, blue: 0.08).opacity(0.24))
-                                            .clipShape(Capsule())
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 12) {
+                                Color.clear.frame(height: 1).id("calendar_top")
+                                ForEach(groupedDates, id: \.0) { dateIso, items in
+                                    HStack(spacing: 10) {
+                                        Text(CalendarService.formatFrenchDateHeader(dateIso))
+                                            .font(isTV ? .headline.weight(.black) : .subheadline.weight(.black))
+                                            .foregroundStyle(.white)
+                                        let cd = CalendarService.countdownLabel(dateIso)
+                                        if !cd.isEmpty {
+                                            Text(cd)
+                                                .font(.caption2.weight(.bold))
+                                                .foregroundStyle(Color(red: 0.99, green: 0.65, blue: 0.65))
+                                                .padding(.horizontal, 9)
+                                                .padding(.vertical, 3)
+                                                .background(Color(red: 0.90, green: 0.04, blue: 0.08).opacity(0.24))
+                                                .clipShape(Capsule())
+                                        }
                                     }
-                                }
-                                .padding(.top, 8)
+                                    .padding(.top, 8)
 
-                                ForEach(items) { entry in
-                                    NavigationLink(destination: DetailView(preview: entry.preview)) {
-                                        calendarRowCard(entry)
-                                    }
-                                    #if os(tvOS)
-                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 16))
-                                    #else
-                                    .buttonStyle(.plain)
-                                    #endif
-                                    .contextMenu {
-                                        Button {
-                                            appState.toggleFavorite(entry.preview)
-                                        } label: {
-                                            Label(
-                                                appState.isFavorite(entry.preview) ? "Retirer de Ma liste" : "+ Ajouter à Ma liste",
-                                                systemImage: appState.isFavorite(entry.preview) ? "bookmark.slash" : "bookmark.fill"
-                                            )
+                                    ForEach(items) { entry in
+                                        NavigationLink(destination: DetailView(preview: entry.preview)) {
+                                            calendarRowCard(entry)
+                                        }
+                                        #if os(tvOS)
+                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 16))
+                                        #else
+                                        .buttonStyle(.plain)
+                                        #endif
+                                        .contextMenu {
+                                            Button {
+                                                appState.toggleFavorite(entry.preview)
+                                            } label: {
+                                                Label(
+                                                    appState.isFavorite(entry.preview) ? "Retirer de Ma liste" : "+ Ajouter à Ma liste",
+                                                    systemImage: appState.isFavorite(entry.preview) ? "bookmark.slash" : "bookmark.fill"
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
+                            .padding(.horizontal, isTV ? 42 : 16)
+                            .padding(.bottom, 36)
                         }
-                        .padding(.horizontal, isTV ? 42 : 16)
-                        .padding(.bottom, 36)
+                        .onChange(of: appState.homeScrollToTopNonce) { _, _ in
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                proxy.scrollTo("calendar_top", anchor: .top)
+                            }
+                        }
                     }
                 }
             }

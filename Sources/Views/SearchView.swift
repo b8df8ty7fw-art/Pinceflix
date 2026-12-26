@@ -167,54 +167,62 @@ struct SearchView: View {
                         .padding(.horizontal)
                     Spacer()
                 } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 18) {
-                            // PRIORITÉ AU CONTENU (Films & Séries en premier !)
-                            if !filteredResults.isEmpty {
-                                LazyVGrid(columns: columns, spacing: 20) {
-                                    ForEach(filteredResults, id: \.uniqueKey) { item in
-                                        NavigationLink(destination: DetailView(preview: item)) {
-                                            PosterCardView(item: item)
-                                        }
-                                        #if os(tvOS)
-                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
-                                        #else
-                                        .buttonStyle(.plain)
-                                        #endif
-                                    }
-                                }
-                                .padding(.horizontal)
-                            }
-
-                            // PERSONNALITÉS EN DERNIER (ou seules si le filtre « Personnalités » est actif)
-                            if !visiblePeople.isEmpty {
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Text("Personnalités (\(visiblePeople.count))")
-                                        .font(.headline.bold())
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal)
-
-                                    ScrollView(.horizontal, showsIndicators: false) {
-                                        LazyHStack(alignment: .top, spacing: isTV ? 22 : 14) {
-                                            ForEach(visiblePeople) { person in
-                                                NavigationLink(destination: PersonDetailView(person: person)) {
-                                                    CastAvatarCardView(member: person, isTV: isTV)
-                                                }
-                                                #if os(tvOS)
-                                                .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 16))
-                                                #else
-                                                .buttonStyle(.plain)
-                                                #endif
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 18) {
+                                Color.clear.frame(height: 1).id("search_top")
+                                // PRIORITÉ AU CONTENU (Films & Séries en premier !)
+                                if !filteredResults.isEmpty {
+                                    LazyVGrid(columns: columns, spacing: 20) {
+                                        ForEach(filteredResults, id: \.uniqueKey) { item in
+                                            NavigationLink(destination: DetailView(preview: item)) {
+                                                PosterCardView(item: item)
                                             }
+                                            #if os(tvOS)
+                                            .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                            #else
+                                            .buttonStyle(.plain)
+                                            #endif
                                         }
-                                        .padding(.horizontal)
                                     }
+                                    .padding(.horizontal)
                                 }
-                                .padding(.bottom, 32)
+
+                                // PERSONNALITÉS EN DERNIER (ou seules si le filtre « Personnalités » est actif)
+                                if !visiblePeople.isEmpty {
+                                    VStack(alignment: .leading, spacing: 10) {
+                                        Text("Personnalités (\(visiblePeople.count))")
+                                            .font(.headline.bold())
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal)
+
+                                        ScrollView(.horizontal, showsIndicators: false) {
+                                            LazyHStack(alignment: .top, spacing: isTV ? 22 : 14) {
+                                                ForEach(visiblePeople) { person in
+                                                    NavigationLink(destination: PersonDetailView(person: person)) {
+                                                        CastAvatarCardView(member: person, isTV: isTV)
+                                                    }
+                                                    #if os(tvOS)
+                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 16))
+                                                    #else
+                                                    .buttonStyle(.plain)
+                                                    #endif
+                                                }
+                                            }
+                                            .padding(.horizontal)
+                                        }
+                                    }
+                                    .padding(.bottom, 32)
+                                }
+                            }
+                            .padding(.top, 4)
+                            .padding(.bottom, 24)
+                        }
+                        .onChange(of: appState.homeScrollToTopNonce) { _, _ in
+                            withAnimation(.easeOut(duration: 0.25)) {
+                                proxy.scrollTo("search_top", anchor: .top)
                             }
                         }
-                        .padding(.top, 4)
-                        .padding(.bottom, 24)
                     }
                 }
             }

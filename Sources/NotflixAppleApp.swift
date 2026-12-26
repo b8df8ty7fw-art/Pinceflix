@@ -22,18 +22,47 @@ private enum TVMainTab: String, CaseIterable, Identifiable {
     }
 }
 
+private enum TVTopBarTarget: Hashable {
+    case tab(TVMainTab)
+    case profile
+}
+
 /// Coque principale Apple TV avec une seule barre de navigation tout en haut :
 /// [PINCEFLIX à gauche] — [Accueil | Ma liste | Recherche | Au hasard | Mon Pinceflix au centre] — [Icône profil tout en haut à droite]
 private struct TVRootShell: View {
     @EnvironmentObject var appState: AppState
     @State private var selectedTab: TVMainTab = .home
-    @FocusState private var focusedTopTab: TVMainTab?
+    @FocusState private var focusedTopTarget: TVTopBarTarget?
+    @State private var justReturnedToTopBar: Bool = false
+
+    private func handleTvMenuBack() {
+        appState.recordUserActivity()
+        if focusedTopTarget == nil {
+            // Descendu dans la page -> remonte tout en haut et ramène le focus sur la barre supérieure (sans quitter l'app !)
+            appState.homeScrollToTopNonce += 1
+            justReturnedToTopBar = true
+            focusedTopTarget = .tab(selectedTab)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                justReturnedToTopBar = false
+            }
+        } else if selectedTab != .home {
+            // Déjà sur la barre supérieure sur un autre onglet -> revient sur Accueil / TV en direct tout en haut
+            selectedTab = .home
+            appState.homeScrollToTopNonce += 1
+            justReturnedToTopBar = true
+            focusedTopTarget = .tab(.home)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                justReturnedToTopBar = false
+            }
+        }
+    }
 
     var body: some View {
         let tvProfile = appState.activeProfileIsTvMode
         let activeTabs: [TVMainTab] = tvProfile
             ? [.home, .favorites, .search, .settings]
             : TVMainTab.allCases
+        let shouldInterceptMenu = (focusedTopTarget == nil) || (selectedTab != .home) || justReturnedToTopBar
 
         NavigationStack {
             VStack(spacing: 0) {
@@ -91,7 +120,7 @@ private struct TVRootShell: View {
                                     .lineLimit(1)
                                     .fixedSize(horizontal: true, vertical: false)
                             }
-                            .focused($focusedTopTab, equals: tab)
+                            .focused($focusedTopTarget, equals: .tab(tab))
                             .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: isSelected, horizontalPadding: 14, verticalPadding: 9))
                             .accessibilityAddTraits(isSelected ? .isSelected : [])
                         }
@@ -101,6 +130,7 @@ private struct TVRootShell: View {
 
                     // Extrémité tout en haut à droite : pseudo complet sans jamais tronquer ni passer à la ligne
                     TopBarProfileButton()
+                        .focused($focusedTopTarget, equals: .profile)
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 .padding(.horizontal, 30)
@@ -144,6 +174,7 @@ private struct TVRootShell: View {
             }
             .background(Color(red: 0.05, green: 0.05, blue: 0.07).ignoresSafeArea())
             .onMoveCommand { _ in appState.recordUserActivity() }
+            .onExitCommand(perform: shouldInterceptMenu ? { handleTvMenuBack() } : nil)
         }
         .onChange(of: appState.activeProfileId) { _, _ in
             appState.recordUserActivity()
@@ -154,8 +185,8 @@ private struct TVRootShell: View {
                 selectedTab = .home
             }
         }
-        .onChange(of: focusedTopTab) { _, tab in
-            if tab != nil && selectedTab == .home {
+        .onChange(of: focusedTopTarget) { _, target in
+            if target != nil && selectedTab == .home {
                 appState.homeScrollToTopNonce += 1
             }
         }
@@ -163,6 +194,7 @@ private struct TVRootShell: View {
             appState.recordUserActivity()
             selectedTab = .home
             appState.homeScrollToTopNonce += 1
+            focusedTopTarget = .tab(.home)
         }
     }
 }

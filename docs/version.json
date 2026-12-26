@@ -1,8 +1,8 @@
 {
-  "version": "3.72.0",
-  "build": 126,
+  "version": "3.73.0",
+  "build": 127,
   "releaseDate": "2026-12-26",
-  "notes": "v3.72.0 : Calendrier calibré sur l'heure exacte de France (Europe/Paris, changement été/hiver et bascule de date inclus, ex. 20h00 US ET -> 02h00 le lendemain en France) et affichage intégral de TOUS les épisodes planifiés jusqu'à la fin de la saison (et saisons suivantes) pour vos séries suivies (Les Simpson, Les Griffin, etc.) sur toutes les plateformes.",
+  "notes": "v3.73.0 : Navigation télécommande améliorée sur toutes les versions (Android TV / Chromecast, Apple TV tvOS et Web App TV) : appuyer sur Retour/Menu lorsque vous êtes descendu dans la page ne quitte plus l'application mais remonte automatiquement en haut de l'écran et ramène le focus sur la barre supérieure (puis sur Accueil / TV en direct si vous êtes sur un autre onglet).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

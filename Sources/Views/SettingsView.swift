@@ -31,54 +31,72 @@ struct FavoritesView: View {
     }
 
     var body: some View {
+        #if os(tvOS)
+        favoritesBody
+        #else
         NavigationStack {
-            ZStack {
-                Color(red: 0.05, green: 0.05, blue: 0.07).ignoresSafeArea()
+            favoritesBody
+                .navigationTitle("Ma liste")
+        }
+        #endif
+    }
 
-                if appState.favorites.isEmpty {
-                    Text("Votre liste est vide.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(spacing: 10) {
-                            Button("Tout (\(appState.favorites.count))") { favFilter = "all" }
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: favFilter == "all", horizontalPadding: 16, verticalPadding: 8))
-                            Button("Films (\(movieCount))") { favFilter = "movie" }
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: favFilter == "movie", horizontalPadding: 16, verticalPadding: 8))
-                            Button("Séries (\(seriesCount))") { favFilter = "series" }
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: favFilter == "series", horizontalPadding: 16, verticalPadding: 8))
-                            Spacer()
-                        }
-                        .padding(.horizontal)
-                        .padding(.top, 8)
+    private var favoritesBody: some View {
+        ZStack {
+            Color(red: 0.05, green: 0.05, blue: 0.07).ignoresSafeArea()
 
-                        if filteredFavorites.isEmpty {
-                            Spacer()
-                            Text("Aucun élément dans cette catégorie de Ma liste.")
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity)
-                            Spacer()
-                        } else {
+            if appState.favorites.isEmpty {
+                Text("Votre liste est vide.")
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 10) {
+                        Button("Tout (\(appState.favorites.count))") { favFilter = "all" }
+                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: favFilter == "all", horizontalPadding: 16, verticalPadding: 8))
+                        Button("Films (\(movieCount))") { favFilter = "movie" }
+                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: favFilter == "movie", horizontalPadding: 16, verticalPadding: 8))
+                        Button("Séries (\(seriesCount))") { favFilter = "series" }
+                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: favFilter == "series", horizontalPadding: 16, verticalPadding: 8))
+                        Spacer()
+                    }
+                    .padding(.horizontal)
+                    .padding(.top, 8)
+
+                    if filteredFavorites.isEmpty {
+                        Spacer()
+                        Text("Aucun élément dans cette catégorie de Ma liste.")
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                        Spacer()
+                    } else {
+                        ScrollViewReader { proxy in
                             ScrollView {
-                                LazyVGrid(columns: columns, spacing: 20) {
-                                    ForEach(filteredFavorites, id: \.uniqueKey) { item in
-                                        NavigationLink(destination: DetailView(preview: item)) {
-                                            PosterCardView(item: item)
+                                VStack(spacing: 0) {
+                                    Color.clear.frame(height: 1).id("favorites_top")
+                                    LazyVGrid(columns: columns, spacing: 20) {
+                                        ForEach(filteredFavorites, id: \.uniqueKey) { item in
+                                            NavigationLink(destination: DetailView(preview: item)) {
+                                                PosterCardView(item: item)
+                                            }
+                                            #if os(tvOS)
+                                            .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 12))
+                                            #else
+                                            .buttonStyle(.plain)
+                                            #endif
                                         }
-                                        #if os(tvOS)
-                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 12))
-                                        #else
-                                        .buttonStyle(.plain)
-                                        #endif
                                     }
+                                    .padding()
                                 }
-                                .padding()
+                            }
+                            .onChange(of: appState.homeScrollToTopNonce) { _, _ in
+                                withAnimation(.easeOut(duration: 0.25)) {
+                                    proxy.scrollTo("favorites_top", anchor: .top)
+                                }
                             }
                         }
                     }
                 }
             }
-            .navigationTitle("Ma liste")
         }
     }
 }

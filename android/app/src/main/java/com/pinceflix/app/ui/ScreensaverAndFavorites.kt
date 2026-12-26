@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -110,7 +111,14 @@ fun FavoritesScreen(appState: AppState) {
         } else {
             var menuItem by remember { mutableStateOf<MetaPreview?>(null) }
             val minColDp = ((if (appState.isTV) appState.posterCardSize.tvWidthDp else appState.posterCardSize.mobileWidthDp) + 6).dp
+            val favGridState = rememberLazyGridState()
+            LaunchedEffect(appState.homeScrollToTopNonce) {
+                if (appState.homeScrollToTopNonce > 0) {
+                    runCatching { favGridState.animateScrollToItem(0) }
+                }
+            }
             LazyVerticalGrid(
+                state = favGridState,
                 columns = GridCells.Adaptive(minSize = minColDp),
                 horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (appState.isTV) 20.dp else 14.dp),
