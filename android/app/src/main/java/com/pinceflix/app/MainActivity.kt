@@ -335,6 +335,7 @@ private fun PinceflixRoot(appState: AppState) {
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
     val tvProfile = appState.activeProfileIsTvMode
