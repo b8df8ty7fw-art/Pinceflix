@@ -1388,10 +1388,24 @@ final class StremioClient {
                 }()
                 async let recResp: TMDBListResponse? = try? fetch("https://api.themoviedb.org/3/\(endpoint)/\(tid)/recommendations?api_key=\(rawKey)&language=fr-FR&page=1")
                 async let simResp: TMDBListResponse? = try? fetch("https://api.themoviedb.org/3/\(endpoint)/\(tid)/similar?api_key=\(rawKey)&language=fr-FR&page=1")
-                let merged = (await sagaParts) + ((await recResp?.results ?? []) + (await simResp?.results ?? [])).map { $0.toMetaPreview(type: mediaType) }
-                for preview in merged {
+                let sagaList: [MetaPreview] = await sagaParts
+                let recList: [MetaPreview] = (await recResp?.results ?? []).map { $0.toMetaPreview(type: mediaType) }
+                let simList: [MetaPreview] = (await simResp?.results ?? []).map { $0.toMetaPreview(type: mediaType) }
+                for preview in sagaList {
                     appendUnique(preview)
                     if results.count >= 18 { break }
+                }
+                if results.count < 18 {
+                    for preview in recList {
+                        appendUnique(preview)
+                        if results.count >= 18 { break }
+                    }
+                }
+                if results.count < 18 {
+                    for preview in simList {
+                        appendUnique(preview)
+                        if results.count >= 18 { break }
+                    }
                 }
             }
         }
@@ -1407,9 +1421,24 @@ final class StremioClient {
                 : nil
             async let cinGenre: CatalogResponse? = try? fetch("https://v3-cinemeta.strem.io/catalog/\(mediaType)/top/genre=\(encGenre).json")
             async let pubTrend: CatalogResponse? = try? fetch("\(Self.publicTmdbAddonBase)/catalog/\(mediaType)/tmdb.trending.json")
-            for m in ((await cinSearch?.metas ?? []) + (await cinGenre?.metas ?? []) + (await pubTrend?.metas ?? [])) {
+            let sMetas: [MetaPreview] = await cinSearch?.metas ?? []
+            let gMetas: [MetaPreview] = await cinGenre?.metas ?? []
+            let pMetas: [MetaPreview] = await pubTrend?.metas ?? []
+            for m in sMetas {
                 appendUnique(m)
                 if results.count >= 18 { break }
+            }
+            if results.count < 18 {
+                for m in gMetas {
+                    appendUnique(m)
+                    if results.count >= 18 { break }
+                }
+            }
+            if results.count < 18 {
+                for m in pMetas {
+                    appendUnique(m)
+                    if results.count >= 18 { break }
+                }
             }
         }
         return results
