@@ -884,6 +884,24 @@ struct DetailView: View {
                 }
                 .padding(.bottom, 40)
             }
+            #if os(iOS)
+            HStack(spacing: 0) {
+                Color.clear
+                    .frame(width: hSizeClass == .regular ? 44 : 22)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismissDetail() }
+                    .accessibilityLabel("Fermer la fiche")
+                Spacer()
+                Color.clear
+                    .frame(width: hSizeClass == .regular ? 44 : 22)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismissDetail() }
+                    .accessibilityLabel("Fermer la fiche")
+            }
+            .ignoresSafeArea(edges: .vertical)
+            #endif
         }
         .onAppear {
             #if os(tvOS)
@@ -1454,6 +1472,8 @@ struct PlayerScreen: View {
 
     @State private var currentIndex: Int = 0
     @State private var triedCount: Int = 0
+    @State private var failedSourceIndices: Set<Int> = []
+    @State private var lastRequestedStartSec: Double = 0
     @State private var statusMessage: String = ""
     @State private var langToastText: String = ""
     @State private var langToastTask: Task<Void, Never>?
@@ -3600,6 +3620,8 @@ struct PlayerScreen: View {
         activeStreams = newStreams
         activeSubtitles = newSubs
         activeSelectedSub = newSubs.first(where: \.isFrench) ?? newSubs.first
+        failedSourceIndices = []
+        lastRequestedStartSec = 0
         triedAutoStreamSwitchModes = []
         dismissedSkipIds = []
         apiSkipSegments = []
@@ -4999,6 +5021,10 @@ struct PlayerScreen: View {
             return
         }
 
+        if resetAttempts {
+            failedSourceIndices = []
+        }
+        lastRequestedStartSec = max(0, startAt)
         currentIndex = idx
         triedCount = resetAttempts ? 1 : (triedCount + 1)
         userManuallyPickedSubtitle = false
@@ -5028,7 +5054,7 @@ struct PlayerScreen: View {
         )
 
         failoverTask = Task {
-            for _ in 0..<14 {
+            for _ in 0..<16 {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 if Task.isCancelled { return }
                 let outcome = await MainActor.run { () -> String in
@@ -5037,7 +5063,7 @@ struct PlayerScreen: View {
                     return "loading"
                 }
                 if outcome == "failed" {
-                    await MainActor.run { switchToNextSource(manual: false) }
+                    await MainActor.run { switchToNextSource(manual: false, reason: "en échec") }
                     return
                 }
                 if outcome == "playing" {
@@ -5052,7 +5078,7 @@ struct PlayerScreen: View {
             if !Task.isCancelled {
                 await MainActor.run {
                     if !vlc.isPlaying && vlc.currentTimeSeconds < 0.3 {
-                        switchToNextSource(manual: false)
+                        switchToNextSource(manual: false, reason: "trop lent à démarrer")
                     } else {
                         statusMessage = ""
                     }
@@ -5061,21 +5087,42 @@ struct PlayerScreen: View {
         }
     }
 
-    private func switchToNextSource(manual: Bool) {
+    private func switchToNextSource(manual: Bool, reason: String = "en échec") {
         guard activeStreams.count > 1 else {
             statusMessage = "Source indisponible."
             return
         }
-        let maxAttempts = min(activeStreams.count, 10)
-        if !manual && triedCount >= maxAttempts {
-            statusMessage = "Aucune source lisible (\(maxAttempts) testées). Ouvrez Sources."
+        let resumeAt = vlc.currentTimeSeconds > 5 ? vlc.currentTimeSeconds : lastRequestedStartSec
+        if manual {
+            let nextIdx = (currentIndex + 1) % activeStreams.count
+            playSource(at: nextIdx, resetAttempts: true, startAt: resumeAt)
             return
         }
-        let nextIdx = (currentIndex + 1) % activeStreams.count
-        if !manual {
-            statusMessage = "Flux #\(currentIndex + 1) en échec → essai #\(nextIdx + 1)..."
+
+        let maxAttempts = min(activeStreams.count, 10)
+        if triedCount >= maxAttempts {
+            statusMessage = "Aucune source compatible lisible (\(maxAttempts) testées). Ouvrez Sources."
+            return
         }
-        playSource(at: nextIdx, resetAttempts: manual, startAt: 0)
+
+        failedSourceIndices.insert(currentIndex)
+        let modeLabel = activeAudioDescMode ? "Audiodescription FR" : (activeLanguageMode == .vostfr ? "VOSTFR" : "VF")
+        guard let nextIdx = StremioClient.pickNextCompatibleStreamIndex(
+            activeStreams,
+            excludedIndices: failedSourceIndices,
+            mode: activeLanguageMode,
+            originalLanguage: request.originalLanguage,
+            hasExternalFrenchSubs: activeSubtitles.contains(where: \.isFrench),
+            wantAudioDesc: activeAudioDescMode
+        ) else {
+            statusMessage = "Aucune autre source \(modeLabel) lisible. Ouvrez Sources."
+            return
+        }
+
+        let msg = "Flux #\(currentIndex + 1) \(reason) → essai #\(nextIdx + 1) (\(modeLabel))..."
+        statusMessage = msg
+        presentLangToast(msg)
+        playSource(at: nextIdx, resetAttempts: false, startAt: resumeAt)
     }
 
     private func formatTime(_ secs: Double) -> String {
@@ -5290,6 +5337,10 @@ struct CastAvatarCardView: View {
 
 struct PersonDetailView: View {
     @EnvironmentObject var appState: AppState
+    @Environment(\.dismiss) private var dismissPerson
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var hSizeClass
+    #endif
     let person: CastMember
 
     @State private var profile: PersonProfile?
@@ -5430,6 +5481,24 @@ struct PersonDetailView: View {
                     }
                 }
             }
+            #if os(iOS)
+            HStack(spacing: 0) {
+                Color.clear
+                    .frame(width: hSizeClass == .regular ? 44 : 22)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismissPerson() }
+                    .accessibilityLabel("Fermer la fiche")
+                Spacer()
+                Color.clear
+                    .frame(width: hSizeClass == .regular ? 44 : 22)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismissPerson() }
+                    .accessibilityLabel("Fermer la fiche")
+            }
+            .ignoresSafeArea(edges: .vertical)
+            #endif
         }
         #if os(iOS)
         .navigationTitle(profile?.name ?? person.name)

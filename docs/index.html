@@ -11,13 +11,13 @@
   <meta name="apple-mobile-web-app-title" content="Pinceflix" />
   <meta name="theme-color" content="#0B0B0F" />
   <title>Pinceflix</title>
-  <link rel="manifest" href="manifest.webmanifest?v=3.83.0" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.83.0" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=3.83.0" />
-  <link rel="stylesheet" href="styles.css?v=3.83.0" />
+  <link rel="manifest" href="manifest.webmanifest?v=3.84.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.84.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=3.84.0" />
+  <link rel="stylesheet" href="styles.css?v=3.84.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=3.83.0" preload="auto"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=3.84.0" preload="auto"></audio>
   <!-- Ancre de focus silencieuse hors-écran -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-label=" "></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -610,6 +610,8 @@
 
   <!-- FICHE DÉTAIL FILM / SÉRIE STYLE NETFLIX -->
   <div id="detail-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Détails du contenu">
+    <button class="overlay-edge-exit overlay-edge-exit-left" data-close-overlay="detail" type="button" aria-label="Fermer la fiche (bord gauche)"></button>
+    <button class="overlay-edge-exit overlay-edge-exit-right" data-close-overlay="detail" type="button" aria-label="Fermer la fiche (bord droit)"></button>
     <div class="detail-sheet">
       <button id="btn-close-detail" class="btn-close-floating" type="button" aria-label="Fermer la fiche">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -620,6 +622,8 @@
 
   <!-- FICHE PERSONNALITÉ & FILMOGRAPHIE COMPLÈTE FR -->
   <div id="person-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Personnalité et filmographie">
+    <button class="overlay-edge-exit overlay-edge-exit-left" data-close-overlay="person" type="button" aria-label="Fermer la fiche personnalité (bord gauche)"></button>
+    <button class="overlay-edge-exit overlay-edge-exit-right" data-close-overlay="person" type="button" aria-label="Fermer la fiche personnalité (bord droit)"></button>
     <div class="detail-sheet">
       <button id="btn-close-person" class="btn-close-floating" type="button" aria-label="Fermer la fiche personnalité">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -630,6 +634,8 @@
 
   <!-- COLLECTION COMPLÈTE À DÉFILEMENT INFINI -->
   <div id="collection-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Collection complète">
+    <button class="overlay-edge-exit overlay-edge-exit-left" data-close-overlay="collection" type="button" aria-label="Fermer la collection (bord gauche)"></button>
+    <button class="overlay-edge-exit overlay-edge-exit-right" data-close-overlay="collection" type="button" aria-label="Fermer la collection (bord droit)"></button>
     <div class="detail-sheet collection-sheet">
       <button id="btn-close-collection" class="btn-close-floating" type="button" aria-label="Fermer la collection">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -968,6 +974,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=3.83.0"></script>
+  <script src="app.js?v=3.84.0"></script>
 </body>
 </html>

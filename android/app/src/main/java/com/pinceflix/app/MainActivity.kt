@@ -218,6 +218,7 @@ private fun PinceflixRoot(appState: AppState) {
                             preview = appState.activeDetailPreview!!,
                             autoResumeEpId = appState.activeDetailResumeEpId
                         )
+                        TouchEdgeExitZones(isTV = appState.isTV, onClose = { appState.closeDetail() })
                     }
                 }
                 appState.activePerson != null -> {
@@ -226,6 +227,7 @@ private fun PinceflixRoot(appState: AppState) {
                             appState = appState,
                             person = appState.activePerson!!
                         )
+                        TouchEdgeExitZones(isTV = appState.isTV, onClose = { appState.closePerson() })
                     }
                 }
                 appState.activeCollectionRow != null -> {
@@ -234,6 +236,7 @@ private fun PinceflixRoot(appState: AppState) {
                             appState = appState,
                             row = appState.activeCollectionRow!!
                         )
+                        TouchEdgeExitZones(isTV = appState.isTV, onClose = { appState.closeCollection() })
                     }
                 }
             }

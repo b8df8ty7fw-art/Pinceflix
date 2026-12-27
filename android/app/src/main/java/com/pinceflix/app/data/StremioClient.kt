@@ -1547,6 +1547,33 @@ object StremioClient {
         }
     }
 
+    fun pickNextCompatibleStreamIndex(
+        streams: List<StremioStream>,
+        excludedIndices: Set<Int>,
+        mode: PlaybackLanguageMode,
+        originalLanguage: String? = null,
+        hasExternalFrenchSubs: Boolean = false,
+        wantAudioDesc: Boolean = false
+    ): Int? {
+        if (streams.size <= 1) return null
+        val remaining = streams.indices.filter { it !in excludedIndices }
+        if (remaining.isEmpty()) return null
+        if (wantAudioDesc) {
+            val adRe = Regex("(?i)(?:\\b(?:ad|audiodescription|audio[\\s._-]*description|descriptive|dvs|malvoyant)\\b|\\[\\s*ad\\s*\\])")
+            val adHit = remaining.firstOrNull { idx ->
+                val b = streamBlob(streams[idx])
+                adRe.containsMatchIn(b)
+            }
+            if (adHit != null) return adHit
+        }
+        val mapped = remaining.map { streams[it] }
+        val fakeSubs = if (hasExternalFrenchSubs) listOf(StremioSubtitle("ext_fr", "https://local", "fre")) else emptyList()
+        val effectiveMode = if (wantAudioDesc) PlaybackLanguageMode.VF else mode
+        val sel = selectStreamForLanguage(mapped, fakeSubs, effectiveMode, originalLanguage)
+        if (sel.matchedRequested) return remaining.getOrNull(sel.streamIndex)
+        return null
+    }
+
     fun pickPreferredStreamIndex(
         streams: List<StremioStream>,
         mode: PlaybackLanguageMode,

@@ -1785,6 +1785,44 @@ final class StremioClient {
         guard sel.matchedRequested, others.indices.contains(sel.streamIndex) else { return nil }
         return others[sel.streamIndex]
     }
+
+    /// Bascule automatique intelligente vers le flux suivant en respectant strictement VF / VOSTFR / Audiodescription.
+    static func pickNextCompatibleStreamIndex(
+        _ streams: [StremioStream],
+        excludedIndices: Set<Int>,
+        mode: PlaybackLanguageMode,
+        originalLanguage: String? = nil,
+        hasExternalFrenchSubs: Bool = false,
+        wantAudioDesc: Bool = false
+    ) -> Int? {
+        guard streams.count > 1 else { return nil }
+        let candidates = streams.indices.filter { !excludedIndices.contains($0) && streams[$0].playableURL != nil }
+        guard !candidates.isEmpty else { return nil }
+
+        if wantAudioDesc {
+            let adScored = candidates.map { idx -> (Int, Int) in
+                let s = streams[idx]
+                let txt = "\(s.name ?? "") \(s.title ?? "") \(s.description ?? "")".lowercased()
+                var score = 0
+                if txt.range(of: "(?i)(?:\\b(?:ad|audiodescription|audio[\\s._-]*description)\\b|\\[\\s*ad\\s*\\])", options: .regularExpression) != nil { score += 220 }
+                if txt.contains("nf") || txt.contains("netflix") || txt.contains("dsnp") || txt.contains("disney") || txt.contains("amzn") || txt.contains("web-dl") || txt.contains("webdl") { score += 70 }
+                if txt.contains("multi") || txt.contains("vff") || txt.contains("truefrench") || txt.contains("french") { score += 45 }
+                if txt.contains("vostfr") && !txt.contains("multi") { score -= 50 }
+                return (idx, score)
+            }.sorted { $0.1 > $1.1 }
+            if let bestAd = adScored.first(where: { $0.1 > 0 }) {
+                return bestAd.0
+            }
+        }
+
+        let mapped = candidates.map { streams[$0] }
+        let fakeSubs: [StremioSubtitle] = hasExternalFrenchSubs ? [StremioSubtitle(id: "ext_fr", url: "https://local", lang: "fre")] : []
+        let sel = selectStreamForLanguage(mapped, subtitles: fakeSubs, mode: mode, originalLanguage: originalLanguage)
+        if sel.matchedRequested, candidates.indices.contains(sel.streamIndex) {
+            return candidates[sel.streamIndex]
+        }
+        return nil
+    }
 }
 
 private struct TMDBFindResponse: Codable {

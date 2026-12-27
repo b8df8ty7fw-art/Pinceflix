@@ -303,7 +303,7 @@ def _probe_with_ffprobe(direct_url: str) -> dict | None:
         direct_url,
     ]
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=6)
         if res.returncode != 0 or not res.stdout.strip():
             return None
         data = json.loads(res.stdout)
@@ -983,14 +983,14 @@ def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float =
         or v_codec in ("hevc", "h265")
     )
 
-    is_fast_seek = start_sec >= 2.0 and will_copy_video
+    is_fast_copy = will_copy_video
     cmd = [
         FFMPEG_EXE,
         "-hide_banner",
         "-loglevel", "warning",
-        "-probesize", "262144" if is_fast_seek else "1000000",
-        "-analyzeduration", "300000" if is_fast_seek else "800000",
-        "-fflags", "+discardcorrupt+nobuffer+fastseek" if is_fast_seek else "+discardcorrupt",
+        "-probesize", "262144" if is_fast_copy else "750000",
+        "-analyzeduration", "350000" if is_fast_copy else "700000",
+        "-fflags", "+discardcorrupt+nobuffer+fastseek" if is_fast_copy else "+discardcorrupt",
         "-copyts",
         "-reconnect", "1",
         "-reconnect_streamed", "1",
@@ -1005,11 +1005,11 @@ def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float =
         cmd += ["-ss", f"{start_sec:.2f}"]
     cmd += ["-i", direct_url]
 
-    # Sur serveur Cloud gratuit (0,1 vCPU / 512 Mo RAM), limiter à 2 pistes audio max et segments courts (1s init / 2s)
-    # pour un démarrage et un retour arrière 3x plus rapides sur Safari iPad / iPhone !
+    # Sur serveur Cloud gratuit (0,1 vCPU / 512 Mo RAM), limiter à 2 pistes audio max et 1er segment ultra-court (0.5s init / 2s)
+    # pour un démarrage quasi-instantané et un retour arrière fluide sur Safari iPad / iPhone !
     max_mux_tracks = 2 if IS_CLOUD_ENV else 4
     hls_seg_time = "2" if IS_CLOUD_ENV else "2"
-    hls_init_time = "1"
+    hls_init_time = "0.5"
 
     # Sur Cloud, nettoyer immédiatement les anciennes sessions AVANT de démarrer ffmpeg pour libérer toute la RAM
     if IS_CLOUD_ENV:

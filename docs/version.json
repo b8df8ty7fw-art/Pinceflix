@@ -1,8 +1,8 @@
 {
-  "version": "3.83.0",
-  "build": 137,
+  "version": "3.84.0",
+  "build": 138,
   "releaseDate": "2026-12-27",
-  "notes": "v3.83.0 : Unification intégrale 100 % Pinceflix dans l'ensemble du code source, fichiers Swift (PinceflixApp.swift), Entitlements (PinceflixAppleTV.entitlements), TopShelf, identifiants de bundle Apple (com.yanis.pinceflix.ios / .tvos), App Group et clés internes.",
+  "notes": "v3.84.0 : Bascule automatique vers le flux suivant en cas de délai dépassé ou d'échec en respectant strictement le choix demandé (VF / VOSTFR / AD) et la position de reprise sur toutes les plateformes, lancement vidéo Web App nettement accéléré (pré-démarrage HLS instantané dès l'ouverture de la fiche + 1er segment 0,5 s), et sortie facile des fiches par clic/toucher sur les bords gauche ou droit de l'écran (tactile & souris).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

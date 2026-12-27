@@ -2,6 +2,10 @@ import SwiftUI
 
 struct CollectionView: View {
     @EnvironmentObject var appState: AppState
+    @Environment(\.dismiss) private var dismissCollection
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var hSizeClass
+    #endif
     let row: HomeRow
 
     @State private var items: [MetaPreview] = []
@@ -158,6 +162,24 @@ struct CollectionView: View {
                     }
                 }
             }
+            #if os(iOS)
+            HStack(spacing: 0) {
+                Color.clear
+                    .frame(width: hSizeClass == .regular ? 44 : 22)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismissCollection() }
+                    .accessibilityLabel("Fermer la collection")
+                Spacer()
+                Color.clear
+                    .frame(width: hSizeClass == .regular ? 44 : 22)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { dismissCollection() }
+                    .accessibilityLabel("Fermer la collection")
+            }
+            .ignoresSafeArea(edges: .vertical)
+            #endif
         }
         .navigationTitle(row.title)
     }

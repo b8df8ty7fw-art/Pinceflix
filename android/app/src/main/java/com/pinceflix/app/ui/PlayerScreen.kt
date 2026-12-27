@@ -89,6 +89,9 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
 
     var activeStreams by remember { mutableStateOf(request.streams) }
     var currentIdx by remember { mutableIntStateOf(request.startIndex) }
+    val failedSourceIndices = remember { mutableStateListOf<Int>() }
+    var lastRequestedStartSec by remember { mutableDoubleStateOf(request.startAtSeconds) }
+    var hasRenderedFirstFrameForSource by remember { mutableStateOf(false) }
     var activeSubtitles by remember { mutableStateOf(request.subtitles) }
     var activeEpId by remember { mutableStateOf(request.episodeId) }
     var activeEpTitle by remember { mutableStateOf(request.episodeTitle) }
@@ -813,6 +816,8 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         val stream = activeStreams.getOrNull(idx) ?: return
         val url = stream.url ?: return
         currentIdx = idx
+        lastRequestedStartSec = startSec
+        hasRenderedFirstFrameForSource = false
         appliedInitialTracks = false
         isBuffering = true
         currentSubtitleText = ""
@@ -850,6 +855,39 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         }
     }
 
+    fun switchToNextCompatibleSource(reason: String) {
+        if (activeStreams.size <= 1) return
+        if (!failedSourceIndices.contains(currentIdx)) failedSourceIndices.add(currentIdx)
+        val maxTries = activeStreams.size.coerceAtMost(10)
+        if (failedSourceIndices.size >= maxTries) {
+            showToast("Aucune autre source compatible disponible ($maxTries testées).")
+            isBuffering = false
+            return
+        }
+        val nextIdx = StremioClient.pickNextCompatibleStreamIndex(
+            streams = activeStreams,
+            excludedIndices = failedSourceIndices.toSet(),
+            mode = activeLangMode,
+            originalLanguage = request.preview.originalLanguage,
+            hasExternalFrenchSubs = activeSubtitles.any { it.isFrench },
+            wantAudioDesc = activeAdMode
+        )
+        val modeTag = when {
+            activeAdMode -> "AD"
+            activeLangMode == PlaybackLanguageMode.VOSTFR -> "VOSTFR"
+            else -> "VF"
+        }
+        if (nextIdx != null) {
+            val curPosSec = (exoPlayer.currentPosition / 1000.0).takeIf { it > 5.0 } ?: lastRequestedStartSec
+            showToast("Flux #${currentIdx + 1} $reason → essai #${nextIdx + 1} ($modeTag)...")
+            appliedInitialTracks = false
+            playSourceAt(nextIdx, curPosSec)
+        } else {
+            showToast("Aucun autre flux $modeTag disponible.")
+            isBuffering = false
+        }
+    }
+
     fun loadNextEpisodeNow(ep: VideoEpisode) {
         val base = appState.activeBaseURL ?: return
         persistProgressNow()
@@ -883,6 +921,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             activeTitle = "${request.preview.name} — ${ep.displayTitle}"
             activeStreams = newStreams
             activeSubtitles = newSubs
+            failedSourceIndices.clear()
             triedAutoStreamSwitchModes = emptySet()
             subEngine.isReadingEnabled = (activeLangMode == PlaybackLanguageMode.VOSTFR) && isVoiceReadingOn
             val bestNextIdx = StremioClient.pickPreferredStreamIndex(
@@ -925,6 +964,9 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY) {
+                    hasRenderedFirstFrameForSource = true
+                }
                 if (playbackState == Player.STATE_ENDED) {
                     persistProgressNow()
                     val epNext = nextEpisode
@@ -976,14 +1018,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (currentIdx + 1 < activeStreams.size) {
-                    showToast("Flux #${currentIdx + 1} en échec → essai #${currentIdx + 2}...")
-                    appliedInitialTracks = false
-                    playSourceAt(currentIdx + 1, 0.0)
-                } else {
-                    showToast("Erreur lecture : ${error.errorCodeName}")
-                    isBuffering = false
-                }
+                switchToNextCompatibleSource("en échec")
             }
         }
         exoPlayer.addListener(listener)
@@ -1123,6 +1158,17 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     val currentDurSec = (if (durationMs > 0L) durationMs else exoPlayer.duration.coerceAtLeast(0L)) / 1000.0
     val isCurrentShortEpisode = !isLiveTv && nextEpisode != null && currentDurSec > 15.0 && currentDurSec < 600.0
     val shouldAutoAdvanceNext = appState.autoPlayNextEpisode || (appState.autoPlayShortEpisodes && isCurrentShortEpisode)
+
+    // Chien de garde délai de démarrage : si un flux n'arrive pas à se lancer au bout de 8,5 s,
+    // passe automatiquement au flux suivant en respectant VF / VOSTFR / AD et la position de reprise !
+    LaunchedEffect(currentIdx, activeEpId, activeStreams.size) {
+        if (isLiveTv || activeStreams.size <= 1) return@LaunchedEffect
+        val startIdxSnap = currentIdx
+        delay(8500L)
+        if (currentIdx == startIdxSnap && !hasRenderedFirstFrameForSource && !exoPlayer.isPlaying && !showNextEpOverlay && !showEndSuggestions) {
+            switchToNextCompatibleSource("trop lent")
+        }
+    }
 
     // RÈGLE UNIVERSELLE : aucun lancement automatique anticipé avant la fin COMPLÈTE du flux (STATE_ENDED).
     // L'encart pendant le générique reste strictement manuel ; à STATE_ENDED, si auto-enchaînement actif, l'épisode suivant démarre immédiatement.

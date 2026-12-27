@@ -862,3 +862,33 @@ fun Modifier.tvHorizontalRowItemDpad(
             }
         }
 }
+
+/**
+ * Zones tactiles/souris sur les extrémités gauche et droite d'une fiche (mobile / tablette uniquement, inactif sur TV) :
+ * permet aux personnes malvoyantes ou sur grand écran tactile de quitter facilement la page sans devoir viser la croix.
+ */
+@Composable
+fun BoxScope.TouchEdgeExitZones(
+    isTV: Boolean,
+    onClose: () -> Unit
+) {
+    if (isTV) return
+    val leftInteraction = remember { MutableInteractionSource() }
+    val rightInteraction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .align(Alignment.CenterStart)
+            .fillMaxHeight()
+            .width(26.dp)
+            .zIndex(50f)
+            .clickable(interactionSource = leftInteraction, indication = null, onClick = onClose)
+    )
+    Box(
+        modifier = Modifier
+            .align(Alignment.CenterEnd)
+            .fillMaxHeight()
+            .width(26.dp)
+            .zIndex(50f)
+            .clickable(interactionSource = rightInteraction, indication = null, onClick = onClose)
+    )
+}

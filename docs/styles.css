@@ -693,12 +693,35 @@ html[data-poster-size="large"] { --poster-w: 132px; }
   .nf-ep-thumb { width: 168px; height: 95px; flex: 0 0 168px; }
 }
 .btn-close-floating {
-  position: fixed; top: calc(12px + var(--safe-top)); right: 14px; z-index: 65;
-  width: 38px; height: 38px; min-height: 38px; padding: 0; border-radius: 999px;
-  background: rgba(20,20,26,0.82); color: #fff;
+  position: fixed; top: calc(12px + var(--safe-top)); right: 14px; z-index: 68;
+  width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 999px;
+  background: rgba(20,20,26,0.88); color: #fff;
+  border: 1px solid rgba(255,255,255,0.22);
   backdrop-filter: blur(8px);
 }
-.btn-close-floating svg { width: 18px; height: 18px; display: block; }
+.btn-close-floating svg { width: 20px; height: 20px; display: block; }
+/* Zones tactiles/souris sur les extrémités gauche et droite des fiches pour quitter facilement sans viser la croix */
+.overlay-edge-exit {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  width: max(24px, calc((100vw - 880px) / 2));
+  z-index: 64;
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.16s ease;
+}
+.overlay-edge-exit-left { left: 0; }
+.overlay-edge-exit-right { right: 0; }
+@media (hover: hover) {
+  .overlay-edge-exit:hover {
+    background: rgba(255, 255, 255, 0.045);
+  }
+}
 .detail-backdrop {
   width: 100%; aspect-ratio: 16 / 9; min-height: 220px; max-height: 380px;
   background-size: cover; background-position: center; position: relative;

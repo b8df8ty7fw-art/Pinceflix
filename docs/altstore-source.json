@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "3.84.0",
+          "date": "2026-12-27",
+          "localizedDescription": "v3.84.0 : Bascule automatique intelligente vers le flux suivant en cas de blocage/timeout tout en respectant VF / VOSTFR / AD et le timer de reprise (toutes versions), accélération majeure du lancement Web App (pré-démarrage HLS sur la fiche), et sortie directe des fiches en touchant ou cliquant les bords gauche/droite de l'écran.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.83.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.83.0 : Assainissement complet 100 % Pinceflix dans tout le code source, fichiers Swift (PinceflixApp.swift), Entitlements (PinceflixAppleTV.entitlements), TopShelf, identifiants de bundle Apple (com.yanis.pinceflix.*), App Group et clés internes.",
@@ -370,9 +378,9 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "3.51.0",
-      "versionDate": "2026-12-25",
-      "versionDescription": "v3.51.0 : Correctif du défilement de l'Accueil en remontant — l'entête complet des dernières sorties (Hero) revient toujours proprement tout en haut.",
+      "version": "3.84.0",
+      "versionDate": "2026-12-27",
+      "versionDescription": "v3.84.0 : Bascule automatique intelligente vers le flux suivant en cas de blocage/timeout tout en respectant VF / VOSTFR / AD et le timer de reprise (toutes versions), accélération majeure du lancement Web App (pré-démarrage HLS sur la fiche), et sortie directe des fiches en touchant ou cliquant les bords gauche/droite de l'écran.",
       "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
       "size": 49917812
     }

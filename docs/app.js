@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.83.0";
+  const APP_VERSION = "3.84.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -5780,7 +5780,25 @@
       restoreHomeReturnOrigin();
     }
   }
+  function closePersonOverlay() {
+    personOverlay?.classList.add("hidden");
+    if (detailOverlay?.classList.contains("hidden") && playerOverlay?.classList.contains("hidden")) {
+      restoreHomeReturnOrigin();
+    }
+  }
   document.getElementById("btn-close-detail").addEventListener("click", closeDetailOverlay);
+  // Clic / toucher sur les extrémités gauche, droite ou l'arrière-plan sombre d'une fiche -> sortie immédiate (accessibilité déficience visuelle)
+  detailOverlay?.addEventListener("click", (e) => { if (e.target === detailOverlay) closeDetailOverlay(); });
+  personOverlay?.addEventListener("click", (e) => { if (e.target === personOverlay) closePersonOverlay(); });
+  document.querySelectorAll(".overlay-edge-exit").forEach((edgeBtn) => {
+    edgeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const target = edgeBtn.dataset.closeOverlay;
+      if (target === "detail") closeDetailOverlay();
+      else if (target === "person") closePersonOverlay();
+      else if (target === "collection") closeWebCollectionModal();
+    });
+  });
 
   let lastGatewayWarmUpAt = 0;
   function warmUpWebNeuralGateway() {
@@ -6464,9 +6482,20 @@
         langErrEl.innerHTML = "";
       }
 
-      // Pré-chauffage silencieux (1re source + pré-scan AD en arrière-plan) pour rendre le bouton AD quasi-instantané !
-      if (hasRemux && !shouldAutoPlay) {
-        prewarmTopStreams(streams.slice(0, 1));
+      // Pré-démarrage HLS instantané de la source #1 (exacte : langue + reprise + H.264) pendant que l'utilisateur consulte la fiche -> lancement quasi-instantané au clic !
+      const getLiveResumeSec = () => getSavedResume(preview, state.currentEpisodeId);
+      const resumeSec = getLiveResumeSec();
+      const bestLangIdx = langSel.unavailableMessage ? 0 : langSel.streamIndex;
+      if (hasRemux && !shouldAutoPlay && streams[bestLangIdx]) {
+        const isAnimPre = preview.type === "anime"
+          || String(preview.id || "").toLowerCase().startsWith("kitsu:")
+          || (meta.genres || preview.genres || []).some(g => String(g).toLowerCase().includes("anim"));
+        prestartWebHlsSession(streams[bestLangIdx], {
+          startSec: resumeSec >= 5 ? Math.floor(resumeSec) : 0,
+          langMode: titlePrefLang,
+          origIso: origLangIso,
+          isAnim: isAnimPre
+        });
       }
       if (hasRemux && streams.length >= 2) {
         const adPrewarmUrls = streams
@@ -6482,15 +6511,12 @@
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ urls: adPrewarmUrls, lang: "fr" })
             }).catch(() => {});
-          }, shouldAutoPlay ? 2500 : 400);
+          }, shouldAutoPlay ? 2500 : 800);
         }
       }
 
-      const getLiveResumeSec = () => getSavedResume(preview, state.currentEpisodeId);
-      const resumeSec = getLiveResumeSec();
       const displayTitle = state.currentEpisodeTitle ? `${meta.name} — ${state.currentEpisodeTitle}` : meta.name;
 
-      const bestLangIdx = langSel.unavailableMessage ? 0 : langSel.streamIndex;
       quickBtn.classList.remove("hidden");
       quickBtn.textContent = langSel.unavailableMessage
         ? "⚠️ VF / VOSTFR indisponible"
@@ -7116,6 +7142,57 @@
     } catch {}
   }
 
+  const webPrestartedHlsCache = new Map();
+  const webPrestartInFlight = new Map();
+
+  function buildPrestartKey(url, langMode, origIso, isAnim, startSec) {
+    return `${url}|${langMode || "vf"}|${origIso || ""}|${isAnim ? "1" : "0"}|${Math.max(0, Math.floor(startSec || 0))}`;
+  }
+
+  function prestartWebHlsSession(st, opts = {}) {
+    const gw = getActiveGateway();
+    if (!gw || !st || !st.url) return null;
+    const isDirectMp4 = /\.(mp4|m4v|m3u8)(\?|$)/i.test(st.url);
+    const langMode = opts.langMode || "vf";
+    if (isDirectMp4 && langMode === "vf") return null;
+    const startSec = opts.startSec && opts.startSec >= 2 ? Math.floor(opts.startSec) : 0;
+    const origIso = opts.origIso || "";
+    const isAnim = Boolean(opts.isAnim);
+    const key = buildPrestartKey(st.url, langMode, origIso, isAnim, startSec);
+    const hit = webPrestartedHlsCache.get(key);
+    if (hit && (Date.now() - hit.ts) < 150000) return Promise.resolve(hit.data);
+    if (webPrestartInFlight.has(key)) return webPrestartInFlight.get(key);
+
+    let qs = `url=${encodeURIComponent(st.url)}`;
+    if (startSec >= 2) qs += `&t=${startSec}`;
+    qs += `&lang=${encodeURIComponent(langMode)}`;
+    if (origIso) qs += `&orig=${encodeURIComponent(origIso)}`;
+    if (isAnim) qs += `&anim=1`;
+    qs += `&single=1`;
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch {} }, 14000);
+    const p = fetch(`${gw}/hls/start?${qs}`, { signal: ctrl.signal, cache: "no-store" })
+      .then(async (resp) => {
+        clearTimeout(timer);
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data && data.ok && data.playlistUrl) {
+          webPrestartedHlsCache.set(key, { ts: Date.now(), data });
+          return data;
+        }
+        return null;
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        return null;
+      })
+      .finally(() => {
+        webPrestartInFlight.delete(key);
+      });
+    webPrestartInFlight.set(key, p);
+    return p;
+  }
+
   function prewarmTopStreams(list) {
     const gw = getActiveGateway();
     if (!gw || !Array.isArray(list)) return;
@@ -7709,6 +7786,38 @@
     }
     if (hasVf) return { streamIndex: scoredVf[0].idx, hasVf: true, hasVostfr, matchedRequested: true, unavailableMessage: null };
     return { streamIndex: scoredVostfr[0].idx, hasVf: false, hasVostfr: true, matchedRequested: false, unavailableMessage: null };
+  }
+
+  function pickNextCompatibleWebStreamIndex(failedSet, desiredMode, wantAd) {
+    const list = state.activeStreams || [];
+    if (list.length <= 1) return -1;
+    const remainingIndices = [];
+    for (let i = 0; i < list.length; i++) {
+      if (!failedSet.has(i)) remainingIndices.push(i);
+    }
+    if (!remainingIndices.length) return -1;
+    if (wantAd) {
+      const adRanked = remainingIndices
+        .map(i => ({ i, sc: scoreAdCandidateStream(list[i]) }))
+        .filter(x => x.sc > 0)
+        .sort((a, b) => b.sc - a.sc);
+      if (adRanked.length) return adRanked[0].i;
+    }
+    const orig = inferWebOriginalLanguage(
+      state.currentDetail?.originalLanguage || state.currentPreview?.originalLanguage,
+      state.currentDetail?.country || state.currentPreview?.country,
+      state.currentDetail?.language || state.currentPreview?.language,
+      state.currentPreview?.id
+    );
+    const mapped = remainingIndices.map(i => list[i]);
+    const sel = selectWebStreamForLanguage(mapped, state.currentSubtitles || [], desiredMode === "ad" ? "vf" : (desiredMode || "vf"), orig);
+    if (sel.matchedRequested && remainingIndices[sel.streamIndex] != null) {
+      return remainingIndices[sel.streamIndex];
+    }
+    if (!sel.unavailableMessage && remainingIndices[sel.streamIndex] != null) {
+      return remainingIndices[sel.streamIndex];
+    }
+    return -1;
   }
 
   function findAlternativeWebStreamForMode(mode) {
@@ -8381,6 +8490,7 @@
     unlockSafariSpeech();
     state.activeStreams = streams;
     state.activeStreamIdx = startIdx;
+    failedWebStreamIndices = new Set();
     state.activeMediaTitle = title;
     state.activeAudioTracks = [];
     state.embeddedSubs = [];
@@ -8769,39 +8879,61 @@
         }
       } catch {}
 
-      setSpinner(true, opts.isExplicitSeek ? "" : "Préparation du flux...");
+      setSpinner(true, opts.isExplicitSeek ? "" : "Lancement du flux...");
       const ctrl = new AbortController();
       activeHlsAbort = ctrl;
       const startFetchTimeout = setTimeout(() => {
         try { ctrl.abort(); } catch {}
-      }, 45000);
+      }, 14000);
       let httpStatus = 0;
       let errMsg = "";
       try {
-        let qs = `url=${encodeURIComponent(streamUrl)}`;
-        if (opts.audioIdx != null) qs += `&audio=${encodeURIComponent(opts.audioIdx)}`;
-        if (opts.isExplicitSeek && opts.startSec != null) qs += `&t=${Math.max(0, Math.floor(opts.startSec))}`;
-        else if (opts.startSec && opts.startSec >= 2) qs += `&t=${Math.floor(opts.startSec)}`;
-        if (opts.isExplicitSeek && state.cues && state.cues.length > 0) qs += `&skip_subs=1`;
+        const effStartSec = (opts.isExplicitSeek && opts.startSec != null)
+          ? Math.max(0, Math.floor(opts.startSec))
+          : (opts.startSec && opts.startSec >= 2 ? Math.floor(opts.startSec) : 0);
         const origIso = inferWebOriginalLanguage(state.currentPreview?.originalLanguage, state.currentPreview?.country, state.currentPreview?.language, state.currentPreview?.id) || "";
         const isAnimNow = state.currentPreview?.type === "anime"
           || String(state.currentPreview?.id || "").toLowerCase().startsWith("kitsu:")
           || (state.currentPreview?.genres || []).some(g => String(g).toLowerCase().includes("anim"));
-        // Sélection directe de la bonne piste audio dès le 1er /hls/start (zéro double lancement, jamais de retour en VF sur DBZ VOSTFR !)
-        qs += `&lang=${encodeURIComponent(wantedModeEarly)}`;
-        if (origIso) qs += `&orig=${encodeURIComponent(origIso)}`;
-        if (isAnimNow) qs += `&anim=1`;
-        // Toujours utiliser single=1 sur Cloud : démarrage 2x plus rapide, 0 bug Safari audioTracks,
-        // et la liste complète audioTracks + sous-titres est quand même renvoyée pour basculer VF/VOSTFR à la demande !
-        qs += `&single=1`;
-        const resp = await fetch(`${remuxBase}/hls/start?${qs}`, { signal: ctrl.signal });
-        clearTimeout(startFetchTimeout);
-        httpStatus = resp.status;
-        const data = await resp.json().catch(() => ({}));
-        if (myGen !== activePlayGeneration || ctrl.signal.aborted || playerOverlay.classList.contains("hidden")) return;
-        if (!resp.ok || !data.ok || !data.playlistUrl) {
-          errMsg = data.error || `HTTP ${resp.status}`;
-          throw new Error(errMsg);
+
+        // Utilise instantanément la session HLS déjà pré-démarrée sur la fiche (0 ms d'attente /hls/start !)
+        let data = null;
+        if (opts.audioIdx == null && !opts.isExplicitSeek) {
+          const preKey = buildPrestartKey(streamUrl, wantedModeEarly, origIso, isAnimNow, effStartSec);
+          const cachedPre = webPrestartedHlsCache.get(preKey);
+          if (cachedPre && (Date.now() - cachedPre.ts) < 150000) {
+            data = cachedPre.data;
+            httpStatus = 200;
+            clearTimeout(startFetchTimeout);
+          } else if (webPrestartInFlight.has(preKey)) {
+            const awaited = await webPrestartInFlight.get(preKey);
+            if (myGen !== activePlayGeneration || ctrl.signal.aborted || playerOverlay.classList.contains("hidden")) return;
+            if (awaited && awaited.ok && awaited.playlistUrl) {
+              data = awaited;
+              httpStatus = 200;
+              clearTimeout(startFetchTimeout);
+            }
+          }
+        }
+
+        if (!data) {
+          let qs = `url=${encodeURIComponent(streamUrl)}`;
+          if (opts.audioIdx != null) qs += `&audio=${encodeURIComponent(opts.audioIdx)}`;
+          if (effStartSec >= 2 || (opts.isExplicitSeek && opts.startSec != null)) qs += `&t=${effStartSec}`;
+          if (opts.isExplicitSeek && state.cues && state.cues.length > 0) qs += `&skip_subs=1`;
+          qs += `&lang=${encodeURIComponent(wantedModeEarly)}`;
+          if (origIso) qs += `&orig=${encodeURIComponent(origIso)}`;
+          if (isAnimNow) qs += `&anim=1`;
+          qs += `&single=1`;
+          const resp = await fetch(`${remuxBase}/hls/start?${qs}`, { signal: ctrl.signal });
+          clearTimeout(startFetchTimeout);
+          httpStatus = resp.status;
+          data = await resp.json().catch(() => ({}));
+          if (myGen !== activePlayGeneration || ctrl.signal.aborted || playerOverlay.classList.contains("hidden")) return;
+          if (!resp.ok || !data.ok || !data.playlistUrl) {
+            errMsg = data.error || `HTTP ${resp.status}`;
+            throw new Error(errMsg);
+          }
         }
         state.activeAudioTracks = data.audioTracks || [];
         state.selectedAudioIdx = data.selectedAudio ?? 0;
@@ -8905,17 +9037,19 @@
         attachHlsOrDirect(hlsUrl, true);
         playbackCheckTimer = setTimeout(() => {
           if (myGen !== activePlayGeneration || awaitingUserTap) return;
-          if ((videoEl.readyState < 1 || videoEl.error) && !playerOverlay.classList.contains("hidden")) {
+          if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25 || videoEl.error) && !playerOverlay.classList.contains("hidden")) {
             tryNextSourceOrFallback("délai dépassé");
           }
-        }, 26000);
+        }, 10500);
       } catch (err) {
         clearTimeout(startFetchTimeout);
-        // CRITIQUE : si cette requête a été annulée par un nouveau seek / switch audio / fermeture, NE JAMAIS déclencher tryNextSourceOrFallback !
-        if (myGen !== activePlayGeneration || ctrl.signal.aborted || (err && err.name === "AbortError") || playerOverlay.classList.contains("hidden")) return;
+        // Si /hls/start a dépassé le délai (14s) sans être annulé par une nouvelle action (myGen inchangé) -> bascule auto vers le flux compatible suivant !
+        if (myGen !== activePlayGeneration || playerOverlay.classList.contains("hidden")) return;
+        const timedOutStart = Boolean(ctrl.signal.aborted && (!err || err.name === "AbortError"));
+        if (!timedOutStart && err && err.name === "AbortError") return;
         const isOldRender502 = httpStatus === 502 && /transcode-h264\(unknown/i.test(errMsg);
-        // Retry cold-start UNIQUEMENT en cas d'erreur réseau/timeout (httpStatus === 0 ou 503/504), JAMAIS sur un 502 FFmpeg
-        if (!opts._retriedColdStart && (httpStatus === 0 || httpStatus === 503 || httpStatus === 504)) {
+        // Retry cold-start UNIQUEMENT en cas d'erreur réseau/503/504 (pas sur timeout flux source)
+        if (!timedOutStart && !opts._retriedColdStart && (httpStatus === 0 || httpStatus === 503 || httpStatus === 504)) {
           setSpinner(true, "Réveil du serveur Cloud…");
           nfSubline.textContent = "Réveil du serveur Cloud…";
           const awake = await wakeCloudGateway(true);
@@ -8926,23 +9060,21 @@
             return;
           }
         }
-        // Si l'ancienne passerelle Render v3.2.0 renvoie 502 transcode-h264, éviter 8 min de spinner :
-        // chercher immédiatement un flux MP4/Safari natif sinon afficher les boutons VLC / Outplayer / Infuse !
         if (isOldRender502) {
           const mp4Idx = state.activeStreams.findIndex((s, i) => i !== safeIdx && (/\.(mp4|m4v|m3u8)(\?|$)/i.test(s.url || "") || /\bmp4\b/i.test(`${s.description || ""} ${s.title || ""}`)));
           if (mp4Idx >= 0 && triedCount < 3) {
-            playStreamAtIndex(mp4Idx);
+            playStreamAtIndex(mp4Idx, { desiredLangMode: state.activeLangMode, wantAudioDesc: state.activeAdMode, startSec: state.pendingResumeSeconds > 2 ? state.pendingResumeSeconds : undefined });
             return;
           }
           if (triedCount >= 2) {
             setSpinner(false, "");
-            nfSubline.textContent = "Serveur Cloud v3.2 à redéployer en v3.5 (ou lecture directe VLC / Outplayer)";
+            nfSubline.textContent = "Serveur Cloud v3.2 à redéployer (ou lecture directe VLC / Outplayer)";
             mkvNotice.classList.remove("hidden");
             showHud(false);
             return;
           }
         }
-        tryNextSourceOrFallback("indisponible");
+        tryNextSourceOrFallback(timedOutStart ? "délai dépassé" : "indisponible");
       }
       return;
     }
@@ -8960,27 +9092,41 @@
     setSpinner(true, "");
     attachHlsOrDirect(streamUrl, /\.m3u8(\?|$)/i.test(streamUrl));
     playbackCheckTimer = setTimeout(() => {
-      if (awaitingUserTap) return;
-      if (videoEl.readyState < 1 || videoEl.error) {
+      if (myGen !== activePlayGeneration || awaitingUserTap) return;
+      if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25) || videoEl.error) {
         if (remuxBase && !opts.forceRemux) {
           playStreamAtIndex(safeIdx, Object.assign({}, opts, { forceRemux: true }));
         } else {
           tryNextSourceOrFallback("délai dépassé");
         }
       }
-    }, 8500);
+    }, 6500);
   }
+
+  let failedWebStreamIndices = new Set();
 
   function tryNextSourceOrFallback(reason) {
     clearTimeout(playbackCheckTimer);
     if (playerOverlay.classList.contains("hidden") || !state.activeStreams.length) return;
+    failedWebStreamIndices.add(state.activeStreamIdx);
     const maxTries = Math.min(state.activeStreams.length, 10);
-    if (triedCount < maxTries) {
-      const nextIdx = (state.activeStreamIdx + 1) % state.activeStreams.length;
-      setSpinner(true, "");
-      playStreamAtIndex(nextIdx);
+    const wantedMode = state.activeAdMode ? "ad" : (state.activeLangMode || "vf");
+    const modeTag = state.activeAdMode ? "AD" : (state.activeLangMode === "vostfr" ? "VOSTFR" : "VF");
+    const nextIdx = (triedCount < maxTries)
+      ? pickNextCompatibleWebStreamIndex(failedWebStreamIndices, wantedMode, state.activeAdMode)
+      : -1;
+    if (nextIdx >= 0) {
+      const resumeAt = state.pendingResumeSeconds > 2 ? state.pendingResumeSeconds : (realCurrentTime() > 5 ? realCurrentTime() : 0);
+      setSpinner(true, `Flux #${state.activeStreamIdx + 1} ${reason || "indisponible"} → essai #${nextIdx + 1} (${modeTag})…`);
+      nfSubline.textContent = `Bascule automatique vers flux #${nextIdx + 1} (${modeTag})`;
+      playStreamAtIndex(nextIdx, {
+        desiredLangMode: state.activeLangMode,
+        wantAudioDesc: state.activeAdMode,
+        startSec: resumeAt > 2 ? Math.floor(resumeAt) : undefined
+      });
     } else {
       setSpinner(false, "");
+      nfSubline.textContent = `Aucun autre flux ${modeTag} disponible`;
       mkvNotice.classList.remove("hidden");
       showHud(false);
     }
@@ -9979,7 +10125,13 @@
         const savedLang = getSavedTitleLangPref(state.currentPreview) || state.activeLangMode || state.settings.langMode || "vf";
         const seasonPeers = (state.currentEpisodes || []).filter(e => (e.season ?? 1) === (nextEp.season ?? 1));
         const ordered = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, savedLang);
-        if (ordered.length) prewarmTopStreams(ordered.slice(0, 1));
+        if (ordered.length) {
+          const origIso = inferWebOriginalLanguage(state.currentDetail?.originalLanguage || state.currentPreview?.originalLanguage, state.currentDetail?.country || state.currentPreview?.country, state.currentDetail?.language || state.currentPreview?.language, state.currentPreview?.id) || "";
+          const isAnimNext = state.currentPreview?.type === "anime"
+            || String(state.currentPreview?.id || "").toLowerCase().startsWith("kitsu:")
+            || (state.currentDetail?.genres || state.currentPreview?.genres || []).some(g => String(g).toLowerCase().includes("anim"));
+          prestartWebHlsSession(ordered[0], { startSec: 0, langMode: state.activeAdMode ? "ad" : savedLang, origIso, isAnim: isAnimNext });
+        }
       }
     } catch {}
   }
@@ -10046,6 +10198,7 @@
     lastSpokenCueKey = "";
     lastSpokenVoText = "";
     triedCount = 0;
+    failedWebStreamIndices = new Set();
     document.getElementById("player-title").textContent = state.activeMediaTitle;
     btnNextEpisode.classList.toggle("hidden", !getNextEpisodeObj());
     resetPlayerNetflixOverlays();
