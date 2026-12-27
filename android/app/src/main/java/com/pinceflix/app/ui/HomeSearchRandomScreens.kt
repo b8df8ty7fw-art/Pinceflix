@@ -306,6 +306,7 @@ fun PosterCard(
 fun HomeScreen(appState: AppState) {
     val context = LocalContext.current
     var heroIdx by remember { mutableIntStateOf(0) }
+    var heroManualResetNonce by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     val isTalkBackActive = remember {
@@ -320,8 +321,8 @@ fun HomeScreen(appState: AppState) {
         }
     }
 
-    // Pause la rotation automatique du Hero quand TalkBack est actif (évite de reconstruire l'arbre Accessibilité toutes les 6,5 s sur Chromecast 4K !)
-    LaunchedEffect(appState.heroSlides.size, isTalkBackActive) {
+    // Pause la rotation automatique du Hero quand TalkBack est actif, et repart à zéro après un changement manuel !
+    LaunchedEffect(appState.heroSlides.size, isTalkBackActive, heroManualResetNonce) {
         if (appState.heroSlides.size > 1 && !isTalkBackActive) {
             while (true) {
                 delay(6500)
@@ -637,7 +638,13 @@ fun HomeScreen(appState: AppState) {
                             )
                         }
                         Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val slidesCount = appState.heroSlides.size
+                        val activeSlideIdx = if (slidesCount > 0) (heroIdx % slidesCount) else 0
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             PinceflixFocusButton(
                                 text = "Lecture",
                                 icon = Icons.Default.PlayArrow,
@@ -649,7 +656,13 @@ fun HomeScreen(appState: AppState) {
                                         when (ev.key) {
                                             Key.DirectionDown -> { moveFromRowKey("hero", +1, animate = ev.nativeKeyEvent.repeatCount == 0); true }
                                             Key.DirectionUp -> { moveFromRowKey("hero", -1, animate = true); true }
-                                            Key.DirectionLeft -> true
+                                            Key.DirectionLeft -> {
+                                                if (slidesCount > 1) {
+                                                    heroIdx = (activeSlideIdx - 1 + slidesCount) % slidesCount
+                                                    heroManualResetNonce++
+                                                }
+                                                true
+                                            }
                                             Key.DirectionRight -> { runCatching { heroFavFocus.requestFocus() }; true }
                                             else -> false
                                         }
@@ -666,12 +679,72 @@ fun HomeScreen(appState: AppState) {
                                             Key.DirectionDown -> { moveFromRowKey("hero", +1, animate = ev.nativeKeyEvent.repeatCount == 0); true }
                                             Key.DirectionUp -> { moveFromRowKey("hero", -1, animate = true); true }
                                             Key.DirectionLeft -> { runCatching { heroPlayFocus.requestFocus() }; true }
-                                            Key.DirectionRight -> true
+                                            Key.DirectionRight -> {
+                                                if (slidesCount > 1) {
+                                                    heroIdx = (activeSlideIdx + 1) % slidesCount
+                                                    heroManualResetNonce++
+                                                }
+                                                true
+                                            }
                                             else -> false
                                         }
                                     },
                                 onClick = { appState.toggleFavorite(slide.item) }
                             )
+                            if (slidesCount > 1) {
+                                Spacer(Modifier.weight(1f))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (!appState.isTV) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.55f))
+                                                .clickable {
+                                                    heroIdx = (activeSlideIdx - 1 + slidesCount) % slidesCount
+                                                    heroManualResetNonce++
+                                                }
+                                        ) {
+                                            Icon(Icons.Default.ChevronLeft, contentDescription = "Affiche précédente", tint = Color.White, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                    for (dotIdx in 0 until slidesCount) {
+                                        val isCur = dotIdx == activeSlideIdx
+                                        Box(
+                                            modifier = Modifier
+                                                .height(6.dp)
+                                                .width(if (isCur) 22.dp else 6.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(if (isCur) Color(0xFFE50914) else Color.White.copy(alpha = 0.35f))
+                                                .then(
+                                                    if (!appState.isTV) Modifier.clickable {
+                                                        heroIdx = dotIdx
+                                                        heroManualResetNonce++
+                                                    } else Modifier
+                                                )
+                                        )
+                                    }
+                                    if (!appState.isTV) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.55f))
+                                                .clickable {
+                                                    heroIdx = (activeSlideIdx + 1) % slidesCount
+                                                    heroManualResetNonce++
+                                                }
+                                        ) {
+                                            Icon(Icons.Default.ChevronRight, contentDescription = "Affiche suivante", tint = Color.White, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

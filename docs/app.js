@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.85.0";
+  const APP_VERSION = "3.86.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -9933,13 +9933,46 @@
       }
     }
 
-    // 1. Navigation dédiée dans l'onglet Accueil (bords horizontaux verrouillés + Droite franc sur « Voir toute la collection » + descente/montée fluide)
+    // 1. Navigation dédiée dans l'onglet Accueil (bords horizontaux verrouillés + Droite franc sur « Voir toute la collection » + carrousel Hero Gauche/Droite naturel)
     const homeTab = document.getElementById("tab-home");
     if (homeTab && !homeTab.classList.contains("hidden")) {
       const homeRows = Array.from(homeTab.querySelectorAll("#home-rows .row-block"));
-      const heroPlayBtn = homeTab.querySelector("#hero-banner button");
+      const heroSlidesEls = Array.from(homeTab.querySelectorAll("#home-hero-carousel .hero-slide"));
+      const activeHeroSlideEl = heroSlidesEls[state.heroIndex] || heroSlidesEls[0] || null;
+      const heroPlayBtn = activeHeroSlideEl?.querySelector(".hero-play-btn") || homeTab.querySelector("#home-hero-carousel button");
+      const heroFavBtn = activeHeroSlideEl?.querySelector(".hero-fav-btn") || null;
       const curRow = ae?.closest?.(".row-block");
       const beh = isRapid ? "auto" : "smooth";
+
+      // Navigation naturelle Gauche / Droite dans le carrousel Hero :
+      // - Sur « Lecture » + Flèche Gauche -> affiche précédente (focus conservé sur Lecture)
+      // - Sur « + Ma liste » + Flèche Droite -> affiche suivante (focus conservé sur + Ma liste)
+      if (ae && ae.closest("#home-hero-carousel")) {
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          if (ae.classList.contains("hero-fav-btn") && heroPlayBtn) {
+            heroPlayBtn.focus({ preventScroll: true });
+          } else if (state.heroSlides.length > 1) {
+            goToHeroSlide(state.heroIndex - 1);
+            startHeroAutoSlide();
+            const newSlide = homeTab.querySelectorAll("#home-hero-carousel .hero-slide")[state.heroIndex];
+            newSlide?.querySelector(".hero-play-btn")?.focus({ preventScroll: true });
+          }
+          return;
+        }
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          if (ae.classList.contains("hero-play-btn") && heroFavBtn) {
+            heroFavBtn.focus({ preventScroll: true });
+          } else if (state.heroSlides.length > 1) {
+            goToHeroSlide(state.heroIndex + 1);
+            startHeroAutoSlide();
+            const newSlide = homeTab.querySelectorAll("#home-hero-carousel .hero-slide")[state.heroIndex];
+            newSlide?.querySelector(".hero-fav-btn")?.focus({ preventScroll: true });
+          }
+          return;
+        }
+      }
 
       if (curRow && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
         const items = Array.from(curRow.querySelectorAll(".poster-card, .see-all-card"));
@@ -10000,7 +10033,7 @@
           return;
         }
       }
-      if (e.key === "ArrowDown" && ae && ae.closest("#hero-banner") && homeRows.length) {
+      if (e.key === "ArrowDown" && ae && ae.closest("#home-hero-carousel") && homeRows.length) {
         const firstCard = homeRows[0].querySelector(".poster-card, .see-all-card");
         if (firstCard) {
           e.preventDefault();
@@ -10009,7 +10042,7 @@
           return;
         }
       }
-      if (e.key === "ArrowUp" && ae && ae.closest("#hero-banner") && activeTopBtn) {
+      if (e.key === "ArrowUp" && ae && ae.closest("#home-hero-carousel") && activeTopBtn) {
         e.preventDefault();
         activeTopBtn.focus({ preventScroll: true });
         window.scrollTo({ top: 0, behavior: beh });

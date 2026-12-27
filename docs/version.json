@@ -1,8 +1,8 @@
 {
-  "version": "3.85.0",
-  "build": 139,
+  "version": "3.86.0",
+  "build": 140,
   "releaseDate": "2026-12-27",
-  "notes": "v3.85.0 : Refonte complète de la fluidité et du suivi de la bulle blanche sur Android TV, Apple TV et Web TV — annulation des scrolls concurrents, transfert instantané du focus avant défilement doux en zone de confort, couverture 100 % des écrans (Accueil, Ma liste, Calendrier, Recherche, Au hasard, Réglages, Fiches/Épisodes, Personnalités et Mode TV), et suppression des saccades GPU (ombres/re-layout) pendant le défilement.",
+  "notes": "v3.86.0 : Navigation naturelle Gauche/Droite dans le carrousel d'en-tête (Hero) sur toutes les plateformes — Flèche Droite sur « + Ma liste » affiche la fiche suivante, Flèche Gauche sur « Lecture » affiche la fiche précédente en conservant la bulle blanche en place, avec indicateurs de pagination discrets.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

@@ -269,6 +269,7 @@ struct HomeView: View {
     @Environment(\.isFocused) private var cardIsFocused
     #endif
     @State private var heroIndex: Int = 0
+    @State private var heroManualResetNonce: Int = 0
     @State private var showTvUpdateInfo: Bool = false
     @State private var didAppearHomeOnce: Bool = false
     #if os(tvOS)
@@ -755,7 +756,7 @@ struct HomeView: View {
                     await appState.refreshHome()
                 }
             }
-            .task(id: appState.heroSlides.count) {
+            .task(id: "\(appState.heroSlides.count)_\(heroManualResetNonce)") {
                 let count = appState.heroSlides.count
                 guard count > 1 else { return }
                 while !Task.isCancelled {
@@ -890,10 +891,10 @@ struct HomeView: View {
             .frame(height: heroHeight)
             #else
             if slides.indices.contains(safeIdx) {
+                // Ne pas mettre `.id(slides[safeIdx].id)` sur le conteneur des boutons tvOS :
+                // les boutons Lecture et Ma liste conservent ainsi 100 % du focus en zappant Gauche/Droite !
                 ZStack {
                     heroBanner(slides[safeIdx].item, badge: slides[safeIdx].badge)
-                        .id(slides[safeIdx].id)
-                        .transition(.opacity)
                 }
                 .frame(height: heroHeight)
                 .clipped()
@@ -1050,6 +1051,16 @@ struct HomeView: View {
                     }
                     #if os(tvOS)
                     .focused($heroFocusTarget, equals: "play")
+                    .onMoveCommand { dir in
+                        let count = appState.heroSlides.count
+                        if dir == .left && count > 1 {
+                            withAnimation(.easeInOut(duration: 0.30)) {
+                                heroIndex = (heroIndex - 1 + count) % count
+                            }
+                            heroManualResetNonce &+= 1
+                            heroFocusTarget = "play"
+                        }
+                    }
                     #endif
                     .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, cornerRadius: 10, horizontalPadding: isTV ? 34 : 22, verticalPadding: isTV ? 16 : 12))
 
@@ -1062,6 +1073,16 @@ struct HomeView: View {
                     }
                     #if os(tvOS)
                     .focused($heroFocusTarget, equals: "fav")
+                    .onMoveCommand { dir in
+                        let count = appState.heroSlides.count
+                        if dir == .right && count > 1 {
+                            withAnimation(.easeInOut(duration: 0.30)) {
+                                heroIndex = (heroIndex + 1) % count
+                            }
+                            heroManualResetNonce &+= 1
+                            heroFocusTarget = "fav"
+                        }
+                    }
                     #endif
                     .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isFavorite(item), unfocusedBackground: Color.white.opacity(0.22), cornerRadius: 10, horizontalPadding: isTV ? 28 : 20, verticalPadding: isTV ? 16 : 12))
                 }
