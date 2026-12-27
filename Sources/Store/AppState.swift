@@ -831,7 +831,7 @@ final class AppState: ObservableObject {
         return false
     }
 
-    private static func canonicalBaseId(_ rawId: String) -> String {
+    static func canonicalBaseId(_ rawId: String) -> String {
         let s = rawId.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = s.split(separator: ":")
         if parts.count >= 3, Int(parts[parts.count - 1]) != nil, Int(parts[parts.count - 2]) != nil {
