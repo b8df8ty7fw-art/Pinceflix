@@ -2479,70 +2479,75 @@ input.input:focus-visible {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px 6px;
+  gap: 10px;
+  padding: 6px 16px 4px;
   flex-wrap: wrap;
+  max-width: 980px;
+  margin: 0 auto;
 }
 .calendar-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 4px 16px 32px;
+  gap: 7px;
+  padding: 2px 16px 28px;
+  max-width: 980px;
+  margin: 0 auto;
 }
 .calendar-date-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 12px;
-  margin-bottom: 2px;
+  gap: 8px;
+  margin-top: 8px;
+  margin-bottom: 1px;
 }
 .calendar-date-title {
-  font-size: 1rem;
+  font-size: 0.9rem;
   font-weight: 900;
   color: #ffffff;
 }
 .calendar-countdown {
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   font-weight: 800;
-  color: #fca5a5;
-  background: rgba(229, 9, 20, 0.22);
-  padding: 3px 9px;
+  color: #fecaca;
+  background: #7f1d1d;
+  padding: 2px 8px;
   border-radius: 999px;
 }
 .calendar-card {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
   text-align: left;
-  padding: 11px 13px;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  background: #141522;
+  padding: 8px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #121420;
   color: #ffffff;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
 }
 .calendar-card:hover {
-  border-color: rgba(255, 255, 255, 0.28);
-  background: #1a1c2d;
+  border-color: rgba(255, 255, 255, 0.35);
+  background: #1a1e30;
 }
+.calendar-card:focus,
 .calendar-card:focus-visible {
-  background: #ffffff !important;
-  color: #000000 !important;
-  outline: 4px solid #ffffff !important;
-}
-.calendar-card:focus-visible .calendar-title,
-.calendar-card:focus-visible .calendar-sub,
-.calendar-card:focus-visible .calendar-ov {
-  color: #111111 !important;
+  background: #1f2338 !important;
+  color: #ffffff !important;
+  border-color: #ffffff !important;
+  outline: 3px solid #ffffff !important;
+  outline-offset: 2px;
+  box-shadow: inset 4px 0 0 #e50914, 0 8px 24px rgba(0, 0, 0, 0.55) !important;
+  transform: scale(1.01);
 }
 .calendar-poster {
   flex: 0 0 auto;
-  width: 56px;
-  height: 82px;
-  border-radius: 10px;
+  width: 44px;
+  height: 64px;
+  border-radius: 8px;
   background: #222538;
   overflow: hidden;
   display: flex;
@@ -2585,18 +2590,18 @@ input.input:focus-visible {
   color: #ffffff;
 }
 .calendar-sub {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 700;
-  color: #93c5fd;
+  color: #bae6fd;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .calendar-ov {
-  font-size: 0.76rem;
-  color: rgba(255, 255, 255, 0.72);
+  font-size: 0.73rem;
+  color: rgba(255, 255, 255, 0.74);
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -2605,20 +2610,24 @@ input.input:focus-visible {
   align-items: center;
   gap: 7px;
   flex-wrap: wrap;
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   font-weight: 700;
-  color: rgba(255, 255, 255, 0.78);
+  color: #e2e8f0;
 }
 .calendar-time-pill {
-  background: rgba(250, 204, 21, 0.16);
+  background: #2c2308;
   color: #fde047;
-  padding: 2px 7px;
+  border: 1px solid rgba(250, 204, 21, 0.72);
+  padding: 1px 7px;
   border-radius: 999px;
-  font-weight: 800;
+  font-weight: 900;
   font-size: 0.72rem;
 }
 .calendar-cd-inline {
-  color: #fca5a5;
+  color: #fecaca;
+  background: #45121a;
+  padding: 1px 6px;
+  border-radius: 5px;
   font-weight: 700;
 }
 
@@ -2720,10 +2729,12 @@ body.pf-fast-scrolling .calendar-card {
 }
 .calendar-card:focus,
 .calendar-card:focus-visible {
-  outline: 3px solid #ffffff;
+  outline: 3px solid #ffffff !important;
   outline-offset: 2px;
-  background: rgba(255, 255, 255, 0.16);
-  transform: scale(1.012);
+  background: #1f2338 !important;
+  border-color: #ffffff !important;
+  box-shadow: inset 4px 0 0 #e50914, 0 8px 24px rgba(0, 0, 0, 0.55) !important;
+  transform: scale(1.01);
 }
 
 /* ==================== TOP 10 FILMS & SÉRIES EN FRANCE (STYLE NETFLIX MULTI-PLATEFORMES) ==================== */

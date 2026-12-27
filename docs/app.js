@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.93.0";
+  const APP_VERSION = "3.94.0";
 
   // Bouclier Anti-P2P & HTTPS strict (films & séries) :
   // Bloque 100 % des flux P2P/BitTorrent (infoHash, magnet:, .torrent, marqueurs [P2P]),

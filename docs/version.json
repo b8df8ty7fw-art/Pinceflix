@@ -1,8 +1,8 @@
 {
-  "version": "3.93.0",
-  "build": 147,
+  "version": "3.94.0",
+  "build": 148,
   "releaseDate": "2026-12-27",
-  "notes": "v3.93.0 : Correction définitive de la navigation télécommande dans Recherche (Android TV, Google TV, Freebox Pop, Fire TV, Apple TV tvOS et Web TV) — la bulle blanche descend désormais directement et sans jamais rebondir vers l'Accueil dans les résultats, filtres, historique et personnalités (Mode Streaming et Mode TV).",
+  "notes": "v3.94.0 : Refonte ergonomique et haute visibilité du Calendrier des sorties sur toutes les plateformes — suppression du fond blanc aveuglant au focus (remplacé par un fond bleu-nuit à fort contraste + contour blanc 3dp + repère rouge gauche), badges Date/Heure or vif/Compte à rebours ultra-lisibles et mise en page compacte affichant 3 à 4 sorties simultanément.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

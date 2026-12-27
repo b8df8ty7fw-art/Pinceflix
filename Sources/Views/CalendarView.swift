@@ -696,35 +696,38 @@ struct CalendarView: View {
         ZStack {
             Color(red: 0.05, green: 0.05, blue: 0.07).ignoresSafeArea()
 
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 10) {
                         Text("Calendrier des sorties")
-                            .font(isTV ? .title2.weight(.black) : .title3.weight(.black))
+                            .font(isTV ? .title3.weight(.black) : .headline.weight(.black))
                             .foregroundStyle(.white)
-                        Text("Prochains épisodes de vos séries & sorties cinéma à venir")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.68))
+                        if isTV {
+                            Text("• Séries suivies & cinéma (heure FR)")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.62))
+                                .lineLimit(1)
+                        }
                     }
                     Spacer()
                     Button {
-                        Task { await appState.refreshCalendar(force: true) }
+                        Task { await appState.refreshCalendar(force = true) }
                     } label: {
                         Label(appState.isLoadingCalendar ? "Mise à jour..." : "Actualiser", systemImage: "arrow.clockwise")
                             .font(.caption.bold())
                     }
                     #if os(tvOS)
-                    .buttonStyle(PinceflixFocusPillButtonStyle(horizontalPadding: 14, verticalPadding: 8))
+                    .buttonStyle(PinceflixFocusPillButtonStyle(horizontalPadding: 14, verticalPadding: 7))
                     #else
                     .buttonStyle(.bordered)
                     .tint(.white.opacity(0.85))
                     #endif
                 }
-                .padding(.horizontal, isTV ? 42 : 16)
-                .padding(.top, isTV ? 14 : 8)
+                .padding(.horizontal, isTV ? 36 : 16)
+                .padding(.top, isTV ? 10 : 6)
 
                 #if os(tvOS)
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     filterPill(id: "all", label: "Tout (\(allEntries.count))", icon: "calendar")
                     filterPill(id: "followed", label: "Mes suivis (\(followedCount))", icon: "star.fill")
                     filterPill(id: "foryou", label: "Pour vous (\(forYouCount))", icon: "sparkles")
@@ -732,12 +735,12 @@ struct CalendarView: View {
                     filterPill(id: "movie", label: "Films cinéma (\(movCount))", icon: "film")
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 42)
-                .padding(.vertical, 4)
+                .padding(.horizontal, 36)
+                .padding(.vertical, 2)
                 .focusSection()
                 #else
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         filterPill(id: "all", label: "Tout (\(allEntries.count))", icon: "calendar")
                         filterPill(id: "followed", label: "Mes suivis (\(followedCount))", icon: "star.fill")
                         filterPill(id: "foryou", label: "Pour vous (\(forYouCount))", icon: "sparkles")
@@ -776,28 +779,28 @@ struct CalendarView: View {
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 12) {
+                            LazyVStack(alignment: .leading, spacing: 8) {
                                 Color.clear.frame(height: 1).id("calendar_top")
                                 ForEach(Array(visibleEntries.enumerated()), id: \.element.id) { idx, entry in
                                     let showHeader = (idx == 0 || visibleEntries[idx - 1].dateIso != entry.dateIso)
-                                    VStack(alignment: .leading, spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 6) {
                                         if showHeader {
-                                            HStack(spacing: 10) {
+                                            HStack(spacing: 8) {
                                                 Text(CalendarService.formatFrenchDateHeader(entry.dateIso))
-                                                    .font(isTV ? .headline.weight(.black) : .subheadline.weight(.black))
+                                                    .font(isTV ? .subheadline.weight(.black) : .caption.weight(.black))
                                                     .foregroundStyle(.white)
                                                 let cd = CalendarService.countdownLabel(entry.dateIso)
                                                 if !cd.isEmpty {
                                                     Text(cd)
                                                         .font(.caption2.weight(.bold))
-                                                        .foregroundStyle(Color(red: 0.99, green: 0.65, blue: 0.65))
-                                                        .padding(.horizontal, 9)
-                                                        .padding(.vertical, 3)
-                                                        .background(Color(red: 0.90, green: 0.04, blue: 0.08).opacity(0.24))
+                                                        .foregroundStyle(Color(red: 0.99, green: 0.80, blue: 0.80))
+                                                        .padding(.horizontal, 8)
+                                                        .padding(.vertical, 2)
+                                                        .background(Color(red: 0.50, green: 0.11, blue: 0.11))
                                                         .clipShape(Capsule())
                                                 }
                                             }
-                                            .padding(.top, idx == 0 ? 2 : 10)
+                                            .padding(.top, idx == 0 ? 2 : 8)
                                         }
 
                                         NavigationLink(destination: DetailView(preview: entry.preview)) {
@@ -806,7 +809,7 @@ struct CalendarView: View {
                                         .id(entry.id)
                                         #if os(tvOS)
                                         .focused($focusedCalEntryId, equals: entry.id)
-                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 16, scaleOnFocus: 1.02))
+                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 12, scaleOnFocus: 1.015))
                                         #else
                                         .buttonStyle(.plain)
                                         #endif
@@ -823,8 +826,8 @@ struct CalendarView: View {
                                     }
                                 }
                             }
-                            .padding(.horizontal, isTV ? 42 : 16)
-                            .padding(.bottom, 36)
+                            .padding(.horizontal, isTV ? 36 : 16)
+                            .padding(.bottom, 32)
                         }
                         #if os(tvOS)
                         .focusSection()
@@ -869,7 +872,7 @@ struct CalendarView: View {
         Button { filter = id } label: {
             Label(label, systemImage: icon).font(.caption.bold())
         }
-        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == id, horizontalPadding: 14, verticalPadding: 8))
+        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == id, horizontalPadding: 12, verticalPadding: 6))
     }
 
     @ViewBuilder
@@ -880,71 +883,80 @@ struct CalendarView: View {
             return entry.kind == "movie" ? "🎬 CINÉMA" : "📺 SÉRIE"
         }()
 
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             ZStack {
-                RoundedRectangle(cornerRadius: 10)
+                RoundedRectangle(cornerRadius: 8)
                     .fill(Color(red: 0.14, green: 0.15, blue: 0.22))
                 CachedAsyncImage(urlString: entry.poster) {
                     Image(systemName: entry.kind == "movie" ? "film" : "tv").foregroundStyle(.white.opacity(0.45))
                 }
             }
-            .frame(width: isTV ? 68 : 54, height: isTV ? 98 : 78)
-            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .frame(width: isTV ? 48 : 42, height: isTV ? 70 : 60)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
                     Text(badgeText)
                         .font(.system(size: 10, weight: .black))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(badgeColor)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                        .clipShape(RoundedRectangle(cornerRadius: 5))
                     Text(entry.title)
-                        .font(isTV ? .headline.weight(.black) : .subheadline.weight(.black))
+                        .font(isTV ? .callout.weight(.black) : .subheadline.weight(.black))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                 }
-                if let sub = entry.subtitle, !sub.isEmpty {
-                    Text(sub)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color(red: 0.58, green: 0.77, blue: 0.99))
-                        .lineLimit(1)
-                }
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
+                    if let sub = entry.subtitle, !sub.isEmpty {
+                        Text(sub)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color(red: 0.73, green: 0.90, blue: 0.99))
+                            .lineLimit(1)
+                    }
                     Text(CalendarService.formatShortFrenchDate(entry.dateIso))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.75))
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white.opacity(0.88))
                     if entry.kind == "episode", let t = entry.airTime, !t.isEmpty {
                         Text("🕒 \(t)")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(Color(red: 0.99, green: 0.88, blue: 0.48))
+                            .font(.caption2.weight(.black))
+                            .foregroundStyle(Color(red: 0.99, green: 0.88, blue: 0.28))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color.yellow.opacity(0.16))
+                            .background(Color(red: 0.17, green: 0.14, blue: 0.03))
+                            .overlay(Capsule().stroke(Color(red: 0.98, green: 0.80, blue: 0.08).opacity(0.75), lineWidth: 1))
                             .clipShape(Capsule())
                     }
                     let cd = CalendarService.countdownLabel(entry.dateIso)
                     if !cd.isEmpty {
-                        Text("• \(cd)")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(Color(red: 0.99, green: 0.65, blue: 0.65))
+                        Text(cd)
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(Color(red: 0.99, green: 0.80, blue: 0.80))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(Color(red: 0.27, green: 0.07, blue: 0.10))
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
                     }
                 }
                 if let ov = entry.overview, !ov.isEmpty {
                     Text(ov)
-                        .font(.caption)
+                        .font(.caption2)
                         .foregroundStyle(.white.opacity(0.72))
-                        .lineLimit(2)
+                        .lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.caption.bold())
+                .foregroundStyle(.white.opacity(0.65))
         }
-        .padding(isTV ? 14 : 10)
+        .padding(.horizontal, isTV ? 12 : 9)
+        .padding(.vertical, isTV ? 9 : 7)
         .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Color(red: 0.08, green: 0.09, blue: 0.14))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.10), lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12), lineWidth: 1))
         )
     }
 }

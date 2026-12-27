@@ -1,13 +1,18 @@
 package com.pinceflix.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -19,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -31,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Precision
@@ -831,31 +838,43 @@ fun CalendarScreen(appState: AppState) {
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0A0A0F))
-            .padding(horizontal = hPad, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .padding(horizontal = if (appState.isTV) 32.dp else 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
                 Text(
                     "Calendrier des sorties",
                     color = Color.White,
-                    fontSize = if (appState.isTV) 26.sp else 21.sp,
-                    fontWeight = FontWeight.Black
+                    fontSize = if (appState.isTV) 20.sp else 18.sp,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1
                 )
-                Text(
-                    "Prochains épisodes de vos séries & sorties cinéma à venir",
-                    color = Color.White.copy(alpha = 0.68f),
-                    fontSize = 12.sp
-                )
+                if (appState.isTV) {
+                    Text(
+                        "• Séries suivies & cinéma (heure FR)",
+                        color = Color.White.copy(alpha = 0.62f),
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             PinceflixFocusButton(
                 text = if (appState.isLoadingCalendar) "Mise à jour..." else "Actualiser",
                 icon = Icons.Default.Refresh,
                 primary = false,
+                fontSize = 12.sp,
+                horizontalPadding = 12.dp,
+                verticalPadding = 7.dp,
                 modifier = Modifier
                     .focusRequester(refreshBtnFocus)
                     .onPreviewKeyEvent { ev ->
@@ -881,14 +900,14 @@ fun CalendarScreen(appState: AppState) {
             )
         }
 
-        // Filtres ergonomiques avec navigation D-Pad déterministe vers la liste complète des sorties (zéro blocage !)
+        // Filtres compacts avec navigation D-Pad déterministe vers la liste complète des sorties (zéro blocage !)
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(vertical = 2.dp)
+                .padding(vertical = 1.dp)
         ) {
             PinceflixFocusPill(
                 text = "Tout (${all.size})",
@@ -896,9 +915,10 @@ fun CalendarScreen(appState: AppState) {
                 selected = filter == "all",
                 onClick = { filter = "all" },
                 modifier = Modifier.focusRequester(filterRequesters["all"]!!).then(filterKeyMod(0)),
-                fontSize = 13.sp,
-                horizontalPadding = 14.dp,
-                verticalPadding = 8.dp
+                fontSize = 12.sp,
+                iconSize = 15.dp,
+                horizontalPadding = 12.dp,
+                verticalPadding = 6.dp
             )
             PinceflixFocusPill(
                 text = "Mes suivis ($followedCount)",
@@ -907,9 +927,10 @@ fun CalendarScreen(appState: AppState) {
                 accentColor = Color(0xFFCA8A04),
                 onClick = { filter = "followed" },
                 modifier = Modifier.focusRequester(filterRequesters["followed"]!!).then(filterKeyMod(1)),
-                fontSize = 13.sp,
-                horizontalPadding = 14.dp,
-                verticalPadding = 8.dp
+                fontSize = 12.sp,
+                iconSize = 15.dp,
+                horizontalPadding = 12.dp,
+                verticalPadding = 6.dp
             )
             PinceflixFocusPill(
                 text = "Pour vous ($forYouCount)",
@@ -918,9 +939,10 @@ fun CalendarScreen(appState: AppState) {
                 accentColor = Color(0xFF9333EA),
                 onClick = { filter = "foryou" },
                 modifier = Modifier.focusRequester(filterRequesters["foryou"]!!).then(filterKeyMod(2)),
-                fontSize = 13.sp,
-                horizontalPadding = 14.dp,
-                verticalPadding = 8.dp
+                fontSize = 12.sp,
+                iconSize = 15.dp,
+                horizontalPadding = 12.dp,
+                verticalPadding = 6.dp
             )
             PinceflixFocusPill(
                 text = "Séries ($epCount)",
@@ -929,9 +951,10 @@ fun CalendarScreen(appState: AppState) {
                 accentColor = Color(0xFF2563EB),
                 onClick = { filter = "episode" },
                 modifier = Modifier.focusRequester(filterRequesters["episode"]!!).then(filterKeyMod(3)),
-                fontSize = 13.sp,
-                horizontalPadding = 14.dp,
-                verticalPadding = 8.dp
+                fontSize = 12.sp,
+                iconSize = 15.dp,
+                horizontalPadding = 12.dp,
+                verticalPadding = 6.dp
             )
             PinceflixFocusPill(
                 text = "Films cinéma ($movCount)",
@@ -940,9 +963,10 @@ fun CalendarScreen(appState: AppState) {
                 accentColor = Color(0xFF16A34A),
                 onClick = { filter = "movie" },
                 modifier = Modifier.focusRequester(filterRequesters["movie"]!!).then(filterKeyMod(4)),
-                fontSize = 13.sp,
-                horizontalPadding = 14.dp,
-                verticalPadding = 8.dp
+                fontSize = 12.sp,
+                iconSize = 15.dp,
+                horizontalPadding = 12.dp,
+                verticalPadding = 6.dp
             )
         }
 
@@ -968,12 +992,12 @@ fun CalendarScreen(appState: AppState) {
                 )
             }
         } else {
-            // Navigation D-Pad déterministe item par item (scroll automatique + transfert garanti de la bulle blanche !)
+            // Navigation D-Pad déterministe item par item — mise en page compacte et haute lisibilité (3 à 4 sorties visibles à la fois !)
             LazyColumn(
                 state = calListState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 42.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                contentPadding = PaddingValues(top = 2.dp, bottom = 36.dp)
             ) {
                 itemsIndexed(visible, key = { _, e -> e.id }, contentType = { _, _ -> "cal_entry" }) { idx, entry ->
                     val showDateHeader = idx == 0 || visible[idx - 1].dateIso != entry.dateIso
@@ -988,30 +1012,30 @@ fun CalendarScreen(appState: AppState) {
                             scope = scope,
                             onUpFromFirst = { runCatching { filterRequesters[filter]?.requestFocus() } }
                         )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         if (showDateHeader) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.padding(top = if (idx == 0) 2.dp else 10.dp, bottom = 2.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(top = if (idx == 0) 2.dp else 8.dp, bottom = 1.dp)
                             ) {
                                 Text(
                                     CalendarService.formatFrenchDateHeader(entry.dateIso),
                                     color = Color.White,
                                     fontWeight = FontWeight.Black,
-                                    fontSize = if (appState.isTV) 17.sp else 15.sp
+                                    fontSize = if (appState.isTV) 14.sp else 13.sp
                                 )
                                 val cd = CalendarService.countdownLabel(entry.dateIso)
                                 if (cd.isNotBlank()) {
                                     Text(
                                         cd,
-                                        color = Color(0xFFFCA5A5),
-                                        fontSize = 11.sp,
+                                        color = Color(0xFFFECACA),
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(999.dp))
-                                            .background(Color(0xFFE50914).copy(alpha = 0.22f))
-                                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                                            .background(Color(0xFF7F1D1D))
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
                             }
@@ -1030,6 +1054,7 @@ fun CalendarScreen(appState: AppState) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CalendarEntryRow(
     entry: CalendarEntry,
@@ -1050,18 +1075,49 @@ private fun CalendarEntryRow(
         else -> "📺 SÉRIE"
     }
 
-    PinceflixFocusRow(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        unfocusedBg = Color(0xFF141522),
-        shape = RoundedCornerShape(16.dp),
-        contentPadding = PaddingValues(if (isTV) 14.dp else 10.dp),
-        modifier = modifier.fillMaxWidth()
-    ) { isFocused ->
+    val interactionSource = remember { MutableInteractionSource() }
+    val interactionFocused by interactionSource.collectIsFocusedAsState()
+    var rawFocused by remember { mutableStateOf(false) }
+    val isFocused = rawFocused || interactionFocused
+    val shape = RoundedCornerShape(12.dp)
+    // Fond sombre à fort contraste même au focus (fini le bloc blanc aveuglant !),
+    // identifié nettement par un contour blanc net 3dp + barre rouge gauche + chevron lumineux.
+    val bgColor = if (isFocused) Color(0xFF1F2338) else Color(0xFF121420)
+    val borderColor = if (isFocused) Color.White else Color.White.copy(alpha = 0.11f)
+    val borderWidth = if (isFocused) 3.dp else 1.dp
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .zIndex(if (isFocused) 10f else 0f)
+            .clip(shape)
+            .background(bgColor)
+            .border(borderWidth, borderColor, shape)
+            .onFocusChanged { rawFocused = it.isFocused || it.hasFocus }
+            .onDpadLongPress(onLongClick)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = { if (!DpadLongPressGuard.shouldIgnoreResidualClick()) onClick() },
+                onLongClick = onLongClick
+            )
+            .padding(horizontal = if (isTV) 10.dp else 9.dp, vertical = if (isTV) 8.dp else 7.dp)
+    ) {
+        // Repère vertical rouge vif sur la carte sélectionnée (lisible sans éblouir)
         Box(
             modifier = Modifier
-                .size(width = if (isTV) 64.dp else 54.dp, height = if (isTV) 94.dp else 78.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .width(if (isFocused) 4.dp else 0.dp)
+                .height(if (isTV) 58.dp else 52.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(if (isFocused) Color(0xFFE50914) else Color.Transparent)
+        )
+        if (isFocused) Spacer(Modifier.width(8.dp))
+
+        Box(
+            modifier = Modifier
+                .size(width = if (isTV) 44.dp else 40.dp, height = if (isTV) 64.dp else 58.dp)
+                .clip(RoundedCornerShape(8.dp))
                 .background(Color(0xFF222538))
         ) {
             val ctx = LocalContext.current
@@ -1069,7 +1125,7 @@ private fun CalendarEntryRow(
                 if (entry.poster.isNullOrBlank()) null
                 else ImageRequest.Builder(ctx)
                     .data(entry.poster)
-                    .size(160, 240)
+                    .size(120, 180)
                     .precision(Precision.INEXACT)
                     .allowHardware(true)
                     .crossfade(false)
@@ -1091,34 +1147,59 @@ private fun CalendarEntryRow(
                 )
             }
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text(
                     badgeLabel,
                     color = Color.White,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Black,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(RoundedCornerShape(5.dp))
                         .background(badgeBg)
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
                 Text(
+                    entry.title,
+                    color = Color.White,
+                    fontWeight = FontWeight.Black,
+                    fontSize = if (isTV) 15.sp else 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!entry.subtitle.isNullOrBlank()) {
+                    Text(
+                        entry.subtitle,
+                        color = Color(0xFFBAE6FD),
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (isTV) 12.5.sp else 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                Text(
                     CalendarService.formatShortFrenchDate(entry.dateIso),
-                    color = if (isFocused) Color(0xFF374151) else Color.White.copy(alpha = 0.78f),
+                    color = Color(0xFFE2E8F0),
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
                 if (entry.kind == "episode" && !entry.airTime.isNullOrBlank()) {
                     Text(
                         "🕒 ${entry.airTime}",
-                        color = if (isFocused) Color.Black else Color(0xFFFDE047),
+                        color = Color(0xFFFDE047),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,
+                        maxLines = 1,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (isFocused) Color(0xFFE5E7EB) else Color(0xFFFACC15).copy(alpha = 0.18f))
+                            .background(Color(0xFF2C2308))
+                            .border(1.dp, Color(0xFFFACC15).copy(alpha = 0.72f), RoundedCornerShape(6.dp))
                             .padding(horizontal = 6.dp, vertical = 1.dp)
                     )
                 }
@@ -1126,39 +1207,41 @@ private fun CalendarEntryRow(
                 if (rowCd.isNotBlank()) {
                     Text(
                         rowCd,
-                        color = if (isFocused) Color(0xFFB91C1C) else Color(0xFFFCA5A5),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
+                        color = Color(0xFFFECACA),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Color(0xFF45121A))
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
                     )
                 }
-            }
-            Text(
-                entry.title,
-                color = if (isFocused) Color.Black else Color.White,
-                fontWeight = FontWeight.Black,
-                fontSize = if (isTV) 16.sp else 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (!entry.subtitle.isNullOrBlank()) {
-                Text(
-                    entry.subtitle,
-                    color = if (isFocused) Color(0xFF1F2937) else Color(0xFF93C5FD),
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = if (isTV) 13.sp else 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
             if (!entry.overview.isNullOrBlank()) {
                 Text(
                     entry.overview,
-                    color = if (isFocused) Color(0xFF374151) else Color.White.copy(alpha = 0.72f),
-                    fontSize = 12.sp,
-                    maxLines = 2,
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(if (isTV) 28.dp else 24.dp)
+                .clip(CircleShape)
+                .background(if (isFocused) Color.White else Color.White.copy(alpha = 0.08f))
+        ) {
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = null,
+                tint = if (isFocused) Color.Black else Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
