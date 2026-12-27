@@ -1,8 +1,8 @@
 {
-  "version": "3.95.0",
-  "build": 149,
-  "releaseDate": "2026-12-27",
-  "notes": "v3.95.0 : Web App ultra-rapide et lecteur vidéo fiabilisé — chargement non-bloquant (defer + preconnect), sélection des profils instantanée sans clignotement (synchro Nuvio parallèle 5x plus rapide + diff DOM + alignement boutons), détection réelle HEVC/H.264 anti-écran noir (priorité H.264 + repli transcodage Cloud v4.4.0 + secours hls.js CDN), levée fiable du gel d'image et réveil Render immédiat.",
+  "version": "3.96.0",
+  "build": 150,
+  "releaseDate": "2026-12-28",
+  "notes": "v3.96.0 : Défilement horizontal PC complet sur la Web App (boutons flèches ‹/› style Netflix, glisser-déposer à la souris, Shift+Molette, barre fine PC et clavier ←/→ intelligent) + barre d'accès rapide par thèmes + catalogue élargi de tous les genres Films & Séries (Horreur Films/Séries, Mystère, Aventure, Fantastique, Thriller Films/Séries, Policier & Crime, Romance Films/Séries, Histoire & Biopic, Western Films/Séries, Cinéma & Séries Françaises, Les mieux notés, Téléréalité) sur toutes les plateformes.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

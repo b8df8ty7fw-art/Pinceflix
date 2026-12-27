@@ -503,11 +503,129 @@ button, a.btn-secondary {
   contain-intrinsic-size: auto 275px;
 }
 .row-title { margin: 0 16px 10px; font-size: 1.12rem; font-weight: 700; }
+.row-scroll-wrap {
+  position: relative;
+}
 .row-scroll {
-  display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; padding: 4px 16px 10px;
+  display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; padding: 4px 16px 12px;
   scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
 }
 .row-scroll::-webkit-scrollbar { display: none; }
+/* Sur PC (souris/clavier) : curseur glisser + barre discrète cliquable + boutons flèches gauche/droite */
+@media (pointer: fine) {
+  .row-scroll {
+    cursor: grab;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+  }
+  .row-scroll.is-dragging {
+    cursor: grabbing;
+    scroll-behavior: auto;
+    scroll-snap-type: none;
+    user-select: none;
+  }
+  .row-scroll::-webkit-scrollbar {
+    display: block;
+    height: 7px;
+  }
+  .row-scroll::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 999px;
+    margin: 0 16px;
+  }
+  .row-scroll::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.22);
+    border-radius: 999px;
+  }
+  .row-scroll:hover::-webkit-scrollbar-thumb {
+    background: rgba(229, 9, 20, 0.78);
+  }
+}
+.row-nav-btn {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-56%);
+  z-index: 8;
+  width: 44px;
+  height: 78px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(11, 11, 18, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 1.7rem;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  opacity: 0.72;
+  transition: opacity 0.16s ease, transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+.row-nav-btn-left { left: 6px; }
+.row-nav-btn-right { right: 6px; }
+.row-scroll-wrap:hover .row-nav-btn,
+.row-nav-btn:focus-visible {
+  opacity: 1;
+}
+.row-nav-btn:hover {
+  background: rgba(229, 9, 20, 0.94);
+  border-color: #fff;
+  transform: translateY(-56%) scale(1.06);
+}
+.row-nav-btn.is-edge-hidden {
+  opacity: 0 !important;
+  pointer-events: none;
+}
+@media (hover: none) and (pointer: coarse) {
+  .row-nav-btn { display: none !important; }
+}
+
+/* Barre d'accès rapide par Thème / Genre (Accueil Streaming) */
+.home-theme-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 12px 16px 6px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255,255,255,0.2) transparent;
+}
+.home-theme-bar::-webkit-scrollbar { height: 5px; }
+.home-theme-bar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.22); border-radius: 999px; }
+.home-theme-pill {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e4e4ee;
+  font-size: 0.86rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+.home-theme-pill:hover {
+  background: rgba(255, 255, 255, 0.15);
+  border-color: rgba(255, 255, 255, 0.36);
+  color: #fff;
+}
+.home-theme-pill.active {
+  background: var(--red);
+  border-color: #ff4d57;
+  color: #fff;
+  box-shadow: 0 4px 14px rgba(229, 9, 20, 0.42);
+}
+.home-theme-pill:focus-visible {
+  outline: 2.5px solid #fff;
+  outline-offset: 2px;
+}
 .mylist-row { margin-bottom: 16px; }
 .mylist-header {
   display: flex; align-items: baseline; justify-content: space-between;

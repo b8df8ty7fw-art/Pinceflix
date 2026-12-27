@@ -15,13 +15,13 @@
   <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="manifest" href="manifest.webmanifest?v=3.95.0" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.95.0" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=3.95.0" />
-  <link rel="stylesheet" href="styles.css?v=3.95.0" />
+  <link rel="manifest" href="manifest.webmanifest?v=3.96.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.96.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=3.96.0" />
+  <link rel="stylesheet" href="styles.css?v=3.96.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=3.95.0" preload="none"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=3.96.0" preload="none"></audio>
   <!-- Ancre de focus silencieuse hors-écran -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-label=" "></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -156,6 +156,7 @@
           </button>
           <div id="hero-dots" class="hero-dots" role="tablist" aria-label="Sélectionner une sortie"></div>
         </div>
+        <div id="home-theme-bar" class="home-theme-bar hidden" role="tablist" aria-label="Filtrer par thème et genre"></div>
         <div id="home-rows" class="rows-container"></div>
       </section>
 
@@ -978,6 +979,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=3.95.0" defer></script>
+  <script src="app.js?v=3.96.0" defer></script>
 </body>
 </html>

@@ -754,6 +754,8 @@ object StremioClient {
         return listOf(
             BuiltInTmdbSpec("builtin_trend_m", "Tendances — Films", "movie", "https://api.themoviedb.org/3/trending/movie/week?api_key=$k&language=fr-FR"),
             BuiltInTmdbSpec("builtin_trend_s", "Tendances — Séries", "series", "https://api.themoviedb.org/3/trending/tv/week?api_key=$k&language=fr-FR"),
+            BuiltInTmdbSpec("builtin_toprated_m", "Les mieux notés — Films", "movie", "https://api.themoviedb.org/3/movie/top_rated?api_key=$k&language=fr-FR"),
+            BuiltInTmdbSpec("builtin_toprated_s", "Les mieux notées — Séries", "series", "https://api.themoviedb.org/3/tv/top_rated?api_key=$k&language=fr-FR"),
             BuiltInTmdbSpec("builtin_nfx_m", "Netflix — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&watch_region=FR&with_watch_providers=8&sort_by=popularity.desc"),
             BuiltInTmdbSpec("builtin_nfx_s", "Netflix — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&watch_region=FR&with_watch_providers=8&sort_by=popularity.desc"),
             BuiltInTmdbSpec("builtin_amp_m", "Prime Video — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&watch_region=FR&with_watch_providers=119&sort_by=popularity.desc"),
@@ -768,6 +770,27 @@ object StremioClient {
             BuiltInTmdbSpec("builtin_cnp_s", "Canal+ — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&watch_region=FR&with_watch_providers=381&sort_by=popularity.desc"),
             BuiltInTmdbSpec("builtin_pmp_m", "Paramount+ — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&watch_region=FR&with_watch_providers=531&sort_by=popularity.desc"),
             BuiltInTmdbSpec("builtin_pmp_s", "Paramount+ — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&watch_region=FR&with_watch_providers=531&sort_by=popularity.desc"),
+            // GENRES COMPLETS FILMS & SÉRIES (Horreur dédié + tous les thèmes !)
+            BuiltInTmdbSpec("builtin_horror_m", "Horreur — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=27&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_horror_s", "Horreur — Séries", "series", "https://v3-cinemeta.strem.io/catalog/series/top/genre=Horror"),
+            BuiltInTmdbSpec("builtin_mystery_m", "Mystère & Suspense — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=9648&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_mystery_s", "Mystère & Suspense — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=9648&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_action_m", "Action — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=28&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_adventure_m", "Aventure — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=12&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_action_s", "Action & Aventure — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=10759&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_thriller_m", "Thriller — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=53&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_thriller_s", "Thriller — Séries", "series", "https://v3-cinemeta.strem.io/catalog/series/top/genre=Thriller"),
+            BuiltInTmdbSpec("builtin_crime_m", "Policier & Crime — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=80&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_crime_s", "Policier & Crime — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=80&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_scifi_m", "Science-Fiction — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=878&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_fantasy_m", "Fantastique — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=14&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_scifi_s", "Science-Fiction & Fantastique — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=10765&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_comedy_m", "Comédie — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=35&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_comedy_s", "Comédie — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=35&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_drama_m", "Drame — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=18&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_drama_s", "Drame — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=18&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_romance_m", "Romance — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=10749&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_romance_s", "Romance — Séries", "series", "https://v3-cinemeta.strem.io/catalog/series/top/genre=Romance"),
             BuiltInTmdbSpec("builtin_kdrama_m", "K-Drama — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_original_language=ko&sort_by=popularity.desc"),
             BuiltInTmdbSpec("builtin_kdrama_s", "K-Drama — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_original_language=ko&sort_by=popularity.desc"),
             // ANIMÉS 100 % JAPONAIS UNIQUEMENT (with_original_language=ja) !
@@ -780,27 +803,19 @@ object StremioClient {
             BuiltInTmdbSpec("builtin_adult_anim_m", "Dessins animés pour adultes — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=16&without_genres=10751&without_original_language=ja&sort_by=popularity.desc"),
             BuiltInTmdbSpec("builtin_cartoon_m", "Dessins animés — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=16&without_original_language=ja&sort_by=popularity.desc"),
             BuiltInTmdbSpec("builtin_cartoon_s", "Dessins animés — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=16&without_original_language=ja&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_action_m", "Action & Aventure — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=28&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_action_s", "Action & Aventure — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=10759&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_comedy_m", "Comédie — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=35&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_comedy_s", "Comédie — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=35&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_scifi_m", "Science-Fiction & Fantastique — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=878&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_scifi_s", "Science-Fiction & Fantastique — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=10765&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_thriller_m", "Thriller & Policier — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=53&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_thriller_s", "Thriller & Policier — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=80&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_horror_m", "Horreur & Mystère — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=27&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_horror_s", "Horreur & Mystère — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=9648&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_drama_m", "Drame — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=18&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_drama_s", "Drame — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=18&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_romance_m", "Romance — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=10749&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_war_m", "Guerre & Histoire — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=10752|36&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_war_s", "Guerre & Politique — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=10768&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_western_m", "Western — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=37&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_music_m", "Musique — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=10402&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_french_m", "Cinéma Français — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_original_language=fr&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_french_s", "Séries Françaises", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_original_language=fr&sort_by=popularity.desc"),
             BuiltInTmdbSpec("builtin_family_m", "Famille — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=10751&sort_by=popularity.desc"),
             BuiltInTmdbSpec("builtin_family_s", "Famille — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=10751&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_history_m", "Histoire & Biopic — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=36&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_war_m", "Guerre — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=10752&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_war_s", "Guerre & Politique — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=10768&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_western_m", "Western — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=37&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_western_s", "Western — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=37&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_music_m", "Musique — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=10402&sort_by=popularity.desc"),
             BuiltInTmdbSpec("builtin_doc_m", "Documentaires — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=$k&language=fr-FR&with_genres=99&sort_by=popularity.desc"),
-            BuiltInTmdbSpec("builtin_doc_s", "Documentaires — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=99&sort_by=popularity.desc")
+            BuiltInTmdbSpec("builtin_doc_s", "Documentaires — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=99&sort_by=popularity.desc"),
+            BuiltInTmdbSpec("builtin_reality_s", "Téléréalité — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=$k&language=fr-FR&with_genres=10764&sort_by=popularity.desc")
         )
     }
 
@@ -819,6 +834,8 @@ object StremioClient {
         return listOf(
             BuiltInPubSpec("builtin_trend_m", "Tendances — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.trending"),
             BuiltInPubSpec("builtin_trend_s", "Tendances — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.trending"),
+            BuiltInPubSpec("builtin_toprated_m", "Les mieux notés — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top"),
+            BuiltInPubSpec("builtin_toprated_s", "Les mieux notées — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top"),
             BuiltInPubSpec("builtin_nfx_m", "Netflix — Films", "movie", "$STREAMING_CATALOGS_BASE/catalog/movie/nfx"),
             BuiltInPubSpec("builtin_nfx_s", "Netflix — Séries", "series", "$STREAMING_CATALOGS_BASE/catalog/series/nfx"),
             BuiltInPubSpec("builtin_amp_m", "Prime Video — Films", "movie", "$STREAMING_CATALOGS_BASE/catalog/movie/amp"),
@@ -829,6 +846,27 @@ object StremioClient {
             BuiltInPubSpec("builtin_atp_s", "Apple TV+ — Séries", "series", "$STREAMING_CATALOGS_BASE/catalog/series/atp"),
             BuiltInPubSpec("builtin_hbm_m", "Max (HBO) — Films", "movie", "$STREAMING_CATALOGS_BASE/catalog/movie/hbm"),
             BuiltInPubSpec("builtin_hbm_s", "Max (HBO) — Séries", "series", "$STREAMING_CATALOGS_BASE/catalog/series/hbm"),
+            // GENRES COMPLETS FILMS & SÉRIES (Horreur dédié + tous les thèmes !)
+            BuiltInPubSpec("builtin_horror_m", "Horreur — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Horreur"),
+            BuiltInPubSpec("builtin_horror_s", "Horreur — Séries", "series", "https://v3-cinemeta.strem.io/catalog/series/top/genre=Horror"),
+            BuiltInPubSpec("builtin_mystery_m", "Mystère & Suspense — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Myst%C3%A8re"),
+            BuiltInPubSpec("builtin_mystery_s", "Mystère & Suspense — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Myst%C3%A8re"),
+            BuiltInPubSpec("builtin_action_m", "Action — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Action"),
+            BuiltInPubSpec("builtin_adventure_m", "Aventure — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Aventure"),
+            BuiltInPubSpec("builtin_action_s", "Action & Aventure — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Action%20%26%20Adventure"),
+            BuiltInPubSpec("builtin_thriller_m", "Thriller — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Thriller"),
+            BuiltInPubSpec("builtin_thriller_s", "Thriller — Séries", "series", "https://v3-cinemeta.strem.io/catalog/series/top/genre=Thriller"),
+            BuiltInPubSpec("builtin_crime_m", "Policier & Crime — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Crime"),
+            BuiltInPubSpec("builtin_crime_s", "Policier & Crime — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Crime"),
+            BuiltInPubSpec("builtin_scifi_m", "Science-Fiction — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Science-Fiction"),
+            BuiltInPubSpec("builtin_fantasy_m", "Fantastique — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Fantastique"),
+            BuiltInPubSpec("builtin_scifi_s", "Science-Fiction & Fantastique — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Science-Fiction%20%26%20Fantastique"),
+            BuiltInPubSpec("builtin_comedy_m", "Comédie — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Com%C3%A9die"),
+            BuiltInPubSpec("builtin_comedy_s", "Comédie — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Com%C3%A9die"),
+            BuiltInPubSpec("builtin_drama_m", "Drame — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Drame"),
+            BuiltInPubSpec("builtin_drama_s", "Drame — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Drame"),
+            BuiltInPubSpec("builtin_romance_m", "Romance — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Romance"),
+            BuiltInPubSpec("builtin_romance_s", "Romance — Séries", "series", "https://v3-cinemeta.strem.io/catalog/series/top/genre=Romance"),
             BuiltInPubSpec("builtin_kdrama_m", "K-Drama — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.language/genre=Korean"),
             BuiltInPubSpec("builtin_kdrama_s", "K-Drama — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.language/genre=Korean"),
             // ANIMÉS 100 % JAPONAIS UNIQUEMENT (Kitsu + TMDB Japanese) !
@@ -841,27 +879,19 @@ object StremioClient {
             BuiltInPubSpec("builtin_adult_anim_m", "Dessins animés pour adultes — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Animation", "adult_cartoon"),
             BuiltInPubSpec("builtin_cartoon_m", "Dessins animés — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Animation", "non_jp_cartoon"),
             BuiltInPubSpec("builtin_cartoon_s", "Dessins animés — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Animation", "non_jp_cartoon"),
-            BuiltInPubSpec("builtin_action_m", "Action & Aventure — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Action"),
-            BuiltInPubSpec("builtin_action_s", "Action & Aventure — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Action%20%26%20Adventure"),
-            BuiltInPubSpec("builtin_comedy_m", "Comédie — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Com%C3%A9die"),
-            BuiltInPubSpec("builtin_comedy_s", "Comédie — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Com%C3%A9die"),
-            BuiltInPubSpec("builtin_scifi_m", "Science-Fiction & Fantastique — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Science-Fiction"),
-            BuiltInPubSpec("builtin_scifi_s", "Science-Fiction & Fantastique — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Science-Fiction%20%26%20Fantastique"),
-            BuiltInPubSpec("builtin_thriller_m", "Thriller & Policier — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Thriller"),
-            BuiltInPubSpec("builtin_thriller_s", "Thriller & Policier — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Crime"),
-            BuiltInPubSpec("builtin_horror_m", "Horreur & Mystère — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Horreur"),
-            BuiltInPubSpec("builtin_horror_s", "Horreur & Mystère — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Myst%C3%A8re"),
-            BuiltInPubSpec("builtin_drama_m", "Drame — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Drame"),
-            BuiltInPubSpec("builtin_drama_s", "Drame — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Drame"),
-            BuiltInPubSpec("builtin_romance_m", "Romance — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Romance"),
-            BuiltInPubSpec("builtin_war_m", "Guerre & Histoire — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Guerre"),
-            BuiltInPubSpec("builtin_war_s", "Guerre & Politique — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=War%20%26%20Politics"),
-            BuiltInPubSpec("builtin_western_m", "Western — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Western"),
-            BuiltInPubSpec("builtin_music_m", "Musique — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Musique"),
+            BuiltInPubSpec("builtin_french_m", "Cinéma Français — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.language/genre=French"),
+            BuiltInPubSpec("builtin_french_s", "Séries Françaises", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.language/genre=French"),
             BuiltInPubSpec("builtin_family_m", "Famille — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Familial"),
             BuiltInPubSpec("builtin_family_s", "Famille — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Familial"),
+            BuiltInPubSpec("builtin_history_m", "Histoire & Biopic — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Histoire"),
+            BuiltInPubSpec("builtin_war_m", "Guerre — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Guerre"),
+            BuiltInPubSpec("builtin_war_s", "Guerre & Politique — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=War%20%26%20Politics"),
+            BuiltInPubSpec("builtin_western_m", "Western — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Western"),
+            BuiltInPubSpec("builtin_western_s", "Western — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Western"),
+            BuiltInPubSpec("builtin_music_m", "Musique — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Musique"),
             BuiltInPubSpec("builtin_doc_m", "Documentaires — Films", "movie", "$PUBLIC_TMDB_FR_BASE/catalog/movie/tmdb.top/genre=Documentaire"),
-            BuiltInPubSpec("builtin_doc_s", "Documentaires — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Documentaire")
+            BuiltInPubSpec("builtin_doc_s", "Documentaires — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Documentaire"),
+            BuiltInPubSpec("builtin_reality_s", "Téléréalité — Séries", "series", "$PUBLIC_TMDB_FR_BASE/catalog/series/tmdb.top/genre=Reality")
         )
     }
 
@@ -904,9 +934,16 @@ object StremioClient {
             return@withContext coroutineScope {
                 specs.mapIndexed { idx, spec ->
                     async {
-                        val p1 = async { parseTmdbList(getString("${spec.baseUrl}&page=1"), spec.type) }
-                        val p2 = async { parseTmdbList(getString("${spec.baseUrl}&page=2"), spec.type) }
-                        val items = dedupeLimit(p1.await() + p2.await(), maxItems)
+                        val isStremioCat = !spec.baseUrl.contains("api.themoviedb.org")
+                        val items = if (isStremioCat) {
+                            val p1 = async { getString(buildPaginatedPublicUrl(spec.baseUrl, 0))?.let { parseMetasArray(it, spec.type) }.orEmpty() }
+                            val p2 = async { getString(buildPaginatedPublicUrl(spec.baseUrl, 20))?.let { parseMetasArray(it, spec.type) }.orEmpty() }
+                            dedupeLimit(p1.await() + p2.await(), maxItems)
+                        } else {
+                            val p1 = async { parseTmdbList(getString("${spec.baseUrl}&page=1"), spec.type) }
+                            val p2 = async { parseTmdbList(getString("${spec.baseUrl}&page=2"), spec.type) }
+                            dedupeLimit(p1.await() + p2.await(), maxItems)
+                        }
                         if (items.isNotEmpty()) idx to HomeRow(spec.id, spec.title, spec.type, items) else null
                     }
                 }.awaitAll().filterNotNull().sortedBy { it.first }.map { it.second }
@@ -947,7 +984,12 @@ object StremioClient {
             val spec = builtInTmdbSpecs(key, kidsMode).firstOrNull { it.id == rowId }
                 ?: builtInTmdbSpecs(key, false).firstOrNull { it.id == rowId }
             if (spec != null) {
-                val raw = parseTmdbList(getString("${spec.baseUrl}&page=$safePage"), spec.type)
+                val raw = if (!spec.baseUrl.contains("api.themoviedb.org")) {
+                    val skip = (safePage - 1) * 20
+                    getString(buildPaginatedPublicUrl(spec.baseUrl, skip))?.let { parseMetasArray(it, spec.type) }.orEmpty()
+                } else {
+                    parseTmdbList(getString("${spec.baseUrl}&page=$safePage"), spec.type)
+                }
                 return@withContext if (kidsMode) raw.filter { isAllowedInKidsMode(it) } else raw
             }
         }
