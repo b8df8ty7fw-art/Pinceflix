@@ -325,6 +325,7 @@ button, a.btn-secondary {
 .hero-carousel {
   position: relative;
   margin: 4px 16px 24px;
+  scroll-margin-top: 76px;
 }
 @media (min-width: 720px) {
   .hero-carousel { margin: 6px 24px 28px; }
@@ -457,8 +458,10 @@ button, a.btn-secondary {
 
 @media (min-width: 720px) {
   .hero-slide {
-    min-height: 460px; justify-content: flex-start; padding: 38px 56px;
-    background-position: center;
+    min-height: clamp(460px, calc(100vh - 138px), 780px);
+    justify-content: flex-start;
+    padding: 38px 56px;
+    background-position: center top;
   }
   .hero-slide::before {
     background: linear-gradient(90deg, rgba(11,11,15,0.92) 0%, rgba(11,11,15,0.5) 48%, rgba(11,11,15,0.08) 100%),

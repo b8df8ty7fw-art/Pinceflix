@@ -352,13 +352,15 @@ struct HomeView: View {
                                             .padding(.horizontal)
                                     }
 
-                                    // Carrousel Hero évolutif gauche-droite (dernières sorties cinéma & plateformes streaming)
+                                    // Carrousel Hero évolutif plein écran gauche-droite (dernières sorties cinéma & plateformes streaming)
                                     if !appState.heroSlides.isEmpty {
                                         heroCarouselSection()
                                             .padding(.horizontal)
+                                            .id("home_hero_anchor")
                                     } else if let hero = appState.homeHero {
                                         heroBanner(hero, badge: nil)
                                             .padding(.horizontal)
+                                            .id("home_hero_anchor")
                                     }
 
                                     LazyVStack(alignment: .leading, spacing: 26) {
@@ -663,10 +665,16 @@ struct HomeView: View {
                         }
                     }
                     .onChange(of: heroFocusTarget) { _, target in
-                        if target != nil && !appState.isRestoringHomeCard {
-                            withAnimation(.easeOut(duration: 0.28)) {
-                                scrollProxy.scrollTo("home_top_anchor", anchor: .top)
+                        if let target, !appState.isRestoringHomeCard {
+                            let anchorId = (target == "update" || target == "update_later") ? "home_top_anchor" : "home_hero_anchor"
+                            withAnimation(.easeOut(duration: 0.22)) {
+                                scrollProxy.scrollTo(anchorId, anchor: .top)
                             }
+                        }
+                    }
+                    .onChange(of: heroIndex) { _, _ in
+                        if (heroFocusTarget == "play" || heroFocusTarget == "fav") && !appState.isRestoringHomeCard {
+                            scrollProxy.scrollTo("home_hero_anchor", anchor: .top)
                         }
                     }
                     #endif
@@ -968,7 +976,7 @@ struct HomeView: View {
             CachedAsyncImage(urlString: heroImgURL) {
                 Rectangle().fill(Color.white.opacity(0.08))
             }
-            .frame(height: heroHeight)
+            .frame(maxWidth: .infinity, minHeight: heroHeight, maxHeight: heroHeight, alignment: .top)
             .clipped()
             .overlay(
                 ZStack {
@@ -1100,7 +1108,7 @@ struct HomeView: View {
 
     private var heroHeight: CGFloat {
         #if os(tvOS)
-        return 540
+        return 760
         #else
         return hSizeClass == .regular ? 440 : 420
         #endif

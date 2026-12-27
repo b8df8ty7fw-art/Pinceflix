@@ -1,8 +1,8 @@
 {
-  "version": "3.89.0",
-  "build": 143,
+  "version": "3.90.0",
+  "build": 144,
   "releaseDate": "2026-12-27",
-  "notes": "v3.89.0 : Correctif complet des icônes & bannières Android TV / Google TV — bannière paysage HD 16:9 identique à l'Apple TV pour les tuiles rectangulaires (Freebox Pop, Android TV, Fire TV Stick) + icône adaptative ronde HD parfaitement cadrée dans la bulle circulaire (Chromecast 4K / Google TV, téléphones & tablettes).",
+  "notes": "v3.90.0 : En-tête Hero plein écran verrouillé sans découpe sur toutes les versions télécommande (Android TV, Google TV, Freebox Pop, Fire TV, Apple TV tvOS et Web TV) — verrouillage anti-BringIntoView lors du focus Lecture / Ma liste et du zapping Gauche/Droite entre affiches.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.89.0";
+  const APP_VERSION = "3.90.0";
 
   // Bouclier Anti-P2P & HTTPS strict (films & séries) :
   // Bloque 100 % des flux P2P/BitTorrent (infoHash, magnet:, .torrent, marqueurs [P2P]),
@@ -4226,8 +4226,18 @@
     startHeroAutoSlide();
   }
 
+    function pinWebHeroFullFrame(beh = "smooth") {
+      const updBanner = document.getElementById("home-update-banner");
+      const heroEl = document.getElementById("home-hero-carousel");
+      if (updBanner && !updBanner.classList.contains("hidden") && heroEl) {
+        heroEl.scrollIntoView({ behavior: beh, block: "start" });
+      } else {
+        window.scrollTo({ top: 0, behavior: beh });
+      }
+    }
+
     document.getElementById("home-hero-carousel")?.addEventListener("focusin", () => {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      pinWebHeroFullFrame("smooth");
     });
     document.querySelectorAll('.nav-btn[data-tab="home"]').forEach(btn => {
       btn.addEventListener("click", () => {
@@ -9997,9 +10007,18 @@
       const curRow = ae?.closest?.(".row-block");
       const beh = isRapid ? "auto" : "smooth";
 
-      // Navigation naturelle Gauche / Droite dans le carrousel Hero :
+      // Navigation naturelle Gauche / Droite dans le carrousel Hero (verrouillé plein cadre, zéro découpe en haut) :
       // - Sur « Lecture » + Flèche Gauche -> affiche précédente (focus conservé sur Lecture)
       // - Sur « + Ma liste » + Flèche Droite -> affiche suivante (focus conservé sur + Ma liste)
+      const pinHeroTop = () => {
+        const updBanner = document.getElementById("home-update-banner");
+        const heroEl = document.getElementById("home-hero-carousel");
+        if (updBanner && !updBanner.classList.contains("hidden") && heroEl) {
+          heroEl.scrollIntoView({ behavior: beh, block: "start" });
+        } else {
+          window.scrollTo({ top: 0, behavior: beh });
+        }
+      };
       if (ae && ae.closest("#home-hero-carousel")) {
         if (e.key === "ArrowLeft") {
           e.preventDefault();
@@ -10011,6 +10030,7 @@
             const newSlide = homeTab.querySelectorAll("#home-hero-carousel .hero-slide")[state.heroIndex];
             newSlide?.querySelector(".hero-play-btn")?.focus({ preventScroll: true });
           }
+          pinHeroTop();
           return;
         }
         if (e.key === "ArrowRight") {
@@ -10023,6 +10043,7 @@
             const newSlide = homeTab.querySelectorAll("#home-hero-carousel .hero-slide")[state.heroIndex];
             newSlide?.querySelector(".hero-fav-btn")?.focus({ preventScroll: true });
           }
+          pinHeroTop();
           return;
         }
       }
@@ -10068,7 +10089,7 @@
               }
             } else if (heroPlayBtn) {
               heroPlayBtn.focus({ preventScroll: true });
-              window.scrollTo({ top: 0, behavior: beh });
+              pinHeroTop();
             } else if (activeTopBtn) {
               activeTopBtn.focus({ preventScroll: true });
               window.scrollTo({ top: 0, behavior: beh });
@@ -10082,7 +10103,11 @@
         if (firstTarget) {
           e.preventDefault();
           firstTarget.focus({ preventScroll: true });
-          firstTarget.scrollIntoView({ behavior: beh, block: "center" });
+          if (firstTarget === heroPlayBtn) {
+            pinHeroTop();
+          } else {
+            firstTarget.scrollIntoView({ behavior: beh, block: "center" });
+          }
           return;
         }
       }

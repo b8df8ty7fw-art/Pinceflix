@@ -363,6 +363,9 @@ fun HomeScreen(appState: AppState) {
     val bannerUpdateFocus = remember { FocusRequester() }
     val heroPlayFocus = remember { FocusRequester() }
     val heroFavFocus = remember { FocusRequester() }
+    var heroPlayFocused by remember { mutableStateOf(false) }
+    var heroFavFocused by remember { mutableStateOf(false) }
+    val heroHasFocus = heroPlayFocused || heroFavFocused
     val rowStates = remember { mutableMapOf<String, LazyListState>() }
     val rowRegistries = remember { mutableMapOf<String, TvFocusRegistry>() }
     val rowLastFocusedIdx = remember { mutableMapOf<String, Int>() }
@@ -427,7 +430,8 @@ fun HomeScreen(appState: AppState) {
             val vpHeight = (vpEnd - vpStart).coerceAtLeast(1)
             val vis = info.visibleItemsInfo.firstOrNull { it.index == targetOrderIdx }
             val useAnim = animate && !TvFocusCoordinator.isRapidScrolling()
-            val comfortOffset = if (targetOrderIdx == 0) 0 else -(vpHeight * 0.12f).toInt().coerceIn(0, 96)
+            val isTopAnchor = (targetKey == "banner" || targetKey == "hero")
+            val comfortOffset = if (isTopAnchor) 0 else -(vpHeight * 0.12f).toInt().coerceIn(0, 96)
 
             suspend fun tryFocusTarget(): Boolean = when (targetKey) {
                 "banner" -> runCatching { bannerUpdateFocus.requestFocus() }.isSuccess
@@ -451,12 +455,19 @@ fun HomeScreen(appState: AppState) {
 
             if (vis != null) {
                 // La ligne cible est déjà montée : donner la bulle blanche IMMÉDIATEMENT puis ajuster le scroll si besoin !
+                if (isTopAnchor && (listState.firstVisibleItemIndex != targetOrderIdx || listState.firstVisibleItemScrollOffset != 0)) {
+                    runCatching {
+                        if (useAnim) listState.animateScrollToItem(targetOrderIdx, 0)
+                        else listState.scrollToItem(targetOrderIdx, 0)
+                    }
+                }
                 val focusedNow = tryFocusTarget()
                 val margin = (vpHeight * 0.08f).toInt().coerceIn(12, 72)
                 val comfortablyVis = vis.offset >= (vpStart + margin / 2) && (vis.offset + vis.size) <= (vpEnd - margin / 2)
-                if (targetOrderIdx == 0 && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
-                    runCatching {
-                        if (useAnim) listState.animateScrollToItem(0, 0) else listState.scrollToItem(0, 0)
+                if (isTopAnchor) {
+                    // Garantit que l'en-tête Hero reste 100 % plein cadre (scrollOffset = 0) même après BringIntoView
+                    if (listState.firstVisibleItemIndex != targetOrderIdx || listState.firstVisibleItemScrollOffset != 0) {
+                        runCatching { listState.scrollToItem(targetOrderIdx, 0) }
                     }
                 } else if (!comfortablyVis) {
                     runCatching {
@@ -484,6 +495,26 @@ fun HomeScreen(appState: AppState) {
         if (idx >= 0) moveToHomeRow(idx + delta, animate = animate)
     }
 
+    LaunchedEffect(heroHasFocus, heroIdx, hasBanner) {
+        if (!appState.isTV || !heroHasFocus) return@LaunchedEffect
+        val heroOrderIdx = latestOrderedKeys.indexOf("hero")
+        if (heroOrderIdx < 0) return@LaunchedEffect
+        // Verrouille l'affiche Hero en plein cadre (scrollOffset = 0) pour empêcher Compose BringIntoView
+        // de tasser ou couper le haut de l'affiche lors du focus Lecture / Ma liste ou du zapping Gauche/Droite.
+        if (listState.firstVisibleItemIndex != heroOrderIdx || listState.firstVisibleItemScrollOffset != 0) {
+            runCatching { listState.scrollToItem(heroOrderIdx, 0) }
+        }
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                if (heroPlayFocused || heroFavFocused) {
+                    val targetIdx = latestOrderedKeys.indexOf("hero")
+                    if (targetIdx >= 0 && (idx != targetIdx || off != 0)) {
+                        runCatching { listState.scrollToItem(targetIdx, 0) }
+                    }
+                }
+            }
+    }
+
     LaunchedEffect(appState.homeScrollToTopNonce) {
         if (appState.homeScrollToTopNonce > 0) {
             listState.animateScrollToItem(0, 0)
@@ -497,7 +528,7 @@ fun HomeScreen(appState: AppState) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 40.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 40.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         // Bannière de mise à jour automatique dès l'ouverture (directement sur l'Accueil, 1 clic pour installer !)
@@ -565,11 +596,10 @@ fun HomeScreen(appState: AppState) {
             }
         }
 
-        // Carrousel Hero évolutif
+        // Carrousel Hero évolutif plein cadre sur TV (zéro découpe en haut lors du zapping Gauche/Droite)
         if (hasHero) {
             item(key = "home_hero_banner") {
                 val slide = appState.heroSlides[heroIdx % appState.heroSlides.size]
-                val heroH = if (appState.isTV) 380.dp else 250.dp
                 val heroBgUrl = slide.item.background ?: slide.item.poster
                 val heroReq = remember(heroBgUrl) {
                     if (heroBgUrl.isNullOrBlank()) null
@@ -584,8 +614,11 @@ fun HomeScreen(appState: AppState) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = hPad)
-                        .height(heroH)
+                        .padding(horizontal = if (appState.isTV) 24.dp else hPad)
+                        .then(
+                            if (appState.isTV) Modifier.fillParentMaxHeight(0.95f).heightIn(min = 380.dp)
+                            else Modifier.height(260.dp)
+                        )
                         .clip(RoundedCornerShape(18.dp))
                         .background(Color(0xFF14141D))
                 ) {
@@ -593,6 +626,7 @@ fun HomeScreen(appState: AppState) {
                         AsyncImage(
                             model = heroReq,
                             contentDescription = null,
+                            alignment = Alignment.TopCenter,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -602,14 +636,34 @@ fun HomeScreen(appState: AppState) {
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                                    0.0f to Color.Black.copy(alpha = 0.08f),
+                                    0.42f to Color.Black.copy(alpha = 0.24f),
+                                    1.0f to Color(0xFF0B0B0F).copy(alpha = 0.94f)
                                 )
                             )
                     )
+                    if (appState.isTV) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0.0f to Color(0xFF0B0B0F).copy(alpha = 0.80f),
+                                        0.48f to Color.Black.copy(alpha = 0.26f),
+                                        1.0f to Color.Transparent
+                                    )
+                                )
+                        )
+                    }
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(if (appState.isTV) 28.dp else 16.dp)
+                            .padding(
+                                start = if (appState.isTV) 34.dp else 16.dp,
+                                end = if (appState.isTV) 34.dp else 16.dp,
+                                top = if (appState.isTV) 24.dp else 14.dp,
+                                bottom = if (appState.isTV) 26.dp else 16.dp
+                            )
                     ) {
                         Text(
                             slide.badge.uppercase(),
@@ -622,22 +676,22 @@ fun HomeScreen(appState: AppState) {
                         OfficialTitleLogo(
                             item = slide.item,
                             apiKey = appState.effectiveTmdbApiKey,
-                            maxHeight = if (appState.isTV) 110.dp else 64.dp,
-                            maxWidth = if (appState.isTV) 460.dp else 250.dp,
-                            fallbackFontSize = if (appState.isTV) 32.sp else 22.sp
+                            maxHeight = if (appState.isTV) 114.dp else 64.dp,
+                            maxWidth = if (appState.isTV) 480.dp else 250.dp,
+                            fallbackFontSize = if (appState.isTV) 34.sp else 22.sp
                         )
                         if (!slide.item.description.isNullOrBlank()) {
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 slide.item.description,
-                                color = Color.White.copy(alpha = 0.82f),
+                                color = Color.White.copy(alpha = 0.86f),
                                 fontSize = if (appState.isTV) 14.sp else 12.sp,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.widthIn(max = 680.dp)
                             )
                         }
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(14.dp))
                         val slidesCount = appState.heroSlides.size
                         val activeSlideIdx = if (slidesCount > 0) (heroIdx % slidesCount) else 0
                         Row(
@@ -651,11 +705,22 @@ fun HomeScreen(appState: AppState) {
                                 primary = true,
                                 modifier = Modifier
                                     .focusRequester(heroPlayFocus)
+                                    .onFocusChanged { heroPlayFocused = it.isFocused }
                                     .onPreviewKeyEvent { ev ->
                                         if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (ev.key) {
-                                            Key.DirectionDown -> { moveFromRowKey("hero", +1, animate = ev.nativeKeyEvent.repeatCount == 0); true }
-                                            Key.DirectionUp -> { moveFromRowKey("hero", -1, animate = true); true }
+                                            Key.DirectionDown -> {
+                                                heroPlayFocused = false
+                                                heroFavFocused = false
+                                                moveFromRowKey("hero", +1, animate = ev.nativeKeyEvent.repeatCount == 0)
+                                                true
+                                            }
+                                            Key.DirectionUp -> {
+                                                heroPlayFocused = false
+                                                heroFavFocused = false
+                                                moveFromRowKey("hero", -1, animate = true)
+                                                true
+                                            }
                                             Key.DirectionLeft -> {
                                                 if (slidesCount > 1) {
                                                     heroIdx = (activeSlideIdx - 1 + slidesCount) % slidesCount
@@ -673,11 +738,22 @@ fun HomeScreen(appState: AppState) {
                                 text = if (appState.isFavorite(slide.item)) "✓ Ma liste" else "+ Ma liste",
                                 modifier = Modifier
                                     .focusRequester(heroFavFocus)
+                                    .onFocusChanged { heroFavFocused = it.isFocused }
                                     .onPreviewKeyEvent { ev ->
                                         if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (ev.key) {
-                                            Key.DirectionDown -> { moveFromRowKey("hero", +1, animate = ev.nativeKeyEvent.repeatCount == 0); true }
-                                            Key.DirectionUp -> { moveFromRowKey("hero", -1, animate = true); true }
+                                            Key.DirectionDown -> {
+                                                heroPlayFocused = false
+                                                heroFavFocused = false
+                                                moveFromRowKey("hero", +1, animate = ev.nativeKeyEvent.repeatCount == 0)
+                                                true
+                                            }
+                                            Key.DirectionUp -> {
+                                                heroPlayFocused = false
+                                                heroFavFocused = false
+                                                moveFromRowKey("hero", -1, animate = true)
+                                                true
+                                            }
                                             Key.DirectionLeft -> { runCatching { heroPlayFocus.requestFocus() }; true }
                                             Key.DirectionRight -> {
                                                 if (slidesCount > 1) {
