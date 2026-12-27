@@ -202,7 +202,7 @@ final class AppState: ObservableObject {
     @Published var audioDelayMs: Int = 0
     @Published var headphoneAudioMode: HeadphoneAudioMode = .auto
     @Published var showProfilePicker: Bool = true
-    @Published var showIntroNow: Bool = true
+    @Published var showIntroNow: Bool = false
     @Published var pendingDeepLink: DeepLinkTarget?
     @Published var returnToHomeTrigger: Int = 0
     @Published var homeScrollToTopNonce: Int = 0
@@ -973,16 +973,16 @@ final class AppState: ObservableObject {
                 }
             }
         }
-        // Réouverture directe sur le dernier profil sélectionné : ne réaffiche « Qui est-ce ? » que si aucun profil enregistré n'existe !
+        // Processus inversé sur toutes les versions : d'abord sélection de profil (« Qui est-ce ? » pré-focalisé
+        // sur le dernier profil utilisé), puis lancement de l'intro PINCEFLIX avec audio dès la sélection du profil !
         if let idStr = UserDefaults.standard.string(forKey: activeKey),
            let uuid = UUID(uuidString: idStr),
            profiles.contains(where: { $0.id == uuid }) {
             activeProfileId = uuid
-            showProfilePicker = false
         } else {
             activeProfileId = profiles.first?.id
-            showProfilePicker = true
         }
+        showProfilePicker = true
         globalTmdbApiKey = UserDefaults.standard.string(forKey: globalTmdbKey) ?? ""
         traktClientId = UserDefaults.standard.string(forKey: traktClientIdKey) ?? ""
         traktClientSecret = UserDefaults.standard.string(forKey: traktClientSecretKey) ?? ""
@@ -991,7 +991,7 @@ final class AppState: ObservableObject {
         migrateLegacyGlobalSettingsOnce()
         loadProfileScopedData(for: activeProfileId)
         loadTvScopedData(for: activeProfile)
-        showIntroNow = playIntroOnLaunch
+        showIntroNow = false
         syncTopShelfCache()
     }
 
@@ -2620,10 +2620,10 @@ final class AppState: ObservableObject {
     func selectProfile(_ profile: AddonProfile) async {
         let switched = (activeProfileId != profile.id)
         activeProfileId = profile.id
+        loadProfileScopedData(for: profile.id)
+        loadTvScopedData(for: profile)
         showProfilePicker = false
         if switched {
-            loadProfileScopedData(for: profile.id)
-            loadTvScopedData(for: profile)
             homeRows = []
             heroSlides = []
             homeHero = nil
@@ -2631,7 +2631,11 @@ final class AppState: ObservableObject {
             tvCategories = []
             tvSelectedCategory = "__all__"
         }
+        showIntroNow = playIntroOnLaunch
         persist()
+        if showIntroNow {
+            try? await Task.sleep(nanoseconds: 280_000_000)
+        }
         if nuvioEmail != nil {
             await syncAllProfileConfigsWithNuvio()
         }

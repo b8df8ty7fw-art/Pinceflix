@@ -74,7 +74,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var top10FranceDateIso by mutableStateOf("")
 
     // Navigation & overlays
-    var showIntroNow by mutableStateOf(true)
+    var showIntroNow by mutableStateOf(false)
     var showProfilePicker by mutableStateOf(true)
     var selectedTab by mutableIntStateOf(0) // 0=Accueil, 1=Recherche, 2=Au hasard, 3=Mon Pinceflix
     var activeDetailPreview by mutableStateOf<MetaPreview?>(null)
@@ -493,15 +493,11 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 ?: p.nuvioProfileIndex?.let { prefs.getString("tmdb_key_nuvio_$it", null)?.trim()?.takeIf { s -> s.isNotEmpty() } }
             p.copy(avatarImageBase64 = b64, avatarImageUrl = url, tmdbApiKey = scopedTmdb)
         }
-        // Réouverture directe sur le dernier profil sélectionné : n'affiche « Qui est-ce ? » que si aucun profil enregistré n'existe !
+        // Processus inversé sur toutes les versions : d'abord sélection de profil (« Qui est-ce ? » pré-focalisé
+        // sur le dernier profil utilisé), puis lancement de l'intro PINCEFLIX avec audio dès le clic sur le profil !
         val savedId = prefs.getString("active_profile_id", null)
-        if (savedId != null && profiles.any { it.id == savedId }) {
-            activeProfileId = savedId
-            showProfilePicker = false
-        } else {
-            activeProfileId = profiles.firstOrNull()?.id
-            showProfilePicker = true
-        }
+        activeProfileId = if (savedId != null && profiles.any { it.id == savedId }) savedId else profiles.firstOrNull()?.id
+        showProfilePicker = true
         globalTmdbApiKey = prefs.getString("global_tmdb", "") ?: ""
         traktClientId = prefs.getString("trakt_cid", "") ?: ""
         traktClientSecret = prefs.getString("trakt_csec", "") ?: ""
@@ -509,7 +505,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         nuvioEmail = nuvio.loadSession()?.email
         migrateLegacyGlobalSettingsOnce()
         loadProfileScopedData(activeProfileId)
-        showIntroNow = playIntroOnLaunch
+        showIntroNow = false
     }
 
     private fun profileSettingsKeys(profile: AddonProfile?): List<String> {
@@ -1116,15 +1112,17 @@ class AppState(application: Application) : AndroidViewModel(application) {
     fun selectProfile(profile: AddonProfile) {
         val switched = activeProfileId != profile.id
         activeProfileId = profile.id
+        loadProfileScopedData(profile.id)
         showProfilePicker = false
         selectedTab = 0
         if (switched) {
-            loadProfileScopedData(profile.id)
             homeRows = emptyList()
             heroSlides = emptyList()
         }
+        showIntroNow = playIntroOnLaunch
         persistProfileScopedData()
         viewModelScope.launch {
+            if (showIntroNow) delay(280L)
             if (nuvioEmail != null) syncAllProfileConfigsWithNuvio()
             refreshHome()
         }

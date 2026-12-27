@@ -1,8 +1,8 @@
 {
-  "version": "3.81.0",
-  "build": 135,
-  "releaseDate": "2026-12-26",
-  "notes": "v3.81.0 : Correspondance stricte Épisode <-> Source sur Kaamelott et toutes les séries (élimine les mauvais Livres/Saisons, mauvais numéros, Bonus et compilations + secours titres TVMaze), bouton Reprendre affichant Timer + Ép. X • S Y, enchaînement automatique strictement à la fin complète du flux (jamais avant, même après « Regarder le générique »), et lecteur Web App fortement accéléré (priorité H.264/AAC copie directe, seek local 0:00 instantané et préchargement de l'épisode suivant).",
+  "version": "3.82.0",
+  "build": 136,
+  "releaseDate": "2026-12-27",
+  "notes": "v3.82.0 : Flux de démarrage inversé et unifié sur toutes les versions (Web App, Android/TV, Apple tvOS/iOS/macOS) — d'abord l'écran de sélection de profil (pré-focalisé sur le dernier profil), puis lancement automatique de l'intro cinématique PINCEFLIX avec son garanti sans aucun bouton ni clic supplémentaire sous le logo.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

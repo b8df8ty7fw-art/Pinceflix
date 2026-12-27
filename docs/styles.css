@@ -2211,56 +2211,6 @@ input.input:focus-visible {
 .tv-oqee-ch-item.is-highlighted .tv-oqee-ch-badge {
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 4px 12px rgba(0, 0, 0, 0.45);
 }
-.intro-overlay.is-awaiting-gesture {
-  cursor: pointer;
-}
-.intro-overlay.is-awaiting-gesture .intro-banner-img {
-  animation: none !important;
-  opacity: 1 !important;
-  transform: scale(1) !important;
-}
-.intro-overlay.is-awaiting-gesture .intro-claw-zoom-img,
-.intro-overlay.is-awaiting-gesture .intro-ribbons {
-  animation: none !important;
-  opacity: 0 !important;
-}
-.intro-gesture-gate {
-  position: absolute;
-  bottom: max(42px, env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 20;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  width: min(92vw, 360px);
-}
-.intro-unmute-pill {
-  padding: 13px 24px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(229, 9, 20, 0.92);
-  color: #ffffff;
-  font-size: 0.94rem;
-  font-weight: 800;
-  cursor: pointer;
-  box-shadow: 0 8px 28px rgba(229, 9, 20, 0.45);
-  animation: introPulseBtn 1.4s ease-in-out infinite;
-}
-.intro-skip-muted-link {
-  background: transparent;
-  border: none;
-  color: rgba(255, 255, 255, 0.62);
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  padding: 6px 12px;
-}
-@keyframes introPulseBtn {
-  0%, 100% { transform: scale(1); opacity: 0.94; }
-  50% { transform: scale(1.04); opacity: 1; }
-}
 .tv-oqee-ch-badge img {
   width: 100%;
   height: 100%;

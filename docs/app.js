@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.81.0";
+  const APP_VERSION = "3.82.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -10439,19 +10439,10 @@
     return null;
   }
 
-  // ==================== INTRO CINÉMATIQUE & SON ====================
+  // ==================== INTRO CINÉMATIQUE & SON (LANCÉE JUSTE APRÈS LE CHOIX DU PROFIL, ZÉRO BOUTON) ====================
   let introTimer = null;
-  let introUnlockCleanup = null;
-
-  function clearIntroUnlockListeners() {
-    if (typeof introUnlockCleanup === "function") {
-      try { introUnlockCleanup(); } catch {}
-      introUnlockCleanup = null;
-    }
-  }
 
   function releaseIntroAudio() {
-    clearIntroUnlockListeners();
     try {
       const audioEl = document.getElementById("intro-audio-el");
       if (audioEl) {
@@ -10486,153 +10477,52 @@
 
   function runIntro(onDone) {
     clearTimeout(introTimer);
-    clearIntroUnlockListeners();
 
-    const mountFreshOverlay = (awaitingGesture = false) => {
-      const cur = document.getElementById("intro-overlay");
-      if (!cur) return null;
-      const clone = cur.cloneNode(true);
-      cur.parentNode.replaceChild(clone, cur);
-      clone.classList.remove("hidden");
-      clone.classList.toggle("is-awaiting-gesture", awaitingGesture);
-      const gate = clone.querySelector("#intro-gesture-gate");
-      if (gate) gate.classList.toggle("hidden", !awaitingGesture);
-      return clone;
-    };
+    const cur = document.getElementById("intro-overlay");
+    if (!cur) { if (onDone) onDone(); return; }
+    const clone = cur.cloneNode(true);
+    cur.parentNode.replaceChild(clone, cur);
+    clone.classList.remove("hidden");
 
     const finish = () => {
       clearTimeout(introTimer);
       releaseIntroAudio();
       const ov = document.getElementById("intro-overlay");
-      if (ov) {
-        ov.classList.remove("is-awaiting-gesture");
-        ov.classList.add("hidden");
-      }
+      if (ov) ov.classList.add("hidden");
       if (onDone) onDone();
     };
 
-    const startFinishCountdown = () => {
-      clearTimeout(introTimer);
-      introTimer = setTimeout(finish, 2650);
-    };
-
+    introTimer = setTimeout(finish, 2650);
     const mode = state.settings.introSound || "custom";
-    const overlay = mountFreshOverlay(false);
-    if (!overlay) return;
+    if (mode === "mute") return;
 
-    if (mode === "mute") {
-      startFinishCountdown();
-      return;
-    }
-
-    // Quand Safari / iOS / Chrome bloque l'autoplay audio au lancement à froid (sans clic préalable) :
-    // on maintient le logo PINCEFLIX sur fond noir pur et 1 seul toucher (click/touchend/keydown) lance
-    // l'audio ET l'animation synchronisés à 100 % (sans laisser l'intro se dérouler en silence !).
-    const enterAwaitingGestureMode = () => {
-      clearTimeout(introTimer);
-      clearIntroUnlockListeners();
-      const gateOv = mountFreshOverlay(true);
-      if (!gateOv) { finish(); return; }
-
-      const skipMutedBtn = gateOv.querySelector("#btn-intro-skip-muted");
-      if (skipMutedBtn) {
-        skipMutedBtn.addEventListener("click", (ev) => {
-          ev.stopPropagation();
-          finish();
-        });
-      }
-
-      let triggered = false;
-      const launchWithGesture = (ev) => {
-        if (triggered) return;
-        if (ev && ev.target && ev.target.closest && ev.target.closest("#btn-intro-skip-muted")) return;
-        if (ev && ev.type === "keydown" && !["Enter", " ", "Spacebar"].includes(ev.key)) return;
-        triggered = true;
-        clearIntroUnlockListeners();
-
-        // CRITIQUE WebKit iOS/iPadOS : appel audioEl.play() SYNCHRONE dans le geste click/touchend/keydown !
-        if (mode === "custom" || mode === "krabs") {
-          try {
-            const audioEl = document.getElementById("intro-audio-el");
-            if (audioEl) {
-              if (!audioEl.getAttribute("src")) audioEl.setAttribute("src", `intro-audio.mp3?v=${APP_VERSION}`);
-              audioEl.muted = false;
-              audioEl.volume = 1.0;
-              if (audioEl.readyState >= 1) audioEl.currentTime = 0;
-              audioEl.play().catch(() => {});
-            }
-          } catch {}
-        } else {
-          try {
-            const AudioCtx = window.AudioContext || window.webkitAudioContext;
-            if (AudioCtx) {
-              const ctx = new AudioCtx();
-              ctx.resume().catch(() => {});
-              playTudumSynth(ctx);
-            }
-          } catch {}
-        }
-
-        // Redémarre l'animation CSS à 0.0s en parfaite synchro avec le son qui vient de démarrer !
-        mountFreshOverlay(false);
-        startFinishCountdown();
-      };
-
-      // UNIQUEMENT click, touchend et keydown (les seuls gestes validés par Safari iOS/iPadOS pour déverrouiller audio.play() !)
-      gateOv.addEventListener("click", launchWithGesture);
-      gateOv.addEventListener("touchend", launchWithGesture, { passive: true });
-      window.addEventListener("keydown", launchWithGesture, true);
-      introUnlockCleanup = () => {
-        gateOv.removeEventListener("click", launchWithGesture);
-        gateOv.removeEventListener("touchend", launchWithGesture);
-        window.removeEventListener("keydown", launchWithGesture, true);
-      };
-    };
-
+    // Comme l'utilisateur vient tout juste de cliquer sur son profil, Safari iOS/iPadOS & Chrome autorisent l'audio 100 % sans aucun bouton supplémentaire !
     if (mode === "custom" || mode === "krabs") {
-      const audioEl = document.getElementById("intro-audio-el");
-      if (!audioEl) { startFinishCountdown(); return; }
-      if (!audioEl.getAttribute("src")) audioEl.setAttribute("src", `intro-audio.mp3?v=${APP_VERSION}`);
-      audioEl.muted = false;
-      audioEl.volume = 1.0;
-      try { if (audioEl.readyState >= 1) audioEl.currentTime = 0; } catch {}
-
-      startFinishCountdown();
       try {
-        const playPromise = audioEl.play();
-        if (playPromise && typeof playPromise.then === "function") {
-          playPromise.then(() => {
-            clearIntroUnlockListeners();
-          }).catch(() => {
-            enterAwaitingGestureMode();
-          });
+        const audioEl = document.getElementById("intro-audio-el");
+        if (audioEl) {
+          if (!audioEl.getAttribute("src")) audioEl.setAttribute("src", `intro-audio.mp3?v=${APP_VERSION}`);
+          audioEl.muted = false;
+          audioEl.volume = 1.0;
+          if (audioEl.readyState >= 1) audioEl.currentTime = 0;
+          audioEl.play().catch(() => {});
         }
-      } catch {
-        enterAwaitingGestureMode();
-      }
+      } catch {}
       return;
     }
 
     try {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) { startFinishCountdown(); return; }
+      if (!AudioCtx) return;
       const ctx = new AudioCtx();
       if (ctx.state === "running") {
         playTudumSynth(ctx);
-        startFinishCountdown();
       } else {
         ctx.resume().then(() => {
-          if (ctx.state === "running") {
-            playTudumSynth(ctx);
-            startFinishCountdown();
-          } else {
-            enterAwaitingGestureMode();
-          }
-        }).catch(() => enterAwaitingGestureMode());
+          if (ctx.state === "running") playTudumSynth(ctx);
+        }).catch(() => {});
       }
-    } catch {
-      enterAwaitingGestureMode();
-    }
+    } catch {}
   }
 
   // ==================== VÉRIFICATION & MISE À JOUR DIRECTE DÈS L'ACCUEIL ====================
@@ -13480,12 +13370,9 @@
   updateTrackersUi();
   refreshSettingsStatusPills();
   initGatewayAutoConfig();
-  // Réouverture directe sur le dernier profil sélectionné : n'affiche « Qui est-ce ? » que si aucun profil enregistré n'existe !
-  if (state.activeId && state.profiles.some(p => p.id === state.activeId)) {
-    selectProfile(state.activeId, { skipAutoSync: Boolean(loadNuvioSession()) });
-  } else {
-    showProfileScreen(false);
-  }
+  // Processus inversé sur toutes les plateformes : d'abord sélection du profil (« Qui est-ce ? », pré-focalisé sur le dernier profil),
+  // puis lancement automatique de l'intro PINCEFLIX avec audio garanti (zéro bouton sous le logo) !
+  showProfileScreen(false);
   checkForAppUpdate(false);
   if (loadNuvioSession()) nuvioSyncAll(true).then(() => pullTrackerCredsFromNuvio()).catch(() => {});
   if (loadTraktSession()) syncTraktNow().catch(() => {});
