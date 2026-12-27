@@ -11,13 +11,17 @@
   <meta name="apple-mobile-web-app-title" content="Pinceflix" />
   <meta name="theme-color" content="#0B0B0F" />
   <title>Pinceflix</title>
-  <link rel="manifest" href="manifest.webmanifest?v=3.94.0" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.94.0" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=3.94.0" />
-  <link rel="stylesheet" href="styles.css?v=3.94.0" />
+  <link rel="preconnect" href="https://pinceflix-hls-v3.onrender.com" crossorigin />
+  <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
+  <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="manifest" href="manifest.webmanifest?v=3.95.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3.95.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=3.95.0" />
+  <link rel="stylesheet" href="styles.css?v=3.95.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=3.94.0" preload="auto"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=3.95.0" preload="none"></audio>
   <!-- Ancre de focus silencieuse hors-écran -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-label=" "></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -35,22 +39,22 @@
       <span class="ribbon c13"></span><span class="ribbon c14"></span>
     </div>
     <div class="intro-logo-wrap">
-      <img class="intro-banner-img" src="pinceflix-logo.jpg?v=2.6.0" alt="Pinceflix" />
-      <img class="intro-claw-zoom-img" src="pince-claw.png?v=2.6.0" alt="" aria-hidden="true" />
+      <img class="intro-banner-img" src="pinceflix-logo.jpg?v=2.6.0" alt="Pinceflix" loading="lazy" decoding="async" />
+      <img class="intro-claw-zoom-img" src="pince-claw.png?v=2.6.0" alt="" aria-hidden="true" loading="lazy" decoding="async" />
     </div>
   </div>
 
   <!-- ÉCRAN DE SÉLECTION DE PROFIL ("Qui est-ce ?") -->
   <section id="profile-screen" class="profile-screen" aria-label="Choix du profil">
     <header class="profile-header">
-      <div class="brand-logo" aria-label="Pinceflix"><img class="brand-claw" src="pince-claw.png" alt="" aria-hidden="true" /><span>INCEFLIX</span></div>
+      <div class="brand-logo" aria-label="Pinceflix"><img class="brand-claw" src="pince-claw.png" alt="" aria-hidden="true" width="28" height="33" decoding="async" /><span>INCEFLIX</span></div>
       <h1 id="profile-screen-title">Qui est-ce ?</h1>
       <button id="btn-toggle-manage" class="btn-ghost" type="button" aria-pressed="false">Modifier</button>
     </header>
 
     <main class="profile-grid-wrap">
       <div id="profile-grid" class="profile-grid" role="list"></div>
-      <div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center">
+      <div class="profile-actions-row">
         <button id="btn-add-profile-bottom" class="btn-secondary" type="button">+ Ajouter un profil</button>
         <button id="btn-manage-bottom" class="btn-outline-wide" type="button">Gérer les profils</button>
         <button id="btn-profile-nuvio" class="btn-primary" type="button">📱 Connexion Nuvio (QR Code)</button>
@@ -974,6 +978,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=3.94.0"></script>
+  <script src="app.js?v=3.95.0" defer></script>
 </body>
 </html>

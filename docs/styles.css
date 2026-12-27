@@ -79,8 +79,17 @@ button, a.btn-secondary {
 .btn-ghost { background: transparent; color: var(--text); }
 .btn-outline-wide {
   background: transparent; color: var(--muted);
-  border: 1px solid #444; padding: 12px 28px; margin-top: 28px;
-  font-size: 1rem;
+  border: 1px solid #444; padding: 10px 22px;
+  font-size: 0.98rem;
+}
+
+.profile-actions-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  margin-top: 28px;
 }
 
 /* ==================== ÉCRAN PROFILS ("QUI EST-CE ?") ==================== */
@@ -154,6 +163,10 @@ button, a.btn-secondary {
 
 @media (min-width: 720px) {
   .avatar-box { width: 156px; height: 156px; }
+}
+
+.profile-tile:focus-visible {
+  outline: none;
 }
 
 .profile-tile:focus-visible .avatar-box,
@@ -860,6 +873,7 @@ html[data-poster-size="large"] { --poster-w: 132px; }
   100% { opacity: 0; transform: translateY(-50%) scale(1.1); }
 }
 .player-stage video {
+  position: relative; z-index: 1; display: block;
   width: 100%; height: 100%; object-fit: contain; background: #000;
 }
 .video-freeze-canvas,

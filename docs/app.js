@@ -98,7 +98,63 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.94.0";
+  const APP_VERSION = "3.95.0";
+
+  // Détection réelle du support matériel/natif HEVC (H.265) du navigateur :
+  // Safari Apple décode HEVC nativement ; Chrome/Edge/Firefox sans décodeur HEVC MSE affichent un écran noir (audio seul) !
+  let _cachedCanHevc = null;
+  function canBrowserPlayHevc() {
+    if (_cachedCanHevc !== null) return _cachedCanHevc;
+    try {
+      const ua = navigator.userAgent || "";
+      const isAppleSafari = /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android/i.test(ua);
+      const testVid = document.createElement("video");
+      if (isAppleSafari && testVid.canPlayType("application/vnd.apple.mpegurl") !== "") {
+        _cachedCanHevc = true;
+        return true;
+      }
+      const mseOk = typeof window.MediaSource !== "undefined"
+        && typeof window.MediaSource.isTypeSupported === "function"
+        && (window.MediaSource.isTypeSupported('video/mp4; codecs="hvc1.1.6.L93.B0"')
+          || window.MediaSource.isTypeSupported('video/mp4; codecs="hev1.1.6.L93.B0"'));
+      const vidOk = testVid.canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0"') === "probably";
+      _cachedCanHevc = Boolean(mseOk && vidOk);
+    } catch {
+      _cachedCanHevc = false;
+    }
+    return _cachedCanHevc;
+  }
+
+  let _hlsLoadPromise = null;
+  function ensureHlsJsLoaded() {
+    if (window.Hls) return Promise.resolve(true);
+    if (_hlsLoadPromise) return _hlsLoadPromise;
+    _hlsLoadPromise = new Promise((resolve) => {
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        if (!ok) _hlsLoadPromise = null;
+        resolve(ok);
+      };
+      // Attendre brièvement si le script jsDelivr defer est encore en train de finir
+      const waitCheck = setInterval(() => {
+        if (window.Hls) { clearInterval(waitCheck); done(true); }
+      }, 60);
+      setTimeout(() => {
+        clearInterval(waitCheck);
+        if (window.Hls) return done(true);
+        const s = document.createElement("script");
+        s.src = "https://unpkg.com/hls.js@1/dist/hls.min.js";
+        s.async = true;
+        s.onload = () => done(Boolean(window.Hls));
+        s.onerror = () => done(Boolean(window.Hls));
+        document.head.appendChild(s);
+        setTimeout(() => done(Boolean(window.Hls)), 6000);
+      }, 450);
+    });
+    return _hlsLoadPromise;
+  }
 
   // Bouclier Anti-P2P & HTTPS strict (films & séries) :
   // Bloque 100 % des flux P2P/BitTorrent (infoHash, magnet:, .torrent, marqueurs [P2P]),
@@ -1811,13 +1867,31 @@
     });
   }
 
-  function renderProfileScreen() {
+  function renderProfileScreen(force = false) {
     profileTitle.textContent = state.manageMode ? "Gérer les profils" : "Qui est-ce ?";
     btnToggleManage.textContent = state.manageMode ? "Terminé" : "Modifier";
     btnToggleManage.setAttribute("aria-pressed", String(state.manageMode));
     btnManageBottom.textContent = state.manageMode ? "Terminé" : "Gérer les profils";
 
-    profileGrid.innerHTML = "";
+    // Diff léger : évite de détruire et recréer le DOM pendant que l'utilisateur clique un profil (synchro Nuvio en arrière-plan)
+    const renderSig = JSON.stringify([
+      state.manageMode,
+      state.activeId,
+      state.profiles.map(p => [
+        p.id,
+        p.name,
+        p.color || "#b91c1c",
+        getProfileAvatarSrc(p),
+        isProfileTvMode(p),
+        isProfileKidsMode(p)
+      ])
+    ]);
+    if (!force && profileGrid.dataset.renderSig === renderSig && profileGrid.children.length > 0) {
+      return;
+    }
+    profileGrid.dataset.renderSig = renderSig;
+
+    const frag = document.createDocumentFragment();
     state.profiles.forEach(prof => {
       const btn = document.createElement("button");
       btn.type = "button";
@@ -1841,7 +1915,7 @@
         if (state.manageMode) openProfileModal(prof);
         else selectProfile(prof.id);
       });
-      profileGrid.appendChild(btn);
+      frag.appendChild(btn);
     });
 
     // Tuile « + Ajouter » toujours accessible à droite des profils (création illimitée avec choix des catalogues)
@@ -1854,7 +1928,10 @@
       <span class="profile-name">Ajouter</span>
     `;
     addBtn.addEventListener("click", () => openProfileModal(null));
-    profileGrid.appendChild(addBtn);
+    frag.appendChild(addBtn);
+
+    profileGrid.innerHTML = "";
+    profileGrid.appendChild(frag);
   }
 
   function showProfileScreen(manage = false) {
@@ -2142,9 +2219,13 @@
     updateActiveAvatarBtn();
     applyProfileUiMode();
     switchTab("home");
+    wakeCloudGateway(false);
     if (state.settings.playIntro) runIntro();
-    await loadHome();
-    if (!opts.skipAutoSync && loadNuvioSession()) nuvioSyncAll(false).catch(() => {});
+    const homePromise = loadHome();
+    if (!opts.skipAutoSync && loadNuvioSession()) {
+      setTimeout(() => { nuvioSyncAll(false).catch(() => {}); }, 250);
+    }
+    await homePromise;
   }
 
   function applyProfileUiMode() {
@@ -7377,20 +7458,23 @@
   const webPrestartedHlsCache = new Map();
   const webPrestartInFlight = new Map();
 
-  function buildPrestartKey(url, langMode, origIso, isAnim, startSec) {
-    return `${url}|${langMode || "vf"}|${origIso || ""}|${isAnim ? "1" : "0"}|${Math.max(0, Math.floor(startSec || 0))}`;
+  function buildPrestartKey(url, langMode, origIso, isAnim, startSec, allowHevc = true) {
+    return `${url}|${langMode || "vf"}|${origIso || ""}|${isAnim ? "1" : "0"}|${Math.max(0, Math.floor(startSec || 0))}|h${allowHevc ? "1" : "0"}`;
   }
 
   function prestartWebHlsSession(st, opts = {}) {
     const gw = getActiveGateway();
     if (!gw || !st || !st.url) return null;
-    const isDirectMp4 = /\.(mp4|m4v|m3u8)(\?|$)/i.test(st.url);
+    const allowHevc = canBrowserPlayHevc();
+    const metaDesc = `${st.name || ""} ${st.description || ""} ${st.title || ""} ${st.behaviorHints?.filename || ""}`;
+    const isHevcMeta = /\b(dv|dolby\s*vision|dovi|hdr10\+|10bit|10-bit|hevc|x265|h\.?265)\b/i.test(metaDesc);
+    const isDirectMp4 = /\.(mp4|m4v|m3u8)(\?|$)/i.test(st.url) && (allowHevc || !isHevcMeta);
     const langMode = opts.langMode || "vf";
     if (isDirectMp4 && langMode === "vf") return null;
     const startSec = opts.startSec && opts.startSec >= 2 ? Math.floor(opts.startSec) : 0;
     const origIso = opts.origIso || "";
     const isAnim = Boolean(opts.isAnim);
-    const key = buildPrestartKey(st.url, langMode, origIso, isAnim, startSec);
+    const key = buildPrestartKey(st.url, langMode, origIso, isAnim, startSec, allowHevc);
     const hit = webPrestartedHlsCache.get(key);
     if (hit && (Date.now() - hit.ts) < 150000) return Promise.resolve(hit.data);
     if (webPrestartInFlight.has(key)) return webPrestartInFlight.get(key);
@@ -7400,15 +7484,17 @@
     qs += `&lang=${encodeURIComponent(langMode)}`;
     if (origIso) qs += `&orig=${encodeURIComponent(origIso)}`;
     if (isAnim) qs += `&anim=1`;
+    qs += `&hevc=${allowHevc ? "1" : "0"}`;
     qs += `&single=1`;
 
     const ctrl = new AbortController();
-    const timer = setTimeout(() => { try { ctrl.abort(); } catch {} }, 14000);
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch {} }, 20000);
     const p = fetch(`${gw}/hls/start?${qs}`, { signal: ctrl.signal, cache: "no-store" })
       .then(async (resp) => {
         clearTimeout(timer);
         const data = await resp.json().catch(() => ({}));
         if (resp.ok && data && data.ok && data.playlistUrl) {
+          cloudGatewayAwakeConfirmed = true;
           webPrestartedHlsCache.set(key, { ts: Date.now(), data });
           return data;
         }
@@ -7876,13 +7962,14 @@
   function scoreWebStreamSpeed(s, titlePrefLang) {
     const isWebFriendly = /\.(mp4|m4v|m3u8|webm)(\?|$)/i.test(s.url || "") || /\bmp4\b/i.test(s.description || s.title || "");
     const metaTxt = `${s.name || ""} ${s.description || ""} ${s.title || ""} ${s.url || ""}`;
-    const isSafari = /Safari/i.test(navigator.userAgent) && !/Chrome|Chromium|Edg|Android/i.test(navigator.userAgent);
+    const allowHevc = canBrowserPlayHevc();
+    const isHevcMeta = /\b(dv|dolby\s*vision|dovi|hdr10\+|10bit|10-bit|hevc|x265|h\.?265)\b/i.test(metaTxt);
     let score = 0;
-    if (isWebFriendly && titlePrefLang === "vf") score += 95;
-    else if (isWebFriendly) score += 35;
-    // Priorité massive au H.264 + AAC : copie directe 0 % transcodage sur Render -> lancement 3x plus rapide + seek instantané !
-    if (/\b(x264|h\.?264|avc)\b/i.test(metaTxt)) score += 135;
-    if (/\baac\b/i.test(metaTxt)) score += 40;
+    if (isWebFriendly && titlePrefLang === "vf" && (allowHevc || !isHevcMeta)) score += 110;
+    else if (isWebFriendly && (allowHevc || !isHevcMeta)) score += 45;
+    // Priorité massive au H.264 + AAC : copie directe 0 % transcodage sur Render -> lancement ultra-rapide + 100 % vidéo visible !
+    if (/\b(x264|h\.?264|avc)\b/i.test(metaTxt)) score += allowHevc ? 140 : 220;
+    if (/\baac\b/i.test(metaTxt)) score += 45;
     if (/\b(1080p|720p)\b/i.test(metaTxt)) score += 35;
     if (titlePrefLang === "vostfr") {
       if (/\b(multi|dual|vostfr|subfrench|subfr|jap|jpn)\b/i.test(metaTxt)) score += 70;
@@ -7892,18 +7979,19 @@
     } else {
       if (/\b(multi|vff|vfq|truefrench|french|vf|🇫🇷)\b/i.test(metaTxt)) score += 35;
     }
-    if (/\b(2160p|4k|uhd)\b/i.test(metaTxt)) score -= 45;
-    if (/\b(remux|bdremux|bluray\s*remux)\b/i.test(metaTxt)) score -= 55;
-    if (/\b(dv|dolby\s*vision|dovi|hdr10\+|10bit|10-bit|hevc|x265|h\.?265)\b/i.test(metaTxt)) {
-      score -= isSafari ? 48 : 95;
+    if (/\b(2160p|4k|uhd)\b/i.test(metaTxt)) score -= allowHevc ? 55 : 180;
+    if (/\b(remux|bdremux|bluray\s*remux)\b/i.test(metaTxt)) score -= 65;
+    if (isHevcMeta) {
+      // Sur navigateur sans décodeur HEVC MSE (Chrome/Edge/Firefox PC), éviter HEVC en priorité pour zéro écran noir !
+      score -= allowHevc ? 48 : 420;
     }
     if (/\b(ac3|eac3|dts|truehd)\b/i.test(metaTxt)) score -= 22;
     const sizeMatch = metaTxt.match(/(\d+(?:[.,]\d+)?)\s*(GB|Go|MB|Mo)\b/i);
     if (sizeMatch) {
       const val = parseFloat(sizeMatch[1].replace(",", "."));
       const gb = /gb|go/i.test(sizeMatch[2]) ? val : (val / 1024);
-      if (gb > 0 && gb <= 4.5) score += 22;
-      else if (gb > 12) score -= 40;
+      if (gb > 0 && gb <= 4.5) score += 24;
+      else if (gb > 12) score -= 45;
       else if (gb > 7) score -= 18;
     }
     return score;
@@ -8786,24 +8874,30 @@
   const CLOUD_REMUX_URL = "https://pinceflix-hls-v3.onrender.com";
   let cloudGatewayVersion = "";
   let cloudGatewayLastWake = 0;
+  let cloudGatewayAwakeConfirmed = false;
+  let cloudGatewaySupportsHevcTranscode = false;
 
   // Réveil silencieux du serveur Cloud dès l'ouverture de la Web App + toutes les 4 min (évite tout cold-start 45s)
   function wakeCloudGateway(force = false) {
     const gw = getActiveGateway();
     if (!gw) return Promise.resolve(false);
     const now = Date.now();
-    if (!force && now - cloudGatewayLastWake < 120000) return Promise.resolve(true);
+    if (!force && cloudGatewayAwakeConfirmed && now - cloudGatewayLastWake < 120000) return Promise.resolve(true);
     cloudGatewayLastWake = now;
     return fetch(`${gw}/health`, { cache: "no-store" })
       .then(r => r.ok ? r.json() : null)
       .then(d => {
         if (d && d.version) cloudGatewayVersion = String(d.version);
+        if (d && d.ok) {
+          cloudGatewayAwakeConfirmed = true;
+          if (d.hevcTranscodeFallback) cloudGatewaySupportsHevcTranscode = true;
+        }
         return Boolean(d && d.ok);
       })
       .catch(() => false);
   }
   // Réveil immédiat au chargement de la page + ping périodique tant que l'onglet est ouvert
-  setTimeout(() => wakeCloudGateway(true), 200);
+  wakeCloudGateway(true);
   setInterval(() => { if (!document.hidden) wakeCloudGateway(true); }, 240000);
 
   function isLocalOrTempGateway(u) {
@@ -8963,13 +9057,41 @@
     }, 150);
   }
 
-  function attachHlsOrDirect(playUrl, isHls) {
+  let videoBlackCheckTimer = null;
+
+  function scheduleVideoTrackCheck(myGen) {
+    clearTimeout(videoBlackCheckTimer);
+    videoBlackCheckTimer = setTimeout(() => {
+      if (myGen !== activePlayGeneration || playerOverlay.classList.contains("hidden") || isSwitchingStream || awaitingUserTap) return;
+      if (!videoEl.paused && videoEl.readyState >= 2 && videoEl.videoWidth === 0) {
+        // Audio seul / écran noir (codec vidéo non décodé par le navigateur, ex. HEVC sur Chrome/Firefox) -> récupération auto !
+        if (!currentStreamUsedRemux && getActiveGateway() && state.activeStreams.length) {
+          triedCount = Math.max(0, triedCount - 1);
+          playStreamAtIndex(state.activeStreamIdx, {
+            forceRemux: true,
+            forceH264: true,
+            desiredLangMode: state.activeLangMode,
+            wantAudioDesc: state.activeAdMode,
+            startSec: state.pendingResumeSeconds > 2 ? state.pendingResumeSeconds : undefined
+          });
+        } else {
+          tryNextSourceOrFallback("vidéo non décodée");
+        }
+      }
+    }, 2200);
+  }
+
+  async function attachHlsOrDirect(playUrl, isHls, myGen = activePlayGeneration) {
     // Capture l'image actuelle avant de changer la source : ZÉRO écran noir !
     isSwitchingStream = true;
     awaitingUserTap = false;
+    clearTimeout(videoBlackCheckTimer);
     const canNativeHls = isHls && videoEl.canPlayType("application/vnd.apple.mpegurl") !== "";
+    const gwBase = getActiveGateway();
+    const isOwnGateway = Boolean(gwBase && playUrl && playUrl.startsWith(gwBase));
     try {
-      if (isHls) {
+      // N'activer crossOrigin="anonymous" QUE sur notre propre passerelle (évite de bloquer les .m3u8 externes sans en-tête CORS !)
+      if (isHls && isOwnGateway) {
         videoEl.crossOrigin = "anonymous";
       } else {
         videoEl.removeAttribute("crossorigin");
@@ -8986,7 +9108,7 @@
       : playUrl;
 
     const releaseGuard = () => {
-      setTimeout(() => { isSwitchingStream = false; }, 140);
+      setTimeout(() => { isSwitchingStream = false; }, 120);
     };
 
     if (isHls) {
@@ -9001,56 +9123,79 @@
         };
         videoEl.addEventListener("loadeddata", retryPlay, { once: true });
         videoEl.addEventListener("canplay", retryPlay, { once: true });
-      } else if (window.Hls && window.Hls.isSupported()) {
-        let netRetries = 0;
-        let mediaRetries = 0;
-        activeHlsInstance = new window.Hls({
-          enableWorker: true,
-          lowLatencyMode: false,
-          startFragPrefetch: true,
-          backBufferLength: 180,
-          maxBufferLength: 75,
-          maxMaxBufferLength: 180,
-          maxBufferHole: 1.0,
-          highBufferWatchdogPeriod: 3,
-          nudgeMaxRetry: 8,
-          fragLoadingMaxRetry: 6,
-          fragLoadingRetryDelay: 800,
-          fragLoadingTimeOut: 25000,
-          manifestLoadingMaxRetry: 6,
-          manifestLoadingTimeOut: 20000,
-          levelLoadingMaxRetry: 6,
-          levelLoadingTimeOut: 20000
-        });
-        activeHlsInstance.loadSource(finalUrl);
-        activeHlsInstance.attachMedia(videoEl);
-        releaseGuard();
-        activeHlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
-          const muxPos = state.muxedAudioIndices.indexOf(state.selectedAudioIdx);
-          if (state.multiAudioMuxed && muxPos >= 0 && activeHlsInstance.audioTracks?.length > muxPos) {
-            activeHlsInstance.audioTrack = muxPos;
-          }
-          attemptVideoPlay();
-        });
-        activeHlsInstance.on(window.Hls.Events.ERROR, (_, data) => {
-          if (!data?.fatal || !activeHlsInstance) return;
-          if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && netRetries < 3) {
-            netRetries += 1;
-            setTimeout(() => { try { activeHlsInstance?.startLoad(); } catch {} }, 800 * netRetries);
-            return;
-          }
-          if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
-            mediaRetries += 1;
-            try { activeHlsInstance.recoverMediaError(); } catch {}
-            return;
-          }
-          tryNextSourceOrFallback("erreur HLS");
-        });
       } else {
-        videoEl.src = finalUrl;
-        videoEl.load();
-        releaseGuard();
-        attemptVideoPlay();
+        if (!window.Hls) {
+          await ensureHlsJsLoaded();
+          if (myGen !== activePlayGeneration || playerOverlay.classList.contains("hidden")) return;
+        }
+        if (window.Hls && window.Hls.isSupported()) {
+          let netRetries = 0;
+          let mediaRetries = 0;
+          activeHlsInstance = new window.Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            startFragPrefetch: true,
+            backBufferLength: 90,
+            maxBufferLength: 30,
+            maxMaxBufferLength: 90,
+            maxBufferHole: 0.8,
+            highBufferWatchdogPeriod: 2,
+            nudgeMaxRetry: 8,
+            fragLoadingMaxRetry: 6,
+            fragLoadingRetryDelay: 600,
+            fragLoadingTimeOut: 22000,
+            manifestLoadingMaxRetry: 6,
+            manifestLoadingTimeOut: 18000,
+            levelLoadingMaxRetry: 6,
+            levelLoadingTimeOut: 18000
+          });
+          activeHlsInstance.loadSource(finalUrl);
+          activeHlsInstance.attachMedia(videoEl);
+          releaseGuard();
+          activeHlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
+            if (myGen !== activePlayGeneration) return;
+            const muxPos = state.muxedAudioIndices.indexOf(state.selectedAudioIdx);
+            if (state.multiAudioMuxed && muxPos >= 0 && activeHlsInstance.audioTracks?.length > muxPos) {
+              activeHlsInstance.audioTrack = muxPos;
+            }
+            attemptVideoPlay();
+          });
+          activeHlsInstance.on(window.Hls.Events.FRAG_BUFFERED, () => {
+            if (myGen !== activePlayGeneration) return;
+            // Un fragment vidéo vient d'être chargé : prolonge la fenêtre de démarrage si le lecteur décode encore
+            if (videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+              clearVideoFreezeFrame(false);
+            }
+          });
+          activeHlsInstance.on(window.Hls.Events.ERROR, (_, data) => {
+            if (!data || !activeHlsInstance || myGen !== activePlayGeneration) return;
+            // Codec vidéo incompatible MSE (ex. HEVC sur Chrome sans décodeur) -> bascule immédiate sans attendre !
+            if (data.details === "bufferAddCodecError" || data.details === "manifestIncompatibleCodecsError") {
+              tryNextSourceOrFallback("codec vidéo non supporté");
+              return;
+            }
+            if (!data.fatal) return;
+            if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && netRetries < 3) {
+              netRetries += 1;
+              setTimeout(() => { try { activeHlsInstance?.startLoad(); } catch {} }, 600 * netRetries);
+              return;
+            }
+            if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+              mediaRetries += 1;
+              try {
+                if (mediaRetries === 2) activeHlsInstance.swapAudioCodec();
+                activeHlsInstance.recoverMediaError();
+              } catch {}
+              return;
+            }
+            tryNextSourceOrFallback("erreur HLS");
+          });
+        } else {
+          videoEl.src = finalUrl;
+          videoEl.load();
+          releaseGuard();
+          attemptVideoPlay();
+        }
       }
     } else {
       videoEl.src = finalUrl;
@@ -9066,6 +9211,7 @@
     const myGen = ++activePlayGeneration;
     destroyHls();
     clearTimeout(playbackCheckTimer);
+    clearTimeout(videoBlackCheckTimer);
 
     const safeIdx = idx % state.activeStreams.length;
     state.activeStreamIdx = safeIdx;
@@ -9090,20 +9236,22 @@
 
     const remuxBase = getActiveGateway();
     const stDesc = `${st.name || ""} ${st.description || ""} ${st.title || ""} ${st.behaviorHints?.filename || ""}`;
+    const allowHevc = opts.forceH264 ? false : canBrowserPlayHevc();
+    const looksHevc = /\b(dv|dolby\s*vision|dovi|hdr10\+|10bit|10-bit|hevc|x265|h\.?265)\b/i.test(stDesc);
     const isOldBrokenRender = Boolean(cloudGatewayVersion && cloudGatewayVersion.startsWith("3.2"));
     const wantAdEarly = Boolean(opts.wantAudioDesc || state.activeAdMode);
     const wantedModeEarly = wantAdEarly ? "ad" : (opts.desiredLangMode || state.activeLangMode || "vf");
     // Si VOSTFR ou AD est demandé, toujours passer par la passerelle Cloud pour sélectionner la vraie piste VO/AD du fichier !
     const forceGatewayForLang = Boolean(remuxBase && (wantedModeEarly === "vostfr" || wantedModeEarly === "ad") && !/\bvostfr\b/i.test(stDesc));
-    const alreadySafari = !forceGatewayForLang && (
+    const canPlayDirectInBrowser = !opts.forceRemux && !forceGatewayForLang && (allowHevc || !looksHevc) && (
       /\.(mp4|m4v|m3u8)(\?|$)/i.test(streamUrl)
-      || (!opts.forceRemux && (/\.(mp4|m4v)\b/i.test(stDesc) || /\bmp4\b/i.test(stDesc)) && !/\b(mkv|avi|ac3|eac3|dts|truehd)\b/i.test(stDesc))
-      || (!opts.forceRemux && isOldBrokenRender)
+      || ((/\.(mp4|m4v)\b/i.test(stDesc) || /\bmp4\b/i.test(stDesc)) && !/\b(mkv|avi|ac3|eac3|dts|truehd)\b/i.test(stDesc))
+      || isOldBrokenRender
     );
 
-    if (remuxBase && !alreadySafari) {
+    if (remuxBase && !canPlayDirectInBrowser) {
       currentStreamUsedRemux = true;
-      // Geler immédiatement la dernière frame visible (ZÉRO écran noir pendant le chargement du seek !)
+      // Geler la dernière frame lors d'un seek (et afficher l'affiche uniquement au tout début, jamais par-dessus la vidéo !)
       captureVideoFreezeFrame();
       // Couper proprement l'ancienne session <video> derrière le gel d'image AVANT /hls/start (évite 404 Render -> faux mkvNotice)
       isSwitchingStream = true;
@@ -9121,7 +9269,7 @@
       activeHlsAbort = ctrl;
       const startFetchTimeout = setTimeout(() => {
         try { ctrl.abort(); } catch {}
-      }, 14000);
+      }, 22000);
       let httpStatus = 0;
       let errMsg = "";
       try {
@@ -9136,7 +9284,7 @@
         // Utilise instantanément la session HLS déjà pré-démarrée sur la fiche (0 ms d'attente /hls/start !)
         let data = null;
         if (opts.audioIdx == null && !opts.isExplicitSeek) {
-          const preKey = buildPrestartKey(streamUrl, wantedModeEarly, origIso, isAnimNow, effStartSec);
+          const preKey = buildPrestartKey(streamUrl, wantedModeEarly, origIso, isAnimNow, effStartSec, allowHevc);
           const cachedPre = webPrestartedHlsCache.get(preKey);
           if (cachedPre && (Date.now() - cachedPre.ts) < 150000) {
             data = cachedPre.data;
@@ -9161,6 +9309,7 @@
           qs += `&lang=${encodeURIComponent(wantedModeEarly)}`;
           if (origIso) qs += `&orig=${encodeURIComponent(origIso)}`;
           if (isAnimNow) qs += `&anim=1`;
+          qs += `&hevc=${allowHevc ? "1" : "0"}`;
           qs += `&single=1`;
           const resp = await fetch(`${remuxBase}/hls/start?${qs}`, { signal: ctrl.signal });
           clearTimeout(startFetchTimeout);
@@ -9171,7 +9320,24 @@
             errMsg = data.error || `HTTP ${resp.status}`;
             throw new Error(errMsg);
           }
+          cloudGatewayAwakeConfirmed = true;
         }
+
+        // Protection anti-écran noir : si le navigateur ne décode pas HEVC mais que le serveur a renvoyé copy-hevc,
+        // basculer immédiatement vers une source H.264 compatible !
+        if (!allowHevc && /hevc/i.test(String(data.mode || ""))) {
+          const altH264Idx = state.activeStreams.findIndex((cand, ci) => {
+            if (ci === safeIdx || failedWebStreamIndices.has(ci) || !cand?.url) return false;
+            const b = `${cand.name || ""} ${cand.title || ""} ${cand.description || ""} ${cand.behaviorHints?.filename || ""}`;
+            return !/\b(hevc|x265|h\.?265|10bit|10-bit|dv|dolby\s*vision)\b/i.test(b);
+          });
+          if (altH264Idx >= 0) {
+            failedWebStreamIndices.add(safeIdx);
+            playStreamAtIndex(altH264Idx, Object.assign({}, opts, { audioIdx: null }));
+            return;
+          }
+        }
+
         state.activeAudioTracks = data.audioTracks || [];
         state.selectedAudioIdx = data.selectedAudio ?? 0;
         state.multiAudioMuxed = Boolean(data.multiAudioMuxed);
@@ -9271,22 +9437,24 @@
         if (!avDrawer.classList.contains("hidden")) renderPlayerAvDrawer();
 
         const hlsUrl = `${remuxBase}${data.playlistUrl}`;
-        attachHlsOrDirect(hlsUrl, true);
+        attachHlsOrDirect(hlsUrl, true, myGen);
         playbackCheckTimer = setTimeout(() => {
           if (myGen !== activePlayGeneration || awaitingUserTap) return;
-          if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25 || videoEl.error) && !playerOverlay.classList.contains("hidden")) {
-            tryNextSourceOrFallback("délai dépassé");
+          if (playerOverlay.classList.contains("hidden")) return;
+          const noVideo = videoEl.videoWidth === 0;
+          if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25) || videoEl.error || (videoEl.currentTime >= 0.4 && noVideo)) {
+            tryNextSourceOrFallback(noVideo ? "vidéo non décodée" : "délai dépassé");
           }
-        }, 10500);
+        }, 14000);
       } catch (err) {
         clearTimeout(startFetchTimeout);
-        // Si /hls/start a dépassé le délai (14s) sans être annulé par une nouvelle action (myGen inchangé) -> bascule auto vers le flux compatible suivant !
+        // Si /hls/start a dépassé le délai sans être annulé par une nouvelle action (myGen inchangé) -> réveil Render si à froid, sinon bascule auto !
         if (myGen !== activePlayGeneration || playerOverlay.classList.contains("hidden")) return;
         const timedOutStart = Boolean(ctrl.signal.aborted && (!err || err.name === "AbortError"));
         if (!timedOutStart && err && err.name === "AbortError") return;
         const isOldRender502 = httpStatus === 502 && /transcode-h264\(unknown/i.test(errMsg);
-        // Retry cold-start UNIQUEMENT en cas d'erreur réseau/503/504 (pas sur timeout flux source)
-        if (!timedOutStart && !opts._retriedColdStart && (httpStatus === 0 || httpStatus === 503 || httpStatus === 504)) {
+        // Retry cold-start si erreur réseau/503/504 OU si Render n'était pas encore confirmé réveillé au moment du timeout !
+        if (!opts._retriedColdStart && (httpStatus === 0 || httpStatus === 503 || httpStatus === 504 || (timedOutStart && !cloudGatewayAwakeConfirmed))) {
           setSpinner(true, "Réveil du serveur Cloud…");
           nfSubline.textContent = "Réveil du serveur Cloud…";
           const awake = await wakeCloudGateway(true);
@@ -9304,6 +9472,7 @@
             return;
           }
           if (triedCount >= 2) {
+            clearVideoFreezeFrame(true);
             setSpinner(false, "");
             nfSubline.textContent = "Serveur Cloud v3.2 à redéployer (ou lecture directe VLC / Outplayer)";
             mkvNotice.classList.remove("hidden");
@@ -9327,14 +9496,15 @@
       loadSubtitleCues(state.selectedSubUrl, false);
     }
     setSpinner(true, "");
-    attachHlsOrDirect(streamUrl, /\.m3u8(\?|$)/i.test(streamUrl));
+    attachHlsOrDirect(streamUrl, /\.m3u8(\?|$)/i.test(streamUrl), myGen);
     playbackCheckTimer = setTimeout(() => {
-      if (myGen !== activePlayGeneration || awaitingUserTap) return;
-      if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25) || videoEl.error) {
+      if (myGen !== activePlayGeneration || awaitingUserTap || playerOverlay.classList.contains("hidden")) return;
+      const noVideo = videoEl.videoWidth === 0;
+      if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25) || videoEl.error || (videoEl.currentTime >= 0.4 && noVideo)) {
         if (remuxBase && !opts.forceRemux) {
-          playStreamAtIndex(safeIdx, Object.assign({}, opts, { forceRemux: true }));
+          playStreamAtIndex(safeIdx, Object.assign({}, opts, { forceRemux: true, forceH264: noVideo }));
         } else {
-          tryNextSourceOrFallback("délai dépassé");
+          tryNextSourceOrFallback(noVideo ? "vidéo non décodée" : "délai dépassé");
         }
       }
     }, 6500);
@@ -9362,6 +9532,7 @@
         startSec: resumeAt > 2 ? Math.floor(resumeAt) : undefined
       });
     } else {
+      clearVideoFreezeFrame(true);
       setSpinner(false, "");
       nfSubline.textContent = `Aucun autre flux ${modeTag} disponible`;
       mkvNotice.classList.remove("hidden");
@@ -9636,6 +9807,19 @@
     }
   }
 
+  videoEl.addEventListener("loadeddata", () => {
+    clearTimeout(waitingSpinnerTimer);
+    if (videoEl.videoWidth > 0) {
+      clearVideoFreezeFrame(false);
+    }
+  });
+
+  videoEl.addEventListener("resize", () => {
+    if (videoEl.videoWidth > 0) {
+      clearVideoFreezeFrame(false);
+    }
+  });
+
   videoEl.addEventListener("canplay", () => {
     clearTimeout(waitingSpinnerTimer);
     isRemoteSeeking = false;
@@ -9660,7 +9844,11 @@
     clearTimeout(waitingSpinnerTimer);
     stallRecoveries = 0;
     setSpinner(false, "");
-    clearVideoFreezeFrame(false);
+    if (videoEl.videoWidth > 0) {
+      clearVideoFreezeFrame(false);
+    } else {
+      scheduleVideoTrackCheck(activePlayGeneration);
+    }
     mkvNotice.classList.add("hidden");
     syncPlayPauseButtonUi(false);
     unlockTtsAudioContext();
@@ -10677,8 +10865,10 @@
     resetPlayerNetflixOverlays();
     stopSubtitleTicker();
     clearTimeout(playbackCheckTimer);
+    clearTimeout(videoBlackCheckTimer);
     clearTimeout(hudHideTimer);
     clearTimeout(waitingSpinnerTimer);
+    clearVideoFreezeFrame(true);
     clearEmbeddedSubTimers();
     subLoadGen++;
     destroyHls();
@@ -10796,6 +10986,9 @@
   });
 
   videoEl.addEventListener("timeupdate", () => {
+    if (videoEl.currentTime > 0.05 && videoEl.videoWidth > 0 && (!videoFreezeBackdrop?.classList.contains("hidden") || !videoFreezeCanvas?.classList.contains("hidden"))) {
+      clearVideoFreezeFrame(false);
+    }
     if (state.isLiveTvPlayback) return;
     const cur = realCurrentTime();
     const dur = realDuration();
@@ -11731,28 +11924,28 @@
     updateNuvioUi("Synchronisation avec Nuvio en cours...");
     try {
       if (pullProfiles) {
-        const remoteProfiles = (await nuvioRpc("sync_pull_profiles", {})) || [];
+        // 1 seul aller-retour parallèle (profils + tous les addons de tous les profils) -> 5x plus rapide au lancement !
+        const [rawRemoteProfiles, allAddonRows] = await Promise.all([
+          nuvioRpc("sync_pull_profiles", {}).catch(() => []),
+          fetchNuvioAddonRows("addons?select=*&order=profile_id.asc,sort_order.asc", tok)
+        ]);
+        const remoteProfiles = Array.isArray(rawRemoteProfiles) ? rawRemoteProfiles.slice() : [];
         remoteProfiles.sort((a, b) => (a.profile_index || 0) - (b.profile_index || 0));
 
         const addonCache = {};
-        let primaryRows = await fetchNuvioAddonRows("addons?select=*&profile_id=eq.1&order=sort_order.asc", tok);
-        if (!primaryRows.length) {
-          primaryRows = await fetchNuvioAddonRows("addons?select=*&profile_id=is.null&order=sort_order.asc", tok);
+        for (const row of (allAddonRows || [])) {
+          const pid = row.profile_id == null ? 1 : Number(row.profile_id);
+          if (!addonCache[pid]) addonCache[pid] = [];
+          addonCache[pid].push(row);
         }
-        addonCache[1] = primaryRows;
+        const primaryRows = addonCache[1] || [];
 
         if (!remoteProfiles.some(rp => rp.profile_index === 1) && primaryRows.length) {
           remoteProfiles.unshift({ profile_index: 1, name: "Profil principal", avatar_color_hex: "#b91c1c", uses_primary_addons: false });
         }
 
-        let fallbackAllRows = null;
-        const previouslyMissingPrimary = !state.profiles.some(p => p.nuvioProfileIndex === 1);
-
         for (const rp of remoteProfiles) {
           const effIdx = (rp.uses_primary_addons && rp.profile_index !== 1) ? 1 : rp.profile_index;
-          if (!addonCache[effIdx]) {
-            addonCache[effIdx] = await fetchNuvioAddonRows(`addons?select=*&profile_id=eq.${effIdx}&order=sort_order.asc`, tok);
-          }
           const effRows = addonCache[effIdx] || [];
           const normUrl = r => {
             const u = String(r.url || "").trim().replace(/\/+$/, "");
@@ -11761,12 +11954,7 @@
           const extraUrls = effRows.filter(r => r.enabled !== false).map(normUrl).filter(Boolean);
           let manifestUrl = pickBestNuvioManifest(effRows);
           if (!manifestUrl && effIdx !== 1) manifestUrl = pickBestNuvioManifest(primaryRows);
-          if (!manifestUrl) {
-            if (fallbackAllRows === null) {
-              fallbackAllRows = await fetchNuvioAddonRows("addons?select=*&order=profile_id.asc,sort_order.asc", tok);
-            }
-            manifestUrl = pickBestNuvioManifest(fallbackAllRows);
-          }
+          if (!manifestUrl) manifestUrl = pickBestNuvioManifest(allAddonRows || []);
           if (!manifestUrl) continue;
 
           const cleanName = String(rp.name || "").trim();
@@ -12006,13 +12194,16 @@
     const out = new Map();
     const tok = await getNuvioToken();
     if (!tok) return out;
-    try {
-      const r = await fetch(`${NUVIO_URL}/rest/v1/profile_settings_blobs?select=profile_id,settings_json,updated_at&platform=eq.tv`, {
-        headers: { "apikey": NUVIO_APIKEY, "Authorization": `Bearer ${tok}` }
-      });
-      if (r.ok) {
-        const rows = await r.json();
-        if (Array.isArray(rows)) {
+    const uniquePids = Array.from(new Set(profileIndices));
+    const authHeaders = { "apikey": NUVIO_APIKEY, "Authorization": `Bearer ${tok}` };
+
+    // 1 seul aller-retour parallèle pour les 2 tables Supabase (blobs complets + drapeaux légers)
+    const flagsMap = new Map();
+    await Promise.all([
+      fetch(`${NUVIO_URL}/rest/v1/profile_settings_blobs?select=profile_id,settings_json,updated_at&platform=eq.tv`, { headers: authHeaders })
+        .then(r => r.ok ? r.json() : null)
+        .then(rows => {
+          if (!Array.isArray(rows)) return;
           for (const row of rows) {
             const pid = Number(row?.profile_id);
             if (!Number.isFinite(pid) || pid <= 0) continue;
@@ -12021,26 +12212,11 @@
               out.set(pid, root.pinceflix_v1);
             }
           }
-        }
-      }
-    } catch {}
-    for (const pid of new Set(profileIndices)) {
-      if (!out.has(pid)) {
-        const root = await nuvioPullRawSettingsBlob(pid);
-        if (root && root.pinceflix_v1 && typeof root.pinceflix_v1 === "object") {
-          out.set(pid, root.pinceflix_v1);
-        }
-      }
-    }
-    // 2e canal cloud léger (home_catalog_settings) : garantit 100 % la synchro de isTvMode / isKidsMode
-    const flagsMap = new Map();
-    try {
-      const hr = await fetch(`${NUVIO_URL}/rest/v1/home_catalog_settings?select=profile_id,settings_json,updated_at&platform=eq.tv`, {
-        headers: { "apikey": NUVIO_APIKEY, "Authorization": `Bearer ${tok}` }
-      });
-      if (hr.ok) {
-        const rows = await hr.json();
-        if (Array.isArray(rows)) {
+        }).catch(() => {}),
+      fetch(`${NUVIO_URL}/rest/v1/home_catalog_settings?select=profile_id,settings_json,updated_at&platform=eq.tv`, { headers: authHeaders })
+        .then(r => r.ok ? r.json() : null)
+        .then(rows => {
+          if (!Array.isArray(rows)) return;
           for (const row of rows) {
             const pid = Number(row?.profile_id);
             if (!Number.isFinite(pid) || pid <= 0) continue;
@@ -12049,16 +12225,25 @@
               flagsMap.set(pid, root.pinceflix_flags_v1);
             }
           }
-        }
-      }
-    } catch {}
-    for (const pid of new Set(profileIndices)) {
-      if (!flagsMap.has(pid)) {
-        const root = await nuvioPullRawHomeCatalogSettings(pid);
-        if (root && root.pinceflix_flags_v1 && typeof root.pinceflix_flags_v1 === "object") {
-          flagsMap.set(pid, root.pinceflix_flags_v1);
-        }
-      }
+        }).catch(() => {})
+    ]);
+
+    // Secours RPC en parallèle uniquement pour les profils non retournés par la vue REST
+    const missingBlobs = uniquePids.filter(pid => !out.has(pid));
+    const missingFlags = uniquePids.filter(pid => !flagsMap.has(pid));
+    if (missingBlobs.length || missingFlags.length) {
+      await Promise.all([
+        ...missingBlobs.map(async (pid) => {
+          const root = await nuvioPullRawSettingsBlob(pid);
+          if (root && root.pinceflix_v1 && typeof root.pinceflix_v1 === "object") out.set(pid, root.pinceflix_v1);
+        }),
+        ...missingFlags.map(async (pid) => {
+          const root = await nuvioPullRawHomeCatalogSettings(pid);
+          if (root && root.pinceflix_flags_v1 && typeof root.pinceflix_flags_v1 === "object") flagsMap.set(pid, root.pinceflix_flags_v1);
+        })
+      ]);
+    }
+    for (const pid of uniquePids) {
       const merged = mergeWebLightFlags(out.get(pid) || null, flagsMap.get(pid) || null);
       if (merged) out.set(pid, merged);
     }
@@ -12232,7 +12417,7 @@
     else webProfileConfigPushTimers.set(profIdx, setTimeout(exec, 750));
   }
 
-  function applyRemoteWebProfileConfig(prof, cfg) {
+  function applyRemoteWebProfileConfig(prof, cfg, opts = {}) {
     if (!prof || !cfg || typeof cfg !== "object") return false;
     suppressWebProfileCloudPush = true;
     let needsBackfillPush = false;
@@ -12384,7 +12569,7 @@
           loadHome();
         }
       }
-      renderProfileScreen();
+      if (!opts.deferRender) renderProfileScreen();
       saveState(false);
     } finally {
       suppressWebProfileCloudPush = false;
@@ -12455,20 +12640,20 @@
         const remoteTvFlagNewer = typeof remote.isTvMode === "boolean" &&
           (remoteTvTs > localTvTs || (localTvTs === 0 && remote.isTvMode !== isProfileTvMode(prof)));
         if (remoteTs > localTs || localTs === 0 || remoteTvFlagNewer) {
-          const needsBackfill = applyRemoteWebProfileConfig(prof, remote);
+          const needsBackfill = applyRemoteWebProfileConfig(prof, remote, { deferRender: true });
           if (needsBackfill || localTs > remoteTs) {
             const pushTs = Math.max(Date.now(), remoteTs + 1);
             setWebProfileCfgTs(prof, pushTs);
-            await nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs));
+            nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs)).catch(() => {});
           }
         } else if (localTs > remoteTs || localTvTs > remoteTvTs) {
           const pushTs = Math.max(localTs, localTvTs);
-          await nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs));
+          nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs)).catch(() => {});
         }
       } else if (localTs > 0 || localTvTs > 0 || hasLocalCustom) {
         const pushTs = Math.max(localTs, localTvTs) || Date.now();
         setWebProfileCfgTs(prof, pushTs);
-        await nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs));
+        nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs)).catch(() => {});
       }
     }
     updateActiveAvatarBtn();

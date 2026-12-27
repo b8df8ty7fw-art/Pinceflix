@@ -958,7 +958,7 @@ def _assert_safe_media_url(raw_url: str) -> None:
         raise ValueError("Flux P2P ou fichier non média bloqué")
 
 
-def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float = 0.0, single_audio: bool = False, lang_mode: str = "", orig_lang: str = "", is_anim: bool = False, skip_subs: bool = False) -> dict:
+def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float = 0.0, single_audio: bool = False, lang_mode: str = "", orig_lang: str = "", is_anim: bool = False, skip_subs: bool = False, allow_hevc: bool = True) -> dict:
     _assert_safe_media_url(url)
     direct_url = resolve_direct_url(url)
     _assert_safe_media_url(direct_url)
@@ -971,10 +971,11 @@ def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float =
     start_sec = max(0.0, float(start_sec or 0.0))
 
     use_multi = info["has_audio"] and len(tracks) > 1 and not single_audio
+    hevc_tag = "hevc1" if allow_hevc else "hevc0"
     if use_multi:
-        key_str = f"{url}|multi|def={chosen_audio}|t={int(start_sec)}"
+        key_str = f"{url}|multi|def={chosen_audio}|t={int(start_sec)}|{hevc_tag}"
     else:
-        key_str = f"{url}|single|a={chosen_audio}|t={int(start_sec)}"
+        key_str = f"{url}|single|a={chosen_audio}|t={int(start_sec)}|{hevc_tag}"
     sid = hashlib.sha1(key_str.encode("utf-8")).hexdigest()[:12]
 
     with SESSIONS_LOCK:
@@ -1001,7 +1002,7 @@ def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float =
 
     will_copy_video = (
         (v_codec in ("h264", "unknown") and pix_fmt in ("yuv420p", "yuvj420p", "unknown"))
-        or v_codec in ("hevc", "h265")
+        or (allow_hevc and v_codec in ("hevc", "h265"))
     )
 
     is_fast_copy = will_copy_video
@@ -1066,14 +1067,16 @@ def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float =
         if v_codec in ("h264", "unknown") and pix_fmt in ("yuv420p", "yuvj420p", "unknown"):
             mode = "copy-h264-multi"
             cmd += ["-c:v", "copy"]
-        elif v_codec in ("hevc", "h265"):
+        elif allow_hevc and v_codec in ("hevc", "h265"):
             mode = "copy-hevc-multi"
             cmd += ["-c:v", "copy", "-tag:v", "hvc1"]
         else:
             mode = f"transcode-h264-multi({v_codec}/{pix_fmt})"
+            if IS_CLOUD_ENV:
+                cmd += ["-vf", "scale=-2:'min(720,ih)'"]
             cmd += [
                 "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-                "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "high",
+                "-crf", "24" if IS_CLOUD_ENV else "23", "-pix_fmt", "yuv420p", "-profile:v", "high",
                 "-level", "4.1", "-g", "48", "-keyint_min", "24",
             ]
         for k, tr in enumerate(mux_tracks):
@@ -1111,7 +1114,7 @@ def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float =
                 "-hls_flags", "independent_segments+temp_file",
                 "-hls_segment_filename", "seg_%05d.ts", "index.m3u8",
             ]
-        elif v_codec in ("hevc", "h265"):
+        elif allow_hevc and v_codec in ("hevc", "h265"):
             mode = "copy-hevc"
             need_init_mp4 = True
             cmd += [
@@ -1124,9 +1127,11 @@ def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float =
             ]
         else:
             mode = f"transcode-h264({v_codec}/{pix_fmt})"
+            if IS_CLOUD_ENV:
+                cmd += ["-vf", "scale=-2:'min(720,ih)'"]
             cmd += [
                 "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-                "-crf", "23", "-pix_fmt", "yuv420p", "-profile:v", "high",
+                "-crf", "24" if IS_CLOUD_ENV else "23", "-pix_fmt", "yuv420p", "-profile:v", "high",
                 "-level", "4.1", "-g", "48", "-keyint_min", "24", *a_args,
                 "-f", "hls", "-hls_init_time", hls_init_time, "-hls_time", hls_seg_time,
                 "-hls_list_size", "0", "-hls_playlist_type", "event",
@@ -1219,10 +1224,10 @@ def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float =
         # Repli automatique : si multi-audio échoue sur un fichier atypique, retente en single_audio
         if use_multi:
             log(f"[HLS] Mode multi-audio échoué ({sid}), repli single_audio...")
-            return start_hls_session(url, audio_idx=audio_idx, start_sec=start_sec, single_audio=True)
+            return start_hls_session(url, audio_idx=audio_idx, start_sec=start_sec, single_audio=True, lang_mode=lang_mode, orig_lang=orig_lang, is_anim=is_anim, skip_subs=skip_subs, allow_hevc=allow_hevc)
         if start_sec >= 2.0:
             log(f"[HLS] Reprise ss={start_sec}s échouée, repli sur t=0s...")
-            return start_hls_session(url, audio_idx=audio_idx, start_sec=0.0, single_audio=single_audio)
+            return start_hls_session(url, audio_idx=audio_idx, start_sec=0.0, single_audio=single_audio, lang_mode=lang_mode, orig_lang=orig_lang, is_anim=is_anim, skip_subs=skip_subs, allow_hevc=allow_hevc)
         log(f"[HLS] Échec démarrage session {sid}: {err_tail}")
         raise RuntimeError(f"HLS non démarré ({mode}): {err_tail.strip() or 'flux inaccessible'}")
 
@@ -1435,7 +1440,7 @@ class HLSHandler(BaseHTTPRequestHandler):
             self.send_json({
                 "ok": True,
                 "service": "pinceflix-hls",
-                "version": "4.3.0",
+                "version": "4.4.0",
                 "cloud": IS_CLOUD_ENV,
                 "ffprobe": bool(FFPROBE_EXE),
                 "hls": True,
@@ -1450,6 +1455,7 @@ class HLSHandler(BaseHTTPRequestHandler):
                 "fastAdPrewarm": True,
                 "directLangStart": True,
                 "fastSeek": True,
+                "hevcTranscodeFallback": True,
             })
             return
 
@@ -1538,6 +1544,7 @@ class HLSHandler(BaseHTTPRequestHandler):
             orig_lang = (qs.get("orig") or [""])[0]
             is_anim = (qs.get("anim") or ["0"])[0] == "1"
             skip_subs = (qs.get("skip_subs") or ["0"])[0] == "1"
+            allow_hevc = (qs.get("hevc") or ["1"])[0] != "0"
             t_raw = (qs.get("t") or ["0"])[0]
             try:
                 start_sec = max(0.0, float(t_raw))
@@ -1553,6 +1560,7 @@ class HLSHandler(BaseHTTPRequestHandler):
                     orig_lang=orig_lang,
                     is_anim=is_anim,
                     skip_subs=skip_subs,
+                    allow_hevc=allow_hevc,
                 )
                 mux_tracks = sess.get("mux_audio_tracks") or []
                 self.send_json({

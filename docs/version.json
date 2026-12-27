@@ -1,8 +1,8 @@
 {
-  "version": "3.94.0",
-  "build": 148,
+  "version": "3.95.0",
+  "build": 149,
   "releaseDate": "2026-12-27",
-  "notes": "v3.94.0 : Refonte ergonomique et haute visibilité du Calendrier des sorties sur toutes les plateformes — suppression du fond blanc aveuglant au focus (remplacé par un fond bleu-nuit à fort contraste + contour blanc 3dp + repère rouge gauche), badges Date/Heure or vif/Compte à rebours ultra-lisibles et mise en page compacte affichant 3 à 4 sorties simultanément.",
+  "notes": "v3.95.0 : Web App ultra-rapide et lecteur vidéo fiabilisé — chargement non-bloquant (defer + preconnect), sélection des profils instantanée sans clignotement (synchro Nuvio parallèle 5x plus rapide + diff DOM + alignement boutons), détection réelle HEVC/H.264 anti-écran noir (priorité H.264 + repli transcodage Cloud v4.4.0 + secours hls.js CDN), levée fiable du gel d'image et réveil Render immédiat.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

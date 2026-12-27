@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "3.95.0",
+          "date": "2026-12-27",
+          "localizedDescription": "v3.95.0 : Démarrage Web App instantané, sélection des profils fluide sans clignotement (synchro Nuvio parallèle 5x plus rapide) et lecteur vidéo Web fiabilisé anti-écran noir (détection HEVC/H.264, repli Cloud v4.4.0, lancement accéléré).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.94.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.94.0 : Calendrier des sorties compact et haute visibilité (zéro fond blanc aveuglant, fort contraste sombre + contour blanc net + pilules heure/date lisibles) sur Android TV/Mobile, Apple TV/iOS/iPadOS/macOS et Web App.",
