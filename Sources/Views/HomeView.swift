@@ -435,89 +435,8 @@ struct HomeView: View {
 
                             // Ligne « Reprendre la lecture »
                             if !appState.continueWatchingItems.isEmpty {
-                                VStack(alignment: .leading, spacing: 10) {
-                                    Text("Reprendre la lecture")
-                                        .font(.headline)
-                                        .foregroundStyle(.white)
-                                        .padding(.horizontal)
-
-                                    ScrollViewReader { rowProxy in
-                                        ScrollView(.horizontal, showsIndicators: false) {
-                                            LazyHStack(alignment: .top, spacing: rowSpacing) {
-                                                ForEach(Array(appState.continueWatchingItems.enumerated()), id: \.element.item.uniqueKey) { idx, entry in
-                                                    let cardId = "cw::\(entry.item.uniqueKey)"
-                                                    NavigationLink(destination: DetailView(preview: entry.item, autoResumeEpisodeId: entry.episodeId)) {
-                                                        PosterCardView(
-                                                            item: entry.item,
-                                                            progress: entry.progressFraction,
-                                                            subtitleNote: entry.episodeTitle,
-                                                            onRemoveFromContinueWatching: {
-                                                                let remaining = appState.continueWatchingItems.filter {
-                                                                    AppState.canonicalBaseId($0.item.id) != AppState.canonicalBaseId(entry.item.id)
-                                                                }
-                                                                appState.removeFromWatchHistory(entry.item)
-                                                                #if os(tvOS)
-                                                                let targetCardId: String? = {
-                                                                    if !remaining.isEmpty {
-                                                                        let keepIdx = min(idx, remaining.count - 1)
-                                                                        return "cw::\(remaining[keepIdx].item.uniqueKey)"
-                                                                    }
-                                                                    if let first = appState.top10FranceMovies.first(where: { !appState.isDisliked($0) }) {
-                                                                        return "top10_m::\(first.uniqueKey)"
-                                                                    }
-                                                                    if let first = appState.top10FranceSeries.first(where: { !appState.isDisliked($0) }) {
-                                                                        return "top10_s::\(first.uniqueKey)"
-                                                                    }
-                                                                    if let first = appState.recommendedMoviesForYou.first {
-                                                                        return "rec_m::\(first.uniqueKey)"
-                                                                    }
-                                                                    if let first = appState.recommendedSeriesForYou.first {
-                                                                        return "rec_s::\(first.uniqueKey)"
-                                                                    }
-                                                                    if let row = appState.homeRows.first(where: { !$0.items.filter({ !appState.isDisliked($0) }).isEmpty }),
-                                                                       let first = row.items.first(where: { !appState.isDisliked($0) }) {
-                                                                        return "row_\(row.id)::\(first.uniqueKey)"
-                                                                    }
-                                                                    return nil
-                                                                }()
-                                                                if let targetCardId {
-                                                                    let targetRowId = targetCardId.hasPrefix("cw::") ? "home_row_cw" : nil
-                                                                    if let targetRowId { appState.rememberHomeCard(rowId: targetRowId, cardId: targetCardId) }
-                                                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-                                                                        focusedHomeCardId = targetCardId
-                                                                    }
-                                                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
-                                                                        if focusedHomeCardId != targetCardId {
-                                                                            focusedHomeCardId = targetCardId
-                                                                        }
-                                                                    }
-                                                                }
-                                                                #endif
-                                                            }
-                                                        )
-                                                    }
-                                                    .id(cardId)
-                                                    #if os(tvOS)
-                                                    .focused($focusedHomeCardId, equals: cardId)
-                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
-                                                    #else
-                                                    .buttonStyle(.plain)
-                                                    #endif
-                                                    .simultaneousGesture(TapGesture().onEnded {
-                                                        appState.rememberHomeCard(rowId: "home_row_cw", cardId: cardId)
-                                                    })
-                                                }
-                                            }
-                                            .padding(.horizontal)
-                                        }
-                                        .onChange(of: appState.restoreHomeCardNonce) { _, _ in
-                                            if appState.lastOpenedHomeRowId == "home_row_cw", let cid = appState.lastOpenedHomeCardId {
-                                                rowProxy.scrollTo(cid, anchor: .center)
-                                            }
-                                        }
-                                    }
-                                }
-                                .id("home_row_cw")
+                                continueWatchingRowSection
+                                    .id("home_row_cw")
                             }
 
                             // Top 10 des films en France aujourd'hui (toutes plateformes, actualisé chaque jour)
@@ -898,6 +817,103 @@ struct HomeView: View {
                 Text("La nouvelle version v\(appState.availableUpdateVersion ?? "") est disponible.\n\n\(appState.availableUpdateNotes)\n\nInstallez la mise à jour depuis SideStore / AltStore ou GitHub Releases (Pinceflix-tvOS.ipa).")
             }
     }
+
+    @ViewBuilder
+    private var continueWatchingRowSection: some View {
+        let items = appState.continueWatchingItems
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Reprendre la lecture")
+                .font(.headline)
+                .foregroundStyle(.white)
+                .padding(.horizontal)
+
+            ScrollViewReader { rowProxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: rowSpacing) {
+                        ForEach(Array(items.enumerated()), id: \.element.item.uniqueKey) { idx, entry in
+                            let cardId = "cw::\(entry.item.uniqueKey)"
+                            NavigationLink(destination: DetailView(preview: entry.item, autoResumeEpisodeId: entry.episodeId)) {
+                                PosterCardView(
+                                    item: entry.item,
+                                    progress: entry.progressFraction,
+                                    subtitleNote: entry.episodeTitle,
+                                    onRemoveFromContinueWatching: {
+                                        handleRemoveFromContinueWatching(entry, at: idx)
+                                    }
+                                )
+                            }
+                            .id(cardId)
+                            #if os(tvOS)
+                            .focused($focusedHomeCardId, equals: cardId)
+                            .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                            #else
+                            .buttonStyle(.plain)
+                            #endif
+                            .simultaneousGesture(TapGesture().onEnded {
+                                appState.rememberHomeCard(rowId: "home_row_cw", cardId: cardId)
+                            })
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+                .onChange(of: appState.restoreHomeCardNonce) { _, _ in
+                    if appState.lastOpenedHomeRowId == "home_row_cw", let cid = appState.lastOpenedHomeCardId {
+                        rowProxy.scrollTo(cid, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
+    private func handleRemoveFromContinueWatching(_ entry: WatchProgress, at idx: Int) {
+        let remaining = appState.continueWatchingItems.filter {
+            AppState.canonicalBaseId($0.item.id) != AppState.canonicalBaseId(entry.item.id)
+        }
+        appState.removeFromWatchHistory(entry.item)
+        #if os(tvOS)
+        let targetCardId = nextFocusCardIdAfterContinueRemoval(remaining: remaining, removedIndex: idx)
+        if let targetCardId {
+            if targetCardId.hasPrefix("cw::") {
+                appState.rememberHomeCard(rowId: "home_row_cw", cardId: targetCardId)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                focusedHomeCardId = targetCardId
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
+                if focusedHomeCardId != targetCardId {
+                    focusedHomeCardId = targetCardId
+                }
+            }
+        }
+        #endif
+    }
+
+    #if os(tvOS)
+    private func nextFocusCardIdAfterContinueRemoval(remaining: [WatchProgress], removedIndex: Int) -> String? {
+        if !remaining.isEmpty {
+            let keepIdx = min(removedIndex, remaining.count - 1)
+            return "cw::\(remaining[keepIdx].item.uniqueKey)"
+        }
+        if let first = appState.top10FranceMovies.first(where: { !appState.isDisliked($0) }) {
+            return "top10_m::\(first.uniqueKey)"
+        }
+        if let first = appState.top10FranceSeries.first(where: { !appState.isDisliked($0) }) {
+            return "top10_s::\(first.uniqueKey)"
+        }
+        if let first = appState.recommendedMoviesForYou.first {
+            return "rec_m::\(first.uniqueKey)"
+        }
+        if let first = appState.recommendedSeriesForYou.first {
+            return "rec_s::\(first.uniqueKey)"
+        }
+        for row in appState.homeRows {
+            if let first = row.items.first(where: { !appState.isDisliked($0) }) {
+                return "row_\(row.id)::\(first.uniqueKey)"
+            }
+        }
+        return nil
+    }
+    #endif
 
     @ViewBuilder
     private func top10RowHeader(title: String) -> some View {
