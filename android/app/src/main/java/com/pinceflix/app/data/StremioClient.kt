@@ -1174,7 +1174,7 @@ object StremioClient {
                 }
             }
             if (tid != null) {
-                val collDef = if (isMovie) async {
+                val collDef = if (isMovie) async<List<MetaPreview>> {
                     val detTxt = getString("https://api.themoviedb.org/3/movie/$tid?api_key=$key&language=fr-FR") ?: return@async emptyList()
                     val collId = runCatching { JSONObject(detTxt).optJSONObject("belongs_to_collection")?.optInt("id") }.getOrNull()?.takeIf { it > 0 } ?: return@async emptyList()
                     val cTxt = getString("https://api.themoviedb.org/3/collection/$collId?api_key=$key&language=fr-FR") ?: return@async emptyList()
@@ -1199,7 +1199,7 @@ object StremioClient {
                                     background = bgPath?.let { "https://image.tmdb.org/t/p/w1280$it" },
                                     description = o.optString("overview").takeIf { it.isNotBlank() },
                                     releaseInfo = o.optString("release_date").take(4).takeIf { it.isNotBlank() },
-                                    imdbRating = if (vote > 0.0) "%.1f".format(Locale.US, vote) else null,
+                                    imdbRating = if (vote > 0.0) "%.1f".format(java.util.Locale.US, vote) else null,
                                     genres = forItem.genres
                                 )
                             )
@@ -1218,7 +1218,7 @@ object StremioClient {
         }
         if (out.size < 8) {
             val firstWord = forItem.name.trim().split(Regex("\\s+")).take(2).joinToString(" ").trim()
-            val searchDef = if (firstWord.length >= 3) async {
+            val searchDef = if (firstWord.length >= 3) async<List<MetaPreview>> {
                 val q = URLEncoder.encode(firstWord, "UTF-8")
                 getString("https://v3-cinemeta.strem.io/catalog/$mType/top/search=$q.json")?.let { parseMetasArray(it, mType) } ?: emptyList()
             } else null
