@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.87.0";
+  const APP_VERSION = "3.88.0";
 
   // Bouclier Anti-P2P & HTTPS strict (films & séries) :
   // Bloque 100 % des flux P2P/BitTorrent (infoHash, magnet:, .torrent, marqueurs [P2P]),
@@ -10132,6 +10132,67 @@
         const nxt = filters[Math.max(0, Math.min(filters.length - 1, fIdx + (e.key === "ArrowRight" ? 1 : -1)))];
         nxt.focus({ preventScroll: true });
         return;
+      }
+    }
+
+    // 2b. Navigation dédiée dans l'onglet « Au hasard » (barre haute -> Films/Séries/Autre tirage <-> Regarder/Ma liste)
+    const randTab = document.getElementById("tab-random");
+    if (randTab && !randTab.classList.contains("hidden")) {
+      const randFilters = Array.from(randTab.querySelectorAll(".random-filters .random-filter-btn"));
+      const randRollBtn = document.getElementById("btn-roll-random");
+      const randTopRow = [...randFilters, ...(randRollBtn ? [randRollBtn] : [])];
+      const randCardBtns = Array.from(randTab.querySelectorAll("#random-stage button:not(.hidden)"));
+      const firstMovieFilter = randFilters[0] || randRollBtn;
+      if (e.key === "ArrowDown" && ae && ae.closest(".top-bar") && firstMovieFilter) {
+        e.preventDefault();
+        firstMovieFilter.focus({ preventScroll: true });
+        return;
+      }
+      const topIdx = randTopRow.indexOf(ae);
+      if (topIdx >= 0) {
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          if (topIdx + 1 < randTopRow.length) randTopRow[topIdx + 1].focus({ preventScroll: true });
+          return;
+        }
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          if (topIdx > 0) randTopRow[topIdx - 1].focus({ preventScroll: true });
+          return;
+        }
+        if (e.key === "ArrowUp" && activeTopBtn) {
+          e.preventDefault();
+          activeTopBtn.focus({ preventScroll: true });
+          return;
+        }
+        if (e.key === "ArrowDown" && randCardBtns.length) {
+          e.preventDefault();
+          randCardBtns[0].focus({ preventScroll: true });
+          return;
+        }
+      }
+      const cardIdx = randCardBtns.indexOf(ae);
+      if (cardIdx >= 0) {
+        if (e.key === "ArrowRight") {
+          e.preventDefault();
+          if (cardIdx + 1 < randCardBtns.length) randCardBtns[cardIdx + 1].focus({ preventScroll: true });
+          return;
+        }
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          if (cardIdx > 0) randCardBtns[cardIdx - 1].focus({ preventScroll: true });
+          return;
+        }
+        if (e.key === "ArrowUp" && firstMovieFilter) {
+          e.preventDefault();
+          firstMovieFilter.focus({ preventScroll: true });
+          return;
+        }
+        if (e.key === "ArrowDown" && randRollBtn && ae !== randRollBtn) {
+          e.preventDefault();
+          randRollBtn.focus({ preventScroll: true });
+          return;
+        }
       }
     }
 

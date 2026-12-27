@@ -1,8 +1,8 @@
 {
-  "version": "3.87.0",
-  "build": 141,
+  "version": "3.88.0",
+  "build": 142,
   "releaseDate": "2026-12-27",
-  "notes": "v3.87.0 : Bouclier Anti-P2P & HTTPS strict intégré dans toute l'application (Web App, serveur Cloud Render, Android / Android TV, Apple TV / iOS / iPadOS / macOS) : blocage absolu des flux BitTorrent/P2P (infoHash, magnet:, .torrent, trackers, marqueurs P2P), chiffrement HTTPS obligatoire sur films & séries, protection anti-SSRF et blocage des extensions exécutables non média.",
+  "notes": "v3.88.0 : Navigation télécommande intuitive dans « Au hasard » sur toutes les plateformes (Android TV, Apple TV et Web TV) — Flèche Bas depuis la barre haute ou Flèche Haut depuis Regarder / Ma liste amène toujours directement sur Films -> Séries -> Autre tirage sans jamais devoir se décaler à droite, et Flèche Bas redescend directement sur Regarder.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

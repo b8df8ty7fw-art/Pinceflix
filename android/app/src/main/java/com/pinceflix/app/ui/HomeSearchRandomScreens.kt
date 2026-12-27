@@ -1665,13 +1665,17 @@ fun RandomPickerScreen(appState: AppState) {
     var rolling by remember { mutableStateOf(false) }
     val recent = remember { mutableStateListOf<String>() }
     val scope = rememberCoroutineScope()
+    val movieFilterFocus = remember { FocusRequester() }
+    val seriesFilterFocus = remember { FocusRequester() }
     val rollBtnFocusRequester = remember { FocusRequester() }
     val watchBtnFocusRequester = remember { FocusRequester() }
+    val favBtnFocusRequester = remember { FocusRequester() }
+    val likeBtnFocusRequester = remember { FocusRequester() }
+    val dislikeBtnFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(appState.enterTabContentNonce) {
         if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 3) {
-            if (picked != null) runCatching { watchBtnFocusRequester.requestFocus() }
-            else runCatching { rollBtnFocusRequester.requestFocus() }
+            runCatching { movieFilterFocus.requestFocus() }
         }
     }
 
@@ -1751,6 +1755,56 @@ fun RandomPickerScreen(appState: AppState) {
 
     LaunchedEffect(Unit) { if (picked == null) roll(keepRollFocus = false) }
 
+    val topControlsRequesters = remember { listOf(movieFilterFocus, seriesFilterFocus, rollBtnFocusRequester) }
+    val bottomActionsRequesters = remember { listOf(watchBtnFocusRequester, favBtnFocusRequester, likeBtnFocusRequester, dislikeBtnFocusRequester) }
+
+    fun topRowDpad(pos: Int): Modifier {
+        if (!appState.isTV) return Modifier
+        return Modifier.onPreviewKeyEvent { ev ->
+            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (ev.key) {
+                Key.DirectionUp -> { appState.focusTopBarNonce++; true }
+                Key.DirectionDown -> {
+                    if (picked != null) runCatching { watchBtnFocusRequester.requestFocus() }
+                    true
+                }
+                Key.DirectionLeft -> {
+                    if (pos > 0) runCatching { topControlsRequesters[pos - 1].requestFocus() }
+                    true
+                }
+                Key.DirectionRight -> {
+                    if (pos + 1 < topControlsRequesters.size) runCatching { topControlsRequesters[pos + 1].requestFocus() }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    fun bottomRowDpad(pos: Int): Modifier {
+        if (!appState.isTV) return Modifier
+        return Modifier.onPreviewKeyEvent { ev ->
+            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (ev.key) {
+                Key.DirectionUp -> {
+                    // Remonte TOUJOURS directement sur « Films » (puis Droite vers Séries / Autre tirage) sans jamais se décaler à droite !
+                    runCatching { movieFilterFocus.requestFocus() }
+                    true
+                }
+                Key.DirectionDown -> true
+                Key.DirectionLeft -> {
+                    if (pos > 0) runCatching { bottomActionsRequesters[pos - 1].requestFocus() }
+                    true
+                }
+                Key.DirectionRight -> {
+                    if (pos + 1 < bottomActionsRequesters.size) runCatching { bottomActionsRequesters[pos + 1].requestFocus() }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1763,25 +1817,34 @@ fun RandomPickerScreen(appState: AppState) {
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Au hasard", color = Color.White, fontSize = if (appState.isTV) 24.sp else 20.sp, fontWeight = FontWeight.Black)
-            Spacer(Modifier.weight(1f))
-            listOf("movie" to "Films", "series" to "Séries").forEach { (k, lbl) ->
-                PinceflixFocusPill(
-                    text = lbl,
-                    selected = filter == k,
-                    onClick = { filter = k; roll(keepRollFocus = false) },
-                    fontSize = 14.sp,
-                    horizontalPadding = 16.dp,
-                    verticalPadding = 9.dp
-                )
-            }
+            Spacer(Modifier.width(if (appState.isTV) 24.dp else 8.dp))
+            PinceflixFocusPill(
+                text = "Films",
+                selected = filter == "movie",
+                onClick = { filter = "movie"; roll(keepRollFocus = false) },
+                modifier = Modifier.focusRequester(movieFilterFocus).then(topRowDpad(0)),
+                fontSize = 14.sp,
+                horizontalPadding = 16.dp,
+                verticalPadding = 9.dp
+            )
+            PinceflixFocusPill(
+                text = "Séries",
+                selected = filter == "series",
+                onClick = { filter = "series"; roll(keepRollFocus = false) },
+                modifier = Modifier.focusRequester(seriesFilterFocus).then(topRowDpad(1)),
+                fontSize = 14.sp,
+                horizontalPadding = 16.dp,
+                verticalPadding = 9.dp
+            )
             // Toujours enabled = true + FocusRequester : le focus reste collé sur « Autre tirage » sans jamais repartir sur Accueil !
             PinceflixFocusButton(
                 text = if (rolling) "Tirage..." else "Autre tirage",
                 icon = Icons.Default.Shuffle,
                 primary = true,
                 onClick = { if (!rolling) roll(keepRollFocus = true) },
-                modifier = Modifier.focusRequester(rollBtnFocusRequester)
+                modifier = Modifier.focusRequester(rollBtnFocusRequester).then(topRowDpad(2))
             )
+            Spacer(Modifier.weight(1f))
         }
 
         val item = picked
@@ -1811,7 +1874,7 @@ fun RandomPickerScreen(appState: AppState) {
                             .width(if (appState.isTV) 210.dp else 120.dp)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { appState.openDetail(item) }
+                            .then(if (!appState.isTV) Modifier.clickable { appState.openDetail(item) } else Modifier)
                     )
                     // Colonne droite : infos en haut (weight 1f) + barre de boutons épinglée en bas (JAMAIS coupée hors-écran !)
                     Column(
@@ -1865,24 +1928,27 @@ fun RandomPickerScreen(appState: AppState) {
                                 text = "Regarder",
                                 icon = Icons.Default.PlayArrow,
                                 primary = true,
-                                modifier = Modifier.focusRequester(watchBtnFocusRequester),
+                                modifier = Modifier.focusRequester(watchBtnFocusRequester).then(bottomRowDpad(0)),
                                 onClick = { appState.openDetail(item) }
                             )
                             PinceflixFocusButton(
                                 text = if (appState.isFavorite(item)) "✓ Ma liste" else "+ Ma liste",
                                 icon = if (appState.isFavorite(item)) Icons.Default.Check else Icons.Default.Add,
+                                modifier = Modifier.focusRequester(favBtnFocusRequester).then(bottomRowDpad(1)),
                                 onClick = { appState.toggleFavorite(item) }
                             )
                             PinceflixFocusIconButton(
                                 icon = Icons.Default.ThumbUp,
                                 contentDescription = "J'aime",
                                 activeColor = if (appState.isLiked(item)) Color(0xFF16A34A) else null,
+                                modifier = Modifier.focusRequester(likeBtnFocusRequester).then(bottomRowDpad(2)),
                                 onClick = { appState.setRating(ContentRating.LIKED, item) }
                             )
                             PinceflixFocusIconButton(
                                 icon = Icons.Default.ThumbDown,
                                 contentDescription = "Je n'aime pas, autre proposition",
                                 activeColor = if (appState.isDisliked(item)) Color(0xFFDC2626) else null,
+                                modifier = Modifier.focusRequester(dislikeBtnFocusRequester).then(bottomRowDpad(3)),
                                 onClick = {
                                     appState.setRating(ContentRating.DISLIKED, item)
                                     if (appState.isDisliked(item)) roll(keepRollFocus = false)

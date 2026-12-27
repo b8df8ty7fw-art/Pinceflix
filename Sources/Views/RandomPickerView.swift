@@ -20,7 +20,10 @@ struct RandomPickerView: View {
     @State private var recentKeys: [String] = []
     @State private var rollGeneration: Int = 0
     #if os(tvOS)
-    @FocusState private var isRollButtonFocused: Bool
+    private enum RandomTvFocus: Hashable {
+        case movie, series, roll, watch, fav, like, dislike
+    }
+    @FocusState private var tvFocus: RandomTvFocus?
     #endif
 
     private var isTV: Bool {
@@ -56,8 +59,8 @@ struct RandomPickerView: View {
             #if os(tvOS)
             // Mise en page Apple TV 4K 100 % fixe (sans scroll, zéro saut de position, focus toujours stable !)
             VStack(spacing: 24) {
-                // Barre de contrôle fixe en haut : Titre + Filtres + Bouton « Autre tirage » toujours au même endroit
-                HStack(spacing: 20) {
+                // Barre de contrôle fixe en haut : Titre + Filtres + Bouton « Autre tirage » alignés vers la gauche/centre (juste au-dessus de Regarder !)
+                HStack(spacing: 24) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Au hasard")
                             .font(.title2.bold())
@@ -67,16 +70,21 @@ struct RandomPickerView: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    Spacer()
-
                     HStack(spacing: 12) {
                         ForEach(RandomMediaFilter.allCases) { f in
+                            let fTarget: RandomTvFocus = (f == .movie) ? .movie : .series
                             Button {
                                 filter = f
                                 Task { await rollRandom() }
                             } label: {
                                 Text(f.rawValue)
                                     .font(.headline.bold())
+                            }
+                            .focused($tvFocus, equals: fTarget)
+                            .onMoveCommand { dir in
+                                if dir == .down && pickedItem != nil {
+                                    tvFocus = .watch
+                                }
                             }
                             .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == f, horizontalPadding: 22, verticalPadding: 12))
                         }
@@ -90,8 +98,15 @@ struct RandomPickerView: View {
                         Label(isRolling ? "Tirage..." : "Autre tirage", systemImage: "shuffle")
                             .font(.headline.bold())
                     }
+                    .focused($tvFocus, equals: .roll)
+                    .onMoveCommand { dir in
+                        if dir == .down && pickedItem != nil {
+                            tvFocus = .watch
+                        }
+                    }
                     .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 28, verticalPadding: 14))
-                    .focused($isRollButtonFocused)
+
+                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 48)
                 .focusSection()
@@ -244,6 +259,10 @@ struct RandomPickerView: View {
                                 Label("Regarder", systemImage: "play.fill")
                                     .font(.headline.bold())
                             }
+                            .focused($tvFocus, equals: .watch)
+                            .onMoveCommand { dir in
+                                if dir == .up { tvFocus = .movie }
+                            }
                             .buttonStyle(PinceflixFocusPillButtonStyle(
                                 isSelected: true,
                                 accentColor: Color(red: 0.90, green: 0.04, blue: 0.08),
@@ -261,6 +280,10 @@ struct RandomPickerView: View {
                                 )
                                 .font(.headline.bold())
                             }
+                            .focused($tvFocus, equals: .fav)
+                            .onMoveCommand { dir in
+                                if dir == .up { tvFocus = .movie }
+                            }
                             .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isFavorite(item), cornerRadius: 12, horizontalPadding: 24, verticalPadding: 16))
 
                             Button {
@@ -268,6 +291,10 @@ struct RandomPickerView: View {
                             } label: {
                                 Image(systemName: appState.isLiked(item) ? "hand.thumbsup.fill" : "hand.thumbsup")
                                     .font(.headline.bold())
+                            }
+                            .focused($tvFocus, equals: .like)
+                            .onMoveCommand { dir in
+                                if dir == .up { tvFocus = .movie }
                             }
                             .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isLiked(item), accentColor: Color.green.opacity(0.85), cornerRadius: 12, horizontalPadding: 20, verticalPadding: 16))
                             .accessibilityLabel(appState.isLiked(item) ? "Retirer J'aime" : "J'aime ce titre")
@@ -280,6 +307,10 @@ struct RandomPickerView: View {
                             } label: {
                                 Image(systemName: appState.isDisliked(item) ? "hand.thumbsdown.fill" : "hand.thumbsdown")
                                     .font(.headline.bold())
+                            }
+                            .focused($tvFocus, equals: .dislike)
+                            .onMoveCommand { dir in
+                                if dir == .up { tvFocus = .movie }
                             }
                             .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isDisliked(item), accentColor: Color.red.opacity(0.85), cornerRadius: 12, horizontalPadding: 20, verticalPadding: 16))
                             .accessibilityLabel("Je n'aime pas, passer à une autre proposition")
@@ -499,7 +530,7 @@ struct RandomPickerView: View {
                 #if os(tvOS)
                 if keepRollFocus {
                     DispatchQueue.main.async {
-                        isRollButtonFocused = true
+                        tvFocus = .roll
                     }
                 }
                 #endif
