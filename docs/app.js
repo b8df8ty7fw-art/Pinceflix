@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.92.0";
+  const APP_VERSION = "3.93.0";
 
   // Bouclier Anti-P2P & HTTPS strict (films & séries) :
   // Bloque 100 % des flux P2P/BitTorrent (infoHash, magnet:, .torrent, marqueurs [P2P]),
@@ -10395,12 +10395,78 @@
       }
     }
 
-    // 3. Navigation dédiée dans l'onglet Recherche (grille de résultats)
+    // 3. Navigation dédiée dans l'onglet Recherche (barre haute <-> champ <-> historique <-> filtres <-> résultats <-> personnalités)
     const searchTab = document.getElementById("tab-search");
     if (searchTab && !searchTab.classList.contains("hidden")) {
-      const cards = Array.from(searchTab.querySelectorAll("#search-results .poster-card"));
       const searchInput = document.getElementById("search-input");
-      if (handleWebGridArrow(e, cards, () => { searchInput?.focus({ preventScroll: true }); })) return;
+      const histBtns = Array.from(searchTab.querySelectorAll("#search-history-row .pill-btn"));
+      const filterBtns = Array.from(searchTab.querySelectorAll("#search-filter-row .pill-btn"));
+      const activeFilterBtn = searchTab.querySelector("#search-filter-row .pill-btn.active") || filterBtns[0] || null;
+      const cards = Array.from(searchTab.querySelectorAll("#search-results .poster-card"));
+      const peopleBtns = Array.from(searchTab.querySelectorAll("#search-people-row .cast-chip, #search-results .cast-chip"));
+      const firstResultTarget = cards[0] || peopleBtns[0] || null;
+      const upperFromResults = () => {
+        (activeFilterBtn || histBtns[0] || searchInput || activeTopBtn)?.focus({ preventScroll: true });
+      };
+
+      if (handleWebGridArrow(e, cards, upperFromResults)) return;
+
+      if (e.key === "ArrowDown") {
+        if (ae && ae.closest(".top-bar") && searchInput) {
+          e.preventDefault(); searchInput.focus({ preventScroll: true }); return;
+        }
+        if (ae === searchInput) {
+          const nxt = histBtns[0] || activeFilterBtn || firstResultTarget;
+          if (nxt) { e.preventDefault(); nxt.focus({ preventScroll: true }); nxt.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+        }
+        if (ae && ae.closest("#search-history-row")) {
+          const nxt = activeFilterBtn || firstResultTarget;
+          if (nxt) { e.preventDefault(); nxt.focus({ preventScroll: true }); nxt.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+        }
+        if (ae && ae.closest("#search-filter-row") && firstResultTarget) {
+          e.preventDefault();
+          firstResultTarget.focus({ preventScroll: true });
+          firstResultTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+      } else if (e.key === "ArrowUp") {
+        if (ae === searchInput && activeTopBtn) {
+          e.preventDefault(); activeTopBtn.focus({ preventScroll: true }); return;
+        }
+        if (ae && ae.closest("#search-history-row") && searchInput) {
+          e.preventDefault(); searchInput.focus({ preventScroll: true }); return;
+        }
+        if (ae && ae.closest("#search-filter-row")) {
+          e.preventDefault(); (histBtns[0] || searchInput || activeTopBtn)?.focus({ preventScroll: true }); return;
+        }
+        const pIdx = peopleBtns.indexOf(ae);
+        if (pIdx >= 0) {
+          e.preventDefault();
+          const up = cards[cards.length - 1] || activeFilterBtn || searchInput;
+          up?.focus({ preventScroll: true });
+          up?.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        const fIdx = filterBtns.indexOf(ae);
+        if (fIdx >= 0) {
+          e.preventDefault();
+          filterBtns[Math.max(0, Math.min(filterBtns.length - 1, fIdx + (e.key === "ArrowRight" ? 1 : -1)))]?.focus({ preventScroll: true });
+          return;
+        }
+        const hIdx = histBtns.indexOf(ae);
+        if (hIdx >= 0) {
+          e.preventDefault();
+          histBtns[Math.max(0, Math.min(histBtns.length - 1, hIdx + (e.key === "ArrowRight" ? 1 : -1)))]?.focus({ preventScroll: true });
+          return;
+        }
+        const pIdx = peopleBtns.indexOf(ae);
+        if (pIdx >= 0) {
+          e.preventDefault();
+          peopleBtns[Math.max(0, Math.min(peopleBtns.length - 1, pIdx + (e.key === "ArrowRight" ? 1 : -1)))]?.focus({ preventScroll: true });
+          return;
+        }
+      }
     }
 
     // 4. Navigation dédiée dans l'onglet Calendrier : filtres <-> liste complète des sorties (sans blocage !)

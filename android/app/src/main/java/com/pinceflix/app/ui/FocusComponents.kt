@@ -191,8 +191,21 @@ fun PinceflixTvTextField(
     }
 
     var isEditing by remember { mutableStateOf(false) }
+    var wasEditing by remember { mutableStateOf(false) }
     val editFieldFocus = remember { FocusRequester() }
     val shellFocus = remember { FocusRequester() }
+
+    LaunchedEffect(isEditing) {
+        if (isEditing) {
+            wasEditing = true
+        } else if (wasEditing) {
+            wasEditing = false
+            // Restaure immédiatement la bulle blanche sur le champ dès la fermeture du clavier virtuel
+            // (évite que le focus ne passe à null et ne remonte sur la barre supérieure / Accueil !).
+            withFrameNanos {}
+            runCatching { shellFocus.requestFocus() }
+        }
+    }
 
     if (!isEditing) {
         val displayVal = when {

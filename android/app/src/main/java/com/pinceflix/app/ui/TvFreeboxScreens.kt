@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -849,11 +850,19 @@ fun TvSearchScreen(appState: AppState) {
 
     val colCount = if (appState.isTV) 4 else 2
     val tvSearchFieldFocus = remember { FocusRequester() }
+    val firstTvTagFocus = remember { FocusRequester() }
     val searchGridState = rememberLazyGridState()
     val tvSearchGridRegistry = remember { TvFocusRegistry() }
     LaunchedEffect(appState.enterTabContentNonce) {
         if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 2) {
             runCatching { tvSearchFieldFocus.requestFocus() }
+        }
+    }
+    fun focusFirstTvResult() {
+        if (combined.isNotEmpty()) {
+            tvSearchGridRegistry.launchMove(scope) {
+                focusGridItemSafely(0, searchGridState, tvSearchGridRegistry, animate = false)
+            }
         }
     }
     Column(
@@ -883,25 +892,52 @@ fun TvSearchScreen(appState: AppState) {
                     .weight(1f)
                     .focusRequester(tvSearchFieldFocus)
                     .onPreviewKeyEvent { ev ->
-                        if (appState.isTV && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
-                            appState.focusTopBarNonce++
-                            true
-                        } else false
+                        if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (ev.key) {
+                            Key.DirectionUp -> { appState.focusTopBarNonce++; true }
+                            Key.DirectionDown -> {
+                                if (!runCatching { firstTvTagFocus.requestFocus() }.isSuccess) focusFirstTvResult()
+                                true
+                            }
+                            else -> false
+                        }
                     }
             )
             if (query.isNotEmpty()) {
                 PinceflixFocusIconButton(
                     icon = Icons.Default.Clear,
                     contentDescription = "Effacer la recherche",
-                    onClick = { appState.clearTvSearch() }
+                    modifier = Modifier.onPreviewKeyEvent { ev ->
+                        if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (ev.key) {
+                            Key.DirectionUp -> { appState.focusTopBarNonce++; true }
+                            Key.DirectionDown -> {
+                                if (!runCatching { firstTvTagFocus.requestFocus() }.isSuccess) focusFirstTvResult()
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+                    onClick = {
+                        appState.clearTvSearch()
+                        runCatching { tvSearchFieldFocus.requestFocus() }
+                    }
                 )
             }
         }
 
-        // Raccourcis rapides + Historique de recherche TV
+        // Raccourcis rapides + Historique de recherche TV (navigation Haut/Bas verrouillée vers la grille de résultats)
+        val tvTagKeyMod = Modifier.onPreviewKeyEvent { ev ->
+            if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (ev.key) {
+                Key.DirectionUp -> { runCatching { tvSearchFieldFocus.requestFocus() }; true }
+                Key.DirectionDown -> { focusFirstTvResult(); true }
+                else -> false
+            }
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (appState.tvRecentSearches.isNotEmpty()) {
-                items(appState.tvRecentSearches, key = { "hist_$it" }) { recent ->
+                itemsIndexed(appState.tvRecentSearches, key = { _, recent -> "hist_$recent" }) { rIdx, recent ->
                     PinceflixFocusPill(
                         text = recent,
                         icon = Icons.Default.History,
@@ -909,12 +945,13 @@ fun TvSearchScreen(appState: AppState) {
                         fontSize = 12.sp,
                         horizontalPadding = 12.dp,
                         verticalPadding = 6.dp,
+                        modifier = (if (rIdx == 0) Modifier.focusRequester(firstTvTagFocus) else Modifier).then(tvTagKeyMod),
                         onClick = { runSearchNow(recent) }
                     )
                 }
             }
             val quickTags = listOf("TF1", "Canal+", "beIN", "RMC Sport", "Eurosport", "Foot", "F1", "UFC", "Cinéma", "Info")
-            items(quickTags, key = { "q_$it" }) { tag ->
+            itemsIndexed(quickTags, key = { _, tag -> "q_$tag" }) { tIdx, tag ->
                 PinceflixFocusPill(
                     text = tag,
                     selected = query.equals(tag, ignoreCase = true),
@@ -922,6 +959,7 @@ fun TvSearchScreen(appState: AppState) {
                     fontSize = 12.sp,
                     horizontalPadding = 12.dp,
                     verticalPadding = 6.dp,
+                    modifier = (if (appState.tvRecentSearches.isEmpty() && tIdx == 0) Modifier.focusRequester(firstTvTagFocus) else Modifier).then(tvTagKeyMod),
                     onClick = { runSearchNow(tag) }
                 )
             }
@@ -971,7 +1009,11 @@ fun TvSearchScreen(appState: AppState) {
                             gridState = searchGridState,
                             registry = tvSearchGridRegistry,
                             scope = scope,
-                            onUpFromTopRow = { runCatching { tvSearchFieldFocus.requestFocus() } }
+                            onUpFromTopRow = {
+                                if (!runCatching { firstTvTagFocus.requestFocus() }.isSuccess) {
+                                    runCatching { tvSearchFieldFocus.requestFocus() }
+                                }
+                            }
                         ),
                     onClick = {
                         appState.lastOpenedOriginKey = originKey

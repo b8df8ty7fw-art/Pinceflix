@@ -1615,21 +1615,15 @@ fun CastAvatarChip(
 fun SearchScreen(appState: AppState) {
     val scope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
-    var menuItem by remember { mutableStateOf<MetaPreview?>(null) }
+    var menuItem by remember { mutableStateOf<Pair<MetaPreview, Int>?>(null) }
     val searchFieldFocus = remember { FocusRequester() }
+    val firstHistoryFocus = remember { FocusRequester() }
+    val filterKeys = remember { listOf("all", "movie", "series", "people") }
+    val filterRequesters = remember { filterKeys.associateWith { FocusRequester() } }
+    val firstPersonFocus = remember { FocusRequester() }
     val searchGridState = rememberLazyGridState()
     val searchGridRegistry = remember { TvFocusRegistry() }
-
-    LaunchedEffect(appState.enterTabContentNonce) {
-        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 2) {
-            runCatching { searchFieldFocus.requestFocus() }
-        }
-    }
-
-    fun triggerSearch(custom: String? = null) {
-        keyboardController?.hide()
-        appState.runSearch(custom)
-    }
+    var searchSubmittedByUser by remember { mutableStateOf(false) }
 
     val allResults = appState.searchResults
     val allPeople = appState.searchPeopleResults
@@ -1654,12 +1648,69 @@ fun SearchScreen(appState: AppState) {
             else -> allPeople
         }
     }
+    val hasHistory = appState.recentSearches.isNotEmpty()
+    val hasFilters = allResults.isNotEmpty() || allPeople.isNotEmpty()
+
+    fun focusActiveFilter(): Boolean {
+        val req = filterRequesters[appState.searchFilter] ?: filterRequesters["all"]
+        return runCatching { req?.requestFocus() }.isSuccess
+    }
+
+    fun focusFirstSearchResult() {
+        if (filteredResults.isNotEmpty()) {
+            searchGridRegistry.launchMove(scope) {
+                focusGridItemSafely(0, searchGridState, searchGridRegistry, animate = false)
+            }
+        } else if (visiblePeople.isNotEmpty()) {
+            scope.launch {
+                TvFocusCoordinator.markTransition(420L)
+                runCatching { searchGridState.scrollToItem(0) }
+                repeat(8) { attempt ->
+                    if (attempt > 0) withFrameNanos {}
+                    if (runCatching { firstPersonFocus.requestFocus() }.isSuccess) return@launch
+                }
+            }
+        }
+    }
+
+    fun triggerSearch(custom: String? = null) {
+        keyboardController?.hide()
+        searchSubmittedByUser = true
+        appState.runSearch(custom)
+    }
+
+    LaunchedEffect(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 2) {
+            runCatching { searchFieldFocus.requestFocus() }
+        }
+    }
+
+    // Dès que la recherche vient de se terminer, amène automatiquement la bulle blanche sur le 1er résultat !
+    LaunchedEffect(appState.isSearching, filteredResults.size, visiblePeople.size) {
+        if (appState.isTV && searchSubmittedByUser && !appState.isSearching && appState.selectedTab == 2) {
+            if (filteredResults.isNotEmpty() || visiblePeople.isNotEmpty()) {
+                searchSubmittedByUser = false
+                repeat(2) { withFrameNanos {} }
+                focusFirstSearchResult()
+            } else {
+                searchSubmittedByUser = false
+                runCatching { searchFieldFocus.requestFocus() }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = if (appState.isTV) 42.dp else 16.dp, vertical = 12.dp)
     ) {
+        val searchRowDownAction: () -> Unit = {
+            when {
+                hasHistory -> runCatching { firstHistoryFocus.requestFocus() }
+                hasFilters -> focusActiveFilter()
+                else -> focusFirstSearchResult()
+            }
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1677,29 +1728,52 @@ fun SearchScreen(appState: AppState) {
                     .weight(1f)
                     .focusRequester(searchFieldFocus)
                     .onPreviewKeyEvent { ev ->
-                        if (appState.isTV && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
-                            appState.focusTopBarNonce++
-                            true
-                        } else false
+                        if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (ev.key) {
+                            Key.DirectionUp -> { appState.focusTopBarNonce++; true }
+                            Key.DirectionDown -> { searchRowDownAction(); true }
+                            else -> false
+                        }
                     }
             )
             if (appState.searchQuery.isNotEmpty()) {
                 PinceflixFocusIconButton(
                     icon = Icons.Default.Close,
                     contentDescription = "Effacer la recherche",
+                    modifier = Modifier.onPreviewKeyEvent { ev ->
+                        if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (ev.key) {
+                            Key.DirectionUp -> { appState.focusTopBarNonce++; true }
+                            Key.DirectionDown -> { searchRowDownAction(); true }
+                            else -> false
+                        }
+                    },
                     onClick = {
                         appState.searchQuery = ""
                         appState.searchResults = emptyList()
                         appState.searchPeopleResults = emptyList()
                         appState.searchFilter = "all"
+                        runCatching { searchFieldFocus.requestFocus() }
                     }
                 )
             }
         }
 
-        // Historique des recherches (cliquable pour relancer instantanément)
-        if (appState.recentSearches.isNotEmpty()) {
+        // Historique des recherches (cliquable pour relancer instantanément, navigation Haut/Bas verrouillée)
+        if (hasHistory) {
             Spacer(Modifier.height(10.dp))
+            val histKeyMod = Modifier.onPreviewKeyEvent { ev ->
+                if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.DirectionUp -> { runCatching { searchFieldFocus.requestFocus() }; true }
+                    Key.DirectionDown -> {
+                        if (hasFilters) focusActiveFilter()
+                        else focusFirstSearchResult()
+                        true
+                    }
+                    else -> false
+                }
+            }
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1707,11 +1781,12 @@ fun SearchScreen(appState: AppState) {
                 item {
                     Text("Historique :", color = Color.White.copy(alpha = 0.65f), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-                items(appState.recentSearches, key = { "hist_$it" }) { term ->
+                itemsIndexed(appState.recentSearches, key = { _, term -> "hist_$term" }) { hIdx, term ->
                     PinceflixFocusPill(
                         text = term,
                         icon = Icons.Default.History,
                         onClick = { triggerSearch(term) },
+                        modifier = (if (hIdx == 0) Modifier.focusRequester(firstHistoryFocus) else Modifier).then(histKeyMod),
                         fontSize = 12.sp,
                         horizontalPadding = 12.dp,
                         verticalPadding = 6.dp
@@ -1721,7 +1796,11 @@ fun SearchScreen(appState: AppState) {
                     PinceflixFocusPill(
                         text = "Effacer",
                         icon = Icons.Default.DeleteOutline,
-                        onClick = { appState.clearRecentSearches() },
+                        onClick = {
+                            appState.clearRecentSearches()
+                            runCatching { searchFieldFocus.requestFocus() }
+                        },
+                        modifier = histKeyMod,
                         fontSize = 12.sp,
                         horizontalPadding = 10.dp,
                         verticalPadding = 6.dp
@@ -1730,62 +1809,73 @@ fun SearchScreen(appState: AppState) {
             }
         }
 
-        // Filtres Tout / Films / Séries / Personnalités dès qu'il y a des résultats
-        if (allResults.isNotEmpty() || allPeople.isNotEmpty()) {
+        // Filtres Tout / Films / Séries / Personnalités dès qu'il y a des résultats (navigation Gauche/Droite/Haut/Bas déterministe)
+        if (hasFilters) {
             Spacer(Modifier.height(10.dp))
-            val searchFilterDownMod = Modifier.onPreviewKeyEvent { ev ->
-                if (appState.isTV && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && filteredResults.isNotEmpty()) {
-                    searchGridRegistry.launchMove(scope) {
-                        focusGridItemSafely(0, searchGridState, searchGridRegistry, animate = false)
+            fun searchFilterKeyMod(idx: Int): Modifier = Modifier.onPreviewKeyEvent { ev ->
+                if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.DirectionDown -> {
+                        focusFirstSearchResult()
+                        true
                     }
-                    true
-                } else false
+                    Key.DirectionUp -> {
+                        if (hasHistory) runCatching { firstHistoryFocus.requestFocus() }
+                        else runCatching { searchFieldFocus.requestFocus() }
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        if (idx + 1 < filterKeys.size) {
+                            runCatching { filterRequesters[filterKeys[idx + 1]]?.requestFocus() }
+                        }
+                        true
+                    }
+                    Key.DirectionLeft -> {
+                        if (idx > 0) {
+                            runCatching { filterRequesters[filterKeys[idx - 1]]?.requestFocus() }
+                        }
+                        true
+                    }
+                    else -> false
+                }
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
-                    PinceflixFocusPill(
-                        text = "Tout (${allResults.size + peopleCount})",
-                        selected = appState.searchFilter == "all",
-                        onClick = { appState.searchFilter = "all" },
-                        modifier = searchFilterDownMod,
-                        fontSize = 13.sp,
-                        horizontalPadding = 14.dp,
-                        verticalPadding = 7.dp
-                    )
-                }
-                item {
-                    PinceflixFocusPill(
-                        text = "Films ($movieCount)",
-                        selected = appState.searchFilter == "movie",
-                        onClick = { appState.searchFilter = "movie" },
-                        modifier = searchFilterDownMod,
-                        fontSize = 13.sp,
-                        horizontalPadding = 14.dp,
-                        verticalPadding = 7.dp
-                    )
-                }
-                item {
-                    PinceflixFocusPill(
-                        text = "Séries ($seriesCount)",
-                        selected = appState.searchFilter == "series",
-                        onClick = { appState.searchFilter = "series" },
-                        modifier = searchFilterDownMod,
-                        fontSize = 13.sp,
-                        horizontalPadding = 14.dp,
-                        verticalPadding = 7.dp
-                    )
-                }
-                item {
-                    PinceflixFocusPill(
-                        text = "Personnalités ($peopleCount)",
-                        selected = appState.searchFilter == "people",
-                        onClick = { appState.searchFilter = "people" },
-                        modifier = searchFilterDownMod,
-                        fontSize = 13.sp,
-                        horizontalPadding = 14.dp,
-                        verticalPadding = 7.dp
-                    )
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PinceflixFocusPill(
+                    text = "Tout (${allResults.size + peopleCount})",
+                    selected = appState.searchFilter == "all",
+                    onClick = { appState.searchFilter = "all" },
+                    modifier = Modifier.focusRequester(filterRequesters["all"]!!).then(searchFilterKeyMod(0)),
+                    fontSize = 13.sp,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 7.dp
+                )
+                PinceflixFocusPill(
+                    text = "Films ($movieCount)",
+                    selected = appState.searchFilter == "movie",
+                    onClick = { appState.searchFilter = "movie" },
+                    modifier = Modifier.focusRequester(filterRequesters["movie"]!!).then(searchFilterKeyMod(1)),
+                    fontSize = 13.sp,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 7.dp
+                )
+                PinceflixFocusPill(
+                    text = "Séries ($seriesCount)",
+                    selected = appState.searchFilter == "series",
+                    onClick = { appState.searchFilter = "series" },
+                    modifier = Modifier.focusRequester(filterRequesters["series"]!!).then(searchFilterKeyMod(2)),
+                    fontSize = 13.sp,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 7.dp
+                )
+                PinceflixFocusPill(
+                    text = "Personnalités ($peopleCount)",
+                    selected = appState.searchFilter == "people",
+                    onClick = { appState.searchFilter = "people" },
+                    modifier = Modifier.focusRequester(filterRequesters["people"]!!).then(searchFilterKeyMod(3)),
+                    fontSize = 13.sp,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 7.dp
+                )
             }
         }
 
@@ -1812,7 +1902,6 @@ fun SearchScreen(appState: AppState) {
             }
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val cols = ((maxWidth + hSpace) / (minColDp + hSpace)).toInt().coerceAtLeast(if (appState.isTV) 4 else 2)
-                val firstPersonFocus = remember { FocusRequester() }
                 LazyVerticalGrid(
                     state = searchGridState,
                     columns = GridCells.Fixed(cols),
@@ -1838,19 +1927,28 @@ fun SearchScreen(appState: AppState) {
                                         gridState = searchGridState,
                                         registry = searchGridRegistry,
                                         scope = scope,
-                                        onUpFromTopRow = { runCatching { searchFieldFocus.requestFocus() } },
+                                        onUpFromTopRow = {
+                                            when {
+                                                hasFilters -> focusActiveFilter()
+                                                hasHistory -> runCatching { firstHistoryFocus.requestFocus() }
+                                                else -> runCatching { searchFieldFocus.requestFocus() }
+                                            }
+                                        },
                                         onDownFromBottomRow = if (visiblePeople.isNotEmpty()) {
                                             {
                                                 scope.launch {
+                                                    TvFocusCoordinator.markTransition(420L)
                                                     runCatching { searchGridState.animateScrollToItem(filteredResults.size) }
-                                                    delay(30)
-                                                    runCatching { firstPersonFocus.requestFocus() }
+                                                    repeat(8) { attempt ->
+                                                        if (attempt > 0) withFrameNanos {}
+                                                        if (runCatching { firstPersonFocus.requestFocus() }.isSuccess) return@launch
+                                                    }
                                                 }
                                             }
                                         } else null
                                     ),
                                 onClick = { appState.openDetail(m, originKey = originKey) },
-                                onLongClick = { menuItem = m }
+                                onLongClick = { menuItem = m to idx }
                             )
                         }
                     }
@@ -1866,7 +1964,26 @@ fun SearchScreen(appState: AppState) {
                                 )
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                     itemsIndexed(visiblePeople, key = { _, p -> p.id }) { pIdx, person ->
-                                        Box(modifier = if (pIdx == 0) Modifier.focusRequester(firstPersonFocus) else Modifier) {
+                                        Box(
+                                            modifier = (if (pIdx == 0) Modifier.focusRequester(firstPersonFocus) else Modifier)
+                                                .onPreviewKeyEvent { ev ->
+                                                    if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                                    if (ev.key == Key.DirectionUp) {
+                                                        if (filteredResults.isNotEmpty()) {
+                                                            searchGridRegistry.launchMove(scope) {
+                                                                focusGridItemSafely(filteredResults.lastIndex, searchGridState, searchGridRegistry, animate = false)
+                                                            }
+                                                        } else if (hasFilters) {
+                                                            focusActiveFilter()
+                                                        } else {
+                                                            runCatching { searchFieldFocus.requestFocus() }
+                                                        }
+                                                        true
+                                                    } else if (ev.key == Key.DirectionDown) {
+                                                        true
+                                                    } else false
+                                                }
+                                        ) {
                                             CastAvatarChip(
                                                 member = person,
                                                 isTV = appState.isTV,
@@ -1882,8 +1999,20 @@ fun SearchScreen(appState: AppState) {
             }
         }
     }
-    menuItem?.let { target ->
-        PosterCardActionDialog(appState = appState, item = target, onDismiss = { menuItem = null })
+    menuItem?.let { (target, targetIdx) ->
+        PosterCardActionDialog(
+            appState = appState,
+            item = target,
+            onDismiss = {
+                menuItem = null
+                if (appState.isTV && filteredResults.isNotEmpty()) {
+                    searchGridRegistry.launchMove(scope) {
+                        repeat(2) { withFrameNanos {} }
+                        focusGridItemSafely(targetIdx.coerceIn(0, filteredResults.lastIndex), searchGridState, searchGridRegistry, animate = false)
+                    }
+                }
+            }
+        )
     }
 }
 

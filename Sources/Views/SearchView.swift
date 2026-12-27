@@ -99,6 +99,9 @@ struct SearchView: View {
                 }
                 .padding(.horizontal)
                 .padding(.top, 10)
+                #if os(tvOS)
+                .focusSection()
+                #endif
 
                 // Historique de recherche toujours accessible
                 if !appState.recentSearches.isEmpty {
@@ -127,6 +130,9 @@ struct SearchView: View {
                         }
                         .padding(.horizontal)
                     }
+                    #if os(tvOS)
+                    .focusSection()
+                    #endif
                 }
 
                 // Filtres Tout / Films / Séries / Personnalités dès que des résultats sont présents
@@ -144,6 +150,9 @@ struct SearchView: View {
                         }
                         .padding(.horizontal)
                     }
+                    #if os(tvOS)
+                    .focusSection()
+                    #endif
                 }
 
                 if appState.isSearchingCatalog {
@@ -186,6 +195,9 @@ struct SearchView: View {
                                         }
                                     }
                                     .padding(.horizontal)
+                                    #if os(tvOS)
+                                    .focusSection()
+                                    #endif
                                 }
 
                                 // PERSONNALITÉS EN DERNIER (ou seules si le filtre « Personnalités » est actif)
@@ -211,6 +223,9 @@ struct SearchView: View {
                                             }
                                             .padding(.horizontal)
                                         }
+                                        #if os(tvOS)
+                                        .focusSection()
+                                        #endif
                                     }
                                     .padding(.bottom, 32)
                                 }

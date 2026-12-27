@@ -1,8 +1,8 @@
 {
-  "version": "3.92.0",
-  "build": 146,
+  "version": "3.93.0",
+  "build": 147,
   "releaseDate": "2026-12-27",
-  "notes": "v3.92.0 : Recommandations dédiées « Parce que vous avez regardé [Titre] » sur toutes les plateformes (Android TV/Mobile, Apple TV/iOS/iPadOS/macOS, Web App) — affichées sur chaque fiche en dessous du casting et des épisodes ainsi que sur l'écran d'accueil, avec sagas/collections (ex. Harry Potter), recommandations & similaires TMDB FR et repli intelligent par franchise/genres.",
+  "notes": "v3.93.0 : Correction définitive de la navigation télécommande dans Recherche (Android TV, Google TV, Freebox Pop, Fire TV, Apple TV tvOS et Web TV) — la bulle blanche descend désormais directement et sans jamais rebondir vers l'Accueil dans les résultats, filtres, historique et personnalités (Mode Streaming et Mode TV).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",
