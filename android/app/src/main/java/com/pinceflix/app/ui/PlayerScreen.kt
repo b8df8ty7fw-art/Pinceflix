@@ -816,8 +816,22 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         val stream = activeStreams.getOrNull(idx) ?: return
         val url = stream.url ?: return
         if (!StremioClient.isSafeDirectStreamUrl(url, allowHttpLiveTv = isLiveTv)) {
-            failedSourceIndices = failedSourceIndices + idx
-            switchToNextCompatibleSource("bloqué (Anti-P2P/HTTPS)")
+            if (!failedSourceIndices.contains(idx)) failedSourceIndices.add(idx)
+            val nextSafe = StremioClient.pickNextCompatibleStreamIndex(
+                streams = activeStreams,
+                excludedIndices = failedSourceIndices.toSet(),
+                mode = activeLangMode,
+                originalLanguage = request.preview.originalLanguage,
+                hasExternalFrenchSubs = activeSubtitles.any { it.isFrench },
+                wantAudioDesc = activeAdMode
+            )
+            if (nextSafe != null && nextSafe != idx) {
+                showToast("🛡️ Flux #${idx + 1} bloqué (Anti-P2P/HTTPS) → essai #${nextSafe + 1}...")
+                playSourceAt(nextSafe, startSec)
+            } else {
+                showToast("🛡️ Flux bloqué par le Bouclier Anti-P2P & HTTPS.")
+                isBuffering = false
+            }
             return
         }
         currentIdx = idx
