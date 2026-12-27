@@ -1,8 +1,8 @@
 {
-  "version": "3.84.0",
-  "build": 138,
+  "version": "3.85.0",
+  "build": 139,
   "releaseDate": "2026-12-27",
-  "notes": "v3.84.0 : Bascule automatique vers le flux suivant en cas de délai dépassé ou d'échec en respectant strictement le choix demandé (VF / VOSTFR / AD) et la position de reprise sur toutes les plateformes, lancement vidéo Web App nettement accéléré (pré-démarrage HLS instantané dès l'ouverture de la fiche + 1er segment 0,5 s), et sortie facile des fiches par clic/toucher sur les bords gauche ou droit de l'écran (tactile & souris).",
+  "notes": "v3.85.0 : Refonte complète de la fluidité et du suivi de la bulle blanche sur Android TV, Apple TV et Web TV — annulation des scrolls concurrents, transfert instantané du focus avant défilement doux en zone de confort, couverture 100 % des écrans (Accueil, Ma liste, Calendrier, Recherche, Au hasard, Réglages, Fiches/Épisodes, Personnalités et Mode TV), et suppression des saccades GPU (ombres/re-layout) pendant le défilement.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

@@ -51,10 +51,43 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 val PinceflixRed = Color(0xFFE50914)
+
+/**
+ * Coordinateur global de fluidité D-Pad TV :
+ * - Détecte le défilement rapide (appuis enchaînés ou touche maintenue) pour supprimer les animations concurrentes.
+ * - Signale les transitions de scroll en cours afin que le chien de garde de focus ne vole JAMAIS la bulle blanche.
+ */
+object TvFocusCoordinator {
+    @Volatile private var lastDpadMoveMs: Long = 0L
+    @Volatile private var prevDpadMoveMs: Long = 0L
+    @Volatile private var transitionUntilMs: Long = 0L
+
+    fun markMove() {
+        val now = android.os.SystemClock.uptimeMillis()
+        prevDpadMoveMs = lastDpadMoveMs
+        lastDpadMoveMs = now
+        transitionUntilMs = maxOf(transitionUntilMs, now + 380L)
+    }
+
+    fun markTransition(durationMs: Long = 420L) {
+        val until = android.os.SystemClock.uptimeMillis() + durationMs
+        if (until > transitionUntilMs) transitionUntilMs = until
+    }
+
+    fun isRapidScrolling(windowMs: Long = 220L): Boolean {
+        val now = android.os.SystemClock.uptimeMillis()
+        return (now - prevDpadMoveMs) < windowMs
+    }
+
+    fun isTransitioning(): Boolean {
+        return android.os.SystemClock.uptimeMillis() < transitionUntilMs
+    }
+}
 
 /**
  * Protection globale Chromecast / Android TV contre le relâchement de la touche OK :
@@ -298,8 +331,8 @@ fun PinceflixFocusPill(
     var rawFocused by remember { mutableStateOf(false) }
     val isFocused = rawFocused || interactionFocused
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.06f else 1.0f,
-        animationSpec = tween(durationMillis = 85),
+        targetValue = if (isFocused) 1.05f else 1.0f,
+        animationSpec = tween(durationMillis = 55),
         label = "pillFocusScale"
     )
 
@@ -314,7 +347,7 @@ fun PinceflixFocusPill(
         else -> unfocusedText
     }
     val borderStroke = when {
-        isFocused -> BorderStroke(4.dp, Color.White)
+        isFocused -> BorderStroke(3.5.dp, Color.White)
         selected -> BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f))
         else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.20f))
     }
@@ -324,8 +357,10 @@ fun PinceflixFocusPill(
         horizontalArrangement = Arrangement.spacedBy(iconSpacing),
         modifier = modifier
             .zIndex(if (isFocused) 10f else 0f)
-            .scale(scale)
-            .then(if (isFocused) Modifier.shadow(18.dp, shape, ambientColor = Color.White, spotColor = Color.White) else Modifier)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .background(bg)
             .border(borderStroke, shape)
@@ -421,8 +456,8 @@ fun PinceflixFocusIconButton(
     var rawFocused by remember { mutableStateOf(false) }
     val isFocused = rawFocused || interactionFocused
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.14f else 1.0f,
-        animationSpec = tween(durationMillis = 85),
+        targetValue = if (isFocused) 1.12f else 1.0f,
+        animationSpec = tween(durationMillis = 55),
         label = "iconFocusScale"
     )
     val bg = when {
@@ -436,9 +471,11 @@ fun PinceflixFocusIconButton(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .zIndex(if (isFocused) 10f else 0f)
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .size(size)
-            .then(if (isFocused) Modifier.shadow(18.dp, CircleShape, ambientColor = Color.White, spotColor = Color.White) else Modifier)
             .clip(CircleShape)
             .background(bg)
             .border(
@@ -578,19 +615,34 @@ fun PinceflixFocusSwitchRow(
 }
 
 /**
- * Registre stable de FocusRequester par index pour navigation D-Pad TV 100 % déterministe
- * dans les LazyColumn, LazyRow et LazyVerticalGrid (élimine la perte de bulle blanche et
- * les blocages de défilement bas/haut/droite/gauche sur Android TV / Chromecast).
+ * Registre stable de FocusRequester par index + file de déplacement unique (1 seul Job actif à la fois)
+ * pour navigation D-Pad TV 100 % déterministe dans les LazyColumn, LazyRow et LazyVerticalGrid :
+ * - Annule instantanément tout scroll/focus précédent quand une nouvelle touche arrive (zéro saccade, zéro retour arrière).
+ * - Transfère la bulle blanche immédiatement avant d'ajuster le scroll quand l'item est déjà monté.
  */
 @Stable
 class TvFocusRegistry {
     private val map = mutableMapOf<Int, FocusRequester>()
+    private var activeMoveJob: Job? = null
+
     fun requester(index: Int): FocusRequester = map.getOrPut(index) { FocusRequester() }
+
+    fun launchMove(scope: CoroutineScope, block: suspend CoroutineScope.() -> Unit) {
+        TvFocusCoordinator.markTransition(420L)
+        activeMoveJob?.cancel()
+        activeMoveJob = scope.launch(block = block)
+    }
+
+    fun cancelPendingMoves() {
+        activeMoveJob?.cancel()
+        activeMoveJob = null
+    }
 }
 
 /**
- * Fait défiler proprement une LazyListState puis donne le focus à l'item cible en réessayant
- * sur quelques frames jusqu'à ce que Compose l'ait monté dans le viewport.
+ * Fait défiler proprement une LazyListState puis donne le focus à l'item cible :
+ * - Si l'item cible est déjà monté : focus IMMÉDIAT (bulle blanche 0 ms) puis léger ajustement dans la zone de confort.
+ * - Si l'item cible est hors écran : scroll direct vers une position de confort (~12 % du viewport) puis focus dès la frame suivante.
  */
 suspend fun focusListItemSafely(
     targetIndex: Int,
@@ -600,21 +652,39 @@ suspend fun focusListItemSafely(
     animate: Boolean = false
 ): Boolean {
     if (targetIndex < 0) return false
+    TvFocusCoordinator.markTransition(420L)
     val info = listState.layoutInfo
     val vpStart = info.viewportStartOffset
     val vpEnd = info.viewportEndOffset
+    val vpSize = (vpEnd - vpStart).coerceAtLeast(1)
     val visible = info.visibleItemsInfo.firstOrNull { it.index == scrollTargetIndex }
-    val fullyVisible = visible != null &&
-        visible.offset >= vpStart &&
-        (visible.offset + visible.size) <= vpEnd
-    if (!fullyVisible) {
-        val safeScroll = scrollTargetIndex.coerceAtLeast(0)
+    val safeScroll = scrollTargetIndex.coerceAtLeast(0)
+    val useAnim = animate && !TvFocusCoordinator.isRapidScrolling()
+
+    // Si l'item cible est déjà composé dans le viewport : on donne le focus D'ABORD pour que la bulle blanche ne clignote jamais !
+    if (visible != null) {
+        val focusedNow = runCatching { registry.requester(targetIndex).requestFocus() }.isSuccess
+        val itemStart = visible.offset
+        val itemEnd = visible.offset + visible.size
+        val margin = (vpSize * 0.08f).toInt().coerceIn(12, 72)
+        val comfortablyVisible = itemStart >= (vpStart + margin / 2) && itemEnd <= (vpEnd - margin / 2)
+        if (!comfortablyVisible) {
+            val targetOffset = if (safeScroll == 0) 0 else -margin
+            runCatching {
+                if (useAnim) listState.animateScrollToItem(safeScroll, targetOffset)
+                else listState.scrollToItem(safeScroll, targetOffset)
+            }
+        }
+        if (focusedNow) return true
+    } else {
+        val comfortOffset = if (safeScroll == 0) 0 else -(vpSize * 0.12f).toInt().coerceIn(0, 96)
         runCatching {
-            if (animate) listState.animateScrollToItem(safeScroll)
-            else listState.scrollToItem(safeScroll)
+            if (useAnim) listState.animateScrollToItem(safeScroll, comfortOffset)
+            else listState.scrollToItem(safeScroll, comfortOffset)
         }
     }
-    repeat(8) { attempt ->
+
+    repeat(12) { attempt ->
         if (attempt > 0) withFrameNanos {}
         val ok = runCatching { registry.requester(targetIndex).requestFocus() }.isSuccess
         if (ok) return true
@@ -624,7 +694,7 @@ suspend fun focusListItemSafely(
 
 /**
  * Fait défiler proprement une LazyGridState puis donne le focus à la cellule cible
- * (gère les lignes hors écran et les dernières lignes incomplètes sans jamais perdre la bulle blanche).
+ * (gère les lignes hors écran et les dernières lignes incomplètes sans jamais perdre la bulle blanche ni saccader).
  */
 suspend fun focusGridItemSafely(
     targetIndex: Int,
@@ -633,20 +703,37 @@ suspend fun focusGridItemSafely(
     animate: Boolean = false
 ): Boolean {
     if (targetIndex < 0) return false
+    TvFocusCoordinator.markTransition(420L)
     val info = gridState.layoutInfo
     val vpStart = info.viewportStartOffset
     val vpEnd = info.viewportEndOffset
+    val vpHeight = (vpEnd - vpStart).coerceAtLeast(1)
     val visible = info.visibleItemsInfo.firstOrNull { it.index == targetIndex }
-    val fullyVisible = visible != null &&
-        visible.offset.y >= vpStart &&
-        (visible.offset.y + visible.size.height) <= vpEnd
-    if (!fullyVisible) {
+    val useAnim = animate && !TvFocusCoordinator.isRapidScrolling()
+
+    if (visible != null) {
+        val focusedNow = runCatching { registry.requester(targetIndex).requestFocus() }.isSuccess
+        val itemTop = visible.offset.y
+        val itemBottom = visible.offset.y + visible.size.height
+        val margin = (vpHeight * 0.08f).toInt().coerceIn(12, 64)
+        val comfortablyVisible = itemTop >= (vpStart + margin / 2) && itemBottom <= (vpEnd - margin / 2)
+        if (!comfortablyVisible) {
+            val targetOffset = if (targetIndex == 0) 0 else -margin
+            runCatching {
+                if (useAnim) gridState.animateScrollToItem(targetIndex, targetOffset)
+                else gridState.scrollToItem(targetIndex, targetOffset)
+            }
+        }
+        if (focusedNow) return true
+    } else {
+        val comfortOffset = if (targetIndex == 0) 0 else -(vpHeight * 0.12f).toInt().coerceIn(0, 96)
         runCatching {
-            if (animate) gridState.animateScrollToItem(targetIndex)
-            else gridState.scrollToItem(targetIndex)
+            if (useAnim) gridState.animateScrollToItem(targetIndex, comfortOffset)
+            else gridState.scrollToItem(targetIndex, comfortOffset)
         }
     }
-    repeat(8) { attempt ->
+
+    repeat(12) { attempt ->
         if (attempt > 0) withFrameNanos {}
         val ok = runCatching { registry.requester(targetIndex).requestFocus() }.isSuccess
         if (ok) return true
@@ -655,7 +742,7 @@ suspend fun focusGridItemSafely(
 }
 
 /**
- * Navigation D-Pad verticale déterministe pour LazyColumn pleine largeur (ex. Calendrier).
+ * Navigation D-Pad verticale déterministe pour LazyColumn pleine largeur (ex. Calendrier, Épisodes).
  */
 fun Modifier.tvVerticalListDpad(
     isTV: Boolean,
@@ -664,6 +751,7 @@ fun Modifier.tvVerticalListDpad(
     listState: LazyListState,
     registry: TvFocusRegistry,
     scope: CoroutineScope,
+    scrollIndexOffset: Int = 0,
     onUpFromFirst: (() -> Unit)? = null
 ): Modifier {
     if (!isTV) return this
@@ -675,12 +763,13 @@ fun Modifier.tvVerticalListDpad(
             when (ev.key) {
                 Key.DirectionDown -> {
                     if (index + 1 < count) {
-                        scope.launch {
+                        val nextIdx = index + 1
+                        registry.launchMove(scope) {
                             focusListItemSafely(
-                                targetIndex = index + 1,
+                                targetIndex = nextIdx,
                                 listState = listState,
                                 registry = registry,
-                                scrollTargetIndex = index + 1,
+                                scrollTargetIndex = nextIdx + scrollIndexOffset,
                                 animate = !isRepeat
                             )
                         }
@@ -689,17 +778,19 @@ fun Modifier.tvVerticalListDpad(
                 }
                 Key.DirectionUp -> {
                     if (index > 0) {
-                        scope.launch {
+                        val prevIdx = index - 1
+                        registry.launchMove(scope) {
                             focusListItemSafely(
-                                targetIndex = index - 1,
+                                targetIndex = prevIdx,
                                 listState = listState,
                                 registry = registry,
-                                scrollTargetIndex = index - 1,
+                                scrollTargetIndex = prevIdx + scrollIndexOffset,
                                 animate = !isRepeat
                             )
                         }
                         true
                     } else if (onUpFromFirst != null) {
+                        registry.cancelPendingMoves()
                         onUpFromFirst()
                         true
                     } else {
@@ -713,10 +804,10 @@ fun Modifier.tvVerticalListDpad(
 }
 
 /**
- * Navigation D-Pad 2D déterministe pour LazyVerticalGrid (Ma liste, Collection complète, Recherche).
+ * Navigation D-Pad 2D déterministe pour LazyVerticalGrid (Ma liste, Collection complète, Recherche, Mode TV, Filmographie).
  * - Gère la descente vers une dernière ligne incomplète (atterrit sur le dernier élément au lieu de bloquer).
- * - Fait défiler automatiquement vers les lignes hors écran avant de transférer le focus.
- * - Verrouille proprement les bords gauche/droite/bas (zéro remontée involontaire vers la barre haute).
+ * - Supporte [gridIndexOffset] lorsque la grille contient des en-têtes pleine largeur avant les cartes !
+ * - Annule automatiquement tout scroll précédent via [TvFocusRegistry.launchMove] pour un défilement sans saccade.
  */
 fun Modifier.tvGridDpad(
     isTV: Boolean,
@@ -726,6 +817,7 @@ fun Modifier.tvGridDpad(
     gridState: LazyGridState,
     registry: TvFocusRegistry,
     scope: CoroutineScope,
+    gridIndexOffset: Int = 0,
     onUpFromTopRow: (() -> Unit)? = null,
     onDownFromBottomRow: (() -> Unit)? = null
 ): Modifier {
@@ -746,11 +838,12 @@ fun Modifier.tvGridDpad(
                         else -> -1
                     }
                     if (target >= 0) {
-                        scope.launch {
-                            focusGridItemSafely(target, gridState, registry, animate = !isRepeat)
+                        registry.launchMove(scope) {
+                            focusGridItemWithOffset(target, gridIndexOffset, gridState, registry, animate = !isRepeat)
                         }
                         true
                     } else if (onDownFromBottomRow != null) {
+                        registry.cancelPendingMoves()
                         onDownFromBottomRow()
                         true
                     } else {
@@ -759,11 +852,13 @@ fun Modifier.tvGridDpad(
                 }
                 Key.DirectionUp -> {
                     if (index - columns >= 0) {
-                        scope.launch {
-                            focusGridItemSafely(index - columns, gridState, registry, animate = !isRepeat)
+                        val target = index - columns
+                        registry.launchMove(scope) {
+                            focusGridItemWithOffset(target, gridIndexOffset, gridState, registry, animate = !isRepeat)
                         }
                         true
                     } else if (onUpFromTopRow != null) {
+                        registry.cancelPendingMoves()
                         onUpFromTopRow()
                         true
                     } else {
@@ -772,16 +867,18 @@ fun Modifier.tvGridDpad(
                 }
                 Key.DirectionRight -> {
                     if (col < columns - 1 && index + 1 < count) {
-                        scope.launch {
-                            focusGridItemSafely(index + 1, gridState, registry, animate = !isRepeat)
+                        val target = index + 1
+                        registry.launchMove(scope) {
+                            focusGridItemWithOffset(target, gridIndexOffset, gridState, registry, animate = !isRepeat)
                         }
                     }
                     true
                 }
                 Key.DirectionLeft -> {
                     if (col > 0) {
-                        scope.launch {
-                            focusGridItemSafely(index - 1, gridState, registry, animate = !isRepeat)
+                        val target = index - 1
+                        registry.launchMove(scope) {
+                            focusGridItemWithOffset(target, gridIndexOffset, gridState, registry, animate = !isRepeat)
                         }
                     }
                     true
@@ -791,11 +888,58 @@ fun Modifier.tvGridDpad(
         }
 }
 
+suspend fun focusGridItemWithOffset(
+    itemIndex: Int,
+    gridIndexOffset: Int,
+    gridState: LazyGridState,
+    registry: TvFocusRegistry,
+    animate: Boolean = false
+): Boolean {
+    if (itemIndex < 0) return false
+    val gridIndex = (itemIndex + gridIndexOffset).coerceAtLeast(0)
+    TvFocusCoordinator.markTransition(420L)
+    val info = gridState.layoutInfo
+    val vpStart = info.viewportStartOffset
+    val vpEnd = info.viewportEndOffset
+    val vpHeight = (vpEnd - vpStart).coerceAtLeast(1)
+    val visible = info.visibleItemsInfo.firstOrNull { it.index == gridIndex }
+    val useAnim = animate && !TvFocusCoordinator.isRapidScrolling()
+
+    if (visible != null) {
+        val focusedNow = runCatching { registry.requester(itemIndex).requestFocus() }.isSuccess
+        val itemTop = visible.offset.y
+        val itemBottom = visible.offset.y + visible.size.height
+        val margin = (vpHeight * 0.08f).toInt().coerceIn(12, 64)
+        val comfortablyVisible = itemTop >= (vpStart + margin / 2) && itemBottom <= (vpEnd - margin / 2)
+        if (!comfortablyVisible) {
+            val targetOffset = if (gridIndex == 0) 0 else -margin
+            runCatching {
+                if (useAnim) gridState.animateScrollToItem(gridIndex, targetOffset)
+                else gridState.scrollToItem(gridIndex, targetOffset)
+            }
+        }
+        if (focusedNow) return true
+    } else {
+        val comfortOffset = if (gridIndex == 0) 0 else -(vpHeight * 0.12f).toInt().coerceIn(0, 96)
+        runCatching {
+            if (useAnim) gridState.animateScrollToItem(gridIndex, comfortOffset)
+            else gridState.scrollToItem(gridIndex, comfortOffset)
+        }
+    }
+
+    repeat(12) { attempt ->
+        if (attempt > 0) withFrameNanos {}
+        val ok = runCatching { registry.requester(itemIndex).requestFocus() }.isSuccess
+        if (ok) return true
+    }
+    return false
+}
+
 /**
  * Navigation D-Pad déterministe pour un élément de ligne horizontale (LazyRow de l'Accueil) :
  * - Bloque proprement les bords gauche/droite (ne remonte JAMAIS vers la barre supérieure).
- * - Permet une action optionnelle sur appui franc Droite au bout de la ligne (ex. ouvrir « Voir toute la collection »).
- * - Pilote proprement Bas/Haut entre les lignes successives de l'Accueil sans jamais bloquer ni perdre la bulle blanche.
+ * - Annule tout scroll horizontal concurrent via [TvFocusRegistry.launchMove].
+ * - Pilote proprement Bas/Haut entre les lignes successives sans jamais bloquer ni perdre la bulle blanche.
  */
 fun Modifier.tvHorizontalRowItemDpad(
     isTV: Boolean,
@@ -818,12 +962,13 @@ fun Modifier.tvHorizontalRowItemDpad(
             when (ev.key) {
                 Key.DirectionRight -> {
                     if (itemIndex + 1 < itemCount) {
-                        scope.launch {
+                        val nextIdx = itemIndex + 1
+                        itemRegistry.launchMove(scope) {
                             focusListItemSafely(
-                                targetIndex = itemIndex + 1,
+                                targetIndex = nextIdx,
                                 listState = rowListState,
                                 registry = itemRegistry,
-                                scrollTargetIndex = itemIndex + 1,
+                                scrollTargetIndex = nextIdx,
                                 animate = !isRepeat
                             )
                         }
@@ -834,12 +979,13 @@ fun Modifier.tvHorizontalRowItemDpad(
                 }
                 Key.DirectionLeft -> {
                     if (itemIndex > 0) {
-                        scope.launch {
+                        val prevIdx = itemIndex - 1
+                        itemRegistry.launchMove(scope) {
                             focusListItemSafely(
-                                targetIndex = itemIndex - 1,
+                                targetIndex = prevIdx,
                                 listState = rowListState,
                                 registry = itemRegistry,
-                                scrollTargetIndex = itemIndex - 1,
+                                scrollTargetIndex = prevIdx,
                                 animate = !isRepeat
                             )
                         }
@@ -848,12 +994,14 @@ fun Modifier.tvHorizontalRowItemDpad(
                 }
                 Key.DirectionDown -> {
                     if (onDown != null) {
+                        itemRegistry.cancelPendingMoves()
                         onDown(isRepeat)
                         true
                     } else false
                 }
                 Key.DirectionUp -> {
                     if (onUp != null) {
+                        itemRegistry.cancelPendingMoves()
                         onUp(isRepeat)
                         true
                     } else false

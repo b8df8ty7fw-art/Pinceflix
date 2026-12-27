@@ -92,7 +92,13 @@ fun SettingsScreen(appState: AppState) {
         BackHandler(enabled = rightPaneHasFocus) {
             runCatching { activeCatFocus.requestFocus() }
         }
+        LaunchedEffect(appState.enterTabContentNonce) {
+            if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 4) {
+                runCatching { activeCatFocus.requestFocus() }
+            }
+        }
 
+        val catEntries = AndroidSettingsCat.entries
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -110,7 +116,8 @@ fun SettingsScreen(appState: AppState) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item { SettingsSummaryBanner(appState) }
-                items(AndroidSettingsCat.entries) { cat ->
+                items(catEntries.size) { catIdx ->
+                    val cat = catEntries[catIdx]
                     val sel = selectedCat == cat
                     val req = catRequesters[cat]!!
                     PinceflixFocusRow(
@@ -136,6 +143,27 @@ fun SettingsScreen(appState: AppState) {
                             .fillMaxWidth()
                             .focusRequester(req)
                             .focusProperties { right = rightFirstFocus }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (ev.key) {
+                                    Key.DirectionUp -> {
+                                        if (catIdx == 0) {
+                                            appState.focusTopBarNonce++
+                                            true
+                                        } else {
+                                            runCatching { catRequesters[catEntries[catIdx - 1]]?.requestFocus() }
+                                            true
+                                        }
+                                    }
+                                    Key.DirectionDown -> {
+                                        if (catIdx + 1 < catEntries.size) {
+                                            runCatching { catRequesters[catEntries[catIdx + 1]]?.requestFocus() }
+                                        }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            }
                     ) { isFocused ->
                         Box(
                             modifier = Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background(if (isFocused) cat.color else if (sel) Color.Black.copy(alpha = 0.28f) else cat.color),

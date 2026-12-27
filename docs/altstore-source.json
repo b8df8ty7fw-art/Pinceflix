@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "3.85.0",
+          "date": "2026-12-27",
+          "localizedDescription": "v3.85.0 : Suivi garanti de la bulle blanche et défilement TV sans saccade sur toutes les versions à télécommande (Android TV, Apple TV et Web TV) : annulation des scrolls concurrents, focus instantané avant défilement en zone de confort, couverture 100 % des écrans et suppression des micro-saccades GPU.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.84.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.84.0 : Bascule automatique intelligente vers le flux suivant en cas de blocage/timeout tout en respectant VF / VOSTFR / AD et le timer de reprise (toutes versions), accélération majeure du lancement Web App (pré-démarrage HLS sur la fiche), et sortie directe des fiches en touchant ou cliquant les bords gauche/droite de l'écran.",
@@ -378,9 +386,9 @@
         "entitlements": [],
         "privacy": {}
       },
-      "version": "3.84.0",
+      "version": "3.85.0",
       "versionDate": "2026-12-27",
-      "versionDescription": "v3.84.0 : Bascule automatique intelligente vers le flux suivant en cas de blocage/timeout tout en respectant VF / VOSTFR / AD et le timer de reprise (toutes versions), accélération majeure du lancement Web App (pré-démarrage HLS sur la fiche), et sortie directe des fiches en touchant ou cliquant les bords gauche/droite de l'écran.",
+      "versionDescription": "v3.85.0 : Suivi garanti de la bulle blanche et défilement TV sans saccade sur toutes les versions à télécommande (Android TV, Apple TV et Web TV).",
       "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
       "size": 49917812
     }

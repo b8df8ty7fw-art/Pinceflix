@@ -9,8 +9,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -25,12 +28,20 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import coil.size.Precision
 import com.pinceflix.app.data.*
 import com.pinceflix.app.store.AppState
 import kotlinx.coroutines.async
@@ -54,7 +65,11 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     var translatedByEpId by remember(preview.uniqueKey) { mutableStateOf<Map<String, VideoEpisode>>(emptyMap()) }
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val detailListState = rememberLazyListState()
     val playFocusRequester = remember { FocusRequester() }
+    val activeSeasonFocus = remember { FocusRequester() }
+    val episodeRegistry = remember(preview.uniqueKey, selectedSeason) { TvFocusRegistry() }
 
     val allEpisodes = remember(detail) {
         (detail?.videos ?: emptyList()).sortedWith(compareBy<VideoEpisode>({ it.season ?: 999 }, { it.episode ?: 999 }))
@@ -230,8 +245,14 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     }
 
     val hPad = if (appState.isTV) 48.dp else 16.dp
+    // Index exact dans LazyColumn où démarrent les épisodes (pour scroll déterministe fluide)
+    val episodesScrollOffset = 2 +
+        (if (credits.isNotEmpty()) 1 else 0) +
+        (if (showSources && streams.isNotEmpty()) 1 else 0) +
+        (if (seasons.isNotEmpty()) 1 else 0)
 
     LazyColumn(
+        state = detailListState,
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0B0B10)),
@@ -240,17 +261,30 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     ) {
         // Billboard supérieur
         item {
+            val billboardUrl = displayMeta.background ?: displayMeta.poster
+            val billboardReq = remember(billboardUrl) {
+                if (billboardUrl.isNullOrBlank()) null
+                else ImageRequest.Builder(context)
+                    .data(billboardUrl)
+                    .size(1280, 720)
+                    .precision(Precision.INEXACT)
+                    .allowHardware(true)
+                    .crossfade(false)
+                    .build()
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(if (appState.isTV) 430.dp else 290.dp)
             ) {
-                AsyncImage(
-                    model = displayMeta.background ?: displayMeta.poster,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (billboardReq != null) {
+                    AsyncImage(
+                        model = billboardReq,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -576,6 +610,21 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                             selected = selectedSeason == s,
                             onClick = { selectedSeason = s },
                             onLongClick = { showSeasonMenu = true },
+                            modifier = (if (selectedSeason == s) Modifier.focusRequester(activeSeasonFocus) else Modifier)
+                                .onPreviewKeyEvent { ev ->
+                                    if (appState.isTV && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && seasonEpisodes.isNotEmpty()) {
+                                        episodeRegistry.launchMove(scope) {
+                                            focusListItemSafely(
+                                                targetIndex = 0,
+                                                listState = detailListState,
+                                                registry = episodeRegistry,
+                                                scrollTargetIndex = episodesScrollOffset,
+                                                animate = false
+                                            )
+                                        }
+                                        true
+                                    } else false
+                                },
                             fontSize = 14.sp,
                             horizontalPadding = 16.dp,
                             verticalPadding = 9.dp
@@ -628,11 +677,22 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                 }
             }
 
-            items(seasonEpisodes, key = { it.id }) { ep ->
+            itemsIndexed(seasonEpisodes, key = { _, it -> it.id }, contentType = { _, _ -> "episode_row" }) { epIdx, ep ->
                 val isSelected = ep.id == selectedEpisodeId
                 val canonId = detail?.id ?: preview.id
                 val isWatched = appState.isEpisodeWatched(preview, ep.season, ep.episode, canonId)
                 var showWatchedMenu by remember(ep.id) { mutableStateOf(false) }
+                val epThumbUrl = ep.thumbnail ?: displayMeta.background ?: displayMeta.poster
+                val epThumbReq = remember(epThumbUrl) {
+                    if (epThumbUrl.isNullOrBlank()) null
+                    else ImageRequest.Builder(context)
+                        .data(epThumbUrl)
+                        .size(320, 180)
+                        .precision(Precision.INEXACT)
+                        .allowHardware(true)
+                        .crossfade(false)
+                        .build()
+                }
 
                 PinceflixFocusRow(
                     onClick = {
@@ -648,17 +708,37 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = hPad)
+                        .tvVerticalListDpad(
+                            isTV = appState.isTV,
+                            index = epIdx,
+                            count = seasonEpisodes.size,
+                            listState = detailListState,
+                            registry = episodeRegistry,
+                            scope = scope,
+                            scrollIndexOffset = episodesScrollOffset,
+                            onUpFromFirst = { runCatching { activeSeasonFocus.requestFocus() } }
+                        )
                 ) { isFocused ->
                     Box {
-                        AsyncImage(
-                            model = ep.thumbnail ?: displayMeta.background ?: displayMeta.poster,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .width(if (appState.isTV) 180.dp else 120.dp)
-                                .height(if (appState.isTV) 102.dp else 68.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                        )
+                        if (epThumbReq != null) {
+                            AsyncImage(
+                                model = epThumbReq,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .width(if (appState.isTV) 180.dp else 120.dp)
+                                    .height(if (appState.isTV) 102.dp else 68.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .width(if (appState.isTV) 180.dp else 120.dp)
+                                    .height(if (appState.isTV) 102.dp else 68.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF20202C))
+                            )
+                        }
                         if (isWatched) {
                             Text(
                                 "✓ Vu",
@@ -811,24 +891,41 @@ fun PersonDetailScreen(appState: AppState, person: CastMember) {
         }
     }
     val minColDp = ((if (appState.isTV) appState.posterCardSize.tvWidthDp else appState.posterCardSize.mobileWidthDp) + 6).dp
+    val scope = rememberCoroutineScope()
+    val personGridState = rememberLazyGridState()
+    val personGridRegistry = remember(person.id, filter) { TvFocusRegistry() }
+    val backBtnFocus = remember { FocusRequester() }
+    val hSpace = 14.dp
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minColDp),
+    LaunchedEffect(person.id) {
+        if (appState.isTV) {
+            runCatching { backBtnFocus.requestFocus() }
+        }
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0B10)),
-        contentPadding = PaddingValues(start = hPad, end = hPad, top = 16.dp, bottom = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+            .background(Color(0xFF0B0B10))
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PinceflixFocusIconButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Retour",
-                        onClick = { appState.closePerson() }
-                    )
+        val cols = ((maxWidth - hPad * 2 + hSpace) / (minColDp + hSpace)).toInt().coerceAtLeast(if (appState.isTV) 4 else 2)
+        LazyVerticalGrid(
+            state = personGridState,
+            columns = GridCells.Fixed(cols),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = hPad, end = hPad, top = 16.dp, bottom = 48.dp),
+            horizontalArrangement = Arrangement.spacedBy(hSpace),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            item(span = { GridItemSpan(cols) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        PinceflixFocusIconButton(
+                            icon = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Retour",
+                            modifier = Modifier.focusRequester(backBtnFocus),
+                            onClick = { appState.closePerson() }
+                        )
                     Text("Personnalité & Filmographie", color = Color.White.copy(alpha = 0.72f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
 
@@ -924,15 +1021,32 @@ fun PersonDetailScreen(appState: AppState, person: CastMember) {
             }
         }
 
-        items(visibleCredits, key = { "${it.preview.uniqueKey}_${it.year ?: ""}" }) { credit ->
-            PosterCard(
-                item = credit.preview,
-                isTV = appState.isTV,
-                posterSize = appState.posterCardSize,
-                subtitleNote = listOfNotNull(credit.year, credit.roleFr).joinToString(" • ").takeIf { it.isNotBlank() },
-                onClick = { appState.openDetail(credit.preview) },
-                onLongClick = { menuItem = credit.preview }
-            )
+            itemsIndexed(visibleCredits, key = { _, it -> "${it.preview.uniqueKey}_${it.year ?: ""}" }) { idx, credit ->
+                PosterCard(
+                    item = credit.preview,
+                    isTV = appState.isTV,
+                    posterSize = appState.posterCardSize,
+                    subtitleNote = listOfNotNull(credit.year, credit.roleFr).joinToString(" • ").takeIf { it.isNotBlank() },
+                    modifier = Modifier.tvGridDpad(
+                        isTV = appState.isTV,
+                        index = idx,
+                        count = visibleCredits.size,
+                        columns = cols,
+                        gridState = personGridState,
+                        registry = personGridRegistry,
+                        scope = scope,
+                        gridIndexOffset = 1,
+                        onUpFromTopRow = {
+                            scope.launch {
+                                runCatching { personGridState.animateScrollToItem(0) }
+                                runCatching { backBtnFocus.requestFocus() }
+                            }
+                        }
+                    ),
+                    onClick = { appState.openDetail(credit.preview) },
+                    onLongClick = { menuItem = credit.preview }
+                )
+            }
         }
     }
 

@@ -161,8 +161,8 @@ fun PosterCard(
     val interactionSource = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.06f else 1.0f,
-        animationSpec = tween(durationMillis = 65),
+        targetValue = if (focused) 1.05f else 1.0f,
+        animationSpec = tween(durationMillis = 45),
         label = "posterFocusScale"
     )
     val baseW = if (isTV) posterSize.tvWidthDp else posterSize.mobileWidthDp
@@ -272,7 +272,7 @@ fun PosterCard(
                     Modifier.basicMarquee(
                         iterations = Int.MAX_VALUE,
                         animationMode = MarqueeAnimationMode.Immediately,
-                        initialDelayMillis = if (focused) 700 else 1500,
+                        initialDelayMillis = if (focused) 1050 else 1500,
                         repeatDelayMillis = 1500,
                         velocity = 28.dp
                     )
@@ -401,47 +401,86 @@ fun HomeScreen(appState: AppState) {
         }
     }
 
-    // Navigation verticale déterministe entre toutes les lignes de l'Accueil :
-    // garantit que Flèche Bas / Flèche Haut descend et remonte TOUJOURS jusqu'au bout sans jamais perdre la bulle blanche !
+    // Navigation verticale déterministe à Job unique (annule tout scroll précédent) :
+    // lit toujours l'ordre à jour via `latestOrderedKeys`, transfère la bulle blanche AVANT de scroller
+    // si la ligne est déjà dans le viewport, et utilise une zone de confort douce (0 saccade, 0 perte de focus !).
+    val latestOrderedKeys by rememberUpdatedState(orderedRowKeys)
+    var homeMoveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
     fun moveToHomeRow(targetOrderIdx: Int, animate: Boolean = false) {
         if (!appState.isTV) return
+        val keys = latestOrderedKeys
         if (targetOrderIdx < 0) {
+            homeMoveJob?.cancel()
             appState.focusTopBarNonce++
             return
         }
-        if (targetOrderIdx >= orderedRowKeys.size) return
-        val targetKey = orderedRowKeys[targetOrderIdx]
-        scope.launch {
+        if (targetOrderIdx >= keys.size) return
+        val targetKey = keys[targetOrderIdx]
+        TvFocusCoordinator.markTransition(460L)
+        homeMoveJob?.cancel()
+        homeMoveJob = scope.launch {
             val info = listState.layoutInfo
+            val vpStart = info.viewportStartOffset
+            val vpEnd = info.viewportEndOffset
+            val vpHeight = (vpEnd - vpStart).coerceAtLeast(1)
             val vis = info.visibleItemsInfo.firstOrNull { it.index == targetOrderIdx }
-            val fullyVis = vis != null && vis.offset >= info.viewportStartOffset && (vis.offset + vis.size) <= info.viewportEndOffset
-            if (targetOrderIdx == 0) {
-                runCatching {
-                    if (animate) listState.animateScrollToItem(0, 0) else listState.scrollToItem(0, 0)
-                }
-            } else if (!fullyVis) {
-                runCatching {
-                    if (animate) listState.animateScrollToItem(targetOrderIdx) else listState.scrollToItem(targetOrderIdx)
-                }
-            }
-            repeat(10) { attempt ->
-                if (attempt > 0) withFrameNanos {}
-                val ok = when (targetKey) {
-                    "banner" -> runCatching { bannerUpdateFocus.requestFocus() }.isSuccess
-                    "hero" -> runCatching { heroPlayFocus.requestFocus() }.isSuccess
-                    else -> {
-                        val maxIdx = ((rowItemCounts[targetKey] ?: 1) - 1).coerceAtLeast(0)
-                        val savedIdx = (rowLastFocusedIdx[targetKey] ?: 0).coerceIn(0, maxIdx)
-                        val rState = rowListStateFor(targetKey)
-                        val rReg = rowRegistryFor(targetKey)
-                        val rVis = rState.layoutInfo.visibleItemsInfo.any { it.index == savedIdx }
-                        if (!rVis) runCatching { rState.scrollToItem(savedIdx) }
+            val useAnim = animate && !TvFocusCoordinator.isRapidScrolling()
+            val comfortOffset = if (targetOrderIdx == 0) 0 else -(vpHeight * 0.12f).toInt().coerceIn(0, 96)
+
+            fun tryFocusTarget(): Boolean = when (targetKey) {
+                "banner" -> runCatching { bannerUpdateFocus.requestFocus() }.isSuccess
+                "hero" -> runCatching { heroPlayFocus.requestFocus() }.isSuccess
+                else -> {
+                    val maxIdx = ((rowItemCounts[targetKey] ?: 1) - 1).coerceAtLeast(0)
+                    val savedIdx = (rowLastFocusedIdx[targetKey] ?: 0).coerceIn(0, maxIdx)
+                    val rState = rowListStateFor(targetKey)
+                    val rReg = rowRegistryFor(targetKey)
+                    val rVis = rState.layoutInfo.visibleItemsInfo.any { it.index == savedIdx }
+                    if (!rVis) {
+                        val fallbackVis = rState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
+                        runCatching { rState.scrollToItem(savedIdx) }
+                        val immediate = runCatching { rReg.requester(savedIdx).requestFocus() }.isSuccess
+                        if (immediate) true else runCatching { rReg.requester(fallbackVis).requestFocus() }.isSuccess
+                    } else {
                         runCatching { rReg.requester(savedIdx).requestFocus() }.isSuccess
                     }
                 }
-                if (ok) return@launch
+            }
+
+            if (vis != null) {
+                // La ligne cible est déjà montée : donner la bulle blanche IMMÉDIATEMENT puis ajuster le scroll si besoin !
+                val focusedNow = tryFocusTarget()
+                val margin = (vpHeight * 0.08f).toInt().coerceIn(12, 72)
+                val comfortablyVis = vis.offset >= (vpStart + margin / 2) && (vis.offset + vis.size) <= (vpEnd - margin / 2)
+                if (targetOrderIdx == 0 && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)) {
+                    runCatching {
+                        if (useAnim) listState.animateScrollToItem(0, 0) else listState.scrollToItem(0, 0)
+                    }
+                } else if (!comfortablyVis) {
+                    runCatching {
+                        if (useAnim) listState.animateScrollToItem(targetOrderIdx, comfortOffset)
+                        else listState.scrollToItem(targetOrderIdx, comfortOffset)
+                    }
+                }
+                if (focusedNow) return@launch
+            } else {
+                runCatching {
+                    if (useAnim) listState.animateScrollToItem(targetOrderIdx, comfortOffset)
+                    else listState.scrollToItem(targetOrderIdx, comfortOffset)
+                }
+            }
+
+            repeat(12) { attempt ->
+                if (attempt > 0) withFrameNanos {}
+                if (tryFocusTarget()) return@launch
             }
         }
+    }
+
+    fun moveFromRowKey(rowKey: String, delta: Int, animate: Boolean) {
+        val idx = latestOrderedKeys.indexOf(rowKey)
+        if (idx >= 0) moveToHomeRow(idx + delta, animate = animate)
     }
 
     LaunchedEffect(appState.homeScrollToTopNonce) {
@@ -462,12 +501,11 @@ fun HomeScreen(appState: AppState) {
     ) {
         // Bannière de mise à jour automatique dès l'ouverture (directement sur l'Accueil, 1 clic pour installer !)
         if (hasBanner && availVer != null) {
-            val bannerOrderIdx = orderedRowKeys.indexOf("banner")
             item(key = "home_update_banner") {
                 val bannerKeyMod = Modifier.onPreviewKeyEvent { ev ->
                     if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (ev.key) {
-                        Key.DirectionDown -> { moveToHomeRow(bannerOrderIdx + 1, animate = ev.nativeKeyEvent.repeatCount == 0); true }
+                        Key.DirectionDown -> { moveFromRowKey("banner", +1, animate = ev.nativeKeyEvent.repeatCount == 0); true }
                         Key.DirectionUp -> { appState.focusTopBarNonce++; true }
                         else -> false
                     }
@@ -479,9 +517,6 @@ fun HomeScreen(appState: AppState) {
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color(0xFF1F1218))
                         .border(2.dp, Color(0xFFE50914), RoundedCornerShape(16.dp))
-                        .onFocusChanged { st ->
-                            if (st.hasFocus) scope.launch { listState.animateScrollToItem(0, 0) }
-                        }
                         .padding(if (appState.isTV) 20.dp else 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -531,10 +566,20 @@ fun HomeScreen(appState: AppState) {
 
         // Carrousel Hero évolutif
         if (hasHero) {
-            val heroOrderIdx = orderedRowKeys.indexOf("hero")
             item(key = "home_hero_banner") {
                 val slide = appState.heroSlides[heroIdx % appState.heroSlides.size]
                 val heroH = if (appState.isTV) 380.dp else 250.dp
+                val heroBgUrl = slide.item.background ?: slide.item.poster
+                val heroReq = remember(heroBgUrl) {
+                    if (heroBgUrl.isNullOrBlank()) null
+                    else ImageRequest.Builder(context)
+                        .data(heroBgUrl)
+                        .size(1280, 720)
+                        .precision(Precision.INEXACT)
+                        .allowHardware(true)
+                        .crossfade(false)
+                        .build()
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -542,16 +587,15 @@ fun HomeScreen(appState: AppState) {
                         .height(heroH)
                         .clip(RoundedCornerShape(18.dp))
                         .background(Color(0xFF14141D))
-                        .onFocusChanged { st ->
-                            if (st.hasFocus) scope.launch { listState.animateScrollToItem(0, 0) }
-                        }
                 ) {
-                    AsyncImage(
-                        model = slide.item.background ?: slide.item.poster,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    if (heroReq != null) {
+                        AsyncImage(
+                            model = heroReq,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -603,14 +647,13 @@ fun HomeScreen(appState: AppState) {
                                     .onPreviewKeyEvent { ev ->
                                         if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (ev.key) {
-                                            Key.DirectionDown -> { moveToHomeRow(heroOrderIdx + 1, animate = ev.nativeKeyEvent.repeatCount == 0); true }
-                                            Key.DirectionUp -> { moveToHomeRow(heroOrderIdx - 1, animate = true); true }
+                                            Key.DirectionDown -> { moveFromRowKey("hero", +1, animate = ev.nativeKeyEvent.repeatCount == 0); true }
+                                            Key.DirectionUp -> { moveFromRowKey("hero", -1, animate = true); true }
                                             Key.DirectionLeft -> true
                                             Key.DirectionRight -> { runCatching { heroFavFocus.requestFocus() }; true }
                                             else -> false
                                         }
                                     },
-                                onFocused = { scope.launch { listState.animateScrollToItem(0, 0) } },
                                 onClick = { appState.openDetail(slide.item) }
                             )
                             PinceflixFocusButton(
@@ -620,14 +663,13 @@ fun HomeScreen(appState: AppState) {
                                     .onPreviewKeyEvent { ev ->
                                         if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (ev.key) {
-                                            Key.DirectionDown -> { moveToHomeRow(heroOrderIdx + 1, animate = ev.nativeKeyEvent.repeatCount == 0); true }
-                                            Key.DirectionUp -> { moveToHomeRow(heroOrderIdx - 1, animate = true); true }
+                                            Key.DirectionDown -> { moveFromRowKey("hero", +1, animate = ev.nativeKeyEvent.repeatCount == 0); true }
+                                            Key.DirectionUp -> { moveFromRowKey("hero", -1, animate = true); true }
                                             Key.DirectionLeft -> { runCatching { heroPlayFocus.requestFocus() }; true }
                                             Key.DirectionRight -> true
                                             else -> false
                                         }
                                     },
-                                onFocused = { scope.launch { listState.animateScrollToItem(0, 0) } },
                                 onClick = { appState.toggleFavorite(slide.item) }
                             )
                         }
@@ -675,8 +717,8 @@ fun HomeScreen(appState: AppState) {
                                         rowListState = rState,
                                         itemRegistry = rReg,
                                         scope = scope,
-                                        onDown = { isRep -> moveToHomeRow(rowOrderIdx + 1, animate = !isRep) },
-                                        onUp = { isRep -> moveToHomeRow(rowOrderIdx - 1, animate = !isRep) }
+                                        onDown = { isRep -> moveFromRowKey(rowKey, +1, animate = !isRep) },
+                                        onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                     ),
                                 onClick = { appState.openDetail(entry.item, entry.episodeId, originKey = originKey) },
                                 onLongClick = { posterMenuTarget = entry.item }
@@ -723,8 +765,8 @@ fun HomeScreen(appState: AppState) {
                                         rowListState = rState,
                                         itemRegistry = rReg,
                                         scope = scope,
-                                        onDown = { isRep -> moveToHomeRow(rowOrderIdx + 1, animate = !isRep) },
-                                        onUp = { isRep -> moveToHomeRow(rowOrderIdx - 1, animate = !isRep) }
+                                        onDown = { isRep -> moveFromRowKey(rowKey, +1, animate = !isRep) },
+                                        onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                     ),
                                 onClick = { appState.openDetail(m, originKey = originKey) },
                                 onLongClick = { posterMenuTarget = m }
@@ -771,8 +813,8 @@ fun HomeScreen(appState: AppState) {
                                         rowListState = rState,
                                         itemRegistry = rReg,
                                         scope = scope,
-                                        onDown = { isRep -> moveToHomeRow(rowOrderIdx + 1, animate = !isRep) },
-                                        onUp = { isRep -> moveToHomeRow(rowOrderIdx - 1, animate = !isRep) }
+                                        onDown = { isRep -> moveFromRowKey(rowKey, +1, animate = !isRep) },
+                                        onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                     ),
                                 onClick = { appState.openDetail(m, originKey = originKey) },
                                 onLongClick = { posterMenuTarget = m }
@@ -821,8 +863,8 @@ fun HomeScreen(appState: AppState) {
                                         rowListState = rState,
                                         itemRegistry = rReg,
                                         scope = scope,
-                                        onDown = { isRep -> moveToHomeRow(rowOrderIdx + 1, animate = !isRep) },
-                                        onUp = { isRep -> moveToHomeRow(rowOrderIdx - 1, animate = !isRep) }
+                                        onDown = { isRep -> moveFromRowKey(rowKey, +1, animate = !isRep) },
+                                        onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                     ),
                                 onClick = { appState.openDetail(m, originKey = originKey) },
                                 onLongClick = { posterMenuTarget = m }
@@ -869,8 +911,8 @@ fun HomeScreen(appState: AppState) {
                                         rowListState = rState,
                                         itemRegistry = rReg,
                                         scope = scope,
-                                        onDown = { isRep -> moveToHomeRow(rowOrderIdx + 1, animate = !isRep) },
-                                        onUp = { isRep -> moveToHomeRow(rowOrderIdx - 1, animate = !isRep) }
+                                        onDown = { isRep -> moveFromRowKey(rowKey, +1, animate = !isRep) },
+                                        onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                     ),
                                 onClick = { appState.openDetail(m, originKey = originKey) },
                                 onLongClick = { posterMenuTarget = m }
@@ -918,8 +960,8 @@ fun HomeScreen(appState: AppState) {
                                     rowListState = rState,
                                     itemRegistry = rReg,
                                     scope = scope,
-                                    onDown = { isRep -> moveToHomeRow(rowOrderIdx + 1, animate = !isRep) },
-                                    onUp = { isRep -> moveToHomeRow(rowOrderIdx - 1, animate = !isRep) }
+                                    onDown = { isRep -> moveFromRowKey(rowKey, +1, animate = !isRep) },
+                                    onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                 ),
                             onClick = { appState.openDetail(m, originKey = originKey) },
                             onLongClick = { posterMenuTarget = m }
@@ -934,8 +976,8 @@ fun HomeScreen(appState: AppState) {
                         var moreFocused by remember { mutableStateOf(false) }
                         var moreFocusedAtMs by remember { mutableLongStateOf(0L) }
                         val moreScale by animateFloatAsState(
-                            targetValue = if (moreFocused) 1.07f else 1.0f,
-                            animationSpec = tween(durationMillis = 85),
+                            targetValue = if (moreFocused) 1.05f else 1.0f,
+                            animationSpec = tween(durationMillis = 50),
                             label = "moreCardScale"
                         )
                         Box(
@@ -954,11 +996,14 @@ fun HomeScreen(appState: AppState) {
                                             appState.openCollection(row, originKey = moreOriginKey)
                                         }
                                     },
-                                    onDown = { isRep -> moveToHomeRow(rowOrderIdx + 1, animate = !isRep) },
-                                    onUp = { isRep -> moveToHomeRow(rowOrderIdx - 1, animate = !isRep) }
+                                    onDown = { isRep -> moveFromRowKey(rowKey, +1, animate = !isRep) },
+                                    onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                 )
                                 .zIndex(if (moreFocused) 10f else 0f)
-                                .scale(moreScale)
+                                .graphicsLayer {
+                                    scaleX = moreScale
+                                    scaleY = moreScale
+                                }
                                 .size(width = cardW, height = cardH)
                                 .onFocusChanged {
                                     val f = it.isFocused || it.hasFocus
@@ -1192,8 +1237,8 @@ fun CastAvatarChip(
     val interactionSource = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.07f else 1.0f,
-        animationSpec = tween(durationMillis = 85),
+        targetValue = if (focused) 1.05f else 1.0f,
+        animationSpec = tween(durationMillis = 50),
         label = "castFocusScale"
     )
     val imgSize = if (isTV) 96.dp else 74.dp
@@ -1201,7 +1246,10 @@ fun CastAvatarChip(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .zIndex(if (focused) 10f else 0f)
-            .scale(scale)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .width(if (isTV) 118.dp else 88.dp)
             .onFocusChanged { focused = it.isFocused || it.hasFocus }
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
@@ -1210,7 +1258,6 @@ fun CastAvatarChip(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(imgSize)
-                .then(if (focused) Modifier.shadow(14.dp, CircleShape, ambientColor = Color.White, spotColor = Color.White) else Modifier)
                 .clip(CircleShape)
                 .background(Color(0xFF20202C))
                 .border(
@@ -1383,12 +1430,21 @@ fun SearchScreen(appState: AppState) {
         // Filtres Tout / Films / Séries / Personnalités dès qu'il y a des résultats
         if (allResults.isNotEmpty() || allPeople.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))
+            val searchFilterDownMod = Modifier.onPreviewKeyEvent { ev ->
+                if (appState.isTV && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && filteredResults.isNotEmpty()) {
+                    searchGridRegistry.launchMove(scope) {
+                        focusGridItemSafely(0, searchGridState, searchGridRegistry, animate = false)
+                    }
+                    true
+                } else false
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     PinceflixFocusPill(
                         text = "Tout (${allResults.size + peopleCount})",
                         selected = appState.searchFilter == "all",
                         onClick = { appState.searchFilter = "all" },
+                        modifier = searchFilterDownMod,
                         fontSize = 13.sp,
                         horizontalPadding = 14.dp,
                         verticalPadding = 7.dp
@@ -1399,6 +1455,7 @@ fun SearchScreen(appState: AppState) {
                         text = "Films ($movieCount)",
                         selected = appState.searchFilter == "movie",
                         onClick = { appState.searchFilter = "movie" },
+                        modifier = searchFilterDownMod,
                         fontSize = 13.sp,
                         horizontalPadding = 14.dp,
                         verticalPadding = 7.dp
@@ -1409,6 +1466,7 @@ fun SearchScreen(appState: AppState) {
                         text = "Séries ($seriesCount)",
                         selected = appState.searchFilter == "series",
                         onClick = { appState.searchFilter = "series" },
+                        modifier = searchFilterDownMod,
                         fontSize = 13.sp,
                         horizontalPadding = 14.dp,
                         verticalPadding = 7.dp
@@ -1419,6 +1477,7 @@ fun SearchScreen(appState: AppState) {
                         text = "Personnalités ($peopleCount)",
                         selected = appState.searchFilter == "people",
                         onClick = { appState.searchFilter = "people" },
+                        modifier = searchFilterDownMod,
                         fontSize = 13.sp,
                         horizontalPadding = 14.dp,
                         verticalPadding = 7.dp
@@ -1534,6 +1593,14 @@ fun RandomPickerScreen(appState: AppState) {
     val recent = remember { mutableStateListOf<String>() }
     val scope = rememberCoroutineScope()
     val rollBtnFocusRequester = remember { FocusRequester() }
+    val watchBtnFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 3) {
+            if (picked != null) runCatching { watchBtnFocusRequester.requestFocus() }
+            else runCatching { rollBtnFocusRequester.requestFocus() }
+        }
+    }
 
     fun roll(keepRollFocus: Boolean = false) {
         if (rolling) return
@@ -1725,6 +1792,7 @@ fun RandomPickerScreen(appState: AppState) {
                                 text = "Regarder",
                                 icon = Icons.Default.PlayArrow,
                                 primary = true,
+                                modifier = Modifier.focusRequester(watchBtnFocusRequester),
                                 onClick = { appState.openDetail(item) }
                             )
                             PinceflixFocusButton(

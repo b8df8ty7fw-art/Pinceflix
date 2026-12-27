@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.84.0";
+  const APP_VERSION = "3.85.0";
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -9883,8 +9883,11 @@
     if (!detailOverlay.classList.contains("hidden") || !personOverlay?.classList.contains("hidden")) return;
 
     const now = performance.now();
-    if (e.repeat) {
+    const isRapid = e.repeat || (now - lastNavArrowAt < 210);
+    if (isRapid) {
       markFastScrolling();
+    }
+    if (e.repeat) {
       const minGap = (e.key === "ArrowUp" || e.key === "ArrowDown") ? 95 : 70;
       if (now - lastNavArrowAt < minGap) {
         e.preventDefault();
@@ -9919,6 +9922,16 @@
 
     const activeTopBtn = document.querySelector(".top-nav .nav-btn.active:not(.hidden)") || document.querySelector(".top-nav .nav-btn:not(.hidden)");
     const ae = document.activeElement;
+    // Récupération anti-perte de focus sur Web TV : si le focus est tombé sur body pendant un défilement, le replace aussitôt !
+    if (!ae || ae === document.body || ae === document.documentElement) {
+      const fallbackEl = document.querySelector(".tab-view:not(.hidden) .poster-card, .tab-view:not(.hidden) .cal-entry-card, .tab-view:not(.hidden) .tv-channel-card, .tab-view:not(.hidden) button:not(.hidden)") || activeTopBtn;
+      if (fallbackEl) {
+        e.preventDefault();
+        fallbackEl.focus({ preventScroll: true });
+        fallbackEl.scrollIntoView({ behavior: "auto", block: "nearest", inline: "nearest" });
+        return;
+      }
+    }
 
     // 1. Navigation dédiée dans l'onglet Accueil (bords horizontaux verrouillés + Droite franc sur « Voir toute la collection » + descente/montée fluide)
     const homeTab = document.getElementById("tab-home");
@@ -9926,7 +9939,7 @@
       const homeRows = Array.from(homeTab.querySelectorAll("#home-rows .row-block"));
       const heroPlayBtn = homeTab.querySelector("#hero-banner button");
       const curRow = ae?.closest?.(".row-block");
-      const beh = e.repeat ? "auto" : "smooth";
+      const beh = isRapid ? "auto" : "smooth";
 
       if (curRow && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
         const items = Array.from(curRow.querySelectorAll(".poster-card, .see-all-card"));

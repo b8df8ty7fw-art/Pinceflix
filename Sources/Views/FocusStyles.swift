@@ -49,14 +49,13 @@ struct PinceflixFocusPillButtonStyle: ButtonStyle {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .stroke(
                             active ? Color.white : (isSelected ? Color.white.opacity(0.45) : Color.white.opacity(0.18)),
-                            lineWidth: active ? 3 : 1
+                            lineWidth: active ? 3.5 : 1
                         )
                 )
-                .shadow(color: active ? Color.white.opacity(0.65) : .clear, radius: active ? 16 : 0)
-                .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.07 : 1.0))
+                .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.06 : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.easeOut(duration: 0.12), value: isFocused)
-                .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+                .animation(.easeOut(duration: 0.06), value: isFocused)
+                .animation(.easeOut(duration: 0.05), value: configuration.isPressed)
         }
     }
 }
@@ -89,7 +88,7 @@ struct PinceflixFocusCardButtonStyle: ButtonStyle {
                 )
                 .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? scaleOnFocus : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.easeOut(duration: 0.08), value: isFocused)
+                .animation(.easeOut(duration: 0.055), value: isFocused)
         }
     }
 }
@@ -124,12 +123,11 @@ struct PinceflixFocusRowButtonStyle: ButtonStyle {
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .stroke(active ? Color.white : (isSelected ? Color.white.opacity(0.45) : Color.white.opacity(0.12)), lineWidth: active ? 3 : 1)
+                        .stroke(active ? Color.white : (isSelected ? Color.white.opacity(0.45) : Color.white.opacity(0.12)), lineWidth: active ? 3.5 : 1)
                 )
-                .shadow(color: active ? Color.white.opacity(0.6) : .clear, radius: active ? 14 : 0)
-                .scaleEffect(configuration.isPressed ? 0.98 : (isFocused ? 1.04 : 1.0))
+                .scaleEffect(configuration.isPressed ? 0.98 : (isFocused ? 1.035 : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.easeOut(duration: 0.12), value: isFocused)
+                .animation(.easeOut(duration: 0.06), value: isFocused)
         }
     }
 }
@@ -154,12 +152,11 @@ struct PinceflixFocusProfileChipStyle: ButtonStyle {
                 .clipShape(Capsule())
                 .overlay(
                     Capsule()
-                        .stroke(active ? Color.white : Color.white.opacity(0.24), lineWidth: active ? 3 : 1)
+                        .stroke(active ? Color.white : Color.white.opacity(0.24), lineWidth: active ? 3.5 : 1)
                 )
-                .shadow(color: active ? Color.white.opacity(0.65) : .clear, radius: active ? 16 : 0)
-                .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.08 : 1.0))
+                .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.06 : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.easeOut(duration: 0.12), value: isFocused)
+                .animation(.easeOut(duration: 0.06), value: isFocused)
         }
     }
 }

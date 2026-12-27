@@ -37,6 +37,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -77,12 +78,14 @@ class MainActivity : ComponentActivity() {
                         val now = android.os.SystemClock.uptimeMillis()
                         if (event.repeatCount == 0) {
                             lastDpadRepeatAcceptedMs = now
+                            TvFocusCoordinator.markMove()
                         } else {
-                            val minIntervalMs = if (isVertical) 115L else 80L
+                            val minIntervalMs = if (isVertical) 100L else 70L
                             if (now - lastDpadRepeatAcceptedMs < minIntervalMs) {
                                 return true
                             }
                             lastDpadRepeatAcceptedMs = now
+                            TvFocusCoordinator.markMove()
                         }
                     }
                     android.view.KeyEvent.ACTION_UP -> {
@@ -389,11 +392,11 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
             }
         }
         // Chien de garde anti-disparition de la bulle blanche sur TV :
-        // si le focus disparaît totalement après un rafraîchissement ou changement d'onglet, le récupère proprement !
+        // ne vole JAMAIS le focus pendant un scroll/transition D-Pad, mais le récupère immédiatement s'il disparaît vraiment !
         LaunchedEffect(anyFocusInShell, isOccluded, appState.selectedTab) {
             if (!isOccluded && !anyFocusInShell) {
-                kotlinx.coroutines.delay(280)
-                if (!isOccluded && !anyFocusInShell) {
+                kotlinx.coroutines.delay(460)
+                if (!isOccluded && !anyFocusInShell && !TvFocusCoordinator.isTransitioning()) {
                     val targetReq = tabRequesters[appState.selectedTab] ?: tabRequesters[0]
                     runCatching { targetReq?.requestFocus() }
                 }
@@ -454,7 +457,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                 .onFocusChanged { anyFocusInShell = it.hasFocus }
         ) {
             Column(Modifier.fillMaxSize()) {
-                val tabsHandledByEnterNonce = !tvProfile && appState.selectedTab in setOf(0, 1, 5, 2)
+                val tabsHandledByEnterNonce = true
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -634,8 +637,8 @@ private fun ProfileTopRightAvatar(appState: AppState, modifier: Modifier = Modif
     var rawFocused by remember { mutableStateOf(false) }
     val isFocused = rawFocused || interactionFocused
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.08f else 1.0f,
-        animationSpec = tween(durationMillis = 85),
+        targetValue = if (isFocused) 1.06f else 1.0f,
+        animationSpec = tween(durationMillis = 55),
         label = "profileTopFocusScale"
     )
     Row(
@@ -644,8 +647,10 @@ private fun ProfileTopRightAvatar(appState: AppState, modifier: Modifier = Modif
         modifier = modifier
             .wrapContentWidth(unbounded = false)
             .zIndex(if (isFocused) 10f else 0f)
-            .scale(scale)
-            .then(if (isFocused) Modifier.shadow(18.dp, RoundedCornerShape(999.dp), ambientColor = Color.White, spotColor = Color.White) else Modifier)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(RoundedCornerShape(999.dp))
             .background(if (isFocused) Color.White else Color(0xFF1B1B26))
             .border(

@@ -762,7 +762,11 @@ struct HomeView: View {
                     try? await Task.sleep(nanoseconds: 6_500_000_000)
                     guard !Task.isCancelled, appState.heroSlides.count > 1 else { break }
                     if !appState.showProfilePicker && !appState.showIntroNow {
-                        withAnimation(.easeInOut(duration: 0.55)) {
+                        #if os(tvOS)
+                        // Ne fait pas défiler le Hero en arrière-plan quand l'utilisateur navigue dans les rangées (zéro micro-saccade !)
+                        guard focusedHomeCardId == nil else { continue }
+                        #endif
+                        withAnimation(.easeInOut(duration: 0.45)) {
                             heroIndex = (heroIndex + 1) % appState.heroSlides.count
                         }
                     }

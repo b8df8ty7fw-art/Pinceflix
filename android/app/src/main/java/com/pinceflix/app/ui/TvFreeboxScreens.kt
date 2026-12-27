@@ -36,6 +36,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -146,16 +151,8 @@ fun TvFreeboxChannelCard(
     onToggleFavorite: () -> Unit
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
-        targetValue = if (focused) 1.045f else 1f,
-        animationSpec = tween(115),
-        label = "tvCardScale"
-    )
-    val bgColor by animateColorAsState(
-        targetValue = if (focused) Color.White else Color(0xFF141521),
-        animationSpec = tween(115),
-        label = "tvCardBg"
-    )
+    val scale = if (focused) 1.035f else 1f
+    val bgColor = if (focused) Color.White else Color(0xFF141521)
     val titleColor = if (focused) Color(0xFF0A0A0F) else Color.White
     val subColor = if (focused) Color(0xFF333344) else Color.White.copy(alpha = 0.72f)
     val borderColor = if (focused) Color.White else Color.White.copy(alpha = 0.14f)
@@ -414,9 +411,19 @@ fun TvFreeboxHomeScreen(appState: AppState) {
 
     val colCount = if (appState.isTV) 4 else 2
     val gridState = rememberLazyGridState()
+    val tvHomeGridRegistry = remember(selCat, selSport) { TvFocusRegistry() }
+    val tvHeaderFocus = remember { FocusRequester() }
+    val hasUpdateBanner = appState.availableUpdateVersion != null && !appState.updateDismissedForSession
+    val hasSportBar = appState.tvSportDisciplines.size > 1 && (isSportSelected || selCat == "__all__")
+    val gridHeaderCount = (if (hasUpdateBanner) 1 else 0) + 2 + (if (hasSportBar) 1 else 0)
     LaunchedEffect(appState.homeScrollToTopNonce) {
         if (appState.homeScrollToTopNonce > 0) {
             runCatching { gridState.animateScrollToItem(0) }
+        }
+    }
+    LaunchedEffect(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 0) {
+            runCatching { tvHeaderFocus.requestFocus() }
         }
     }
     LazyVerticalGrid(
@@ -530,6 +537,7 @@ fun TvFreeboxHomeScreen(appState: AppState) {
                             text = "Reprendre : ${last.name}",
                             icon = Icons.Default.PlayArrow,
                             primary = true,
+                            modifier = Modifier.focusRequester(tvHeaderFocus),
                             onClick = { appState.openTvChannel(last) }
                         )
                     }
@@ -537,6 +545,7 @@ fun TvFreeboxHomeScreen(appState: AppState) {
                         text = "Actualiser",
                         icon = Icons.Default.Refresh,
                         primary = false,
+                        modifier = if (last == null) Modifier.focusRequester(tvHeaderFocus) else Modifier,
                         onClick = { scope.launch { appState.refreshHome() }; appState.refreshTvEpg(forceFull = true) }
                     )
                 }
@@ -648,7 +657,23 @@ fun TvFreeboxHomeScreen(appState: AppState) {
                     epg = epg,
                     isFavorite = isFav,
                     isTV = appState.isTV,
-                    modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                    modifier = rememberCardRestoreFocusModifier(appState, originKey)
+                        .tvGridDpad(
+                            isTV = appState.isTV,
+                            index = idx,
+                            count = visibleChannels.size,
+                            columns = colCount,
+                            gridState = gridState,
+                            registry = tvHomeGridRegistry,
+                            scope = scope,
+                            gridIndexOffset = gridHeaderCount,
+                            onUpFromTopRow = {
+                                scope.launch {
+                                    runCatching { gridState.animateScrollToItem(0) }
+                                    runCatching { tvHeaderFocus.requestFocus() }
+                                }
+                            }
+                        ),
                     onClick = {
                         appState.lastOpenedOriginKey = originKey
                         appState.openTvChannel(ch)
@@ -689,10 +714,19 @@ fun TvFavoritesScreen(appState: AppState) {
         return
     }
     val colCount = if (appState.isTV) 4 else 2
+    val scope = rememberCoroutineScope()
     val favGridState = rememberLazyGridState()
+    val tvFavGridRegistry = remember { TvFocusRegistry() }
     LaunchedEffect(appState.homeScrollToTopNonce) {
         if (appState.homeScrollToTopNonce > 0) {
             runCatching { favGridState.animateScrollToItem(0) }
+        }
+    }
+    LaunchedEffect(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 1 && favs.isNotEmpty()) {
+            tvFavGridRegistry.launchMove(scope) {
+                focusGridItemWithOffset(0, 1, favGridState, tvFavGridRegistry, animate = false)
+            }
         }
     }
     LazyVerticalGrid(
@@ -721,7 +755,18 @@ fun TvFavoritesScreen(appState: AppState) {
                 epg = appState.epgForChannel(ch),
                 isFavorite = true,
                 isTV = appState.isTV,
-                modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                modifier = rememberCardRestoreFocusModifier(appState, originKey)
+                    .tvGridDpad(
+                        isTV = appState.isTV,
+                        index = idx,
+                        count = favs.size,
+                        columns = colCount,
+                        gridState = favGridState,
+                        registry = tvFavGridRegistry,
+                        scope = scope,
+                        gridIndexOffset = 1,
+                        onUpFromTopRow = { appState.focusTopBarNonce++ }
+                    ),
                 onClick = {
                     appState.lastOpenedOriginKey = originKey
                     appState.openTvChannel(ch)
@@ -803,6 +848,14 @@ fun TvSearchScreen(appState: AppState) {
     }
 
     val colCount = if (appState.isTV) 4 else 2
+    val tvSearchFieldFocus = remember { FocusRequester() }
+    val searchGridState = rememberLazyGridState()
+    val tvSearchGridRegistry = remember { TvFocusRegistry() }
+    LaunchedEffect(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 2) {
+            runCatching { tvSearchFieldFocus.requestFocus() }
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -826,7 +879,15 @@ fun TvSearchScreen(appState: AppState) {
                 isTV = appState.isTV,
                 imeAction = ImeAction.Search,
                 onSubmit = { runSearchNow(query) },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(tvSearchFieldFocus)
+                    .onPreviewKeyEvent { ev ->
+                        if (appState.isTV && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                            appState.focusTopBarNonce++
+                            true
+                        } else false
+                    }
             )
             if (query.isNotEmpty()) {
                 PinceflixFocusIconButton(
@@ -879,7 +940,6 @@ fun TvSearchScreen(appState: AppState) {
             }
         }
 
-        val searchGridState = rememberLazyGridState()
         LaunchedEffect(appState.homeScrollToTopNonce) {
             if (appState.homeScrollToTopNonce > 0) {
                 runCatching { searchGridState.animateScrollToItem(0) }
@@ -902,7 +962,17 @@ fun TvSearchScreen(appState: AppState) {
                     epg = appState.epgForChannel(ch),
                     isFavorite = appState.isTvFavorite(ch),
                     isTV = appState.isTV,
-                    modifier = rememberCardRestoreFocusModifier(appState, originKey),
+                    modifier = rememberCardRestoreFocusModifier(appState, originKey)
+                        .tvGridDpad(
+                            isTV = appState.isTV,
+                            index = idx,
+                            count = combined.size,
+                            columns = colCount,
+                            gridState = searchGridState,
+                            registry = tvSearchGridRegistry,
+                            scope = scope,
+                            onUpFromTopRow = { runCatching { tvSearchFieldFocus.requestFocus() } }
+                        ),
                     onClick = {
                         appState.lastOpenedOriginKey = originKey
                         if (query.isNotBlank()) appState.addTvRecentSearch(query)
