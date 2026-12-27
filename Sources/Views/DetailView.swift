@@ -50,6 +50,7 @@ struct DetailView: View {
     @State private var showUnavailableAlert = false
     @State private var pendingLaunchAfterLoad = false
     @State private var credits: [CastMember] = []
+    @State private var similarRecommendations: [MetaPreview] = []
     @FocusState private var isPlayButtonFocused: Bool
 
     private var playableStreams: [StremioStream] {
@@ -881,6 +882,11 @@ struct DetailView: View {
                             }
                         }
                     }
+
+                    // Section « Parce que vous avez regardé [Nom] » (en dessous du casting et des épisodes)
+                    if !similarRecommendations.isEmpty {
+                        becauseYouWatchedSection
+                    }
                 }
                 .padding(.bottom, 40)
             }
@@ -931,6 +937,44 @@ struct DetailView: View {
         } message: {
             Text(unavailableLangMessage ?? "Aucun flux VF ni VOSTFR n'a pu être trouvé pour ce contenu.")
         }
+    }
+
+    @ViewBuilder
+    private var becauseYouWatchedSection: some View {
+        let recTitle = (detail?.name.isEmpty == false ? detail?.name : nil) ?? preview.name
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .font(isTV ? .headline.bold() : .subheadline.bold())
+                    .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
+                Text("Parce que vous avez regardé « \(recTitle) »")
+                    .font(isTV ? .title3.bold() : .headline.bold())
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+            }
+            .padding(.horizontal, isTV ? 42 : 16)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: isTV ? 28 : 14) {
+                    ForEach(similarRecommendations, id: \.uniqueKey) { rec in
+                        NavigationLink(destination: DetailView(preview: rec)) {
+                            PosterCardView(item: rec)
+                        }
+                        #if os(tvOS)
+                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                        #else
+                        .buttonStyle(.plain)
+                        #endif
+                    }
+                }
+                .padding(.horizontal, isTV ? 42 : 16)
+                .padding(.vertical, 6)
+            }
+            #if os(tvOS)
+            .focusSection()
+            #endif
+        }
+        .padding(.top, 12)
     }
 
     private var backdropHeight: CGFloat {
@@ -1244,6 +1288,30 @@ struct DetailView: View {
         Task {
             let loaded = await StremioClient.shared.fetchCredits(for: creditsItem, apiKey: creditsApiKey, canonicalId: creditsCanon)
             await MainActor.run { self.credits = loaded }
+        }
+        Task {
+            let seedPreview = MetaPreview(
+                id: creditsItem.id,
+                type: creditsItem.type,
+                name: (enriched.detail.name.isEmpty ? preview.name : enriched.detail.name),
+                poster: enriched.detail.poster ?? preview.poster,
+                background: enriched.detail.background ?? preview.background,
+                description: enriched.detail.description ?? preview.description,
+                releaseInfo: enriched.detail.releaseInfo ?? preview.releaseInfo,
+                imdbRating: enriched.detail.imdbRating ?? preview.imdbRating,
+                genres: enriched.detail.genres ?? preview.genres
+            )
+            let tmdbRecs = await StremioClient.shared.fetchRecommendations(for: seedPreview, apiKey: creditsApiKey, canonicalId: creditsCanon)
+            await MainActor.run {
+                let fallbackRecs = appState.relatedRecommendationsFromCatalog(for: seedPreview)
+                let kidsOnly = appState.activeProfileIsKidsMode
+                var seenKeys = Set<String>([preview.uniqueKey, seedPreview.uniqueKey])
+                self.similarRecommendations = Array((tmdbRecs + fallbackRecs).filter { m in
+                    !appState.isDisliked(m) &&
+                        (!kidsOnly || StremioClient.isAllowedInKidsMode(m)) &&
+                        seenKeys.insert(m.uniqueKey).inserted
+                }.prefix(18))
+            }
         }
 
         let resumeSE = AppState.extractSeasonEpisode(from: autoResumeEpisodeId)

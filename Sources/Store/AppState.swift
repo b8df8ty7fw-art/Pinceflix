@@ -142,6 +142,8 @@ final class AppState: ObservableObject {
     @Published var recommendedForYou: [MetaPreview] = []
     @Published var recommendedMoviesForYou: [MetaPreview] = []
     @Published var recommendedSeriesForYou: [MetaPreview] = []
+    @Published var becauseYouWatchedTitle: String? = nil
+    @Published var becauseYouWatchedItems: [MetaPreview] = []
     @Published var top10FranceMovies: [MetaPreview] = []
     @Published var top10FranceSeries: [MetaPreview] = []
     var top10FranceDateIso: String = ""
@@ -332,6 +334,8 @@ final class AppState: ObservableObject {
             recommendedForYou = []
             recommendedMoviesForYou = []
             recommendedSeriesForYou = []
+        becauseYouWatchedTitle = nil
+        becauseYouWatchedItems = []
             calendarEntries = []
             calendarLoadedAt = .distantPast
         }
@@ -374,6 +378,8 @@ final class AppState: ObservableObject {
             recommendedForYou = []
             recommendedMoviesForYou = []
             recommendedSeriesForYou = []
+        becauseYouWatchedTitle = nil
+        becauseYouWatchedItems = []
             tvChannels = []
             tvCategories = []
             tvSelectedCategory = "__all__"
@@ -813,6 +819,8 @@ final class AppState: ObservableObject {
         recommendedForYou = []
         recommendedMoviesForYou = []
         recommendedSeriesForYou = []
+        becauseYouWatchedTitle = nil
+        becauseYouWatchedItems = []
     }
 
     var continueWatchingItems: [WatchProgress] {
@@ -1311,7 +1319,36 @@ final class AppState: ObservableObject {
         return filtered.sorted { tasteScore(for: $0, weights: weights) > tasteScore(for: $1, weights: weights) }
     }
 
-    /// Met à jour les rangées « Films pour vous » et « Séries pour vous » à partir des visionnages, J'aime et Ma liste.
+    func relatedRecommendationsFromCatalog(for seed: MetaPreview) -> [MetaPreview] {
+        let fam = Self.mediaFamily(seed.type)
+        let seedBase = Self.canonicalBaseId(seed.id)
+        let seedNorm = Self.normalizeTitleKey(seed.name)
+        let seedTokens = Set(seed.name.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count >= 3 })
+        let seedGenres = Set((StremioClient.translateGenres(seed.genres) ?? seed.genres ?? []).map { $0.lowercased() })
+        let kidsOnly = activeProfileIsKidsMode
+        var seen = Set<String>([seed.uniqueKey])
+        var scored: [(MetaPreview, Double)] = []
+        for m in homeRows.flatMap(\.items) {
+            guard Self.mediaFamily(m.type) == fam else { continue }
+            guard m.poster != nil || m.background != nil else { continue }
+            guard Self.canonicalBaseId(m.id) != seedBase else { continue }
+            let mNorm = Self.normalizeTitleKey(m.name)
+            if !seedNorm.isEmpty && mNorm == seedNorm { continue }
+            if isDisliked(m) || (kidsOnly && !StremioClient.isAllowedInKidsMode(m)) { continue }
+            guard seen.insert(m.uniqueKey).inserted else { continue }
+            var sc = 0.0
+            let mTokens = Set(m.name.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count >= 3 })
+            let commonWords = seedTokens.intersection(mTokens).count
+            if commonWords > 0 { sc += Double(commonWords) * 14.0 }
+            let mGenres = Set((StremioClient.translateGenres(m.genres) ?? m.genres ?? []).map { $0.lowercased() })
+            sc += Double(seedGenres.intersection(mGenres).count) * 4.5
+            if let rStr = m.imdbRating, let r = Double(rStr), r > 0 { sc += (r - 5.5) * 0.6 }
+            if sc > 0.5 { scored.append((m, sc)) }
+        }
+        return Array(scored.sorted { $0.1 > $1.1 }.map(\.0).prefix(16))
+    }
+
+    /// Met à jour les rangées « Films pour vous », « Séries pour vous » et « Parce que vous avez regardé [Nom] ».
     func refreshPersonalizedRecommendations() async {
         let apiKey = effectiveTmdbApiKey
         let likedEntries = contentRatings.values
@@ -1335,6 +1372,9 @@ final class AppState: ObservableObject {
 
         let movieSeeds = seedsFor(isMovie: true)
         let seriesSeeds = seedsFor(isMovie: false)
+        let primarySeed: MetaPreview? = watchHistory.first(where: { !Self.looksLikeRawMediaId($0.item.name) })?.item
+            ?? likedEntries.first.map { MetaPreview(id: $0.itemId, type: $0.type, name: $0.name, poster: nil, background: nil, description: nil, releaseInfo: nil, imdbRating: nil, genres: $0.genres) }
+            ?? favorites.first(where: { !Self.looksLikeRawMediaId($0.name) })
 
         async let tmdbMovies: [MetaPreview] = {
             guard !movieSeeds.isEmpty else { return [] }
@@ -1354,8 +1394,30 @@ final class AppState: ObservableObject {
                 return out
             }
         }()
+        async let primaryRecs: [MetaPreview] = {
+            guard let seed = primarySeed else { return [] }
+            return await StremioClient.shared.fetchRecommendations(for: seed, apiKey: apiKey)
+        }()
 
-        let (mRecs, sRecs) = await (tmdbMovies, tmdbSeries)
+        let (mRecs, sRecs, pRecs) = await (tmdbMovies, tmdbSeries, primaryRecs)
+
+        if let seed = primarySeed {
+            let kidsOnly = activeProfileIsKidsMode
+            let seedBase = Self.canonicalBaseId(seed.id)
+            let seedNorm = Self.normalizeTitleKey(seed.name)
+            var seenP = Set<String>([seed.uniqueKey])
+            let mergedP = (pRecs + relatedRecommendationsFromCatalog(for: seed)).filter { m in
+                Self.canonicalBaseId(m.id) != seedBase &&
+                    (seedNorm.isEmpty || Self.normalizeTitleKey(m.name) != seedNorm) &&
+                    !isDisliked(m) &&
+                    (!kidsOnly || StremioClient.isAllowedInKidsMode(m)) &&
+                    seenP.insert(m.uniqueKey).inserted
+            }
+            if !mergedP.isEmpty {
+                becauseYouWatchedTitle = seed.name
+                becauseYouWatchedItems = Array(mergedP.prefix(18))
+            }
+        }
 
         var excluded = Set<String>()
         for entry in contentRatings.values { excluded.insert(entry.key) }
@@ -4226,6 +4288,8 @@ final class AppState: ObservableObject {
         recommendedForYou = []
         recommendedMoviesForYou = []
         recommendedSeriesForYou = []
+        becauseYouWatchedTitle = nil
+        becauseYouWatchedItems = []
         top10FranceMovies = []
         top10FranceSeries = []
         loadTvScopedData(for: profile)

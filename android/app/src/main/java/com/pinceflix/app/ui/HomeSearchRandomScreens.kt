@@ -466,7 +466,8 @@ fun HomeScreen(appState: AppState) {
     }
     val orderedRowKeys = remember(
         hasBanner, hasHero, cw.size, top10M.size, top10S.size,
-        appState.recommendedMoviesForYou.size, appState.recommendedSeriesForYou.size, visibleHomeRows
+        appState.recommendedMoviesForYou.size, appState.recommendedSeriesForYou.size,
+        appState.becauseYouWatchedItems.size, visibleHomeRows
     ) {
         buildList {
             if (hasBanner) add("banner")
@@ -476,6 +477,7 @@ fun HomeScreen(appState: AppState) {
             if (top10S.isNotEmpty()) add("top10_s")
             if (appState.recommendedMoviesForYou.isNotEmpty()) add("rec_m")
             if (appState.recommendedSeriesForYou.isNotEmpty()) add("rec_s")
+            if (appState.becauseYouWatchedItems.isNotEmpty() && !appState.becauseYouWatchedTitle.isNullOrBlank()) add("because_watched")
             visibleHomeRows.forEach { (r, _) -> add("row_${r.id}") }
         }
     }
@@ -1141,6 +1143,59 @@ fun HomeScreen(appState: AppState) {
                                 onClick = { appState.openDetail(m, originKey = originKey) },
                                 onLongClick = { posterMenuTarget = PosterMenuOrigin(m, rowKey, idx, rowOrderIdx) }
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (appState.becauseYouWatchedItems.isNotEmpty() && !appState.becauseYouWatchedTitle.isNullOrBlank()) {
+            val rowKey = "because_watched"
+            val rowOrderIdx = orderedRowKeys.indexOf(rowKey)
+            val bwList = appState.becauseYouWatchedItems.filterNot { appState.isDisliked(it) }
+            if (bwList.isNotEmpty()) {
+                rowItemCounts[rowKey] = bwList.size
+                item(key = "home_because_watched_row", contentType = "catalog_row") {
+                    val rState = rowListStateFor(rowKey)
+                    val rReg = rowRegistryFor(rowKey)
+                    Column {
+                        Text(
+                            "✨ Parce que vous avez regardé « ${appState.becauseYouWatchedTitle} »",
+                            color = Color.White,
+                            fontSize = if (appState.isTV) 20.sp else 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = hPad)
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        LazyRow(
+                            state = rState,
+                            contentPadding = PaddingValues(horizontal = hPad),
+                            horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
+                        ) {
+                            itemsIndexed(bwList, key = { _, m -> "bw_${m.uniqueKey}" }, contentType = { _, _ -> "poster_card" }) { idx, m ->
+                                val originKey = "bw::${m.uniqueKey}"
+                                PosterCard(
+                                    item = m,
+                                    isTV = appState.isTV,
+                                    posterSize = appState.posterCardSize,
+                                    modifier = rememberCardRestoreFocusModifier(appState, originKey)
+                                        .onFocusChanged { if (it.isFocused || it.hasFocus) rowLastFocusedIdx[rowKey] = idx }
+                                        .tvHorizontalRowItemDpad(
+                                            isTV = appState.isTV,
+                                            itemIndex = idx,
+                                            itemCount = bwList.size,
+                                            rowListState = rState,
+                                            itemRegistry = rReg,
+                                            scope = scope,
+                                            onDown = { isRep -> moveFromRowKey(rowKey, +1, animate = !isRep) },
+                                            onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
+                                        ),
+                                    onClick = { appState.openDetail(m, originKey = originKey) },
+                                    onLongClick = { posterMenuTarget = PosterMenuOrigin(m, rowKey, idx, rowOrderIdx) }
+                                )
+                            }
                         }
                     }
                 }

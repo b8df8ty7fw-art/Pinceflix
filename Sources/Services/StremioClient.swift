@@ -1306,49 +1306,110 @@ final class StremioClient {
         return (resp.results ?? []).map { $0.toMetaPreview(type: type) }
     }
 
-    /// Recommandations intelligentes en français pour un film ou une série (TMDB `/recommendations` + `/similar`,
-    /// avec repli automatique via catalogues publics si aucune clé TMDB n'est renseignée).
-    func fetchRecommendations(for item: MetaPreview, apiKey: String?) async -> [MetaPreview] {
+    /// Recommandations intelligentes en français pour un film ou une série :
+    /// Saga/Collection TMDB (ex. Harry Potter) + `/recommendations` + `/similar` + repli recherche franchise & genres.
+    func fetchRecommendations(for item: MetaPreview, apiKey: String?, canonicalId: String? = nil) async -> [MetaPreview] {
         let isMovie = (item.type == "movie")
         let endpoint = isMovie ? "movie" : "tv"
         let mediaType = isMovie ? "movie" : "series"
         var results: [MetaPreview] = []
-        var seen = Set<String>([item.uniqueKey])
+
+        func normTitle(_ raw: String) -> String {
+            let folded = raw.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            return String(folded.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        }
+
+        let seedNorm = normTitle(item.name)
+        var seenKeys = Set<String>([item.uniqueKey])
+        var seenTitles = Set<String>(seedNorm.isEmpty ? [] : [seedNorm])
+        func appendUnique(_ m: MetaPreview) {
+            guard m.poster != nil || m.background != nil else { return }
+            let nt = normTitle(m.name)
+            if !nt.isEmpty && !seenTitles.insert(nt).inserted { return }
+            guard seenKeys.insert(m.uniqueKey).inserted else { return }
+            results.append(m)
+        }
 
         if let rawKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !rawKey.isEmpty {
+            let lookupId = canonicalId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? canonicalId! : item.id
             var tmdbId: Int? = nil
             if item.id.lowercased().hasPrefix("tmdb:") {
                 tmdbId = Int(item.id.dropFirst(5).split(separator: ":").first ?? "")
-            } else if item.id.hasPrefix("tt") {
-                let findURL = "https://api.themoviedb.org/3/find/\(item.id)?api_key=\(rawKey)&external_source=imdb_id&language=fr-FR"
+            } else if lookupId.lowercased().hasPrefix("tmdb:") {
+                tmdbId = Int(lookupId.dropFirst(5).split(separator: ":").first ?? "")
+            } else if lookupId.hasPrefix("tt") || item.id.hasPrefix("tt") {
+                let imdb = lookupId.hasPrefix("tt") ? lookupId : item.id
+                let findURL = "https://api.themoviedb.org/3/find/\(imdb)?api_key=\(rawKey)&external_source=imdb_id&language=fr-FR"
                 if let findResp: TMDBFindResponse = try? await fetch(findURL) {
                     tmdbId = isMovie ? findResp.movie_results?.first?.id : findResp.tv_results?.first?.id
                 }
             }
+            if tmdbId == nil && !item.name.isEmpty,
+               let q = item.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+                let searchURL = "https://api.themoviedb.org/3/search/\(endpoint)?api_key=\(rawKey)&language=fr-FR&query=\(q)&page=1"
+                if let sResp: TMDBListResponse = try? await fetch(searchURL) {
+                    tmdbId = sResp.results?.first?.id
+                }
+            }
             if let tid = tmdbId {
+                async let sagaParts: [MetaPreview] = {
+                    guard isMovie else { return [] }
+                    guard let detTxt = await fetchRawString("https://api.themoviedb.org/3/movie/\(tid)?api_key=\(rawKey)&language=fr-FR"),
+                          let detData = detTxt.data(using: .utf8),
+                          let detObj = try? JSONSerialization.jsonObject(with: detData) as? [String: Any],
+                          let coll = detObj["belongs_to_collection"] as? [String: Any],
+                          let collId = coll["id"] as? Int, collId > 0,
+                          let collTxt = await fetchRawString("https://api.themoviedb.org/3/collection/\(collId)?api_key=\(rawKey)&language=fr-FR"),
+                          let collData = collTxt.data(using: .utf8),
+                          let collObj = try? JSONSerialization.jsonObject(with: collData) as? [String: Any],
+                          let parts = collObj["parts"] as? [[String: Any]] else { return [] }
+                    var out: [MetaPreview] = []
+                    for p in parts {
+                        guard let pid = p["id"] as? Int, pid > 0, pid != tid else { continue }
+                        let title = (p["title"] as? String)?.isEmpty == false ? (p["title"] as! String) : (p["original_title"] as? String ?? "")
+                        guard !title.isEmpty else { continue }
+                        let poster = (p["poster_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w500\($0)" }
+                        let bg = (p["backdrop_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w1280\($0)" }
+                        let rel = (p["release_date"] as? String).map { String($0.prefix(4)) }
+                        let vote = p["vote_average"] as? Double ?? 0
+                        out.append(MetaPreview(
+                            id: "tmdb:\(pid)",
+                            type: "movie",
+                            name: title,
+                            poster: poster,
+                            background: bg,
+                            description: p["overview"] as? String,
+                            releaseInfo: rel,
+                            imdbRating: vote > 0 ? String(format: "%.1f", vote) : nil,
+                            genres: item.genres
+                        ))
+                    }
+                    return out
+                }()
                 async let recResp: TMDBListResponse? = try? fetch("https://api.themoviedb.org/3/\(endpoint)/\(tid)/recommendations?api_key=\(rawKey)&language=fr-FR&page=1")
                 async let simResp: TMDBListResponse? = try? fetch("https://api.themoviedb.org/3/\(endpoint)/\(tid)/similar?api_key=\(rawKey)&language=fr-FR&page=1")
-                for raw in ((await recResp?.results ?? []) + (await simResp?.results ?? [])) {
-                    let preview = raw.toMetaPreview(type: mediaType)
-                    guard preview.poster != nil || preview.background != nil else { continue }
-                    guard seen.insert(preview.uniqueKey).inserted else { continue }
-                    results.append(preview)
-                    if results.count >= 14 { break }
+                let merged = (await sagaParts) + ((await recResp?.results ?? []) + (await simResp?.results ?? [])).map { $0.toMetaPreview(type: mediaType) }
+                for preview in merged {
+                    appendUnique(preview)
+                    if results.count >= 18 { break }
                 }
             }
         }
 
-        // Repli gratuit en français par genre si clé TMDB absente ou peu de résultats
-        if results.count < 6 {
+        // Repli gratuit en français par franchise (mots-clés du titre) + genre si clé TMDB absente ou peu de résultats
+        if results.count < 8 {
+            let shortQuery = item.name.split(separator: " ").prefix(2).joined(separator: " ")
+            let encQuery = shortQuery.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
             let firstGenre = item.genres?.first ?? "Action"
             let encGenre = firstGenre.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "Action"
-            async let pubTrend: CatalogResponse? = try? fetch("\(Self.publicTmdbAddonBase)/catalog/\(mediaType)/tmdb.trending.json")
+            async let cinSearch: CatalogResponse? = (shortQuery.count >= 3 && !encQuery.isEmpty)
+                ? (try? fetch("https://v3-cinemeta.strem.io/catalog/\(mediaType)/top/search=\(encQuery).json"))
+                : nil
             async let cinGenre: CatalogResponse? = try? fetch("https://v3-cinemeta.strem.io/catalog/\(mediaType)/top/genre=\(encGenre).json")
-            for m in ((await pubTrend?.metas ?? []) + (await cinGenre?.metas ?? [])) {
-                guard m.poster != nil || m.background != nil else { continue }
-                guard seen.insert(m.uniqueKey).inserted else { continue }
-                results.append(m)
-                if results.count >= 14 { break }
+            async let pubTrend: CatalogResponse? = try? fetch("\(Self.publicTmdbAddonBase)/catalog/\(mediaType)/tmdb.trending.json")
+            for m in ((await cinSearch?.metas ?? []) + (await cinGenre?.metas ?? []) + (await pubTrend?.metas ?? [])) {
+                appendUnique(m)
+                if results.count >= 18 { break }
             }
         }
         return results

@@ -604,6 +604,12 @@ struct HomeView: View {
                                 .id("home_row_rec_s")
                             }
 
+                            // Ligne « Parce que vous avez regardé [Dernier titre] »
+                            if !appState.becauseYouWatchedItems.isEmpty, let bwTitle = appState.becauseYouWatchedTitle, !bwTitle.isEmpty {
+                                becauseYouWatchedHomeSection(title: bwTitle)
+                                    .id("home_row_bw")
+                            }
+
                             // Catalogues (les titres dislikés sont masqués des suggestions)
                             ForEach(appState.homeRows) { row in
                                 let visibleItems = row.items.filter { !appState.isDisliked($0) }
@@ -686,6 +692,8 @@ struct HomeView: View {
                             appState.rememberHomeCard(rowId: "home_row_rec_m", cardId: newId)
                         } else if newId.hasPrefix("rec_s::") {
                             appState.rememberHomeCard(rowId: "home_row_rec_s", cardId: newId)
+                        } else if newId.hasPrefix("bw::") {
+                            appState.rememberHomeCard(rowId: "home_row_bw", cardId: newId)
                         } else if newId.hasPrefix("row_"), let sep = newId.range(of: "::") {
                             let rId = String(newId[newId.index(newId.startIndex, offsetBy: 4)..<sep.lowerBound])
                             appState.rememberHomeCard(rowId: "home_row_\(rId)", cardId: newId)
@@ -914,6 +922,57 @@ struct HomeView: View {
         return nil
     }
     #endif
+
+    @ViewBuilder
+    private func becauseYouWatchedHomeSection(title: String) -> some View {
+        let items = appState.becauseYouWatchedItems.filter { !appState.isDisliked($0) }
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .font(.caption.bold())
+                        .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
+                    Text("Parce que vous avez regardé « \(title) »")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal)
+
+                ScrollViewReader { rowProxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: rowSpacing) {
+                            ForEach(items, id: \.uniqueKey) { item in
+                                let cardId = "bw::\(item.uniqueKey)"
+                                NavigationLink(destination: DetailView(preview: item)) {
+                                    PosterCardView(item: item)
+                                }
+                                .id(cardId)
+                                #if os(tvOS)
+                                .focused($focusedHomeCardId, equals: cardId)
+                                .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                #else
+                                .buttonStyle(.plain)
+                                #endif
+                                .simultaneousGesture(TapGesture().onEnded {
+                                    appState.rememberHomeCard(rowId: "home_row_bw", cardId: cardId)
+                                })
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+                    #if os(tvOS)
+                    .focusSection()
+                    #endif
+                    .onChange(of: appState.restoreHomeCardNonce) { _, _ in
+                        if appState.lastOpenedHomeRowId == "home_row_bw", let cid = appState.lastOpenedHomeCardId {
+                            rowProxy.scrollTo(cid, anchor: .center)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     @ViewBuilder
     private func top10RowHeader(title: String) -> some View {

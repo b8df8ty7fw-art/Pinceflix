@@ -69,6 +69,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var recommendedForYou by mutableStateOf<List<MetaPreview>>(emptyList())
     var recommendedMoviesForYou by mutableStateOf<List<MetaPreview>>(emptyList())
     var recommendedSeriesForYou by mutableStateOf<List<MetaPreview>>(emptyList())
+    var becauseYouWatchedTitle by mutableStateOf<String?>(null)
+    var becauseYouWatchedItems by mutableStateOf<List<MetaPreview>>(emptyList())
     var top10FranceMovies by mutableStateOf<List<MetaPreview>>(emptyList())
     var top10FranceSeries by mutableStateOf<List<MetaPreview>>(emptyList())
     var top10FranceDateIso by mutableStateOf("")
@@ -235,6 +237,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
             recommendedForYou = emptyList()
             recommendedMoviesForYou = emptyList()
             recommendedSeriesForYou = emptyList()
+        becauseYouWatchedTitle = null
+        becauseYouWatchedItems = emptyList()
             calendarEntries = emptyList()
             calendarLoadedAtMs = 0L
             activeCollectionRow = null
@@ -276,6 +280,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
             recommendedForYou = emptyList()
             recommendedMoviesForYou = emptyList()
             recommendedSeriesForYou = emptyList()
+        becauseYouWatchedTitle = null
+        becauseYouWatchedItems = emptyList()
             tvChannels = emptyList()
             tvCategories = emptyList()
             tvSportDisciplines = emptyList()
@@ -706,6 +712,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
         recommendedForYou = emptyList()
         recommendedMoviesForYou = emptyList()
         recommendedSeriesForYou = emptyList()
+        becauseYouWatchedTitle = null
+        becauseYouWatchedItems = emptyList()
         recentSearches = try {
             val raw = prefs.getString("recent_searches_$k", null)
             if (raw.isNullOrBlank()) emptyList() else {
@@ -1257,6 +1265,35 @@ class AppState(application: Application) : AndroidViewModel(application) {
             .sortedByDescending { tasteScore(it, w) }
     }
 
+    fun relatedRecommendationsFromCatalog(seed: MetaPreview): List<MetaPreview> {
+        val fam = mediaFamily(seed.type)
+        val seedBase = canonicalBaseId(seed.id)
+        val seedNorm = normalizeTitle(seed.name)
+        val seedTokens = seed.name.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }.toSet()
+        val seedGenres = StremioClient.translateGenres(seed.genres).map { it.lowercase() }.toSet()
+        val kidsOnly = activeProfileIsKidsMode
+        val seen = mutableSetOf(seed.uniqueKey)
+        val scored = mutableListOf<Pair<MetaPreview, Double>>()
+        for (m in homeRows.flatMap { it.items }) {
+            if (mediaFamily(m.type) != fam) continue
+            if (m.poster.isNullOrBlank() && m.background.isNullOrBlank()) continue
+            if (canonicalBaseId(m.id) == seedBase) continue
+            val mNorm = normalizeTitle(m.name)
+            if (seedNorm.isNotBlank() && mNorm == seedNorm) continue
+            if (isDisliked(m) || (kidsOnly && !StremioClient.isAllowedInKidsMode(m))) continue
+            if (!seen.add(m.uniqueKey)) continue
+            var sc = 0.0
+            val mTokens = m.name.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }.toSet()
+            val commonWords = seedTokens.intersect(mTokens).size
+            if (commonWords > 0) sc += commonWords * 14.0
+            val mGenres = StremioClient.translateGenres(m.genres).map { it.lowercase() }.toSet()
+            sc += seedGenres.intersect(mGenres).size * 4.5
+            m.imdbRating?.toDoubleOrNull()?.let { sc += (it - 5.5) * 0.6 }
+            if (sc > 0.5) scored.add(m to sc)
+        }
+        return scored.sortedByDescending { it.second }.map { it.first }.take(16)
+    }
+
     suspend fun refreshRecommendations() {
         val key = effectiveTmdbApiKey
         val liked = contentRatings.values.filter { it.rating == ContentRating.LIKED }.sortedByDescending { it.updatedAtMs }
@@ -1274,10 +1311,32 @@ class AppState(application: Application) : AndroidViewModel(application) {
         }
         val movieSeeds = seedsFor(isMovie = true)
         val seriesSeeds = seedsFor(isMovie = false)
-        val (tmdbMovieRecs, tmdbSeriesRecs) = coroutineScope {
+        // Graine dédiée « Parce que vous avez regardé [Nom] » : dernier titre regardé/terminé, sinon dernier J'aime ou Ma liste
+        val primarySeed: MetaPreview? = watchHistory.firstOrNull { !looksLikeRawId(it.item.name) }?.item
+            ?: liked.firstOrNull()?.let { MetaPreview(it.itemId, it.type, it.name, genres = it.genres) }
+            ?: favorites.firstOrNull { !looksLikeRawId(it.name) }
+        val (tmdbMovieRecs, tmdbSeriesRecs, primarySeedRecs) = coroutineScope {
             val mDef = async { movieSeeds.map { s -> async { StremioClient.fetchRecommendations(s, key) } }.awaitAll().flatten() }
             val sDef = async { seriesSeeds.map { s -> async { StremioClient.fetchRecommendations(s, key) } }.awaitAll().flatten() }
-            mDef.await() to sDef.await()
+            val pDef = async { primarySeed?.let { StremioClient.fetchRecommendations(it, key) } ?: emptyList() }
+            Triple(mDef.await(), sDef.await(), pDef.await())
+        }
+        if (primarySeed != null) {
+            val kidsOnly = activeProfileIsKidsMode
+            val seedBase = canonicalBaseId(primarySeed.id)
+            val seedNorm = normalizeTitle(primarySeed.name)
+            val seenP = mutableSetOf(primarySeed.uniqueKey)
+            val mergedP = (primarySeedRecs + relatedRecommendationsFromCatalog(primarySeed)).filter { m ->
+                canonicalBaseId(m.id) != seedBase &&
+                    (seedNorm.isBlank() || normalizeTitle(m.name) != seedNorm) &&
+                    !isDisliked(m) &&
+                    (!kidsOnly || StremioClient.isAllowedInKidsMode(m)) &&
+                    seenP.add(m.uniqueKey)
+            }.take(18)
+            if (mergedP.isNotEmpty()) {
+                becauseYouWatchedTitle = primarySeed.name
+                becauseYouWatchedItems = mergedP
+            }
         }
         val excluded = (contentRatings.keys + watchHistory.map { it.item.uniqueKey }).toSet()
         val allHome = homeRows.flatMap { it.items }
@@ -1937,6 +1996,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
         recommendedForYou = emptyList()
         recommendedMoviesForYou = emptyList()
         recommendedSeriesForYou = emptyList()
+        becauseYouWatchedTitle = null
+        becauseYouWatchedItems = emptyList()
         top10FranceMovies = emptyList()
         top10FranceSeries = emptyList()
 

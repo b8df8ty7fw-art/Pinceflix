@@ -1129,38 +1129,110 @@ object StremioClient {
         (r1.await() + r2.await() + r3.await()).filter { !it.poster.isNullOrBlank() || !it.background.isNullOrBlank() }
     }
 
-    suspend fun fetchRecommendations(forItem: MetaPreview, apiKey: String?): List<MetaPreview> = coroutineScope {
+    suspend fun fetchRecommendations(forItem: MetaPreview, apiKey: String?, canonicalId: String? = null): List<MetaPreview> = coroutineScope {
         val isMovie = forItem.type == "movie"
         val ep = if (isMovie) "movie" else "tv"
         val mType = if (isMovie) "movie" else "series"
         val out = mutableListOf<MetaPreview>()
-        val seen = HashSet<String>().apply { add(forItem.uniqueKey) }
+        fun normKey(s: String): String = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase()
+            .filter { it.isLetterOrDigit() }
+        val seedNorm = normKey(forItem.name)
+        val seenKeys = HashSet<String>().apply { add(forItem.uniqueKey) }
+        val seenTitles = HashSet<String>().apply { if (seedNorm.isNotBlank()) add(seedNorm) }
+        fun tryAdd(m: MetaPreview) {
+            if (m.poster.isNullOrBlank() && m.background.isNullOrBlank()) return
+            val nt = normKey(m.name)
+            if (nt.isNotBlank() && !seenTitles.add(nt)) return
+            if (!seenKeys.add(m.uniqueKey)) return
+            out.add(m)
+        }
+
         val key = apiKey?.trim()
         if (!key.isNullOrEmpty()) {
-            var tid: Int? = if (forItem.id.lowercase().startsWith("tmdb:")) forItem.id.drop(5).substringBefore(":").toIntOrNull() else null
-            if (tid == null && forItem.id.startsWith("tt")) {
-                getString("https://api.themoviedb.org/3/find/${forItem.id}?api_key=$key&external_source=imdb_id&language=fr-FR")?.let { txt ->
-                    tid = JSONObject(txt).optJSONArray(if (isMovie) "movie_results" else "tv_results")?.optJSONObject(0)?.optInt("id")?.takeIf { it > 0 }
+            val lookupId = canonicalId?.trim()?.takeIf { it.isNotBlank() } ?: forItem.id
+            var tid: Int? = when {
+                forItem.id.lowercase().startsWith("tmdb:") -> forItem.id.drop(5).substringBefore(":").toIntOrNull()
+                lookupId.lowercase().startsWith("tmdb:") -> lookupId.drop(5).substringBefore(":").toIntOrNull()
+                else -> null
+            }
+            if (tid == null && (lookupId.startsWith("tt") || forItem.id.startsWith("tt"))) {
+                val imdb = if (lookupId.startsWith("tt")) lookupId else forItem.id
+                getString("https://api.themoviedb.org/3/find/$imdb?api_key=$key&external_source=imdb_id&language=fr-FR")?.let { txt ->
+                    tid = runCatching {
+                        JSONObject(txt).optJSONArray(if (isMovie) "movie_results" else "tv_results")?.optJSONObject(0)?.optInt("id")?.takeIf { it > 0 }
+                    }.getOrNull()
+                }
+            }
+            if (tid == null && forItem.name.isNotBlank()) {
+                val q = URLEncoder.encode(forItem.name.trim(), "UTF-8")
+                getString("https://api.themoviedb.org/3/search/$ep?api_key=$key&language=fr-FR&query=$q&page=1")?.let { txt ->
+                    tid = runCatching {
+                        JSONObject(txt).optJSONArray("results")?.optJSONObject(0)?.optInt("id")?.takeIf { it > 0 }
+                    }.getOrNull()
                 }
             }
             if (tid != null) {
+                val collDef = if (isMovie) async {
+                    val detTxt = getString("https://api.themoviedb.org/3/movie/$tid?api_key=$key&language=fr-FR") ?: return@async emptyList()
+                    val collId = runCatching { JSONObject(detTxt).optJSONObject("belongs_to_collection")?.optInt("id") }.getOrNull()?.takeIf { it > 0 } ?: return@async emptyList()
+                    val cTxt = getString("https://api.themoviedb.org/3/collection/$collId?api_key=$key&language=fr-FR") ?: return@async emptyList()
+                    runCatching {
+                        val parts = JSONObject(cTxt).optJSONArray("parts") ?: return@runCatching emptyList()
+                        val list = mutableListOf<MetaPreview>()
+                        for (i in 0 until parts.length()) {
+                            val o = parts.optJSONObject(i) ?: continue
+                            val pid = o.optInt("id", 0)
+                            if (pid <= 0 || pid == tid) continue
+                            val posterPath = o.optString("poster_path").takeIf { it.isNotBlank() && it != "null" }
+                            val bgPath = o.optString("backdrop_path").takeIf { it.isNotBlank() && it != "null" }
+                            val title = o.optString("title").ifBlank { o.optString("original_title") }
+                            if (title.isBlank()) continue
+                            val vote = o.optDouble("vote_average", 0.0)
+                            list.add(
+                                MetaPreview(
+                                    id = "tmdb:$pid",
+                                    type = "movie",
+                                    name = title,
+                                    poster = posterPath?.let { "https://image.tmdb.org/t/p/w500$it" },
+                                    background = bgPath?.let { "https://image.tmdb.org/t/p/w1280$it" },
+                                    description = o.optString("overview").takeIf { it.isNotBlank() },
+                                    releaseInfo = o.optString("release_date").take(4).takeIf { it.isNotBlank() },
+                                    imdbRating = if (vote > 0.0) "%.1f".format(Locale.US, vote) else null,
+                                    genres = forItem.genres
+                                )
+                            )
+                        }
+                        list
+                    }.getOrDefault(emptyList())
+                } else null
                 val rec = async { parseTmdbList(getString("https://api.themoviedb.org/3/$ep/$tid/recommendations?api_key=$key&language=fr-FR&page=1"), mType) }
                 val sim = async { parseTmdbList(getString("https://api.themoviedb.org/3/$ep/$tid/similar?api_key=$key&language=fr-FR&page=1"), mType) }
-                for (m in rec.await() + sim.await()) {
-                    if ((!m.poster.isNullOrBlank() || !m.background.isNullOrBlank()) && seen.add(m.uniqueKey)) {
-                        out.add(m)
-                        if (out.size >= 14) break
-                    }
+                val merged = (collDef?.await().orEmpty()) + rec.await() + sim.await()
+                for (m in merged) {
+                    tryAdd(m)
+                    if (out.size >= 18) break
                 }
             }
         }
-        if (out.size < 6) {
-            val pub = getString("$PUBLIC_TMDB_FR_BASE/catalog/$mType/tmdb.trending.json")?.let { parseMetasArray(it, mType) } ?: emptyList()
-            for (m in pub) {
-                if ((!m.poster.isNullOrBlank() || !m.background.isNullOrBlank()) && seen.add(m.uniqueKey)) {
-                    out.add(m)
-                    if (out.size >= 14) break
-                }
+        if (out.size < 8) {
+            val firstWord = forItem.name.trim().split(Regex("\\s+")).take(2).joinToString(" ").trim()
+            val searchDef = if (firstWord.length >= 3) async {
+                val q = URLEncoder.encode(firstWord, "UTF-8")
+                getString("https://v3-cinemeta.strem.io/catalog/$mType/top/search=$q.json")?.let { parseMetasArray(it, mType) } ?: emptyList()
+            } else null
+            val firstGenre = forItem.genres.firstOrNull()?.takeIf { it.isNotBlank() } ?: "Action"
+            val encGenre = URLEncoder.encode(firstGenre, "UTF-8")
+            val genreDef = async {
+                getString("https://v3-cinemeta.strem.io/catalog/$mType/top/genre=$encGenre.json")?.let { parseMetasArray(it, mType) } ?: emptyList()
+            }
+            val pubDef = async {
+                getString("$PUBLIC_TMDB_FR_BASE/catalog/$mType/tmdb.trending.json")?.let { parseMetasArray(it, mType) } ?: emptyList()
+            }
+            for (m in (searchDef?.await().orEmpty()) + genreDef.await() + pubDef.await()) {
+                tryAdd(m)
+                if (out.size >= 18) break
             }
         }
         out

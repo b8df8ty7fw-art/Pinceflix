@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.91.0";
+  const APP_VERSION = "3.92.0";
 
   // Bouclier Anti-P2P & HTTPS strict (films & séries) :
   // Bloque 100 % des flux P2P/BitTorrent (infoHash, magnet:, .torrent, marqueurs [P2P]),
@@ -6112,6 +6112,10 @@
             <div id="streams-list"><div class="status-text">Recherche des flux...</div></div>
           </div>
           ${seasons.length ? `<div class="pill-row" id="season-pills"></div><div id="episode-list"></div>` : ""}
+          <div id="detail-similar-section" class="hidden" style="margin:20px 0 8px">
+            <h3 id="detail-similar-title" class="row-title" style="padding:0 0 10px"></h3>
+            <div id="detail-similar-row" class="row-scroll" style="padding:4px 0"></div>
+          </div>
         </div>
       `;
       bindOfficialLogoFallbacks(detailContent);
@@ -6134,6 +6138,28 @@
         if (sec && row) {
           row.innerHTML = "";
           castList.forEach(m => row.appendChild(createCastChipEl(m)));
+          sec.classList.remove("hidden");
+        }
+      }).catch(() => {});
+
+      // Charge la section « Parce que vous avez regardé [Nom] » en dessous du casting et des épisodes
+      const simSeed = Object.assign({}, preview, {
+        id: meta.streamLookupId || meta.id || preview.id,
+        name: meta.name || preview.name,
+        genres: meta.genres || preview.genres
+      });
+      fetchWebRecommendations(simSeed).then((recs) => {
+        if (!recs.length || state.currentDetail !== meta) return;
+        const kidsOnly = isProfileKidsMode();
+        const filtered = recs.filter(m => !kidsOnly || isAllowedInWebKidsMode(m)).slice(0, 18);
+        if (!filtered.length) return;
+        const sec = document.getElementById("detail-similar-section");
+        const titleEl = document.getElementById("detail-similar-title");
+        const row = document.getElementById("detail-similar-row");
+        if (sec && titleEl && row) {
+          titleEl.textContent = `✨ Parce que vous avez regardé « ${meta.name || preview.name} »`;
+          row.innerHTML = "";
+          filtered.forEach(m => row.appendChild(createPosterCard(m)));
           sec.classList.remove("hidden");
         }
       }).catch(() => {});
@@ -13106,7 +13132,22 @@
     const ep = isMovie ? "movie" : "tv";
     const mType = isMovie ? "movie" : "series";
     const key = (activeProfile()?.tmdbKey || "").trim();
-    const out = [], seen = new Set([`${item.type}:${item.id}`]);
+    const seedNorm = normalizeTitleKey(item.name || "");
+    const seedBase = canonicalBaseMediaId(item.id);
+    const out = [];
+    const seenKeys = new Set([`${item.type}:${item.id}`]);
+    const seenTitles = new Set(seedNorm ? [seedNorm] : []);
+    const addUnique = (m) => {
+      if (!m || !(m.poster || m.background) || isDislikedItem(m)) return;
+      if (canonicalBaseMediaId(m.id) === seedBase) return;
+      const nt = normalizeTitleKey(m.name || "");
+      if (nt && seenTitles.has(nt)) return;
+      const k = `${m.type}:${m.id}`;
+      if (seenKeys.has(k)) return;
+      seenKeys.add(k);
+      if (nt) seenTitles.add(nt);
+      out.push(m);
+    };
     if (key) {
       let tid = null;
       if (String(item.id).toLowerCase().startsWith("tmdb:")) tid = parseInt(String(item.id).slice(5), 10);
@@ -13116,31 +13157,57 @@
           tid = (isMovie ? fd.movie_results?.[0]?.id : fd.tv_results?.[0]?.id) || null;
         } catch {}
       }
+      if (!tid && item.name) {
+        try {
+          const sd = await fetchJson(`https://api.themoviedb.org/3/search/${ep}?api_key=${encodeURIComponent(key)}&language=fr-FR&query=${encodeURIComponent(item.name)}&page=1`);
+          tid = sd?.results?.[0]?.id || null;
+        } catch {}
+      }
       if (tid) {
-        const [r1, r2] = await Promise.allSettled([
+        const sagaPromise = isMovie ? (async () => {
+          try {
+            const det = await fetchJson(`https://api.themoviedb.org/3/movie/${tid}?api_key=${encodeURIComponent(key)}&language=fr-FR`);
+            const cid = det?.belongs_to_collection?.id;
+            if (!cid) return [];
+            const coll = await fetchJson(`https://api.themoviedb.org/3/collection/${cid}?api_key=${encodeURIComponent(key)}&language=fr-FR`);
+            return (coll?.parts || []).filter(p => p && p.id !== tid).map(p => tmdbResultToMeta(p, "movie", ""));
+          } catch { return []; }
+        })() : Promise.resolve([]);
+        const [sagaRes, r1, r2] = await Promise.allSettled([
+          sagaPromise,
           fetchJson(`https://api.themoviedb.org/3/${ep}/${tid}/recommendations?api_key=${encodeURIComponent(key)}&language=fr-FR&page=1`),
           fetchJson(`https://api.themoviedb.org/3/${ep}/${tid}/similar?api_key=${encodeURIComponent(key)}&language=fr-FR&page=1`)
         ]);
+        if (sagaRes.status === "fulfilled") (sagaRes.value || []).forEach(addUnique);
         for (const res of [r1, r2]) {
           if (res.status !== "fulfilled") continue;
           for (const raw of (res.value?.results || [])) {
-            const meta = tmdbResultToMeta(raw, mType, "");
-            const k = `${meta.type}:${meta.id}`;
-            if ((meta.poster || meta.background) && !seen.has(k) && !isDislikedItem(meta)) {
-              seen.add(k); out.push(meta);
-            }
+            addUnique(tmdbResultToMeta(raw, mType, ""));
           }
         }
       }
     }
-    if (out.length < 6) {
-      for (const m of state.allCatalogItems) {
-        const k = `${m.type}:${m.id}`;
-        if ((m.poster || m.background) && !seen.has(k) && !isDislikedItem(m)) { seen.add(k); out.push(m); }
+    if (out.length < 10) {
+      const seedTokens = new Set(String(item.name || "").toLowerCase().split(/[^a-z0-9\u00C0-\u024F]+/).filter(w => w.length >= 3));
+      const seedGenres = new Set(translateGenres(item.genres || []).map(g => g.toLowerCase()));
+      const scoredLocal = [];
+      for (const m of (state.allCatalogItems || [])) {
+        if ((m.type === "movie") !== isMovie) continue;
+        if (!(m.poster || m.background) || isDislikedItem(m)) continue;
+        if (canonicalBaseMediaId(m.id) === seedBase) continue;
+        const nt = normalizeTitleKey(m.name || "");
+        if (nt && seenTitles.has(nt)) continue;
+        let sc = 0;
+        const mTokens = new Set(String(m.name || "").toLowerCase().split(/[^a-z0-9\u00C0-\u024F]+/).filter(w => w.length >= 3));
+        for (const tok of seedTokens) if (mTokens.has(tok)) sc += 14;
+        for (const g of translateGenres(m.genres || [])) if (seedGenres.has(g.toLowerCase())) sc += 4.5;
+        const num = parseFloat(m.imdbRating || "0");
+        if (Number.isFinite(num) && num > 0) sc += (num - 5.5) * 0.6;
+        if (sc > 0.5) scoredLocal.push({ m, sc });
       }
+      scoredLocal.sort((a, b) => b.sc - a.sc).forEach(x => addUnique(x.m));
     }
-    const w = computeGenreWeights();
-    return out.sort((a, b) => computeTasteScore(b, w) - computeTasteScore(a, w)).slice(0, 12);
+    return out.slice(0, 18);
   }
   async function refreshWebRecommendedRow() {
     const rowsEl = document.getElementById("home-rows");
@@ -13210,7 +13277,22 @@
       || document.getElementById("top10-fr-movies-row")
       || document.getElementById("continue-watching-row");
     const mNode = upsertRow("recommended-movies-row", "✨ Films pour vous", rankedMovies, anchor);
-    upsertRow("recommended-series-row", "✨ Séries pour vous", rankedSeries, mNode || anchor);
+    const sNode = upsertRow("recommended-series-row", "✨ Séries pour vous", rankedSeries, mNode || anchor);
+
+    // Rangée dédiée « Parce que vous avez regardé [Dernier titre] » sur l'Accueil
+    const primarySeed = (state.history || []).find(h => h?.item && !looksLikeRawMediaId(h.item.name))?.item
+      || (liked[0] ? { id: liked[0].id, type: liked[0].type, name: liked[0].name, genres: liked[0].genres } : null)
+      || (state.favs || []).find(f => f && !looksLikeRawMediaId(f.name))
+      || null;
+    if (primarySeed && primarySeed.name) {
+      try {
+        const bwRaw = await fetchWebRecommendations(primarySeed);
+        const bwFiltered = bwRaw.filter(m => (!kidsOnly || isAllowedInWebKidsMode(m)) && !isDislikedItem(m)).slice(0, 18);
+        upsertRow("because-watched-row", `✨ Parce que vous avez regardé « ${primarySeed.name} »`, bwFiltered, sNode || mNode || anchor);
+      } catch {}
+    } else {
+      document.getElementById("because-watched-row")?.remove();
+    }
   }
 
   // ==================== TOP 10 FILMS & SÉRIES EN FRANCE AUJOURD'HUI (TOUTES PLATEFORMES, ACTUALISÉ CHAQUE JOUR) ====================

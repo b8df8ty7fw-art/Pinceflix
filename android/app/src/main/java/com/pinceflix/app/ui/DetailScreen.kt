@@ -62,6 +62,8 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     var unavailableLangMessage by remember(preview.uniqueKey) { mutableStateOf<String?>(null) }
     var showUnavailableDialog by remember(preview.uniqueKey) { mutableStateOf(false) }
     var credits by remember(preview.uniqueKey) { mutableStateOf<List<CastMember>>(emptyList()) }
+    var similarRecs by remember(preview.uniqueKey) { mutableStateOf<List<MetaPreview>>(emptyList()) }
+    var similarMenuTarget by remember(preview.uniqueKey) { mutableStateOf<MetaPreview?>(null) }
     var translatedByEpId by remember(preview.uniqueKey) { mutableStateOf<Map<String, VideoEpisode>>(emptyMap()) }
 
     val scope = rememberCoroutineScope()
@@ -194,9 +196,21 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
         val enriched = StremioClient.enrichFrench(base, raw, appState.effectiveTmdbApiKey)
         detail = enriched
 
-        // Charge la distribution (acteurs, doubleurs, réalisateurs) en parallèle sans bloquer les flux
+        // Charge la distribution (acteurs, doubleurs, réalisateurs) et les recommandations « Parce que vous avez regardé » en parallèle
         launch {
             credits = StremioClient.fetchCredits(preview.copy(genres = enriched.genres), appState.effectiveTmdbApiKey, enriched.streamId)
+        }
+        launch {
+            val seedPreview = enriched.toPreview()
+            val tmdbRecs = StremioClient.fetchRecommendations(seedPreview, appState.effectiveTmdbApiKey, enriched.streamId)
+            val fallbackRecs = appState.relatedRecommendationsFromCatalog(seedPreview)
+            val kidsOnly = appState.activeProfileIsKidsMode
+            val seenKeys = mutableSetOf(preview.uniqueKey, seedPreview.uniqueKey)
+            similarRecs = (tmdbRecs + fallbackRecs).filter { m ->
+                !appState.isDisliked(m) &&
+                    (!kidsOnly || StremioClient.isAllowedInKidsMode(m)) &&
+                    seenKeys.add(m.uniqueKey)
+            }.take(18)
         }
 
         val vids = enriched.videos.sortedWith(compareBy<VideoEpisode>({ it.season ?: 999 }, { it.episode ?: 999 }))
@@ -858,6 +872,66 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                 }
             }
         }
+
+        // Section « Parce que vous avez regardé [Nom] » (en dessous du casting et des épisodes)
+        if (similarRecs.isNotEmpty()) {
+            item(key = "detail_because_you_watched") {
+                val recTitle = detail?.name?.takeIf { it.isNotBlank() } ?: preview.name
+                val recRowState = rememberLazyListState()
+                val recRegistry = remember(preview.uniqueKey) { TvFocusRegistry() }
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(top = 12.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = hPad)
+                    ) {
+                        Icon(
+                            Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = Color(0xFFE50914),
+                            modifier = Modifier.size(if (appState.isTV) 22.dp else 18.dp)
+                        )
+                        Text(
+                            "Parce que vous avez regardé « $recTitle »",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (appState.isTV) 20.sp else 16.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    LazyRow(
+                        state = recRowState,
+                        contentPadding = PaddingValues(horizontal = hPad),
+                        horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
+                    ) {
+                        itemsIndexed(similarRecs, key = { _, m -> "sim_${m.uniqueKey}" }) { idx, rec ->
+                            PosterCard(
+                                item = rec,
+                                isTV = appState.isTV,
+                                posterSize = appState.posterCardSize,
+                                modifier = Modifier.tvHorizontalRowItemDpad(
+                                    isTV = appState.isTV,
+                                    itemIndex = idx,
+                                    itemCount = similarRecs.size,
+                                    rowListState = recRowState,
+                                    itemRegistry = recRegistry,
+                                    scope = scope
+                                ),
+                                onClick = { appState.openDetail(rec) },
+                                onLongClick = { similarMenuTarget = rec }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    similarMenuTarget?.let { target ->
+        PosterCardActionDialog(appState = appState, item = target, onDismiss = { similarMenuTarget = null })
     }
 }
 
