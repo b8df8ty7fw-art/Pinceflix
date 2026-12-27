@@ -194,7 +194,11 @@ data class MetaDetail(
     val runtime: String? = null,
     val videos: List<VideoEpisode> = emptyList(),
     val streamId: String = id,
-    val originalLanguage: String? = null
+    val originalLanguage: String? = null,
+    val status: String? = null,
+    val numberOfSeasons: Int? = null,
+    val numberOfEpisodes: Int? = null,
+    val rawReleaseInfo: String? = null
 ) {
     fun toPreview(): MetaPreview = MetaPreview(
         id = id,

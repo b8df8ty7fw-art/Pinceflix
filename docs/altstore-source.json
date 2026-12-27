@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "3.97.0",
+          "date": "2026-12-28",
+          "localizedDescription": "v3.97.0 : Durée du film (ex. ⏱ 2h 16min) et pour les séries : nombre de saisons, nombre total d'épisodes toutes saisons confondues et statut (En cours / Terminée / Annulée) affichés directement sur chaque fiche à côté de la date de sortie et des genres sur toutes les plateformes.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.96.0",
           "date": "2026-12-28",
           "localizedDescription": "v3.96.0 : Défilement horizontal PC complet (flèches ‹/›, glisser souris, Shift+Molette, clavier ←/→), barre rapide par thèmes Web App et catalogue complet de tous les genres Films & Séries (Horreur Films/Séries, Mystère, Aventure, Fantastique, Thriller Films/Séries, Policier, Romance Films/Séries, Histoire, Western, Cinéma & Séries Françaises, Les mieux notés, Téléréalité) sur toutes les plateformes.",

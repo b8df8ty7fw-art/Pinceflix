@@ -1,9 +1,12 @@
 package com.pinceflix.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -330,16 +333,115 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                         maxWidth = if (appState.isTV) 480.dp else 260.dp,
                         fallbackFontSize = if (appState.isTV) 36.sp else 24.sp
                     )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        listOfNotNull(
-                            displayMeta.imdbRating?.let { "★ $it" },
-                            StremioClient.formatFrenchDate(displayMeta.releaseInfo) ?: displayMeta.releaseInfo,
-                            displayMeta.genres.take(3).joinToString(" • ").takeIf { it.isNotBlank() }
-                        ).joinToString("  •  "),
-                        color = Color.White.copy(alpha = 0.8f),
-                        fontSize = 13.sp
-                    )
+                    Spacer(Modifier.height(8.dp))
+                    val isMovieDet = (detail?.type ?: preview.type) == "movie"
+                    val movieDurationLabel = if (isMovieDet) StremioClient.formatMovieRuntimeFr(detail?.runtime) else null
+                    val regularEps = remember(allEpisodes) {
+                        val r = allEpisodes.filter { (it.season ?: 0) > 0 }
+                        r.ifEmpty { allEpisodes }
+                    }
+                    val totalSeasonCount = if (!isMovieDet) {
+                        maxOf(
+                            regularEps.mapNotNull { it.season }.filter { it > 0 }.distinct().size,
+                            detail?.numberOfSeasons ?: 0
+                        )
+                    } else 0
+                    val totalEpCount = if (!isMovieDet) {
+                        maxOf(regularEps.size, detail?.numberOfEpisodes ?: 0)
+                    } else 0
+                    val seriesCountsLabel = if (!isMovieDet && (totalSeasonCount > 0 || totalEpCount > 0)) {
+                        buildList {
+                            if (totalSeasonCount > 0) add("$totalSeasonCount ${if (totalSeasonCount > 1) "saisons" else "saison"}")
+                            if (totalEpCount > 0) add("$totalEpCount ${if (totalEpCount > 1) "épisodes" else "épisode"}")
+                        }.joinToString(" • ")
+                    } else null
+                    val seriesStatus = if (!isMovieDet) {
+                        StremioClient.normalizeSeriesStatusFr(detail?.status, detail?.rawReleaseInfo ?: displayMeta.releaseInfo)
+                    } else null
+
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        displayMeta.imdbRating?.takeIf { it.isNotBlank() }?.let { rt ->
+                            Text(
+                                "★ $rt",
+                                color = Color(0xFF4ADE80),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = if (appState.isTV) 14.sp else 13.sp,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        }
+                        (StremioClient.formatFrenchDate(displayMeta.releaseInfo) ?: displayMeta.releaseInfo)
+                            ?.takeIf { it.isNotBlank() }?.let { dt ->
+                                Text(
+                                    dt,
+                                    color = Color.White.copy(alpha = 0.88f),
+                                    fontSize = if (appState.isTV) 14.sp else 13.sp,
+                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                )
+                            }
+                        if (movieDurationLabel != null) {
+                            Surface(
+                                color = Color.White.copy(alpha = 0.13f),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                            ) {
+                                Text(
+                                    "⏱ $movieDurationLabel",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = if (appState.isTV) 13.sp else 12.sp,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (seriesCountsLabel != null) {
+                            Surface(
+                                color = Color.White.copy(alpha = 0.13f),
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f))
+                            ) {
+                                Text(
+                                    seriesCountsLabel,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = if (appState.isTV) 13.sp else 12.sp,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        if (seriesStatus != null) {
+                            val (statusLbl, statusKind) = seriesStatus
+                            val (bgCol, borderCol, txtCol) = when (statusKind) {
+                                "ongoing" -> Triple(Color(0xFF22C55E).copy(alpha = 0.22f), Color(0xFF4ADE80).copy(alpha = 0.6f), Color(0xFF86EFAC))
+                                "canceled" -> Triple(Color(0xFFEF4444).copy(alpha = 0.24f), Color(0xFFF87171).copy(alpha = 0.6f), Color(0xFFFCA5A5))
+                                else -> Triple(Color(0xFF94A3B8).copy(alpha = 0.22f), Color(0xFF94A3B8).copy(alpha = 0.5f), Color(0xFFE2E8F0))
+                            }
+                            Surface(
+                                color = bgCol,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, borderCol)
+                            ) {
+                                Text(
+                                    statusLbl,
+                                    color = txtCol,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = if (appState.isTV) 13.sp else 12.sp,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                        displayMeta.genres.take(3).joinToString(" • ").takeIf { it.isNotBlank() }?.let { gStr ->
+                            Text(
+                                gStr,
+                                color = Color.White.copy(alpha = 0.82f),
+                                fontSize = if (appState.isTV) 14.sp else 13.sp,
+                                modifier = Modifier.align(Alignment.CenterVertically)
+                            )
+                        }
+                    }
                 }
             }
         }

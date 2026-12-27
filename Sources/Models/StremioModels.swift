@@ -167,6 +167,10 @@ struct MetaDetail: Codable, Identifiable {
     let original_language: String?
     let country: String?
     let language: String?
+    let status: String?
+    let numberOfSeasons: Int?
+    let numberOfEpisodes: Int?
+    let rawReleaseInfo: String?
 
     init(
         id: String,
@@ -183,7 +187,11 @@ struct MetaDetail: Codable, Identifiable {
         imdb_id: String? = nil,
         original_language: String? = nil,
         country: String? = nil,
-        language: String? = nil
+        language: String? = nil,
+        status: String? = nil,
+        numberOfSeasons: Int? = nil,
+        numberOfEpisodes: Int? = nil,
+        rawReleaseInfo: String? = nil
     ) {
         self.id = id
         self.type = type
@@ -200,6 +208,10 @@ struct MetaDetail: Codable, Identifiable {
         self.original_language = original_language
         self.country = country
         self.language = language
+        self.status = status
+        self.numberOfSeasons = numberOfSeasons
+        self.numberOfEpisodes = numberOfEpisodes
+        self.rawReleaseInfo = rawReleaseInfo ?? releaseInfo
     }
 }
 

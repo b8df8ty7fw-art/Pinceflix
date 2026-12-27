@@ -1,8 +1,8 @@
 {
-  "version": "3.96.0",
-  "build": 150,
+  "version": "3.97.0",
+  "build": 151,
   "releaseDate": "2026-12-28",
-  "notes": "v3.96.0 : Défilement horizontal PC complet sur la Web App (boutons flèches ‹/› style Netflix, glisser-déposer à la souris, Shift+Molette, barre fine PC et clavier ←/→ intelligent) + barre d'accès rapide par thèmes + catalogue élargi de tous les genres Films & Séries (Horreur Films/Séries, Mystère, Aventure, Fantastique, Thriller Films/Séries, Policier & Crime, Romance Films/Séries, Histoire & Biopic, Western Films/Séries, Cinéma & Séries Françaises, Les mieux notés, Téléréalité) sur toutes les plateformes.",
+  "notes": "v3.97.0 : Informations complètes directement visibles sur chaque fiche avant lecture sur toutes les plateformes — durée formatée pour les films (ex. ⏱ 2h 16min) et nombre de saisons, nombre total d'épisodes toutes saisons confondues + badge statut (En cours / Terminée / Annulée) pour les séries, affichés à côté de la date de sortie et des genres.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

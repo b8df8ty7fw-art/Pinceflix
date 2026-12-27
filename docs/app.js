@@ -98,7 +98,77 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.96.0";
+  const APP_VERSION = "3.97.0";
+
+  // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
+  function formatMovieRuntimeFr(raw) {
+    if (raw == null) return "";
+    if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+      const total = Math.round(raw);
+      const h = Math.floor(total / 60);
+      const m = total % 60;
+      if (h > 0 && m > 0) return `${h}h ${String(m).padStart(2, "0")}min`;
+      if (h > 0) return `${h}h`;
+      return `${m} min`;
+    }
+    const s = String(raw).trim();
+    if (!s) return "";
+    const hm = s.match(/(\d+)\s*h(?:\s*0*(\d+))?/i);
+    if (hm) {
+      const h = parseInt(hm[1], 10) || 0;
+      const m = hm[2] ? parseInt(hm[2], 10) : 0;
+      if (h > 0 || m > 0) {
+        if (h > 0 && m > 0) return `${h}h ${String(m).padStart(2, "0")}min`;
+        if (h > 0) return `${h}h`;
+        return `${m} min`;
+      }
+    }
+    const mins = s.match(/(\d+)\s*(?:min|m\b)?/i);
+    if (mins) {
+      const total = parseInt(mins[1], 10) || 0;
+      if (total > 0 && total < 1200) {
+        const h = Math.floor(total / 60);
+        const m = total % 60;
+        if (h > 0 && m > 0) return `${h}h ${String(m).padStart(2, "0")}min`;
+        if (h > 0) return `${h}h`;
+        return `${m} min`;
+      }
+    }
+    return "";
+  }
+
+  // Normalisation du statut d'une série 100 % en français : En cours / Terminée / Annulée
+  function normalizeSeriesStatusFr(rawStatus, releaseInfo = "") {
+    const low = String(rawStatus || "").trim().toLowerCase();
+    if (low) {
+      if (/cancel|annul/.test(low)) return { label: "Annulée", cls: "is-canceled" };
+      if (/return|continu|running|in production|planned|development|to be determined|ongoing|en cours/.test(low)) {
+        return { label: "En cours", cls: "is-ongoing" };
+      }
+      if (/ended|finish|complet|termin/.test(low)) return { label: "Terminée", cls: "is-ended" };
+    }
+    const rel = String(releaseInfo || "").trim();
+    if (/^\d{4}\s*[–-]\s*$/.test(rel)) return { label: "En cours", cls: "is-ongoing" };
+    return null;
+  }
+
+  function computeSeriesMetaSummaryWeb(meta, videosList) {
+    const vids = Array.isArray(videosList) ? videosList : [];
+    const regularVids = vids.filter(v => (v.season ?? 0) > 0);
+    const effectiveVids = regularVids.length ? regularVids : vids;
+    const vidSeasons = new Set(effectiveVids.map(v => v.season).filter(s => s != null && s > 0));
+    const tmdbSeasons = Number(meta?.numberOfSeasons || 0);
+    const tmdbEpisodes = Number(meta?.numberOfEpisodes || 0);
+    const seasonCount = Math.max(vidSeasons.size, tmdbSeasons);
+    const epCount = Math.max(effectiveVids.length, tmdbEpisodes);
+    const parts = [];
+    if (seasonCount > 0) parts.push(`${seasonCount} ${seasonCount > 1 ? "saisons" : "saison"}`);
+    if (epCount > 0) parts.push(`${epCount} ${epCount > 1 ? "épisodes" : "épisode"}`);
+    return {
+      countsText: parts.join(" • "),
+      statusObj: normalizeSeriesStatusFr(meta?.status, meta?.rawReleaseInfo || meta?.releaseInfo)
+    };
+  }
 
   // Détection réelle du support matériel/natif HEVC (H.265) du navigateur :
   // Safari Apple décode HEVC nativement ; Chrome/Edge/Firefox sans décodeur HEVC MSE affichent un écran noir (audio seul) !
@@ -1130,18 +1200,25 @@
             genres: (det.genres || []).length ? det.genres.map(g => g.name) : translateGenres(meta.genres),
             poster: det.poster_path ? `https://image.tmdb.org/t/p/w500${det.poster_path}` : meta.poster,
             background: det.backdrop_path ? `https://image.tmdb.org/t/p/w1280${det.backdrop_path}` : meta.background,
+            rawReleaseInfo: meta.releaseInfo || "",
             releaseInfo: formatFrenchDateWeb(det.release_date || det.first_air_date) || meta.releaseInfo,
+            runtime: (isMovie && det.runtime > 0) ? det.runtime : (meta.runtime || null),
+            status: det.status || meta.status || null,
+            numberOfSeasons: Number(det.number_of_seasons || 0) || meta.numberOfSeasons || 0,
+            numberOfEpisodes: Number(det.number_of_episodes || 0) || meta.numberOfEpisodes || 0,
             streamLookupId: resolvedImdb || meta.id,
             originalLanguage: inferWebOriginalLanguage(det.original_language || meta.originalLanguage, (det.origin_country || [])[0] || meta.country, meta.language, meta.id)
           };
           let mergedVids = meta.videos;
-          if (!isMovie && resolvedImdb && String(resolvedImdb).startsWith("tt") && (!Array.isArray(mergedVids) || !mergedVids.length || mergedVids.some(v => !v.thumbnail || !v.released))) {
+          if (!isMovie && resolvedImdb && String(resolvedImdb).startsWith("tt") && (!Array.isArray(mergedVids) || !mergedVids.length || mergedVids.some(v => !v.thumbnail || !v.released) || !patch.status)) {
             try {
               const cm = await fetchJson(`https://v3-cinemeta.strem.io/meta/series/${encodeURIComponent(resolvedImdb)}.json`);
               if (cm?.meta?.videos?.length) {
                 mergedVids = mergeFrenchVideos(mergedVids, cm.meta.videos);
                 patch._frVideos = cm.meta.videos;
               }
+              if (!patch.status && cm?.meta?.status) patch.status = cm.meta.status;
+              if (!patch.rawReleaseInfo && cm?.meta?.releaseInfo) patch.rawReleaseInfo = cm.meta.releaseInfo;
             } catch {}
           }
           tmdbCache.set(cacheKey, patch);
@@ -1150,7 +1227,7 @@
       } catch {}
     }
 
-    // 2) Repli / mode sans clé : TMDB Public FR (`tmdb.elfhosted.com` fr-FR) pour titres, synopsis ET épisodes FR !
+    // 2) Repli / mode sans clé : TMDB Public FR (`tmdb.elfhosted.com` fr-FR) pour titres, synopsis, durée, statut ET épisodes FR !
     const normType = meta.type === "movie" ? "movie" : "series";
     if (meta.id.startsWith("tt") || meta.id.startsWith("tmdb:")) {
       try {
@@ -1163,20 +1240,36 @@
             genres: (pub.genres || []).length ? translateGenres(pub.genres) : translateGenres(meta.genres),
             poster: pub.poster || meta.poster,
             background: pub.background || meta.background,
+            rawReleaseInfo: pub.releaseInfo || meta.releaseInfo || "",
             releaseInfo: formatFrenchDateWeb(pub.releaseInfo) || meta.releaseInfo,
+            runtime: pub.runtime || meta.runtime || null,
+            status: pub.status || meta.status || null,
             streamLookupId: pub.imdb_id || meta.imdb_id || meta.id,
             originalLanguage: inferWebOriginalLanguage(pub.original_language || meta.originalLanguage, pub.country || meta.country, pub.language || meta.language, meta.id),
             _frVideos: pub.videos || null
           };
           let mergedVids = mergeFrenchVideos(meta.videos, pub.videos);
           const cmId = patch.streamLookupId;
-          if (normType !== "movie" && String(cmId).startsWith("tt") && (!Array.isArray(mergedVids) || !mergedVids.length || mergedVids.some(v => !v.thumbnail || !v.released))) {
+          if (normType !== "movie" && String(cmId).startsWith("tt") && (!Array.isArray(mergedVids) || !mergedVids.length || mergedVids.some(v => !v.thumbnail || !v.released) || !patch.status)) {
             try {
               const cm = await fetchJson(`https://v3-cinemeta.strem.io/meta/series/${encodeURIComponent(cmId)}.json`);
               if (cm?.meta?.videos?.length) {
                 mergedVids = mergeFrenchVideos(mergedVids, cm.meta.videos);
                 patch._frVideos = mergedVids;
               }
+              if (!patch.status && cm?.meta?.status) patch.status = cm.meta.status;
+              if (!patch.rawReleaseInfo && cm?.meta?.releaseInfo) patch.rawReleaseInfo = cm.meta.releaseInfo;
+            } catch {}
+          } else if (normType === "movie" && !formatMovieRuntimeFr(patch.runtime) && String(cmId).startsWith("tt")) {
+            try {
+              const cm = await fetchJson(`https://v3-cinemeta.strem.io/meta/movie/${encodeURIComponent(cmId)}.json`);
+              if (cm?.meta?.runtime) patch.runtime = cm.meta.runtime;
+            } catch {}
+          }
+          if (normType !== "movie" && !patch.status && String(cmId).startsWith("tt")) {
+            try {
+              const tvm = await fetchJson(`https://api.tvmaze.com/lookup/shows?imdb=${encodeURIComponent(String(cmId).split(":")[0])}`, 5000);
+              if (tvm?.status) patch.status = tvm.status;
             } catch {}
           }
           if (patch.description && needsWebFrenchTranslation(patch.description)) {
@@ -1190,7 +1283,20 @@
       } catch {}
     }
 
-    const baseOut = Object.assign({}, meta, { genres: translateGenres(meta.genres) });
+    const baseOut = Object.assign({}, meta, { genres: translateGenres(meta.genres), rawReleaseInfo: meta.releaseInfo || "" });
+    const fallbackImdb = String(baseOut.streamLookupId || baseOut.imdb_id || baseOut.id || "").split(":")[0];
+    if (normType === "movie" && !formatMovieRuntimeFr(baseOut.runtime) && fallbackImdb.startsWith("tt")) {
+      try {
+        const cm = await fetchJson(`https://v3-cinemeta.strem.io/meta/movie/${encodeURIComponent(fallbackImdb)}.json`, 6000);
+        if (cm?.meta?.runtime) baseOut.runtime = cm.meta.runtime;
+      } catch {}
+    } else if (normType !== "movie" && !baseOut.status && fallbackImdb.startsWith("tt")) {
+      try {
+        const cm = await fetchJson(`https://v3-cinemeta.strem.io/meta/series/${encodeURIComponent(fallbackImdb)}.json`, 6000);
+        if (cm?.meta?.status) baseOut.status = cm.meta.status;
+        if (!baseOut.rawReleaseInfo && cm?.meta?.releaseInfo) baseOut.rawReleaseInfo = cm.meta.releaseInfo;
+      } catch {}
+    }
     if (baseOut.description && needsWebFrenchTranslation(baseOut.description)) {
       baseOut.description = await translateWebToFrench(baseOut.description);
     }
@@ -6434,6 +6540,9 @@
       const favLabel = isFav(preview) ? "✓ Ma liste" : "+ Ma liste";
       const genresFr = translateGenres(meta.genres);
       if (!meta.logo && preview.logo) meta.logo = preview.logo;
+      const isMovieDetail = meta.type === "movie";
+      const movieDurFr = isMovieDetail ? formatMovieRuntimeFr(meta.runtime) : "";
+      const seriesSummary = !isMovieDetail ? computeSeriesMetaSummaryWeb(meta, videos) : null;
 
       detailContent.innerHTML = `
         <div class="detail-backdrop" style="background-image:url('${meta.background || meta.poster || ""}')"></div>
@@ -6442,6 +6551,9 @@
           <div class="detail-meta">
             ${meta.imdbRating ? `<span class="detail-rating-pill">★ ${escapeHtml(meta.imdbRating)}</span>` : ""}
             ${meta.releaseInfo ? `<span>${escapeHtml(formatFrenchDateWeb(meta.releaseInfo))}</span>` : ""}
+            ${movieDurFr ? `<span class="detail-info-chip">⏱ ${escapeHtml(movieDurFr)}</span>` : ""}
+            ${seriesSummary?.countsText ? `<span class="detail-info-chip">${escapeHtml(seriesSummary.countsText)}</span>` : ""}
+            ${seriesSummary?.statusObj ? `<span class="detail-status-pill ${seriesSummary.statusObj.cls}">${escapeHtml(seriesSummary.statusObj.label)}</span>` : ""}
             ${genresFr.length ? `<span>${escapeHtml(genresFr.slice(0, 3).join(" • "))}</span>` : ""}
           </div>
           <button id="btn-quick-play" class="detail-play-full hidden" type="button">▶ Lecture</button>

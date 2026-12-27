@@ -369,6 +369,56 @@ final class StremioClient {
         )
     }
 
+    // MARK: - Formatage durée film & statut série FR (toutes plateformes Apple)
+    static func formatMovieRuntimeFr(_ raw: String?) -> String? {
+        guard let s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+        if let reHM = try? NSRegularExpression(pattern: #"(\d+)\s*h(?:\s*0*(\d+))?"#, options: [.caseInsensitive]),
+           let match = reHM.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+           let hRange = Range(match.range(at: 1), in: s),
+           let h = Int(s[hRange]) {
+            let m: Int = {
+                if match.range(at: 2).location != NSNotFound, let mRange = Range(match.range(at: 2), in: s) {
+                    return Int(s[mRange]) ?? 0
+                }
+                return 0
+            }()
+            if h > 0 && m > 0 { return String(format: "%dh %02dmin", h, m) }
+            if h > 0 { return "\(h)h" }
+            if m > 0 { return "\(m) min" }
+        }
+        if let reM = try? NSRegularExpression(pattern: #"(\d+)\s*(?:min|m\b)?"#, options: [.caseInsensitive]),
+           let match = reM.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+           let mRange = Range(match.range(at: 1), in: s),
+           let total = Int(s[mRange]), total > 0, total < 1200 {
+            let h = total / 60
+            let m = total % 60
+            if h > 0 && m > 0 { return String(format: "%dh %02dmin", h, m) }
+            if h > 0 { return "\(h)h" }
+            return "\(m) min"
+        }
+        return nil
+    }
+
+    static func normalizeSeriesStatusFr(_ rawStatus: String?, releaseInfo: String? = nil) -> (label: String, kind: String)? {
+        let low = (rawStatus ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !low.isEmpty {
+            if low.contains("cancel") || low.contains("annul") { return ("Annulée", "canceled") }
+            if low.contains("return") || low.contains("continu") || low.contains("running") ||
+               low.contains("in production") || low.contains("planned") || low.contains("development") ||
+               low.contains("to be determined") || low.contains("ongoing") || low.contains("en cours") {
+                return ("En cours", "ongoing")
+            }
+            if low.contains("ended") || low.contains("finish") || low.contains("complet") || low.contains("termin") {
+                return ("Terminée", "ended")
+            }
+        }
+        let rel = (releaseInfo ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if rel.range(of: #"^\d{4}\s*[–-]\s*$"#, options: .regularExpression) != nil {
+            return ("En cours", "ongoing")
+        }
+        return nil
+    }
+
     // MARK: - Enrichissement TMDB en français (fr-FR) — fonctionne avec OU sans clé TMDB !
     func enrichFrench(meta: MetaDetail, apiKey: String?) async -> (detail: MetaDetail, streamId: String, tmdbId: Int?) {
         let translatedGenres = Self.translateGenres(meta.genres)
@@ -387,7 +437,11 @@ final class StremioClient {
             imdb_id: meta.imdb_id,
             original_language: Self.inferOriginalLanguage(raw: meta.original_language, country: meta.country, language: meta.language, id: meta.id),
             country: meta.country,
-            language: meta.language
+            language: meta.language,
+            status: meta.status,
+            numberOfSeasons: meta.numberOfSeasons,
+            numberOfEpisodes: meta.numberOfEpisodes,
+            rawReleaseInfo: meta.rawReleaseInfo ?? meta.releaseInfo
         )
 
         // 1) Si une clé TMDB personnelle est configurée, tenter l'API TMDB directe en fr-FR
@@ -413,11 +467,20 @@ final class StremioClient {
 
                     let rawRel = (det.release_date?.isEmpty == false ? det.release_date : nil) ?? (det.first_air_date?.isEmpty == false ? det.first_air_date : nil)
                     var enrichedVideos = baseDetail.videos
+                    var resolvedStatus = (det.status?.isEmpty == false ? det.status : nil) ?? baseDetail.status
+                    var resolvedRawRel = baseDetail.rawReleaseInfo
                     if meta.type != "movie", let imdb = resolvedImdb, imdb.hasPrefix("tt"),
-                       (enrichedVideos?.isEmpty ?? true) || (enrichedVideos?.contains(where: { $0.thumbnail == nil || $0.released == nil }) ?? false) {
-                        if let cmResp: MetaResponse = try? await fetch("https://v3-cinemeta.strem.io/meta/series/\(imdb).json"),
-                           let cmVids = cmResp.meta?.videos, !cmVids.isEmpty {
-                            enrichedVideos = Self.mergeFrenchEpisodes(base: enrichedVideos, french: cmVids)
+                       (enrichedVideos?.isEmpty ?? true) || (resolvedStatus == nil) || (enrichedVideos?.contains(where: { $0.thumbnail == nil || $0.released == nil }) ?? false) {
+                        if let cmResp: MetaResponse = try? await fetch("https://v3-cinemeta.strem.io/meta/series/\(imdb).json") {
+                            if let cmVids = cmResp.meta?.videos, !cmVids.isEmpty {
+                                enrichedVideos = Self.mergeFrenchEpisodes(base: enrichedVideos, french: cmVids)
+                            }
+                            if resolvedStatus == nil, let cmSt = cmResp.meta?.status, !cmSt.isEmpty {
+                                resolvedStatus = cmSt
+                            }
+                            if resolvedRawRel == nil, let cmRel = cmResp.meta?.releaseInfo, !cmRel.isEmpty {
+                                resolvedRawRel = cmRel
+                            }
                         }
                     }
 
@@ -427,6 +490,10 @@ final class StremioClient {
                     } else {
                         rawDesc
                     }
+                    let resolvedRuntime: String? = {
+                        if isMovie, let rt = det.runtime, rt > 0 { return "\(rt) min" }
+                        return baseDetail.runtime
+                    }()
 
                     let frDetail = MetaDetail(
                         id: meta.id,
@@ -438,7 +505,7 @@ final class StremioClient {
                         releaseInfo: Self.formatFrenchDate(rawRel) ?? baseDetail.releaseInfo,
                         imdbRating: baseDetail.imdbRating,
                         genres: (det.genres?.isEmpty == false ? det.genres?.map(\.name) : nil) ?? translatedGenres,
-                        runtime: baseDetail.runtime,
+                        runtime: resolvedRuntime,
                         videos: enrichedVideos,
                         imdb_id: resolvedImdb,
                         original_language: Self.inferOriginalLanguage(
@@ -448,7 +515,11 @@ final class StremioClient {
                             id: meta.id
                         ),
                         country: det.origin_country?.first ?? meta.country,
-                        language: meta.language
+                        language: meta.language,
+                        status: resolvedStatus,
+                        numberOfSeasons: det.number_of_seasons ?? baseDetail.numberOfSeasons,
+                        numberOfEpisodes: det.number_of_episodes ?? baseDetail.numberOfEpisodes,
+                        rawReleaseInfo: resolvedRawRel
                     )
                     return (frDetail, resolvedImdb ?? meta.id, resolvedTmdbId)
                 }
@@ -463,11 +534,33 @@ final class StremioClient {
             if let pub = await fetchPublicTMDBMeta(type: meta.type, id: meta.id) {
                 var mergedVideos = Self.mergeFrenchEpisodes(base: baseDetail.videos, french: pub.videos)
                 let streamId = pub.imdb_id ?? meta.imdb_id ?? meta.id
+                var mergedRuntime = pub.runtime ?? baseDetail.runtime
+                var mergedStatus = pub.status ?? baseDetail.status
+                var mergedRawRel = pub.releaseInfo ?? baseDetail.rawReleaseInfo
                 if meta.type != "movie", streamId.hasPrefix("tt"),
-                   (mergedVideos?.isEmpty ?? true) || (mergedVideos?.contains(where: { $0.thumbnail == nil || $0.released == nil }) ?? false) {
-                    if let cmResp: MetaResponse = try? await fetch("https://v3-cinemeta.strem.io/meta/series/\(streamId).json"),
-                       let cmVids = cmResp.meta?.videos, !cmVids.isEmpty {
-                        mergedVideos = Self.mergeFrenchEpisodes(base: mergedVideos, french: cmVids)
+                   (mergedVideos?.isEmpty ?? true) || (mergedStatus == nil) || (mergedVideos?.contains(where: { $0.thumbnail == nil || $0.released == nil }) ?? false) {
+                    if let cmResp: MetaResponse = try? await fetch("https://v3-cinemeta.strem.io/meta/series/\(streamId).json") {
+                        if let cmVids = cmResp.meta?.videos, !cmVids.isEmpty {
+                            mergedVideos = Self.mergeFrenchEpisodes(base: mergedVideos, french: cmVids)
+                        }
+                        if mergedStatus == nil, let cmSt = cmResp.meta?.status, !cmSt.isEmpty {
+                            mergedStatus = cmSt
+                        }
+                        if mergedRawRel == nil, let cmRel = cmResp.meta?.releaseInfo, !cmRel.isEmpty {
+                            mergedRawRel = cmRel
+                        }
+                    }
+                } else if meta.type == "movie", Self.formatMovieRuntimeFr(mergedRuntime) == nil, streamId.hasPrefix("tt") {
+                    if let cmResp: MetaResponse = try? await fetch("https://v3-cinemeta.strem.io/meta/movie/\(streamId).json"),
+                       let cmRt = cmResp.meta?.runtime, !cmRt.isEmpty {
+                        mergedRuntime = cmRt
+                    }
+                }
+                if meta.type != "movie", mergedStatus == nil, streamId.hasPrefix("tt") {
+                    let imdbBase = String(streamId.split(separator: ":").first ?? Substring(streamId))
+                    if let tvm: TVMazeStatusLookup = try? await fetch("https://api.tvmaze.com/lookup/shows?imdb=\(imdbBase)"),
+                       let st = tvm.status, !st.isEmpty {
+                        mergedStatus = st
                     }
                 }
                 let rawPubDesc = (pub.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? pub.description : nil) ?? baseDetail.description
@@ -486,7 +579,7 @@ final class StremioClient {
                     releaseInfo: Self.formatFrenchDate(pub.releaseInfo) ?? pub.releaseInfo ?? baseDetail.releaseInfo,
                     imdbRating: baseDetail.imdbRating ?? pub.imdbRating,
                     genres: (pub.genres?.isEmpty == false ? Self.translateGenres(pub.genres) : nil) ?? translatedGenres,
-                    runtime: baseDetail.runtime ?? pub.runtime,
+                    runtime: mergedRuntime,
                     videos: mergedVideos,
                     imdb_id: pub.imdb_id ?? meta.imdb_id,
                     original_language: Self.inferOriginalLanguage(
@@ -496,7 +589,11 @@ final class StremioClient {
                         id: meta.id
                     ),
                     country: pub.country ?? meta.country,
-                    language: pub.language ?? meta.language
+                    language: pub.language ?? meta.language,
+                    status: mergedStatus,
+                    numberOfSeasons: baseDetail.numberOfSeasons,
+                    numberOfEpisodes: baseDetail.numberOfEpisodes,
+                    rawReleaseInfo: mergedRawRel
                 )
                 let tmdbNum = meta.id.hasPrefix("tmdb:") ? Int(meta.id.dropFirst(5)) : nil
                 return (merged, streamId, tmdbNum)
@@ -1985,6 +2082,14 @@ private struct TMDBDetailResponse: Codable {
     let origin_country: [String]?
     let genres: [TMDBGenre]?
     let external_ids: TMDBExternalIds?
+    let runtime: Int?
+    let status: String?
+    let number_of_seasons: Int?
+    let number_of_episodes: Int?
+}
+
+private struct TVMazeStatusLookup: Codable {
+    let status: String?
 }
 
 private struct TMDBGenre: Codable {

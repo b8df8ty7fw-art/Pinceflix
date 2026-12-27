@@ -122,6 +122,83 @@ struct DetailView: View {
         )
     }
 
+    private var detailIsMovie: Bool {
+        (detail?.type ?? preview.type) == "movie"
+    }
+
+    private var movieDurationLabel: String? {
+        guard detailIsMovie else { return nil }
+        return StremioClient.formatMovieRuntimeFr(detail?.runtime)
+    }
+
+    private var seriesCountsLabel: String? {
+        guard !detailIsMovie else { return nil }
+        let regular = sortedAllEpisodes.filter { ($0.season ?? 0) > 0 }
+        let effective = regular.isEmpty ? sortedAllEpisodes : regular
+        let sCount = max(Set(effective.compactMap(\.season).filter { $0 > 0 }).count, detail?.numberOfSeasons ?? 0)
+        let eCount = max(effective.count, detail?.numberOfEpisodes ?? 0)
+        var parts: [String] = []
+        if sCount > 0 { parts.append("\(sCount) \(sCount > 1 ? "saisons" : "saison")") }
+        if eCount > 0 { parts.append("\(eCount) \(eCount > 1 ? "épisodes" : "épisode")") }
+        return parts.isEmpty ? nil : parts.joined(separator: " • ")
+    }
+
+    private var seriesStatusBadge: (label: String, kind: String)? {
+        guard !detailIsMovie else { return nil }
+        return StremioClient.normalizeSeriesStatusFr(detail?.status, releaseInfo: detail?.rawReleaseInfo ?? detail?.releaseInfo ?? preview.releaseInfo)
+    }
+
+    @ViewBuilder
+    private var detailMetaInfoBar: some View {
+        HStack(spacing: isTV ? 14 : 10) {
+            if let rating = detail?.imdbRating ?? preview.imdbRating, !rating.isEmpty {
+                Text("★ \(rating)")
+                    .fontWeight(.bold)
+                    .foregroundStyle(.green)
+            }
+            if let rawYear = detail?.releaseInfo ?? preview.releaseInfo,
+               let formattedDate = StremioClient.formatFrenchDate(rawYear) {
+                Text(formattedDate)
+            }
+            if let dur = movieDurationLabel {
+                Text("⏱ \(dur)")
+                    .fontWeight(.semibold)
+                    .padding(.horizontal, isTV ? 12 : 8)
+                    .padding(.vertical, isTV ? 4 : 2)
+                    .background(Color.white.opacity(0.14), in: Capsule())
+                    .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+                    .foregroundStyle(.white)
+            }
+            if let counts = seriesCountsLabel {
+                Text(counts)
+                    .fontWeight(.semibold)
+                    .padding(.horizontal, isTV ? 12 : 8)
+                    .padding(.vertical, isTV ? 4 : 2)
+                    .background(Color.white.opacity(0.14), in: Capsule())
+                    .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+                    .foregroundStyle(.white)
+            }
+            if let st = seriesStatusBadge {
+                let bgColor: Color = st.kind == "ongoing" ? Color.green.opacity(0.22) : (st.kind == "canceled" ? Color.red.opacity(0.24) : Color.gray.opacity(0.24))
+                let borderColor: Color = st.kind == "ongoing" ? Color.green.opacity(0.6) : (st.kind == "canceled" ? Color.red.opacity(0.6) : Color.gray.opacity(0.55))
+                let txtColor: Color = st.kind == "ongoing" ? Color(red: 0.53, green: 0.94, blue: 0.67) : (st.kind == "canceled" ? Color(red: 0.99, green: 0.65, blue: 0.65) : Color(red: 0.89, green: 0.91, blue: 0.94))
+                Text(st.label)
+                    .fontWeight(.bold)
+                    .padding(.horizontal, isTV ? 12 : 8)
+                    .padding(.vertical, isTV ? 4 : 2)
+                    .background(bgColor, in: Capsule())
+                    .overlay(Capsule().stroke(borderColor, lineWidth: 1))
+                    .foregroundStyle(txtColor)
+            }
+            if let genres = detail?.genres ?? preview.genres, !genres.isEmpty {
+                Text(genres.prefix(3).joined(separator: " • "))
+                    .lineLimit(1)
+            }
+        }
+        .font(isTV ? .headline : .subheadline)
+        .foregroundStyle(.white.opacity(0.88))
+    }
+
     var body: some View {
         ZStack {
             Color(red: 0.05, green: 0.05, blue: 0.07).ignoresSafeArea()
@@ -162,22 +239,7 @@ struct DetailView: View {
                             )
                             .frame(maxWidth: isTV ? 860 : (isLargeScreen ? 580 : .infinity), alignment: .leading)
 
-                            HStack(spacing: 12) {
-                                if let rating = detail?.imdbRating ?? preview.imdbRating, !rating.isEmpty {
-                                    Text("★ \(rating)")
-                                        .fontWeight(.bold)
-                                        .foregroundStyle(.green)
-                                }
-                                if let rawYear = detail?.releaseInfo ?? preview.releaseInfo,
-                                   let formattedDate = StremioClient.formatFrenchDate(rawYear) {
-                                    Text(formattedDate)
-                                }
-                                if let genres = detail?.genres ?? preview.genres, !genres.isEmpty {
-                                    Text(genres.prefix(3).joined(separator: " • "))
-                                }
-                            }
-                            .font(isTV ? .headline : .subheadline)
-                            .foregroundStyle(.white.opacity(0.85))
+                            detailMetaInfoBar
 
                             // Sur Grand Écran (iPad & Apple TV) : synopsis + boutons directement dans le billboard façon Netflix !
                             if isLargeScreen {

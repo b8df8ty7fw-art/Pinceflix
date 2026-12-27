@@ -230,6 +230,11 @@ object StremioClient {
         var genres = translateGenres(meta.genres)
         var rating = meta.imdbRating
         var release = meta.releaseInfo
+        var rawRelease = meta.rawReleaseInfo ?: meta.releaseInfo
+        var runtime = meta.runtime
+        var status = meta.status
+        var numberOfSeasons = meta.numberOfSeasons
+        var numberOfEpisodes = meta.numberOfEpisodes
         var videos = meta.videos
         var streamId = meta.id
         var origLang = meta.originalLanguage
@@ -261,6 +266,16 @@ object StremioClient {
                     if (vote > 0 && rating.isNullOrBlank()) rating = "%.1f".format(vote)
                     val rawDate = d.optString(if (isMovie) "release_date" else "first_air_date").trim()
                     formatFrenchDate(rawDate)?.let { release = it }
+                    if (isMovie) {
+                        val rt = d.optInt("runtime", 0)
+                        if (rt > 0) runtime = "$rt min"
+                    } else {
+                        val ns = d.optInt("number_of_seasons", 0)
+                        val ne = d.optInt("number_of_episodes", 0)
+                        if (ns > 0) numberOfSeasons = ns
+                        if (ne > 0) numberOfEpisodes = ne
+                    }
+                    d.optString("status").takeIf { it.isNotBlank() }?.let { status = it }
                     val gArr = d.optJSONArray("genres")
                     if (gArr != null && gArr.length() > 0) {
                         val gs = mutableListOf<String>()
@@ -311,6 +326,15 @@ object StremioClient {
                 if (release.isNullOrBlank() && !frMeta.releaseInfo.isNullOrBlank()) {
                     release = formatFrenchDate(frMeta.releaseInfo) ?: frMeta.releaseInfo
                 }
+                if (rawRelease.isNullOrBlank() && !frMeta.rawReleaseInfo.isNullOrBlank()) {
+                    rawRelease = frMeta.rawReleaseInfo
+                }
+                if (formatMovieRuntimeFr(runtime) == null && !frMeta.runtime.isNullOrBlank()) {
+                    runtime = frMeta.runtime
+                }
+                if (status.isNullOrBlank() && !frMeta.status.isNullOrBlank()) {
+                    status = frMeta.status
+                }
                 if (origLang.isNullOrBlank() && !frMeta.originalLanguage.isNullOrBlank()) {
                     origLang = frMeta.originalLanguage
                 }
@@ -329,24 +353,44 @@ object StremioClient {
                 if (imdbMeta.videos.isNotEmpty()) videos = imdbMeta.videos
             }
         }
-        // Enrichissement automatique des miniatures 16:9 & dates de sortie d'épisodes via Cinemeta (fonctionne sans clé TMDB !)
-        if (!isMovie && streamId.startsWith("tt") && (videos.isEmpty() || videos.any { it.thumbnail.isNullOrBlank() || it.released.isNullOrBlank() })) {
+        // Enrichissement automatique des miniatures 16:9, dates de sortie & statut via Cinemeta (fonctionne sans clé TMDB !)
+        if (!isMovie && streamId.startsWith("tt") && (videos.isEmpty() || status.isNullOrBlank() || videos.any { it.thumbnail.isNullOrBlank() || it.released.isNullOrBlank() })) {
             val cmTxt = getString("https://v3-cinemeta.strem.io/meta/series/${URLEncoder.encode(streamId, "UTF-8")}.json")
             val cmMeta = cmTxt?.let { parseMetaDetail(it, "series", streamId) }
-            if (cmMeta != null && cmMeta.videos.isNotEmpty()) {
-                if (videos.isEmpty()) {
-                    videos = cmMeta.videos
-                } else {
-                    val cmMap = cmMeta.videos.associateBy { "${it.season}:${it.episode}" }
-                    videos = videos.map { ep ->
-                        val cm = cmMap["${ep.season}:${ep.episode}"]
-                        if (cm != null) ep.copy(
-                            thumbnail = ep.thumbnail?.takeIf { it.startsWith("http") } ?: cm.thumbnail,
-                            released = ep.released?.takeIf { it.isNotBlank() } ?: cm.released,
-                            overview = ep.overview?.takeIf { it.isNotBlank() } ?: cm.overview
-                        ) else ep
+            if (cmMeta != null) {
+                if (status.isNullOrBlank() && !cmMeta.status.isNullOrBlank()) status = cmMeta.status
+                if (rawRelease.isNullOrBlank() && !cmMeta.rawReleaseInfo.isNullOrBlank()) rawRelease = cmMeta.rawReleaseInfo
+                if (cmMeta.videos.isNotEmpty()) {
+                    if (videos.isEmpty()) {
+                        videos = cmMeta.videos
+                    } else {
+                        val cmMap = cmMeta.videos.associateBy { "${it.season}:${it.episode}" }
+                        videos = videos.map { ep ->
+                            val cm = cmMap["${ep.season}:${ep.episode}"]
+                            if (cm != null) ep.copy(
+                                thumbnail = ep.thumbnail?.takeIf { it.startsWith("http") } ?: cm.thumbnail,
+                                released = ep.released?.takeIf { it.isNotBlank() } ?: cm.released,
+                                overview = ep.overview?.takeIf { it.isNotBlank() } ?: cm.overview
+                            ) else ep
+                        }
                     }
                 }
+            }
+        }
+        // Secours durée film via Cinemeta si non fournie par l'addon principal
+        if (isMovie && formatMovieRuntimeFr(runtime) == null && streamId.startsWith("tt")) {
+            val cmTxt = getString("https://v3-cinemeta.strem.io/meta/movie/${URLEncoder.encode(streamId, "UTF-8")}.json")
+            val cmMeta = cmTxt?.let { parseMetaDetail(it, "movie", streamId) }
+            if (!cmMeta?.runtime.isNullOrBlank()) runtime = cmMeta?.runtime
+        }
+        // Secours statut série via TVMaze si toujours absent
+        if (!isMovie && status.isNullOrBlank() && streamId.startsWith("tt")) {
+            val imdbBase = streamId.substringBefore(":")
+            val tvmTxt = getString("https://api.tvmaze.com/lookup/shows?imdb=${URLEncoder.encode(imdbBase, "UTF-8")}")
+            if (!tvmTxt.isNullOrBlank()) {
+                try {
+                    JSONObject(tvmTxt).optString("status").takeIf { it.isNotBlank() }?.let { status = it }
+                } catch (_: Exception) {}
             }
         }
         // Enrichissement TMDB saison 1 (miniatures w500 + dates exactes + titres FR) si clé TMDB disponible
@@ -401,10 +445,14 @@ object StremioClient {
             releaseInfo = release,
             imdbRating = rating,
             genres = genres,
-            runtime = meta.runtime,
+            runtime = runtime,
             videos = videos,
             streamId = streamId,
-            originalLanguage = origLang
+            originalLanguage = origLang,
+            status = status,
+            numberOfSeasons = numberOfSeasons,
+            numberOfEpisodes = numberOfEpisodes,
+            rawReleaseInfo = rawRelease
         )
     }
 
@@ -1339,6 +1387,7 @@ object StremioClient {
             m.optString("language").takeIf { it.isNotBlank() },
             id
         )
+        val rawRel = m.optString("releaseInfo").takeIf { it.isNotBlank() }
         MetaDetail(
             id = id,
             type = type,
@@ -1346,14 +1395,55 @@ object StremioClient {
             poster = m.optString("poster").takeIf { it.isNotBlank() },
             background = m.optString("background").takeIf { it.isNotBlank() },
             description = m.optString("description").takeIf { it.isNotBlank() },
-            releaseInfo = m.optString("releaseInfo").takeIf { it.isNotBlank() },
+            releaseInfo = rawRel,
             imdbRating = m.optString("imdbRating").takeIf { it.isNotBlank() },
             genres = translateGenres(genres),
             runtime = m.optString("runtime").takeIf { it.isNotBlank() },
             videos = videos,
-            originalLanguage = inferredOrig
+            originalLanguage = inferredOrig,
+            status = m.optString("status").takeIf { it.isNotBlank() },
+            rawReleaseInfo = rawRel
         )
     } catch (_: Exception) { null }
+
+    fun formatMovieRuntimeFr(raw: String?): String? {
+        val s = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val hm = Regex("""(\d+)\s*h(?:\s*0*(\d+))?""", RegexOption.IGNORE_CASE).find(s)
+        if (hm != null) {
+            val h = hm.groupValues[1].toIntOrNull() ?: 0
+            val m = hm.groupValues.getOrNull(2)?.toIntOrNull() ?: 0
+            if (h > 0 && m > 0) return "${h}h %02dmin".format(java.util.Locale.US, m)
+            if (h > 0) return "${h}h"
+            if (m > 0) return "$m min"
+        }
+        val mins = Regex("""(\d+)\s*(?:min|m\b)?""", RegexOption.IGNORE_CASE).find(s)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        if (mins != null && mins in 1..1199) {
+            val h = mins / 60
+            val m = mins % 60
+            if (h > 0 && m > 0) return "${h}h %02dmin".format(java.util.Locale.US, m)
+            if (h > 0) return "${h}h"
+            return "$m min"
+        }
+        return null
+    }
+
+    /** Retourne Pair(libellé FR, kind = "ongoing" | "ended" | "canceled") ou null */
+    fun normalizeSeriesStatusFr(rawStatus: String?, releaseInfo: String? = null): Pair<String, String>? {
+        val low = rawStatus?.trim()?.lowercase().orEmpty()
+        if (low.isNotEmpty()) {
+            if (low.contains("cancel") || low.contains("annul")) return "Annulée" to "canceled"
+            if (low.contains("return") || low.contains("continu") || low.contains("running") ||
+                low.contains("in production") || low.contains("planned") || low.contains("development") ||
+                low.contains("to be determined") || low.contains("ongoing") || low.contains("en cours")
+            ) return "En cours" to "ongoing"
+            if (low.contains("ended") || low.contains("finish") || low.contains("complet") || low.contains("termin")) {
+                return "Terminée" to "ended"
+            }
+        }
+        val rel = releaseInfo?.trim().orEmpty()
+        if (Regex("""^\d{4}\s*[–-]\s*$""").matches(rel)) return "En cours" to "ongoing"
+        return null
+    }
 
     fun inferOriginalLanguage(origLang: String?, country: String?, language: String?, id: String): String? {
         origLang?.trim()?.lowercase()?.takeIf { it.length in 2..3 && it != "und" }?.let { return it }
