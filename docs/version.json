@@ -1,8 +1,8 @@
 {
-  "version": "3.88.0",
-  "build": 142,
+  "version": "3.89.0",
+  "build": 143,
   "releaseDate": "2026-12-27",
-  "notes": "v3.88.0 : Navigation télécommande intuitive dans « Au hasard » sur toutes les plateformes (Android TV, Apple TV et Web TV) — Flèche Bas depuis la barre haute ou Flèche Haut depuis Regarder / Ma liste amène toujours directement sur Films -> Séries -> Autre tirage sans jamais devoir se décaler à droite, et Flèche Bas redescend directement sur Regarder.",
+  "notes": "v3.89.0 : Correctif complet des icônes & bannières Android TV / Google TV — bannière paysage HD 16:9 identique à l'Apple TV pour les tuiles rectangulaires (Freebox Pop, Android TV, Fire TV Stick) + icône adaptative ronde HD parfaitement cadrée dans la bulle circulaire (Chromecast 4K / Google TV, téléphones & tablettes).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",
