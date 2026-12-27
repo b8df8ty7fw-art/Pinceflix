@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.90.0";
+  const APP_VERSION = "3.91.0";
 
   // Bouclier Anti-P2P & HTTPS strict (films & séries) :
   // Bloque 100 % des flux P2P/BitTorrent (infoHash, magnet:, .torrent, marqueurs [P2P]),
@@ -925,6 +925,22 @@
       duration: safeDur,
       updatedAt: Date.now()
     };
+    // Persistance indéfinie du statut « Vu » dès qu'un film ou un épisode atteint >= 90 % :
+    // même si le film est relancé depuis le début, la pastille « Vu » reste affichée !
+    if (safeDur > 30 && (position / safeDur) >= 0.90) {
+      const wsKey = `pf_watched_${state.activeId || "default"}`;
+      let ws;
+      try { ws = new Set(JSON.parse(localStorage.getItem(wsKey) || "[]")); } catch { ws = new Set(); }
+      const se = parseWebSE(epId);
+      const baseCid = canonicalBaseMediaId(canonItem.id);
+      if (se) {
+        if (baseCid) ws.add(`${baseCid}:${se}`);
+      } else if (canonItem.type === "movie") {
+        for (const k of webWatchedKeysForMedia(canonItem)) ws.add(k);
+      }
+      try { localStorage.setItem(wsKey, JSON.stringify([...ws])); } catch {}
+      refreshAllPosterBadges();
+    }
     state.history = deduplicateWebHistory([entry, ...state.history]).slice(0, 25);
     saveState();
     upsertContinueWatchingRow();
@@ -4430,6 +4446,52 @@
     }).catch(() => {});
   }
 
+  function webWatchedKeysForMedia(item) {
+    if (!item) return [];
+    const out = [];
+    const base = canonicalBaseMediaId(item.id);
+    if (base) out.push(`${base}:0:0`);
+    const rawId = String(item.id || "").trim();
+    if (rawId && rawId !== base) out.push(`${rawId}:0:0`);
+    const norm = normalizeTitleKey(item.name || "");
+    if (norm && !looksLikeRawMediaId(item.name)) out.push(`title:${norm}:0:0`);
+    return out;
+  }
+  function isWebMediaWatched(item) {
+    if (!item) return false;
+    const wsKey = `pf_watched_${state.activeId || "default"}`;
+    let ws;
+    try { ws = new Set(JSON.parse(localStorage.getItem(wsKey) || "[]")); } catch { return false; }
+    return webWatchedKeysForMedia(item).some(k => ws.has(k));
+  }
+  function buildPosterStatusBadgesHtml(item) {
+    const watched = isWebMediaWatched(item);
+    const rate = getItemRating(item);
+    if (!watched && !rate) return "";
+    const parts = [];
+    if (rate === "liked") {
+      parts.push(`<span class="poster-status-dot poster-status-liked" title="Aimé" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 21h4V9H2v12zm20-11c0-1.1-.9-2-2-2h-6.31l.95-4.57.03-.32c0-.41-.17-.79-.44-1.06L13.17 1 7.59 6.59C7.22 6.95 7 7.45 7 8v10c0 1.1.9 2 2 2h9c.83 0 1.54-.5 1.84-1.22l3.02-7.05c.09-.23.14-.47.14-.73v-1z"/></svg></span>`);
+    } else if (rate === "disliked") {
+      parts.push(`<span class="poster-status-dot poster-status-disliked" title="Pas aimé" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M15 3H6c-.83 0-1.54.5-1.84 1.22l-3.02 7.05c-.09.23-.14.47-.14.73v1c0 1.1.9 2 2 2h6.31l-.95 4.57-.03.32c0 .41.17.79.44 1.06L10.83 23l5.59-5.59c.36-.36.58-.86.58-1.41V5c0-1.1-.9-2-2-2zm4 0v12h4V3h-4z"/></svg></span>`);
+    }
+    if (watched) {
+      parts.push(`<span class="poster-status-dot poster-status-watched" title="Déjà vu" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>`);
+    }
+    return parts.join("");
+  }
+  function refreshAllPosterBadges() {
+    document.querySelectorAll(".poster-card[data-media-id]").forEach(btn => {
+      const wrap = btn.querySelector(".poster-status-badges");
+      if (!wrap) return;
+      const item = {
+        id: btn.dataset.mediaId || "",
+        type: btn.dataset.mediaType || "movie",
+        name: btn.dataset.mediaName || ""
+      };
+      wrap.innerHTML = buildPosterStatusBadgesHtml(item);
+    });
+  }
+
   function isInWebWatchHistory(item) {
     const base = canonicalBaseMediaId(item?.id);
     return (state.history || []).some(h => canonicalBaseMediaId(h.item?.id) === base);
@@ -4440,46 +4502,108 @@
     state.history = (state.history || []).filter(h => canonicalBaseMediaId(h.item?.id) !== base);
     saveState();
     if (removed.length) {
-      const resets = removed.map(h => ({ item: h.item, episodeId: h.episodeId || null, position: 0, duration: Math.max(h.duration || 1800, 1800), updatedAt: Date.now() }));
+      // duration: 500 (< 1000) efface uniquement la reprise en cours sans jamais effacer le badge permanent « Déjà vu » !
+      const resets = removed.map(h => ({ item: h.item, episodeId: h.episodeId || null, position: 0, duration: 500, updatedAt: Date.now() }));
       nuvioPushProgressBatch(resets).catch(() => {});
     }
     upsertContinueWatchingRow();
   }
-  function openGlobalWebActionSheet(title, actions) {
+  function openGlobalWebActionSheet(title, actions, opts = {}) {
     document.getElementById("pf-watched-modal")?.remove();
+    const triggerEl = opts.triggerEl || (document.activeElement?.closest?.(".poster-card") || null);
+    const parentRow = triggerEl?.closest?.(".row-block") || null;
+    const parentRowId = parentRow?.id || "";
+    const rowCardsBefore = parentRow ? Array.from(parentRow.querySelectorAll(".poster-card")) : [];
+    const cardIndexBefore = triggerEl ? rowCardsBefore.indexOf(triggerEl) : -1;
+    const savedScrollY = window.scrollY;
+
+    const closeModal = () => {
+      ov.remove();
+      document.removeEventListener("keydown", onModalKey, true);
+      requestAnimationFrame(() => {
+        if (typeof opts.onAfterClose === "function") {
+          opts.onAfterClose();
+        }
+        // Restaure le focus exactement sur la même affiche ou sa remplaçante sur la même ligne (zéro saut vers l'Accueil !)
+        if (triggerEl && triggerEl.isConnected) {
+          triggerEl.focus({ preventScroll: true });
+          return;
+        }
+        if (parentRowId === "continue-watching-row") {
+          const newCw = document.getElementById("continue-watching-row");
+          if (newCw) {
+            const newCards = Array.from(newCw.querySelectorAll(".poster-card"));
+            if (newCards.length) {
+              const keepIdx = Math.max(0, Math.min(cardIndexBefore >= 0 ? cardIndexBefore : 0, newCards.length - 1));
+              newCards[keepIdx].focus({ preventScroll: true });
+              newCards[keepIdx].scrollIntoView({ behavior: "auto", block: "nearest", inline: "center" });
+              return;
+            }
+          }
+          // La ligne Reprendre la lecture est vide : poser le focus sur la 1re affiche de la ligne suivante
+          const nextCard = document.querySelector("#home-rows .row-block .poster-card");
+          if (nextCard) {
+            nextCard.focus({ preventScroll: true });
+            nextCard.scrollIntoView({ behavior: "auto", block: "center", inline: "nearest" });
+            return;
+          }
+        }
+        window.scrollTo({ top: savedScrollY, behavior: "auto" });
+      });
+    };
+
     const ov = document.createElement("div");
     ov.id = "pf-watched-modal";
     ov.style.cssText = "position:fixed;inset:0;z-index:9998;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:20px;";
     const box = document.createElement("div");
     box.style.cssText = "background:#14141d;border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:20px;max-width:420px;width:100%;display:flex;flex-direction:column;gap:10px;color:#fff;";
     box.innerHTML = `<h3 style="margin:0 0 6px;font-size:17px;">${escapeHtml(title)}</h3>`;
+    const modalBtns = [];
     actions.forEach(act => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = act.primary ? "btn-primary" : "btn-secondary";
       btn.style.cssText = "width:100%;text-align:left;padding:12px 14px;border-radius:10px;font-weight:700;";
       btn.textContent = act.label;
-      btn.addEventListener("click", () => { act.onClick(); ov.remove(); });
+      btn.addEventListener("click", () => { act.onClick(); closeModal(); });
       box.appendChild(btn);
+      modalBtns.push(btn);
     });
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "btn-secondary";
     closeBtn.style.cssText = "margin-top:4px;";
     closeBtn.textContent = "Fermer";
-    closeBtn.addEventListener("click", () => ov.remove());
+    closeBtn.addEventListener("click", closeModal);
     box.appendChild(closeBtn);
+    modalBtns.push(closeBtn);
     ov.appendChild(box);
-    ov.addEventListener("click", (ev) => { if (ev.target === ov) ov.remove(); });
+    ov.addEventListener("click", (ev) => { if (ev.target === ov) closeModal(); });
+    const onModalKey = (ev) => {
+      if (!ov.isConnected) { document.removeEventListener("keydown", onModalKey, true); return; }
+      if (ev.key === "Escape" || ev.key === "Backspace" || ev.key === "BrowserBack") {
+        ev.preventDefault(); ev.stopPropagation(); closeModal(); return;
+      }
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault(); ev.stopPropagation();
+        const i = modalBtns.indexOf(document.activeElement);
+        const next = ev.key === "ArrowDown"
+          ? (i >= 0 ? (i + 1) % modalBtns.length : 0)
+          : (i > 0 ? i - 1 : modalBtns.length - 1);
+        modalBtns[next]?.focus({ preventScroll: true });
+      }
+    };
+    document.addEventListener("keydown", onModalKey, true);
     document.body.appendChild(ov);
+    requestAnimationFrame(() => modalBtns[0]?.focus({ preventScroll: true }));
   }
-  function openPosterCardMenu(item) {
+  function openPosterCardMenu(item, triggerEl = null) {
     const fav = isFav(item);
     const wsKey = `pf_watched_${state.activeId || "default"}`;
     let ws;
     try { ws = new Set(JSON.parse(localStorage.getItem(wsKey) || "[]")); } catch { ws = new Set(); }
-    const cid = String(item.id || "");
-    const seen = ws.has(`${cid}:0:0`);
+    const keys = webWatchedKeysForMedia(item);
+    const seen = keys.some(k => ws.has(k));
     const actions = [
       {
         label: fav ? "Retirer de Ma liste" : "+ Ajouter à Ma liste",
@@ -4491,14 +4615,15 @@
         primary: false,
         onClick: () => {
           if (seen) {
-            ws.delete(`${cid}:0:0`);
+            keys.forEach(k => ws.delete(k));
             nuvioPushProgressBatch([{ item, episodeId: null, position: 0, duration: 6600, updatedAt: Date.now() }]).catch(() => {});
           } else {
-            ws.add(`${cid}:0:0`);
+            keys.forEach(k => ws.add(k));
             removeFromWebWatchHistory(item);
             nuvioPushProgressBatch([{ item, episodeId: null, position: 6500, duration: 6600, updatedAt: Date.now() }]).catch(() => {});
           }
           try { localStorage.setItem(wsKey, JSON.stringify([...ws])); } catch {}
+          refreshAllPosterBadges();
         }
       }
     ];
@@ -4509,7 +4634,7 @@
         onClick: () => removeFromWebWatchHistory(item)
       });
     }
-    openGlobalWebActionSheet(item.name || "Options", actions);
+    openGlobalWebActionSheet(item.name || "Options", actions, { triggerEl });
   }
   function bindLongPressGesture(el, onLongPress) {
     let timer = null;
@@ -4591,7 +4716,19 @@
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "poster-card";
-    const metaLabel = [item.name, opts.subnote, item.releaseInfo, item.imdbRating ? `IMDb ${item.imdbRating}` : ""].filter(Boolean).join(", ");
+    btn.dataset.mediaId = String(item.id || "");
+    btn.dataset.mediaType = String(item.type || "movie");
+    btn.dataset.mediaName = String(item.name || "");
+    const watched = isWebMediaWatched(item);
+    const rate = getItemRating(item);
+    const metaLabel = [
+      item.name,
+      watched ? "Déjà vu" : "",
+      rate === "liked" ? "Aimé" : (rate === "disliked" ? "Pas aimé" : ""),
+      opts.subnote,
+      item.releaseInfo,
+      item.imdbRating ? `IMDb ${item.imdbRating}` : ""
+    ].filter(Boolean).join(", ");
     btn.setAttribute("aria-label", metaLabel);
     const progHtml = opts.progress
       ? `<div class="poster-progress-bar"><div class="poster-progress-fill" style="width:${Math.round(opts.progress * 100)}%"></div></div>`
@@ -4601,12 +4738,13 @@
       <div class="poster-img-wrap">
         ${posterSrc ? `<img src="${escapeHtml(posterSrc)}" alt="" loading="lazy" decoding="async" />` : ""}
         ${item.imdbRating ? `<span class="poster-badge">IMDb ${escapeHtml(item.imdbRating)}</span>` : ""}
+        <span class="poster-status-badges">${buildPosterStatusBadgesHtml(item)}</span>
         ${progHtml}
       </div>
       <span class="poster-title"><span class="poster-title-inner">${escapeHtml(item.name)}</span></span>
       ${(opts.subnote || formatFrenchDateWeb(item.releaseInfo)) ? `<span class="poster-subnote">${escapeHtml(opts.subnote || formatFrenchDateWeb(item.releaseInfo))}</span>` : ""}
     `;
-    bindLongPressGesture(btn, () => openPosterCardMenu(item));
+    bindLongPressGesture(btn, () => openPosterCardMenu(item, btn));
     // Ne jamais lancer automatiquement un épisode au clic sur une affiche : on ouvre d'abord la fiche !
     btn.addEventListener("click", () => openDetail(item, false, opts.resumeEpisodeId || null));
     schedulePosterMarquee(btn);
@@ -6025,8 +6163,9 @@
         const cid = webCanonId();
         const ws = getWebWatchedSet();
         const isMovie = meta.type === "movie";
-        const seen = ws.has(`${cid}:0:0`);
         const canonItem = Object.assign({}, preview, { id: cid });
+        const allMediaKeys = [...new Set([...webWatchedKeysForMedia(preview), ...webWatchedKeysForMedia(canonItem), `${cid}:0:0`])];
+        const seen = allMediaKeys.some(k => ws.has(k));
         const actions = [];
         if (isMovie) {
           actions.push({
@@ -6034,15 +6173,17 @@
             primary: !seen,
             onClick: () => {
               if (seen) {
-                ws.delete(`${cid}:0:0`);
+                allMediaKeys.forEach(k => ws.delete(k));
                 nuvioPushProgressBatch([{ item: canonItem, episodeId: null, position: 0, duration: 6600, updatedAt: Date.now() }]).catch(() => {});
               } else {
-                ws.add(`${cid}:0:0`);
+                allMediaKeys.forEach(k => ws.add(k));
                 state.history = state.history.filter(h => canonicalBaseMediaId(h.item?.id) !== canonicalBaseMediaId(cid));
                 saveState();
+                upsertContinueWatchingRow();
                 nuvioPushProgressBatch([{ item: canonItem, episodeId: null, position: 6500, duration: 6600, updatedAt: Date.now() }]).catch(() => {});
               }
               saveWebWatchedSet(ws);
+              refreshAllPosterBadges();
             }
           });
         } else {
@@ -6061,7 +6202,12 @@
                   if (allSeasonSeen) ws.delete(k); else ws.add(k);
                   batch.push({ item: canonItem, episodeId: `${cid}:${selectedSeason}:${epN}`, position: allSeasonSeen ? 0 : 1790, duration: 1800, updatedAt: baseTs + idx * 1000 });
                 });
+                const isLastSeason = !videos.some(v => (v.season ?? 0) > selectedSeason);
+                if (!allSeasonSeen && isLastSeason) {
+                  allMediaKeys.forEach(k => ws.add(k));
+                }
                 saveWebWatchedSet(ws);
+                refreshAllPosterBadges();
                 nuvioPushProgressBatch(batch).catch(() => {});
                 if (!allSeasonSeen && sEps.length) {
                   state.currentEpisodeId = sEps[sEps.length - 1].id;
@@ -6075,7 +6221,7 @@
             label: "✓ Marquer toute la série comme vue",
             primary: false,
             onClick: () => {
-              ws.add(`${cid}:0:0`);
+              allMediaKeys.forEach(k => ws.add(k));
               const baseTs = Date.now() - (videos.length + 4) * 1000;
               const batch = videos.map((v, idx) => {
                 const vs = v.season ?? 1, ve = v.episode ?? 1;
@@ -6085,7 +6231,9 @@
               batch.push({ item: canonItem, episodeId: null, position: 6500, duration: 6600, updatedAt: Date.now() });
               state.history = state.history.filter(h => canonicalBaseMediaId(h.item?.id) !== canonicalBaseMediaId(cid));
               saveState();
+              upsertContinueWatchingRow();
               saveWebWatchedSet(ws);
+              refreshAllPosterBadges();
               nuvioPushProgressBatch(batch).catch(() => {});
               renderEpisodes();
             }
@@ -11650,13 +11798,10 @@
       }));
       if (state.activeId !== targetProfileId) return;
       // Fusion intelligente : ne JAMAIS écraser une reprise locale plus récente avec un état Nuvio en retard !
+      // Note : on conserve une reprise active (< 90 %) même si le film porte déjà le badge permanent « Déjà vu » (re-visionnage).
       const keptLocal = (state.history || []).filter(h => {
         if (!h || !h.item) return false;
-        const baseCid = canonicalBaseMediaId(h.item.id);
-        const se = parseWebSE(h.episodeId);
-        const wk = se ? `${baseCid}:${se}` : `${baseCid}:0:0`;
-        if (webWatchedSet.has(wk)) return false;
-        return h.isUpNext || (h.position >= 1 && h.duration > 30 && (h.position / h.duration) < 0.95);
+        return h.isUpNext || (h.position >= 1 && h.duration > 30 && (h.position / h.duration) < 0.90);
       });
       state.history = deduplicateWebHistory([...freshHist, ...keptLocal]).slice(0, 25);
       await repairWebHistoryMetadata();
@@ -11664,6 +11809,7 @@
       saveState(false);
       refreshOpenDetailResumeButton();
       upsertContinueWatchingRow();
+      refreshAllPosterBadges();
       const nowTxt = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
       updateNuvioUi(`✅ Synchronisé avec Nuvio (${loadNuvioSession()?.email} • ${nowTxt})`);
     } catch (e) {
@@ -12900,7 +13046,23 @@
     const p = activeProfile();
     if (p) schedulePushWebProfileConfig(p, false);
   }
-  function getItemRating(item) { if (!item) return null; return loadRatingsMap()[`${item.type}:${item.id}`]?.rating || null; }
+  function getItemRating(item) {
+    if (!item) return null;
+    const map = loadRatingsMap();
+    const direct = map[`${item.type}:${item.id}`]?.rating;
+    if (direct) return direct;
+    const baseId = canonicalBaseMediaId(item.id);
+    const fam = item.type === "movie" ? "movie" : "series";
+    const norm = looksLikeRawMediaId(item.name) ? "" : normalizeTitleKey(item.name);
+    for (const r of Object.values(map)) {
+      if (!r) continue;
+      if ((r.type === "movie" ? "movie" : "series") !== fam) continue;
+      if ((baseId && canonicalBaseMediaId(r.id) === baseId) || (norm && !looksLikeRawMediaId(r.name) && normalizeTitleKey(r.name) === norm)) {
+        return r.rating || null;
+      }
+    }
+    return null;
+  }
   function isDislikedItem(item) { return getItemRating(item) === "disliked"; }
   function setItemRating(item, newRating) {
     if (!item) return null;
@@ -12910,12 +13072,14 @@
       delete map[key];
       saveRatingsMap(map);
       refreshWebRecommendedRow();
+      refreshAllPosterBadges();
       return null;
     }
     const genres = translateGenres(item.genres || []).map(g => String(g).trim().toLowerCase()).filter(Boolean);
     map[key] = { key, id: item.id, type: item.type, name: item.name || item.id, genres, rating: newRating, updatedAt: Date.now() };
     saveRatingsMap(map);
     refreshWebRecommendedRow();
+    refreshAllPosterBadges();
     return newRating;
   }
   function computeGenreWeights() {

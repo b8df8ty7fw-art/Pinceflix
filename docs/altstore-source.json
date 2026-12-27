@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "3.91.0",
+          "date": "2026-12-27",
+          "localizedDescription": "v3.91.0 : Pastilles « Vu » (✓ persistant même après re-visionnage) et « J'aime / Pas aimé » (👍/👎) en haut à droite des affiches + maintien du focus sur la même ligne et position après suppression de « Reprendre la lecture ».",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.90.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.90.0 : En-tête Hero plein écran verrouillé sans découpe sur toutes les versions télécommande (Android TV, Apple TV tvOS, Web TV) lors de la navigation Gauche/Droite sur Lecture et Ma liste.",

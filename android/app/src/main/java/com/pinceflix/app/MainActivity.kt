@@ -122,7 +122,9 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             MaterialTheme(colorScheme = PinceflixDarkScheme) {
-                PinceflixRoot(appState)
+                CompositionLocalProvider(LocalPinceflixAppState provides appState) {
+                    PinceflixRoot(appState)
+                }
             }
         }
     }

@@ -1198,8 +1198,20 @@ class AppState(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun isLiked(item: MetaPreview): Boolean = contentRatings[item.uniqueKey]?.rating == ContentRating.LIKED
-    fun isDisliked(item: MetaPreview): Boolean = contentRatings[item.uniqueKey]?.rating == ContentRating.DISLIKED
+    fun ratingOf(item: MetaPreview): ContentRating? {
+        contentRatings[item.uniqueKey]?.rating?.let { return it }
+        val baseId = canonicalBaseId(item.id)
+        val fam = mediaFamily(item.type)
+        val norm = if (looksLikeRawId(item.name)) "" else normalizeTitle(item.name)
+        return contentRatings.values.firstOrNull { entry ->
+            mediaFamily(entry.type) == fam && (
+                (baseId.isNotBlank() && canonicalBaseId(entry.itemId) == baseId) ||
+                (norm.isNotBlank() && !looksLikeRawId(entry.name) && normalizeTitle(entry.name) == norm)
+            )
+        }?.rating
+    }
+    fun isLiked(item: MetaPreview): Boolean = ratingOf(item) == ContentRating.LIKED
+    fun isDisliked(item: MetaPreview): Boolean = ratingOf(item) == ContentRating.DISLIKED
 
     fun setRating(newRating: ContentRating, item: MetaPreview) {
         val key = item.uniqueKey
@@ -1395,6 +1407,15 @@ class AppState(application: Application) : AndroidViewModel(application) {
         } else episodeId
         val canonItem = if (canonId != item.id) item.copy(id = canonId) else item
         val entry = WatchProgress(canonItem, normEpId, episodeTitle, positionSec, durationSec, System.currentTimeMillis())
+        // Persistance indéfinie du statut « Vu » dès qu'un film ou un épisode atteint >= 90 % :
+        // même si l'utilisateur relance ensuite le film depuis le début, la pastille « Vu » reste affichée !
+        if (durationSec > 30.0 && (positionSec / durationSec) >= 0.90) {
+            if (se != null) {
+                watchedEpisodeKeys = watchedEpisodeKeys + watchedKeysFor(canonItem, se.first, se.second, canonId)
+            } else if (item.type == "movie") {
+                watchedEpisodeKeys = watchedEpisodeKeys + watchedKeysFor(canonItem, 0, 0, canonId)
+            }
+        }
         val normTitle = if (looksLikeRawId(item.name)) "" else normalizeTitle(item.name)
         val fam = mediaFamily(item.type)
         watchHistory = deduplicateWatchHistory(
@@ -1532,8 +1553,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
         persistProfileScopedData()
         if (nuvioEmail != null && removedEntries.isNotEmpty()) {
             val idx = activeProfile?.nuvioProfileIndex ?: 1
+            // durationSeconds = 500 (< 1000) efface uniquement la reprise en cours sans jamais effacer le badge permanent « Déjà vu » !
             val resets = removedEntries.map { entry ->
-                entry.copy(positionSeconds = 0.0, durationSeconds = maxOf(entry.durationSeconds, 1800.0), updatedAtMs = System.currentTimeMillis(), isUpNext = false)
+                entry.copy(positionSeconds = 0.0, durationSeconds = 500.0, updatedAtMs = System.currentTimeMillis(), isUpNext = false)
             }
             viewModelScope.launch { nuvio.pushWatchProgressBatch(idx, resets) }
         }
@@ -1565,6 +1587,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
         if (nextEp != null) {
             queueNextEpisodeInContinueWatching(item, nextEp, canonicalContentId)
         } else {
+            // Série terminée : marquer aussi la série complète (0:0) pour afficher la pastille « Vu » sur les affiches !
+            watchedEpisodeKeys = watchedEpisodeKeys + watchedKeysFor(item, 0, 0, canonicalContentId)
             watchHistory = watchHistory.filterNot { canonicalBaseId(it.item.id) == canonicalBaseId(canonId) }
             persistProfileScopedData()
         }
@@ -1673,6 +1697,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         if (pos >= 0 && pos + 1 < allEpisodes.size) {
             queueNextEpisodeInContinueWatching(item, allEpisodes[pos + 1], canonicalContentId)
         } else {
+            watchedEpisodeKeys = watchedEpisodeKeys + watchedKeysFor(item, 0, 0, canonicalContentId)
             persistProfileScopedData()
         }
     }
@@ -1701,6 +1726,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         if (pos >= 0 && pos + 1 < allEpisodes.size) {
             queueNextEpisodeInContinueWatching(item, allEpisodes[pos + 1], canonicalContentId)
         } else {
+            watchedEpisodeKeys = watchedEpisodeKeys + watchedKeysFor(item, 0, 0, canonicalContentId)
             persistProfileScopedData()
         }
     }
@@ -2245,14 +2271,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 }.awaitAll()
             }
             // Fusion intelligente : ne JAMAIS écraser une reprise locale plus récente avec un état Nuvio en retard !
+            // Note : on conserve une reprise active (< 90 %) même si le film porte déjà le badge permanent « Déjà vu » (re-visionnage).
             val keptLocal = watchHistory.filter { h ->
-                val baseCid = canonicalBaseId(h.item.id)
-                val epParts = h.episodeId?.split(":")
-                val sNum = if (epParts != null && epParts.size >= 3) epParts[epParts.size - 2].toIntOrNull() else null
-                val eNum = if (epParts != null && epParts.size >= 3) epParts[epParts.size - 1].toIntOrNull() else null
-                val wk = if (sNum != null && eNum != null) "$baseCid:$sNum:$eNum" else "$baseCid:0:0"
-                if (watchedEpisodeKeys.contains(wk)) false
-                else h.isUpNext || (h.positionSeconds >= 5.0 && h.durationSeconds > 30.0 && h.progressFraction < 0.95)
+                h.isUpNext || (h.positionSeconds >= 5.0 && h.durationSeconds > 30.0 && h.progressFraction < 0.90)
             }
             watchHistory = deduplicateWatchHistory(resolvedHist + keptLocal).take(25)
             persistProfileScopedData()

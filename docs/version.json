@@ -1,8 +1,8 @@
 {
-  "version": "3.90.0",
-  "build": 144,
+  "version": "3.91.0",
+  "build": 145,
   "releaseDate": "2026-12-27",
-  "notes": "v3.90.0 : En-tête Hero plein écran verrouillé sans découpe sur toutes les versions télécommande (Android TV, Google TV, Freebox Pop, Fire TV, Apple TV tvOS et Web TV) — verrouillage anti-BringIntoView lors du focus Lecture / Ma liste et du zapping Gauche/Droite entre affiches.",
+  "notes": "v3.91.0 : Pastilles discrètes « Vu » (✓ vert persistant indéfiniment même en cas de re-visionnage) et « J'aime / Pas aimé » (👍/👎) directement en haut à droite des affiches sur toutes les plateformes + conservation exacte de la ligne et de la position du curseur après suppression depuis « Reprendre la lecture ».",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

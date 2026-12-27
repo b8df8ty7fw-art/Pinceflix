@@ -70,6 +70,7 @@ struct PosterCardView: View {
     let item: MetaPreview
     var progress: Double? = nil
     var subtitleNote: String? = nil
+    var onRemoveFromContinueWatching: (() -> Void)? = nil
 
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSizeClass
@@ -78,6 +79,8 @@ struct PosterCardView: View {
     #endif
 
     var body: some View {
+        let isWatched = appState.isMediaWatched(item: item)
+        let itemRating = appState.rating(for: item)
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topLeading) {
                 CachedAsyncImage(urlString: item.poster) {
@@ -101,6 +104,39 @@ struct PosterCardView: View {
                         .foregroundStyle(.yellow)
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                         .padding(6)
+                }
+
+                if isWatched || itemRating != nil {
+                    HStack(spacing: 4) {
+                        if itemRating == .liked {
+                            Image(systemName: "hand.thumbsup.fill")
+                                .font(.system(size: badgeIconSize, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: badgeCircleSize, height: badgeCircleSize)
+                                .background(Color(red: 0.08, green: 0.50, blue: 0.24).opacity(0.92))
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(Color.white.opacity(0.75), lineWidth: 1))
+                        } else if itemRating == .disliked {
+                            Image(systemName: "hand.thumbsdown.fill")
+                                .font(.system(size: badgeIconSize, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: badgeCircleSize, height: badgeCircleSize)
+                                .background(Color(red: 0.72, green: 0.11, blue: 0.11).opacity(0.92))
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(Color.white.opacity(0.75), lineWidth: 1))
+                        }
+                        if isWatched {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: badgeCheckSize, weight: .black))
+                                .foregroundStyle(.white)
+                                .frame(width: badgeCircleSize, height: badgeCircleSize)
+                                .background(Color(red: 0.09, green: 0.64, blue: 0.29).opacity(0.95))
+                                .clipShape(Circle())
+                                .overlay(Circle().stroke(Color.white.opacity(0.92), lineWidth: 1.2))
+                        }
+                    }
+                    .padding(6)
+                    .frame(width: posterWidth, height: posterHeight, alignment: .topTrailing)
                 }
 
                 if let progress, progress > 0 {
@@ -170,7 +206,11 @@ struct PosterCardView: View {
             }
             if inContinue {
                 Button(role: .destructive) {
-                    appState.removeFromWatchHistory(item)
+                    if let customRemove = onRemoveFromContinueWatching {
+                        customRemove()
+                    } else {
+                        appState.removeFromWatchHistory(item)
+                    }
                 } label: {
                     Label("Supprimer de « Reprendre la lecture »", systemImage: "trash")
                 }
@@ -182,11 +222,39 @@ struct PosterCardView: View {
 
     private var accessibilityTitle: String {
         var parts = [item.name]
+        if appState.isMediaWatched(item: item) { parts.append("Déjà vu") }
+        if let r = appState.rating(for: item) {
+            parts.append(r == .liked ? "Aimé" : "Pas aimé")
+        }
         if let subtitleNote, !subtitleNote.isEmpty { parts.append(subtitleNote) }
         if let year = item.releaseInfo, !year.isEmpty { parts.append(year) }
         if let rating = item.imdbRating, !rating.isEmpty { parts.append("Note IMDb \(rating)") }
         if let progress, progress > 0 { parts.append("\(Int(progress * 100)) pour cent visionné") }
         return parts.joined(separator: ", ")
+    }
+
+    private var badgeCircleSize: CGFloat {
+        #if os(tvOS)
+        return 30
+        #else
+        return 22
+        #endif
+    }
+
+    private var badgeIconSize: CGFloat {
+        #if os(tvOS)
+        return 14
+        #else
+        return 10
+        #endif
+    }
+
+    private var badgeCheckSize: CGFloat {
+        #if os(tvOS)
+        return 16
+        #else
+        return 12
+        #endif
     }
 
     private var posterWidth: CGFloat {
@@ -376,13 +444,56 @@ struct HomeView: View {
                                     ScrollViewReader { rowProxy in
                                         ScrollView(.horizontal, showsIndicators: false) {
                                             LazyHStack(alignment: .top, spacing: rowSpacing) {
-                                                ForEach(appState.continueWatchingItems) { entry in
+                                                ForEach(Array(appState.continueWatchingItems.enumerated()), id: \.element.item.uniqueKey) { idx, entry in
                                                     let cardId = "cw::\(entry.item.uniqueKey)"
                                                     NavigationLink(destination: DetailView(preview: entry.item, autoResumeEpisodeId: entry.episodeId)) {
                                                         PosterCardView(
                                                             item: entry.item,
                                                             progress: entry.progressFraction,
-                                                            subtitleNote: entry.episodeTitle
+                                                            subtitleNote: entry.episodeTitle,
+                                                            onRemoveFromContinueWatching: {
+                                                                let remaining = appState.continueWatchingItems.filter {
+                                                                    AppState.canonicalBaseId($0.item.id) != AppState.canonicalBaseId(entry.item.id)
+                                                                }
+                                                                appState.removeFromWatchHistory(entry.item)
+                                                                #if os(tvOS)
+                                                                let targetCardId: String? = {
+                                                                    if !remaining.isEmpty {
+                                                                        let keepIdx = min(idx, remaining.count - 1)
+                                                                        return "cw::\(remaining[keepIdx].item.uniqueKey)"
+                                                                    }
+                                                                    if let first = appState.top10FranceMovies.first(where: { !appState.isDisliked($0) }) {
+                                                                        return "top10_m::\(first.uniqueKey)"
+                                                                    }
+                                                                    if let first = appState.top10FranceSeries.first(where: { !appState.isDisliked($0) }) {
+                                                                        return "top10_s::\(first.uniqueKey)"
+                                                                    }
+                                                                    if let first = appState.recommendedMoviesForYou.first {
+                                                                        return "rec_m::\(first.uniqueKey)"
+                                                                    }
+                                                                    if let first = appState.recommendedSeriesForYou.first {
+                                                                        return "rec_s::\(first.uniqueKey)"
+                                                                    }
+                                                                    if let row = appState.homeRows.first(where: { !$0.items.filter({ !appState.isDisliked($0) }).isEmpty }),
+                                                                       let first = row.items.first(where: { !appState.isDisliked($0) }) {
+                                                                        return "row_\(row.id)::\(first.uniqueKey)"
+                                                                    }
+                                                                    return nil
+                                                                }()
+                                                                if let targetCardId {
+                                                                    let targetRowId = targetCardId.hasPrefix("cw::") ? "home_row_cw" : nil
+                                                                    if let targetRowId { appState.rememberHomeCard(rowId: targetRowId, cardId: targetCardId) }
+                                                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                                                                        focusedHomeCardId = targetCardId
+                                                                    }
+                                                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) {
+                                                                        if focusedHomeCardId != targetCardId {
+                                                                            focusedHomeCardId = targetCardId
+                                                                        }
+                                                                    }
+                                                                }
+                                                                #endif
+                                                            }
                                                         )
                                                     }
                                                     .id(cardId)

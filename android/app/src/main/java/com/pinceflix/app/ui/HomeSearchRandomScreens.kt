@@ -144,6 +144,15 @@ fun rememberCardRestoreFocusModifier(appState: AppState, originKey: String): Mod
     return Modifier.focusRequester(req)
 }
 
+val LocalPinceflixAppState = staticCompositionLocalOf<AppState?> { null }
+
+private data class PosterMenuOrigin(
+    val item: MetaPreview,
+    val rowKey: String,
+    val itemIdx: Int,
+    val rowOrderIdx: Int
+)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PosterCard(
@@ -158,6 +167,9 @@ fun PosterCard(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val appState = LocalPinceflixAppState.current
+    val isWatched = appState?.isMediaWatched(item) == true
+    val itemRating = appState?.ratingOf(item)
     val interactionSource = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
@@ -204,6 +216,9 @@ fun PosterCard(
             .clearAndSetSemantics {
                 contentDescription = buildString {
                     append(item.name)
+                    if (isWatched) append(", Déjà vu")
+                    if (itemRating == ContentRating.LIKED) append(", Aimé")
+                    if (itemRating == ContentRating.DISLIKED) append(", Pas aimé")
                     if (!subtitleNote.isNullOrBlank()) append(", $subtitleNote")
                     if (!item.imdbRating.isNullOrBlank()) append(", Note ${item.imdbRating}")
                 }
@@ -242,6 +257,66 @@ fun PosterCard(
                         .background(Color.Black.copy(alpha = 0.78f))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
+            }
+            if (isWatched || itemRating != null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                ) {
+                    if (itemRating == ContentRating.LIKED) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(if (isTV) 24.dp else 21.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xE815803D))
+                                .border(1.dp, Color.White.copy(alpha = 0.75f), CircleShape)
+                        ) {
+                            Icon(
+                                Icons.Default.ThumbUp,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(if (isTV) 13.dp else 11.dp)
+                            )
+                        }
+                    } else if (itemRating == ContentRating.DISLIKED) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(if (isTV) 24.dp else 21.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xE8B91C1C))
+                                .border(1.dp, Color.White.copy(alpha = 0.75f), CircleShape)
+                        ) {
+                            Icon(
+                                Icons.Default.ThumbDown,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(if (isTV) 13.dp else 11.dp)
+                            )
+                        }
+                    }
+                    if (isWatched) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(if (isTV) 24.dp else 21.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xF216A34A))
+                                .border(1.2.dp, Color.White.copy(alpha = 0.92f), CircleShape)
+                        ) {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(if (isTV) 15.dp else 13.dp)
+                            )
+                        }
+                    }
+                }
             }
             if (progress != null && progress > 0.0) {
                 Box(
@@ -358,7 +433,7 @@ fun HomeScreen(appState: AppState) {
     }
 
     val hPad = if (appState.isTV) 42.dp else 16.dp
-    var posterMenuTarget by remember { mutableStateOf<MetaPreview?>(null) }
+    var posterMenuTarget by remember { mutableStateOf<PosterMenuOrigin?>(null) }
     val listState = rememberLazyListState()
     val bannerUpdateFocus = remember { FocusRequester() }
     val heroPlayFocus = remember { FocusRequester() }
@@ -870,7 +945,7 @@ fun HomeScreen(appState: AppState) {
                                         onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                     ),
                                 onClick = { appState.openDetail(entry.item, entry.episodeId, originKey = originKey) },
-                                onLongClick = { posterMenuTarget = entry.item }
+                                onLongClick = { posterMenuTarget = PosterMenuOrigin(entry.item, rowKey, itemIdx, rowOrderIdx) }
                             )
                         }
                     }
@@ -918,7 +993,7 @@ fun HomeScreen(appState: AppState) {
                                         onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                     ),
                                 onClick = { appState.openDetail(m, originKey = originKey) },
-                                onLongClick = { posterMenuTarget = m }
+                                onLongClick = { posterMenuTarget = PosterMenuOrigin(m, rowKey, idx, rowOrderIdx) }
                             )
                         }
                     }
@@ -966,7 +1041,7 @@ fun HomeScreen(appState: AppState) {
                                         onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                     ),
                                 onClick = { appState.openDetail(m, originKey = originKey) },
-                                onLongClick = { posterMenuTarget = m }
+                                onLongClick = { posterMenuTarget = PosterMenuOrigin(m, rowKey, idx, rowOrderIdx) }
                             )
                         }
                     }
@@ -1016,7 +1091,7 @@ fun HomeScreen(appState: AppState) {
                                         onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                     ),
                                 onClick = { appState.openDetail(m, originKey = originKey) },
-                                onLongClick = { posterMenuTarget = m }
+                                onLongClick = { posterMenuTarget = PosterMenuOrigin(m, rowKey, idx, rowOrderIdx) }
                             )
                         }
                     }
@@ -1064,7 +1139,7 @@ fun HomeScreen(appState: AppState) {
                                         onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                     ),
                                 onClick = { appState.openDetail(m, originKey = originKey) },
-                                onLongClick = { posterMenuTarget = m }
+                                onLongClick = { posterMenuTarget = PosterMenuOrigin(m, rowKey, idx, rowOrderIdx) }
                             )
                         }
                     }
@@ -1113,7 +1188,7 @@ fun HomeScreen(appState: AppState) {
                                     onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
                                 ),
                             onClick = { appState.openDetail(m, originKey = originKey) },
-                            onLongClick = { posterMenuTarget = m }
+                            onLongClick = { posterMenuTarget = PosterMenuOrigin(m, rowKey, idx, rowOrderIdx) }
                         )
                     }
                     item(key = "more_${row.id}") {
@@ -1197,8 +1272,32 @@ fun HomeScreen(appState: AppState) {
             }
         }
     }
-    posterMenuTarget?.let { target ->
-        PosterCardActionDialog(appState = appState, item = target, onDismiss = { posterMenuTarget = null })
+    posterMenuTarget?.let { origin ->
+        PosterCardActionDialog(
+            appState = appState,
+            item = origin.item,
+            onDismiss = {
+                posterMenuTarget = null
+                if (appState.isTV) {
+                    scope.launch {
+                        // Laisse la boîte de dialogue se fermer et la LazyRow mettre à jour sa liste,
+                        // puis replace la bulle blanche exactement sur la même ligne et la même position (ou la ligne suivante).
+                        repeat(3) { withFrameNanos {} }
+                        val keys = latestOrderedKeys
+                        val sameRowIdx = keys.indexOf(origin.rowKey)
+                        if (sameRowIdx >= 0) {
+                            val maxIdx = ((rowItemCounts[origin.rowKey] ?: 1) - 1).coerceAtLeast(0)
+                            val keepIdx = origin.itemIdx.coerceIn(0, maxIdx)
+                            rowLastFocusedIdx[origin.rowKey] = keepIdx
+                            moveToHomeRow(sameRowIdx, animate = false)
+                        } else if (keys.isNotEmpty()) {
+                            val fallbackRowIdx = origin.rowOrderIdx.coerceIn(0, keys.lastIndex)
+                            moveToHomeRow(fallbackRowIdx, animate = false)
+                        }
+                    }
+                }
+            }
+        )
     }
 }
 

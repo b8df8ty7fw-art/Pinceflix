@@ -1215,15 +1215,24 @@ final class AppState: ObservableObject {
     // MARK: - Système J'aime / Je n'aime pas & Algorithme de sélection personnalisé
 
     func rating(for item: MetaPreview) -> ContentRating? {
-        contentRatings[item.uniqueKey]?.rating
+        if let exact = contentRatings[item.uniqueKey]?.rating { return exact }
+        let baseId = Self.canonicalBaseId(item.id)
+        let fam = Self.mediaFamily(item.type)
+        let norm = Self.looksLikeRawMediaId(item.name) ? "" : Self.normalizeTitleKey(item.name)
+        return contentRatings.values.first { entry in
+            Self.mediaFamily(entry.type) == fam && (
+                (!baseId.isEmpty && Self.canonicalBaseId(entry.itemId) == baseId) ||
+                (!norm.isEmpty && !Self.looksLikeRawMediaId(entry.name) && Self.normalizeTitleKey(entry.name) == norm)
+            )
+        }?.rating
     }
 
     func isLiked(_ item: MetaPreview) -> Bool {
-        contentRatings[item.uniqueKey]?.rating == .liked
+        rating(for: item) == .liked
     }
 
     func isDisliked(_ item: MetaPreview) -> Bool {
-        contentRatings[item.uniqueKey]?.rating == .disliked
+        rating(for: item) == .disliked
     }
 
     func setRating(_ newRating: ContentRating, for item: MetaPreview) {
@@ -1521,6 +1530,19 @@ final class AppState: ObservableObject {
             durationSeconds: duration,
             updatedAt: Date()
         )
+        // Persistance indéfinie du statut « Vu » dès qu'un film ou un épisode atteint >= 90 % :
+        // même si l'utilisateur relance ensuite le film depuis le début, la pastille « Vu » reste affichée !
+        if duration > 30, (position / duration) >= 0.90 {
+            if let (s, e) = Self.extractSeasonEpisode(from: normalizedEpId) {
+                for k in watchedKeysFor(item: canonicalItem, season: s, episode: e, canonicalId: canonId) {
+                    watchedEpisodeKeys.insert(k)
+                }
+            } else if item.type == "movie" {
+                for k in watchedKeysFor(item: canonicalItem, season: 0, episode: 0, canonicalId: canonId) {
+                    watchedEpisodeKeys.insert(k)
+                }
+            }
+        }
         let normTitle = Self.looksLikeRawMediaId(item.name) ? "" : Self.normalizeTitleKey(item.name)
         let fam = Self.mediaFamily(item.type)
         watchHistory.removeAll { existing in
@@ -1869,6 +1891,9 @@ final class AppState: ObservableObject {
         if let idx = allEpisodes.firstIndex(where: { $0.id == targetEpisode.id }), idx + 1 < allEpisodes.count {
             queueNextEpisodeInContinueWatching(item: item, nextEpisode: allEpisodes[idx + 1], canonicalContentId: canonicalContentId)
         } else {
+            for k in watchedKeysFor(item: item, season: 0, episode: 0, canonicalId: canonicalContentId) {
+                watchedEpisodeKeys.insert(k)
+            }
             persist()
             syncTopShelfCache()
         }
@@ -1887,13 +1912,14 @@ final class AppState: ObservableObject {
         syncTopShelfCache()
         if nuvioEmail != nil && !removed.isEmpty {
             let profIdx = activeProfile?.nuvioProfileIndex ?? 1
+            // durationSeconds = 500 (< 1000) efface uniquement la reprise en cours sans jamais effacer le badge permanent « Déjà vu » !
             let resets = removed.map { entry in
                 WatchProgress(
                     item: entry.item,
                     episodeId: entry.episodeId,
                     episodeTitle: entry.episodeTitle,
                     positionSeconds: 0,
-                    durationSeconds: max(entry.durationSeconds, 1800),
+                    durationSeconds: 500,
                     updatedAt: Date(),
                     isUpNext: false
                 )
@@ -1953,6 +1979,9 @@ final class AppState: ObservableObject {
         if let nextEp = allEpisodes.first(where: { ($0.season ?? 0) > targetSeason }) {
             queueNextEpisodeInContinueWatching(item: item, nextEpisode: nextEp, canonicalContentId: canonicalContentId)
         } else {
+            for k in watchedKeysFor(item: item, season: 0, episode: 0, canonicalId: canonicalContentId) {
+                watchedEpisodeKeys.insert(k)
+            }
             watchHistory.removeAll { Self.canonicalBaseId($0.item.id) == Self.canonicalBaseId(canonId) }
             persist()
             syncTopShelfCache()
@@ -2001,6 +2030,9 @@ final class AppState: ObservableObject {
         if let idx = allEpisodes.firstIndex(where: { $0.id == lastEp.id }), idx + 1 < allEpisodes.count {
             queueNextEpisodeInContinueWatching(item: item, nextEpisode: allEpisodes[idx + 1], canonicalContentId: canonicalContentId)
         } else {
+            for k in watchedKeysFor(item: item, season: 0, episode: 0, canonicalId: canonicalContentId) {
+                watchedEpisodeKeys.insert(k)
+            }
             persist()
             syncTopShelfCache()
         }
@@ -3476,16 +3508,9 @@ final class AppState: ObservableObject {
                 }
 
                 // Fusion intelligente : ne JAMAIS écraser une reprise locale plus récente avec un état Nuvio en retard !
+                // Note : on conserve une reprise active (< 90 %) même si le film porte déjà le badge permanent « Déjà vu » (re-visionnage).
                 let keptLocal = watchHistory.filter { h in
-                    let baseCid = Self.canonicalBaseId(h.item.id)
-                    let wk: String
-                    if let (s, e) = Self.extractSeasonEpisode(from: h.episodeId) {
-                        wk = "\(baseCid):\(s):\(e)"
-                    } else {
-                        wk = "\(baseCid):0:0"
-                    }
-                    if watchedEpisodeKeys.contains(wk) { return false }
-                    return (h.isUpNext ?? false) || (h.positionSeconds >= 5 && h.durationSeconds > 30 && h.progressFraction < 0.95)
+                    (h.isUpNext ?? false) || (h.positionSeconds >= 5 && h.durationSeconds > 30 && h.progressFraction < 0.90)
                 }
                 watchHistory = Array(Self.deduplicateWatchHistory(freshHistory + keptLocal).prefix(25))
             }
