@@ -232,6 +232,17 @@ struct StremioStream: Codable, Identifiable {
     let title: String?
     let description: String?
     let url: String?
+    let infoHash: String?
+    let sources: [String]?
+
+    init(name: String?, title: String?, description: String?, url: String?, infoHash: String? = nil, sources: [String]? = nil) {
+        self.name = name
+        self.title = title
+        self.description = description
+        self.url = url
+        self.infoHash = infoHash
+        self.sources = sources
+    }
 
     var displayName: String {
         (name ?? "Flux").replacingOccurrences(of: "\n", with: " ")
@@ -241,10 +252,54 @@ struct StremioStream: Codable, Identifiable {
         (description ?? title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Bouclier Anti-P2P & HTTPS strict :
+    /// Bloque 100 % des flux BitTorrent/P2P (infoHash, magnet:, .torrent, trackers, marqueurs [P2P]),
+    /// exige HTTPS chiffré pour les films & séries, et bloque les IP privées ainsi que les exécutables.
+    func isSafeDirectStream(allowHttpLiveTv: Bool = false) -> Bool {
+        if let ih = infoHash?.trimmingCharacters(in: .whitespacesAndNewlines), !ih.isEmpty {
+            return false
+        }
+        if let srcs = sources, srcs.contains(where: {
+            let l = $0.lowercased()
+            return l.hasPrefix("tracker:") || l.hasPrefix("dht:")
+        }) {
+            return false
+        }
+        guard let rawUrl = url?.trimmingCharacters(in: .whitespacesAndNewlines), !rawUrl.isEmpty else {
+            return false
+        }
+        let low = rawUrl.lowercased()
+        if low.hasPrefix("magnet:") || low.hasPrefix("bittorrent:") || low.hasPrefix("udp:") ||
+            low.hasPrefix("dht:") || low.hasPrefix("file:") || low.hasPrefix("javascript:") || low.hasPrefix("data:") ||
+            low.contains("btih:") {
+            return false
+        }
+        guard let parsed = URL(string: rawUrl), let scheme = parsed.scheme?.lowercased() else {
+            return false
+        }
+        if allowHttpLiveTv {
+            guard scheme == "https" || scheme == "http" else { return false }
+        } else {
+            guard scheme == "https" else { return false }
+        }
+        guard let host = parsed.host?.lowercased(), !host.isEmpty else { return false }
+        if host.range(of: #"^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|::1|fc00:|fe80:)"#, options: .regularExpression) != nil {
+            return false
+        }
+        if parsed.path.range(of: #"\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com)$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return false
+        }
+        if !allowHttpLiveTv {
+            let blob = "\(name ?? "") \(title ?? "") \(description ?? "")"
+            if blob.range(of: #"(?:\[\s*p2p\s*\]|\bp2p\b|direct[\s._-]*torrent|uncached[\s._-]*p2p|⚡\s*p2p|bittorrent|magnet:)"#, options: [.regularExpression, .caseInsensitive]) != nil {
+                return false
+            }
+        }
+        return true
+    }
+
     var playableURL: URL? {
-        guard let url, let parsed = URL(string: url),
-              let scheme = parsed.scheme?.lowercased(),
-              scheme == "http" || scheme == "https" else {
+        guard isSafeDirectStream(allowHttpLiveTv: true), let url, let parsed = URL(string: url) else {
             return nil
         }
         return parsed

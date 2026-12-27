@@ -939,8 +939,29 @@ def build_master_playlist(sess: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+_BLOCKED_MEDIA_EXT_RE = re.compile(r"\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com)(?:$|[?#])", re.I)
+_PRIVATE_HOST_RE = re.compile(r"^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[::1\]|::1|fc00:|fe80:)", re.I)
+
+
+def _assert_safe_media_url(raw_url: str) -> None:
+    u = (raw_url or "").strip()
+    low = u.lower()
+    if not u or low.startswith(("magnet:", "bittorrent:", "udp:", "dht:", "file:", "javascript:", "data:")):
+        raise ValueError("URL bloquée par le Bouclier Anti-P2P")
+    parsed = urllib.parse.urlparse(u)
+    if parsed.scheme.lower() not in ("https", "http"):
+        raise ValueError("Protocole non autorisé (HTTPS requis)")
+    host = (parsed.hostname or "").lower()
+    if not host or _PRIVATE_HOST_RE.match(host):
+        raise ValueError("Hôte privé/local interdit")
+    if _BLOCKED_MEDIA_EXT_RE.search(parsed.path or "") or "btih:" in low:
+        raise ValueError("Flux P2P ou fichier non média bloqué")
+
+
 def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float = 0.0, single_audio: bool = False, lang_mode: str = "", orig_lang: str = "", is_anim: bool = False, skip_subs: bool = False) -> dict:
+    _assert_safe_media_url(url)
     direct_url = resolve_direct_url(url)
+    _assert_safe_media_url(direct_url)
     info = probe_media(direct_url)
     tracks = info["audio_tracks"]
     sub_tracks = info["subtitle_tracks"]

@@ -419,12 +419,71 @@ object StremioClient {
     private val streamsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<StremioStream>>>()
     private val subsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<StremioSubtitle>>>()
 
+    private val blockedDangerousExtRe = Regex("\\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com)(?:$|[?#])", RegexOption.IGNORE_CASE)
+    private val privateHostRe = Regex("^(?:localhost|0\\.0\\.0\\.0|127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(?:1[6-9]|2\\d|3[01])\\.|\\[::1\\]|::1|fc00:|fe80:)", RegexOption.IGNORE_CASE)
+    private val p2pLabelRe = Regex("(?:\\[\\s*p2p\\s*\\]|\\bp2p\\b|direct[\\s._-]*torrent|uncached[\\s._-]*p2p|⚡\\s*p2p|bittorrent|magnet:)", RegexOption.IGNORE_CASE)
+
+    /**
+     * Bouclier Anti-P2P & HTTPS strict :
+     * - Bloque 100 % des flux P2P / BitTorrent (infoHash, magnet:, .torrent, trackers, marqueurs [P2P])
+     * - Exige HTTPS chiffré pour tous les films & séries (autorise HTTP uniquement en Live TV légitime)
+     * - Bloque les IP privées/locales (anti-SSRF) et toute extension exécutable/non-média.
+     */
+    fun isSafeDirectStreamUrl(rawUrl: String?, allowHttpLiveTv: Boolean = false): Boolean {
+        val u = rawUrl?.trim() ?: return false
+        if (u.isEmpty()) return false
+        val low = u.lowercase()
+        if (low.startsWith("magnet:") || low.startsWith("bittorrent:") || low.startsWith("udp:") ||
+            low.startsWith("dht:") || low.startsWith("file:") || low.startsWith("javascript:") || low.startsWith("data:")
+        ) return false
+        if (low.contains("btih:")) return false
+        val uri = try { java.net.URI(u) } catch (_: Exception) { return false }
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (allowHttpLiveTv) {
+            if (scheme != "https" && scheme != "http") return false
+        } else {
+            if (scheme != "https") return false
+        }
+        val host = uri.host?.lowercase() ?: return false
+        if (host.isEmpty() || privateHostRe.containsMatchIn(host)) return false
+        val path = uri.rawPath ?: ""
+        if (blockedDangerousExtRe.containsMatchIn(path)) return false
+        return true
+    }
+
+    fun isSafeDirectStream(
+        rawObj: JSONObject?,
+        url: String?,
+        name: String?,
+        title: String?,
+        desc: String?,
+        allowHttpLiveTv: Boolean = false
+    ): Boolean {
+        if (rawObj != null) {
+            if (rawObj.optString("infoHash").isNotBlank()) return false
+            val sources = rawObj.optJSONArray("sources")
+            if (sources != null) {
+                for (si in 0 until sources.length()) {
+                    val s = sources.optString(si).trim().lowercase()
+                    if (s.startsWith("tracker:") || s.startsWith("dht:")) return false
+                }
+            }
+        }
+        if (!isSafeDirectStreamUrl(url, allowHttpLiveTv)) return false
+        if (!allowHttpLiveTv) {
+            val blob = "${name.orEmpty()} ${title.orEmpty()} ${desc.orEmpty()}"
+            if (p2pLabelRe.containsMatchIn(blob)) return false
+        }
+        return true
+    }
+
     suspend fun fetchStreams(base: String, type: String, id: String): List<StremioStream> {
         val cacheKey = "$base|$type|$id"
         val now = System.currentTimeMillis()
         streamsCache[cacheKey]?.let { (ts, cached) ->
             if (now - ts < 300_000L && cached.isNotEmpty()) return cached
         }
+        val allowHttpLiveTv = type.equals("tv", ignoreCase = true)
         val encId = URLEncoder.encode(id, "UTF-8").replace("+", "%20")
         val txt = getString("$base/stream/$type/$encId.json") ?: return emptyList()
         val parsed = try {
@@ -432,7 +491,8 @@ object StremioClient {
             val out = mutableListOf<StremioStream>()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
-                val url = o.optString("url").takeIf { it.startsWith("http") } ?: continue
+                val url = o.optString("url").takeIf { it.startsWith("http", ignoreCase = true) } ?: continue
+                val rawName = o.optString("name").takeIf { it.isNotBlank() }
                 val rawDesc = o.optString("description").takeIf { it.isNotBlank() }
                 val rawTitle = o.optString("title").takeIf { it.isNotBlank() }
                 val bhFile = o.optJSONObject("behaviorHints")?.optString("filename")?.takeIf { it.isNotBlank() }
@@ -442,9 +502,10 @@ object StremioClient {
                     rawTitle != null && bhFile != null && !rawTitle.contains(bhFile, ignoreCase = true) -> "$rawTitle\n$bhFile"
                     else -> bhFile
                 }
+                if (!isSafeDirectStream(o, url, rawName, rawTitle, mergedDesc, allowHttpLiveTv)) continue
                 out.add(
                     StremioStream(
-                        name = o.optString("name").takeIf { it.isNotBlank() },
+                        name = rawName,
                         title = rawTitle,
                         description = mergedDesc,
                         url = url

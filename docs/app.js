@@ -98,7 +98,50 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.86.0";
+  const APP_VERSION = "3.87.0";
+
+  // Bouclier Anti-P2P & HTTPS strict (films & séries) :
+  // Bloque 100 % des flux P2P/BitTorrent (infoHash, magnet:, .torrent, marqueurs [P2P]),
+  // exige HTTPS chiffré pour films/séries, et bloque les IP privées (SSRF) ainsi que les exécutables.
+  const BLOCKED_DANGEROUS_EXT_RE = /\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com)(?:$|[?#])/i;
+  const PRIVATE_HOST_RE = /^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[::1\]|::1|fc00:|fe80:)/i;
+  const P2P_LABEL_RE = /(?:\[\s*p2p\s*\]|\bp2p\b|direct[\s._-]*torrent|uncached[\s._-]*p2p|⚡\s*p2p|bittorrent|magnet:)/i;
+
+  function isSafeStreamUrl(rawUrl, allowHttpLiveTv = false) {
+    if (!rawUrl || typeof rawUrl !== "string") return false;
+    const u = rawUrl.trim();
+    if (!u) return false;
+    const low = u.toLowerCase();
+    if (low.startsWith("magnet:") || low.startsWith("bittorrent:") || low.startsWith("udp:") || low.startsWith("dht:") || low.startsWith("file:") || low.startsWith("javascript:") || low.startsWith("data:")) {
+      return false;
+    }
+    let parsed;
+    try { parsed = new URL(u); } catch { return false; }
+    const proto = (parsed.protocol || "").toLowerCase();
+    if (allowHttpLiveTv) {
+      if (proto !== "https:" && proto !== "http:") return false;
+    } else {
+      if (proto !== "https:") return false;
+    }
+    const host = (parsed.hostname || "").toLowerCase();
+    if (!host || PRIVATE_HOST_RE.test(host)) return false;
+    if (BLOCKED_DANGEROUS_EXT_RE.test(parsed.pathname || "")) return false;
+    if (/btih:/i.test(u)) return false;
+    return true;
+  }
+
+  function isSafeDirectStream(s, allowHttpLiveTv = false) {
+    if (!s || typeof s !== "object") return false;
+    // Rejet immédiat de tout flux BitTorrent / P2P (infoHash ou trackers)
+    if (s.infoHash && String(s.infoHash).trim()) return false;
+    if (Array.isArray(s.sources) && s.sources.some(src => /^(?:tracker:|dht:)/i.test(String(src || "")))) return false;
+    if (!isSafeStreamUrl(s.url, allowHttpLiveTv)) return false;
+    if (!allowHttpLiveTv) {
+      const metaBlob = `${s.name || ""} ${s.title || ""} ${s.description || ""}`;
+      if (P2P_LABEL_RE.test(metaBlob)) return false;
+    }
+    return true;
+  }
   const STREAMING_CATALOGS_BASE = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club";
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
@@ -6388,6 +6431,7 @@
 
       let rawStreams = [];
       let winningId = candidates[0] || id;
+      let blockedP2pCount = 0;
       for (const cand of candidates) {
         const ck = `${streamType}:${cand}`;
         const hit = webStreamsCache.get(ck);
@@ -6398,7 +6442,9 @@
         }
         try {
           const stData = await fetchJson(`${base}/stream/${streamType}/${encodeURIComponent(cand)}.json`);
-          const valid = (stData?.streams || []).filter(s => s.url && /^https?:\/\//i.test(s.url));
+          const allReturned = Array.isArray(stData?.streams) ? stData.streams : [];
+          const valid = allReturned.filter(s => isSafeDirectStream(s, streamType === "tv"));
+          blockedP2pCount += Math.max(0, allReturned.length - valid.length);
           if (valid.length) {
             rawStreams = valid;
             winningId = cand;
@@ -6464,7 +6510,9 @@
         if (shouldAutoPlay && !playerOverlay.classList.contains("hidden")) {
           closePlayer();
         }
-        const errMsg = langSel.unavailableMessage || `Aucun flux VF ni VOSTFR n'a pu être trouvé pour ce contenu.`;
+        const errMsg = (!streams.length && blockedP2pCount > 0)
+          ? `🛡️ Bouclier Anti-P2P & HTTPS : ${blockedP2pCount} flux P2P ou non chiffré(s) bloqué(s). Seuls les flux HTTPS débridés sont autorisés.`
+          : (langSel.unavailableMessage || `Aucun flux VF ni VOSTFR n'a pu être trouvé pour ce contenu.`);
         if (langErrEl) {
           langErrEl.innerHTML = `<div>⚠️ ${escapeHtml(errMsg)}</div>${streams.length ? `<button id="btn-show-raw-sources" type="button" class="btn-nf-dark" style="margin-top:8px;padding:6px 12px;min-height:34px;font-size:0.8rem;">Voir les sources brutes (${streams.length})</button>` : ""}`;
           langErrEl.classList.remove("hidden");
@@ -8839,6 +8887,11 @@
     state.activeStreamIdx = safeIdx;
     const st = state.activeStreams[safeIdx];
     const streamUrl = st.url;
+    if (!isSafeDirectStream(st, Boolean(state.isLiveTvPlayback))) {
+      failedWebStreamIndices.add(safeIdx);
+      tryNextSourceOrFallback("Flux bloqué par le Bouclier Anti-P2P & HTTPS");
+      return;
+    }
     state.currentStreamUrl = streamUrl;
     triedCount += 1;
 
@@ -10164,7 +10217,7 @@
       let raw = webStreamsCache.get(ck)?.streams || [];
       if (!raw.length) {
         const d = await fetchJson(`${base}/stream/${stType}/${encodeURIComponent(nextEp.id)}.json`, 8000);
-        raw = (d?.streams || []).filter(s => s.url && /^https?:\/\//i.test(s.url));
+        raw = (d?.streams || []).filter(s => isSafeDirectStream(s, stType === "tv"));
         if (raw.length) webStreamsCache.set(ck, { ts: Date.now(), streams: raw });
       }
       if (raw.length && getActiveGateway()) {
@@ -10201,7 +10254,7 @@
         : fetchJson(`${base}/stream/${stType}/${encodeURIComponent(nextEp.id)}.json`),
       fetchJson(`${base}/subtitles/${stType}/${encodeURIComponent(nextEp.id)}.json`)
     ]);
-    const raw = (stRes.status === "fulfilled" ? (stRes.value.streams || []) : []).filter(s => s.url && /^https?:\/\//i.test(s.url));
+    const raw = (stRes.status === "fulfilled" ? (stRes.value.streams || []) : []).filter(s => isSafeDirectStream(s, stType === "tv"));
     if (raw.length) webStreamsCache.set(ck, { ts: Date.now(), streams: raw });
 
     const savedNextLang = getSavedTitleLangPref(state.currentPreview);

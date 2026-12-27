@@ -815,6 +815,11 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     fun playSourceAt(idx: Int, startSec: Double = 0.0) {
         val stream = activeStreams.getOrNull(idx) ?: return
         val url = stream.url ?: return
+        if (!StremioClient.isSafeDirectStreamUrl(url, allowHttpLiveTv = isLiveTv)) {
+            failedSourceIndices = failedSourceIndices + idx
+            switchToNextCompatibleSource("bloqué (Anti-P2P/HTTPS)")
+            return
+        }
         currentIdx = idx
         lastRequestedStartSec = startSec
         hasRenderedFirstFrameForSource = false

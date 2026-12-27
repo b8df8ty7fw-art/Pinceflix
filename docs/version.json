@@ -1,8 +1,8 @@
 {
-  "version": "3.86.0",
-  "build": 140,
+  "version": "3.87.0",
+  "build": 141,
   "releaseDate": "2026-12-27",
-  "notes": "v3.86.0 : Navigation naturelle Gauche/Droite dans le carrousel d'en-tête (Hero) sur toutes les plateformes — Flèche Droite sur « + Ma liste » affiche la fiche suivante, Flèche Gauche sur « Lecture » affiche la fiche précédente en conservant la bulle blanche en place, avec indicateurs de pagination discrets.",
+  "notes": "v3.87.0 : Bouclier Anti-P2P & HTTPS strict intégré dans toute l'application (Web App, serveur Cloud Render, Android / Android TV, Apple TV / iOS / iPadOS / macOS) : blocage absolu des flux BitTorrent/P2P (infoHash, magnet:, .torrent, trackers, marqueurs P2P), chiffrement HTTPS obligatoire sur films & séries, protection anti-SSRF et blocage des extensions exécutables non média.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

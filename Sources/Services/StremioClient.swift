@@ -220,7 +220,8 @@ final class StremioClient {
         let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         let url = "\(base)/stream/\(type)/\(encodedId).json"
         let resp: StreamsResponse = try await fetch(url)
-        let valid = (resp.streams ?? []).filter { $0.playableURL != nil }
+        let allowHttpLiveTv = type.lowercased() == "tv"
+        let valid = (resp.streams ?? []).filter { $0.isSafeDirectStream(allowHttpLiveTv: allowHttpLiveTv) && $0.playableURL != nil }
         if !valid.isEmpty {
             streamsCache[cacheKey] = (Date(), valid)
         }

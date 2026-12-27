@@ -5017,7 +5017,13 @@ struct PlayerScreen: View {
 
     private func playSource(at idx: Int, resetAttempts: Bool, startAt: Double = 0) {
         failoverTask?.cancel()
-        guard idx >= 0, idx < activeStreams.count, let url = activeStreams[idx].playableURL else {
+        guard idx >= 0, idx < activeStreams.count else {
+            return
+        }
+        guard activeStreams[idx].isSafeDirectStream(allowHttpLiveTv: request.isLiveTv),
+              let url = activeStreams[idx].playableURL else {
+            failedSourceIndices.insert(idx)
+            switchToNextSource(manual: false, reason: "bloqué (Anti-P2P/HTTPS)")
             return
         }
 
