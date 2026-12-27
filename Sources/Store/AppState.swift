@@ -244,37 +244,37 @@ final class AppState: ObservableObject {
     private var simklQRPollTask: Task<Void, Never>?
     private var refreshHomeGeneration: Int = 0
 
-    private let profilesKey = "notflix_apple_profiles_v1"
-    private let activeKey = "notflix_apple_active_profile_v1"
-    private let favsKey = "notflix_apple_favorites_v1"
-    private let historyKey = "notflix_apple_history_v1"
+    private let profilesKey = "pinceflix_apple_profiles_v1"
+    private let activeKey = "pinceflix_apple_active_profile_v1"
+    private let favsKey = "pinceflix_apple_favorites_v1"
+    private let historyKey = "pinceflix_apple_history_v1"
     private let ratingsKey = "pinceflix_content_ratings_v1"
-    private let globalTmdbKey = "notflix_apple_global_tmdb_v1"
+    private let globalTmdbKey = "pinceflix_apple_global_tmdb_v1"
     private let traktClientIdKey = "pinceflix_trakt_client_id_v1"
     private let traktClientSecretKey = "pinceflix_trakt_client_secret_v1"
     private let simklClientIdKey = "pinceflix_simkl_client_id_v1"
-    private let searchesKey = "notflix_apple_recent_searches_v1"
-    private let introKey = "notflix_apple_play_intro_v1"
-    private let introSoundKey = "notflix_apple_intro_sound_v1"
-    private let autoPlayKey = "notflix_apple_auto_play_v1"
-    private let autoPlayNextEpKey = "notflix_apple_auto_play_next_ep_v1"
-    private let langModeKey = "notflix_apple_lang_mode_v1"
-    private let preferFrAudioKey = "notflix_apple_prefer_fr_audio_v1"
-    private let autoReadKey = "notflix_apple_auto_read_subs_v1"
-    private let readModeKey = "notflix_apple_read_mode_v1"
-    private let voMigratedV31Key = "notflix_apple_vo_migrated_v31"
+    private let searchesKey = "pinceflix_apple_recent_searches_v1"
+    private let introKey = "pinceflix_apple_play_intro_v1"
+    private let introSoundKey = "pinceflix_apple_intro_sound_v1"
+    private let autoPlayKey = "pinceflix_apple_auto_play_v1"
+    private let autoPlayNextEpKey = "pinceflix_apple_auto_play_next_ep_v1"
+    private let langModeKey = "pinceflix_apple_lang_mode_v1"
+    private let preferFrAudioKey = "pinceflix_apple_prefer_fr_audio_v1"
+    private let autoReadKey = "pinceflix_apple_auto_read_subs_v1"
+    private let readModeKey = "pinceflix_apple_read_mode_v1"
+    private let voMigratedV31Key = "pinceflix_apple_vo_migrated_v31"
     private let voMigratedV339Key = "pinceflix_apple_vo_migrated_v339"
     private let neuralTtsVoiceKey = "pinceflix_apple_neural_voice_v1"
     private let neuralTtsVolumeKey = "pinceflix_apple_neural_volume_v1"
     private let neuralTtsRateKey = "pinceflix_apple_neural_rate_v1"
-    private let speechRateKey = "notflix_apple_speech_rate_v1"
-    private let subScaleKey = "notflix_apple_sub_scale_v1"
+    private let speechRateKey = "pinceflix_apple_speech_rate_v1"
+    private let subScaleKey = "pinceflix_apple_sub_scale_v1"
     private let subBgOpacityKey = "pinceflix_sub_bg_opacity_v1"
     private let screensaverDelayKey = "pinceflix_screensaver_delay_v1"
     private let posterCardSizeKey = "pinceflix_poster_card_size_v1"
     private let watchedEpsKey = "pinceflix_watched_eps_v1"
-    private let audioDelayKey = "notflix_apple_audio_delay_ms_v1"
-    private let headphoneAudioModeKey = "notflix_apple_headphone_audio_mode_v1"
+    private let audioDelayKey = "pinceflix_apple_audio_delay_ms_v1"
+    private let headphoneAudioModeKey = "pinceflix_apple_headphone_audio_mode_v1"
     private let titleLangPrefsKey = "pinceflix_title_lang_prefs_v1"
     private let titleAdPrefsKey = "pinceflix_title_ad_prefs_v1"
     private let tvModeMapKey = "pinceflix_tv_mode_profiles_v1"
@@ -2144,7 +2144,7 @@ final class AppState: ObservableObject {
             appendUnique("group.\(bid)")
         }
         appendUnique(Bundle.main.object(forInfoDictionaryKey: "AppGroupIdentifier") as? String)
-        appendUnique("group.com.yanis.notflix.tvos")
+        appendUnique("group.com.yanis.pinceflix.tvos")
         return result
     }
 

@@ -1,8 +1,8 @@
 {
-  "version": "3.82.0",
-  "build": 136,
+  "version": "3.83.0",
+  "build": 137,
   "releaseDate": "2026-12-27",
-  "notes": "v3.82.0 : Flux de démarrage inversé et unifié sur toutes les versions (Web App, Android/TV, Apple tvOS/iOS/macOS) — d'abord l'écran de sélection de profil (pré-focalisé sur le dernier profil), puis lancement automatique de l'intro cinématique PINCEFLIX avec son garanti sans aucun bouton ni clic supplémentaire sous le logo.",
+  "notes": "v3.83.0 : Unification intégrale 100 % Pinceflix dans l'ensemble du code source, fichiers Swift (PinceflixApp.swift), Entitlements (PinceflixAppleTV.entitlements), TopShelf, identifiants de bundle Apple (com.yanis.pinceflix.ios / .tvos), App Group et clés internes.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

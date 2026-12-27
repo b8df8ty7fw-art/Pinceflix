@@ -43,7 +43,7 @@ private struct FallbackMeta: Decodable {
 /// 2) Ne JAMAIS appeler `UserDefaults(suiteName:)` sur un App Group non provisionné (bloque `cfprefsd` -> écran noir).
 /// 3) Sur vrai matériel Apple TV, tvOS n'autorise l'écriture/lecture partagée que dans `<AppGroup>/Library/Caches/TopShelf/`.
 final class TopShelfContentProvider: TVTopShelfContentProvider {
-    private let baseAppGroup = "group.com.yanis.notflix.tvos"
+    private let baseAppGroup = "group.com.yanis.pinceflix.tvos"
     private let cacheFileName = "topshelf_cache.json"
 
     override func loadTopShelfContent(completionHandler: @escaping (TVTopShelfContent?) -> Void) {
