@@ -711,7 +711,7 @@ struct CalendarView: View {
                     }
                     Spacer()
                     Button {
-                        Task { await appState.refreshCalendar(force = true) }
+                        Task { await appState.refreshCalendar(force: true) }
                     } label: {
                         Label(appState.isLoadingCalendar ? "Mise à jour..." : "Actualiser", systemImage: "arrow.clockwise")
                             .font(.caption.bold())
