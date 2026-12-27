@@ -428,7 +428,7 @@ fun HomeScreen(appState: AppState) {
             val useAnim = animate && !TvFocusCoordinator.isRapidScrolling()
             val comfortOffset = if (targetOrderIdx == 0) 0 else -(vpHeight * 0.12f).toInt().coerceIn(0, 96)
 
-            fun tryFocusTarget(): Boolean = when (targetKey) {
+            suspend fun tryFocusTarget(): Boolean = when (targetKey) {
                 "banner" -> runCatching { bannerUpdateFocus.requestFocus() }.isSuccess
                 "hero" -> runCatching { heroPlayFocus.requestFocus() }.isSuccess
                 else -> {
