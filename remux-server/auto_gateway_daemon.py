@@ -24,7 +24,8 @@ LOCAL_BIN = USER_HOME / ".local" / "bin"
 UV_EXE = LOCAL_BIN / "uv.exe"
 CLOUDFLARED_EXE = LOCAL_BIN / "cloudflared.exe"
 GH_EXE = LOCAL_BIN / "gh.exe"
-FALLBACK_URLS = ["https://pinceflix-hls-v3.onrender.com"]
+PERMANENT_EDGE_URL = "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev"
+FALLBACK_URLS = [PERMANENT_EDGE_URL, "https://pinceflix-hls-v3.onrender.com"]
 TUNNEL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 
 
@@ -54,7 +55,7 @@ def publish_gateway_url(tunnel_url: str) -> bool:
         return False
     payload = {
         "updatedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "edgeUrl": tunnel_url,
+        "edgeUrl": PERMANENT_EDGE_URL,
         "cloudUrl": tunnel_url,
         "fallbackUrls": FALLBACK_URLS,
     }

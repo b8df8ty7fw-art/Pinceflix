@@ -555,7 +555,7 @@ final class SubtitleVoiceController: ObservableObject {
 
         // 2) Repli passerelle cloud uniquement si le direct échoue
         if mp3Data == nil || (mp3Data?.count ?? 0) < 128 {
-            var comps = URLComponents(string: "https://pinceflix-hls-v3.onrender.com/tts")
+            var comps = URLComponents(string: "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev/tts")
             comps?.queryItems = [
                 URLQueryItem(name: "text", value: text),
                 URLQueryItem(name: "voice", value: voice),

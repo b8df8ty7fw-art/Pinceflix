@@ -717,7 +717,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             if (foundRelIdx < 0) {
                 val res = withContext(Dispatchers.IO) {
                     try {
-                        val conn = (URL("https://pinceflix-hls-v3.onrender.com/hls/find-ad").openConnection() as HttpURLConnection).apply {
+                        val conn = (URL("https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev/hls/find-ad").openConnection() as HttpURLConnection).apply {
                             requestMethod = "POST"
                             connectTimeout = 5000
                             readTimeout = 14000

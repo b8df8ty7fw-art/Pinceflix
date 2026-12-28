@@ -596,7 +596,7 @@ class TalkBackSubtitleEngine(private val context: Context) {
                 val encText = URLEncoder.encode(text, "UTF-8")
                 val encVoice = URLEncoder.encode(voice, "UTF-8")
                 val encRate = URLEncoder.encode(String.format(Locale.US, "%.2f", rate), "UTF-8")
-                val url = "https://pinceflix-hls-v3.onrender.com/tts?text=$encText&voice=$encVoice&rate=$encRate"
+                val url = "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev/tts?text=$encText&voice=$encVoice&rate=$encRate"
                 val req = Request.Builder()
                     .url(url)
                     .header("User-Agent", "PinceflixAndroid/4.50")

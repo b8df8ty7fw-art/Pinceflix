@@ -1,9 +1,10 @@
 {
-  "version": "4.5.1",
-  "build": 161,
+  "version": "4.5.2",
+  "build": 162,
   "releaseDate": "2026-12-28",
-  "notes": "v4.5.1 : Passerelle HTTPS Cloudflare illimitée active immédiatement (0 attente Render, 0 quota 5 Go) + découverte dynamique multi-passerelles automatique sur la Web App (Voix HD Edge, Audiodescription, sous-titres et remuxage MKV/AC3/HLS sur PC, Mac, iPhone, iPad et Android).",
+  "notes": "v4.5.2 : Serveur Cloudflare Edge 24h/24 dédié (pinceflix-edge-gateway.pinceflix-ezio.workers.dev — 0 €, bande passante illimitée, 0 ms de réveil, fonctionne même PC éteint) branché sur la Web App, Android TV/Mobile, Apple TV/iOS/iPadOS/Mac et Windows PC pour la Voix HD Microsoft Edge, l'Audiodescription FR et les sous-titres.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
+  "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://lexington-foster-directive-owned.trycloudflare.com",
   "gatewayRegistryUrl": "https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pinceflix-gateway.json",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

@@ -230,7 +230,7 @@ public partial class NativePlayerControl : UserControl, IDisposable
         _voiceEngine.VoiceVolume = payload.TtsVolume > 0 ? payload.TtsVolume : 0.72;
         _voiceEngine.VoiceRate = payload.TtsRate > 0 ? payload.TtsRate : 1.05;
         _voiceEngine.GatewayBaseUrl = string.IsNullOrWhiteSpace(payload.GatewayUrl)
-            ? "https://pinceflix-hls-v3.onrender.com"
+            ? "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev"
             : payload.GatewayUrl;
         SubtitleOverlayBorder.Visibility = Visibility.Collapsed;
         SubtitleOverlayText.Text = "";

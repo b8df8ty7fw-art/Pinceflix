@@ -5206,7 +5206,7 @@ struct PlayerScreen: View {
         }
 
         // 2) Repli passerelle cloud uniquement si le scan direct n'a rien trouvé
-        if let endpoint = URL(string: "https://pinceflix-hls-v3.onrender.com/hls/find-ad") {
+        if let endpoint = URL(string: "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev/hls/find-ad") {
             do {
                 var req = URLRequest(url: endpoint)
                 req.httpMethod = "POST"

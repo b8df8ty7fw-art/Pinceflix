@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.5.1";
+  const APP_VERSION = "4.5.2";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -9348,9 +9348,10 @@
     const myPlayGen = activePlayGeneration;
     try {
       let res = await scanStreamsForFrenchAdDirect(indexed.map(x => x.url));
-      if ((!res || !res.found) && gw) {
+      const adGw = getEdgeGateway() || gw;
+      if ((!res || !res.found) && adGw) {
         try {
-          const resp = await fetch(`${gw}/hls/find-ad`, {
+          const resp = await fetch(`${adGw}/hls/find-ad`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ urls: indexed.map(x => x.url), lang: "fr" })
@@ -9700,8 +9701,8 @@
         }
       }
     } catch {}
-    // 2) Repli proxy CORS uniquement si le serveur de sous-titres bloque CORS et qu'une passerelle saine est active
-    const gw = getHealthyGateway();
+    // 2) Repli proxy CORS via Cloudflare Edge illimité (ou passerelle locale)
+    const gw = getEdgeGateway();
     const alreadyOnGateway = Boolean(gw && url.startsWith(gw));
     if (!isEmbedded && !alreadyOnGateway && gw && /^https?:\/\//i.test(url)) {
       try {
@@ -9970,12 +9971,13 @@
     }
   }
 
+  const CLOUD_EDGE_URL = "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev";
   const CLOUD_REMUX_URL = "https://pinceflix-hls-v3.onrender.com";
   const DYNAMIC_GATEWAY_REGISTRY_URL = "https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pinceflix-gateway.json";
   const LOCAL_TURBO_URL = "http://127.0.0.1:8787";
   let localTurboGatewayUrl = "";
   let resolvedDynamicCloudUrl = "";
-  let resolvedDynamicEdgeUrl = "";
+  let resolvedDynamicEdgeUrl = CLOUD_EDGE_URL;
   let cloudGatewayVersion = "";
   let cloudGatewayLastWake = 0;
   let cloudGatewayAwakeConfirmed = false;
@@ -10115,11 +10117,11 @@
     return "";
   }
 
-  /** Passerelle prioritaire pour Voix HD /tts, AD et sous-titres (Cloudflare Edge illimité ou local 8787). */
+  /** Passerelle prioritaire 24h/24 pour Voix HD /tts, AD et sous-titres (Cloudflare Worker illimité ou local 8787). */
   function getEdgeGateway() {
     if (localTurboGatewayUrl) return localTurboGatewayUrl;
     if (resolvedDynamicEdgeUrl) return resolvedDynamicEdgeUrl;
-    return getHealthyGateway();
+    return CLOUD_EDGE_URL;
   }
 
   let iosVideoPrimed = false;

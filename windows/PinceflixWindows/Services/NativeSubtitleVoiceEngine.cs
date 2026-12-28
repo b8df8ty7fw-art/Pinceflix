@@ -32,7 +32,7 @@ public sealed class NativeSubtitleVoiceEngine : IDisposable
     public string VoiceName { get; set; } = "fr-FR-HenriNeural";
     public double VoiceVolume { get; set; } = 0.72;
     public double VoiceRate { get; set; } = 1.05;
-    public string GatewayBaseUrl { get; set; } = "https://pinceflix-hls-v3.onrender.com";
+    public string GatewayBaseUrl { get; set; } = "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev";
 
     public bool HasCues => _cues.Count > 0;
 
