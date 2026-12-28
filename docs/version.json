@@ -1,8 +1,8 @@
 {
-  "version": "4.4.1",
-  "build": 159,
+  "version": "4.5.0",
+  "build": 160,
   "releaseDate": "2026-12-28",
-  "notes": "v4.4.1 : Correction de l'accès D-Pad / télécommande vers la ligne « Parce que vous avez regardé » tout en bas des fiches films & séries (focus immédiat en 1 appui Flèche Bas depuis le carrousel d'épisodes ou la distribution, sans jamais bloquer en bas) sur Android TV, Apple TV, Web App et Windows PC.",
+  "notes": "v4.5.0 : Architecture Zéro-Quota 100 % gratuite & illimitée ! Voix HD (Microsoft Edge Neural TTS v2) et scanner Audiodescription FR (EBML/MP4) désormais exécutés en DIRECT sur l'appareil sans aucun serveur cloud sur Android TV/Mobile, Apple TV/iOS/iPadOS/Mac et Windows PC. Web App optimisée en lecture directe prioritaire + scanner AD direct navigateur + sous-titres directs + repli vocal automatique sans jamais bloquer sur une passerelle cloud + démarrage auto du moteur local Turbo sur Windows.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

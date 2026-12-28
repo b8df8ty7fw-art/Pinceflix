@@ -128,7 +128,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         return s
     }
 
-    // Pré-scan silencieux Audiodescription en arrière-plan dès l'ouverture du lecteur Android/Chromecast
+    // Pré-scan silencieux Audiodescription 100 % DIRECT sur l'appareil (0 serveur cloud, illimité)
     LaunchedEffect(activeStreams) {
         if (activeStreams.size >= 2 && !activeAdMode) {
             val prewarmUrls = activeStreams.mapNotNull { st ->
@@ -137,23 +137,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 if (sc >= 40) u to sc else null
             }.sortedByDescending { it.second }.take(10).map { it.first }
             if (prewarmUrls.isNotEmpty()) {
-                withContext(Dispatchers.IO) {
-                    try {
-                        val conn = (URL("https://pinceflix-hls-v3.onrender.com/hls/prewarm-ad").openConnection() as HttpURLConnection).apply {
-                            requestMethod = "POST"
-                            connectTimeout = 5000
-                            readTimeout = 8000
-                            doOutput = true
-                            setRequestProperty("Content-Type", "application/json")
-                        }
-                        val body = JSONObject().apply {
-                            put("urls", JSONArray(prewarmUrls))
-                            put("lang", "fr")
-                        }.toString()
-                        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                        conn.inputStream.use { it.readBytes() }
-                    } catch (_: Exception) {}
-                }
+                AudioDescHeaderScanner.prewarmFrenchAudioDescAsync(prewarmUrls)
             }
         }
     }
@@ -720,45 +704,57 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         }
 
         isSearchingAd = true
-        showToast("Recherche d'un flux avec Audiodescription FR (${candidates.size} sources)…")
+        showToast("Recherche directe Audiodescription FR (${candidates.size} sources)…")
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                try {
-                    val conn = (URL("https://pinceflix-hls-v3.onrender.com/hls/find-ad").openConnection() as HttpURLConnection).apply {
-                        requestMethod = "POST"
-                        connectTimeout = 8000
-                        readTimeout = 22000
-                        doOutput = true
-                        setRequestProperty("Content-Type", "application/json")
-                    }
-                    val body = JSONObject().apply {
-                        put("urls", JSONArray(candidates.map { it.second }))
-                        put("lang", "fr")
-                    }.toString()
-                    conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                    val txt = conn.inputStream.bufferedReader().use { it.readText() }
-                    JSONObject(txt)
-                } catch (_: Exception) { null }
+            // 1) Scanner natif direct sur l'appareil (Range: 0-262143 EBML/MP4 — 0 serveur cloud, illimité !)
+            val directMatch = withContext(Dispatchers.IO) {
+                AudioDescHeaderScanner.findFrenchAudioDescBlocking(candidates.map { it.second })
             }
-            isSearchingAd = false
-            if (res != null && res.optBoolean("found", false)) {
-                val relIdx = res.optInt("streamIndex", -1)
-                if (relIdx in candidates.indices) {
-                    val winIdx = candidates[relIdx].first
-                    pendingAdAudioIndex = res.optInt("audioIndex", -1).takeIf { it >= 0 }
-                    val resumeMs = exoPlayer.currentPosition.coerceAtLeast(0L)
-                    showToast("Audiodescription FR trouvée (source #${winIdx + 1}) — bascule…")
-                    appliedInitialTracks = false
-                    currentIdx = winIdx
-                    isBuffering = true
-                    currentSubtitleText = ""
-                    activeStreams.getOrNull(winIdx)?.url?.let { u ->
-                        exoPlayer.setMediaItem(MediaItem.fromUri(u), resumeMs)
-                        exoPlayer.prepare()
-                        exoPlayer.playWhenReady = true
-                    }
-                    return@launch
+            var foundRelIdx = directMatch?.streamIndex ?: -1
+            var foundAudioIdx = directMatch?.audioIndex ?: -1
+
+            // 2) Repli passerelle cloud uniquement si le scan direct n'a rien trouvé
+            if (foundRelIdx < 0) {
+                val res = withContext(Dispatchers.IO) {
+                    try {
+                        val conn = (URL("https://pinceflix-hls-v3.onrender.com/hls/find-ad").openConnection() as HttpURLConnection).apply {
+                            requestMethod = "POST"
+                            connectTimeout = 5000
+                            readTimeout = 14000
+                            doOutput = true
+                            setRequestProperty("Content-Type", "application/json")
+                        }
+                        val body = JSONObject().apply {
+                            put("urls", JSONArray(candidates.map { it.second }))
+                            put("lang", "fr")
+                        }.toString()
+                        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                        val txt = conn.inputStream.bufferedReader().use { it.readText() }
+                        JSONObject(txt)
+                    } catch (_: Exception) { null }
                 }
+                if (res != null && res.optBoolean("found", false)) {
+                    foundRelIdx = res.optInt("streamIndex", -1)
+                    foundAudioIdx = res.optInt("audioIndex", -1)
+                }
+            }
+
+            isSearchingAd = false
+            if (foundRelIdx in candidates.indices) {
+                val winIdx = candidates[foundRelIdx].first
+                pendingAdAudioIndex = foundAudioIdx.takeIf { it >= 0 }
+                val resumeMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                showToast("Audiodescription FR trouvée (source #${winIdx + 1}) — bascule…")
+                appliedInitialTracks = false
+                currentIdx = winIdx
+                isBuffering = true
+                currentSubtitleText = ""
+                activeStreams.getOrNull(winIdx)?.url?.let { u ->
+                    exoPlayer.setMediaItem(MediaItem.fromUri(u), resumeMs)
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                }
+                return@launch
             }
             activeAdMode = false
             appState.setPreferredAudioDesc(request.preview, false, request.canonicalContentId)

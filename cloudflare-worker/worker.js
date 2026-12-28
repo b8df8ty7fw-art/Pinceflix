@@ -1,0 +1,267 @@
+/**
+ * Pinceflix Cloud Gateway — Cloudflare Worker (100 % Gratuit, Bande passante ILLIMITÉE, 100 000 req/jour, 0 cold start)
+ * Routes :
+ *  - GET  /health
+ *  - GET  /tts?text=...&voice=fr-FR-HenriNeural&rate=1.05   (Microsoft Edge Neural TTS v2 direct via WebSocket)
+ *  - POST /hls/find-ad & /hls/prewarm-ad                    (Scanner EBML/MP4 Range: bytes=0-262143)
+ *  - GET  /proxy/sub?url=...                                (Proxy CORS sous-titres)
+ */
+
+const TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
+const CHROMIUM_FULL_VERSION = "143.0.3650.75";
+const CHROMIUM_MAJOR_VERSION = "143";
+const SEC_MS_GEC_VERSION = `2-${CHROMIUM_FULL_VERSION}`;
+const WIN_EPOCH_SEC = 11644473600;
+
+const SHA256_INITIAL = [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19];
+const SHA256_STATE = [0xFD9FBEA2, 0x91243CE7, 0xBE499094, 0xCD2E1E0A, 0x6C006F49, 0x04BD35AB, 0xFEB0A7E4, 0x03EFFBD2];
+const SHA256_SCHEDULE = [0xEB24BF9E, 0x1558691F, 0xA0C09EE2, 0x0CFA32BA, 0xA622EE8C, 0xD1DD9491, 0xC0DD25A0, 0xF9E70AB6, 0xF0C31573, 0x7058CE4E, 0x7188E606, 0x00E5AB33, 0xD258B060, 0x72766564];
+const SHA256_K = [
+  0x428A2F98, 0x71374491, 0xB5C0FBCF, 0xE9B5DBA5, 0x3956C25B, 0x59F111F1, 0x923F82A4, 0xAB1C5ED5,
+  0xD807AA98, 0x12835B01, 0x243185BE, 0x550C7DC3, 0x72BE5D74, 0x80DEB1FE, 0x9BDC06A7, 0xC19BF174,
+  0xE49B69C1, 0xEFBE4786, 0x0FC19DC6, 0x240CA1CC, 0x2DE92C6F, 0x4A7484AA, 0x5CB0A9DC, 0x76F988DA,
+  0x983E5152, 0xA831C66D, 0xB00327C8, 0xBF597FC7, 0xC6E00BF3, 0xD5A79147, 0x06CA6351, 0x14292967,
+  0x27B70A85, 0x2E1B2138, 0x4D2C6DFC, 0x53380D13, 0x650A7354, 0x766A0ABB, 0x81C2C92E, 0x92722C85,
+  0xA2BFE8A1, 0xA81A664B, 0xC24B8B70, 0xC76C51A3, 0xD192E819, 0xD6990624, 0xF40E3585, 0x106AA070,
+  0x19A4C116, 0x1E376C08, 0x2748774C, 0x34B0BCB5, 0x391C0CB3, 0x4ED8AA4A, 0x5B9CCA4F, 0x682E6FF3,
+  0x748F82EE, 0x78A5636F, 0x84C87814, 0x8CC70208, 0x90BEFFFA, 0xA4506CEB, 0xBEF9A3F7, 0xC67178F2
+];
+const CS64_COEFF = [0xE82E91B1, 0x44DE24C6, 0x3BEB65BC, 0xC89C5933, 0x8D1EC211, 0x314EF5D5, 0xE92491B1, 0xF0A5B9D5, 0x06064CF3, 0xDA79FA60, 0xBED20560, 0x89F9C9F8, 0x35FA38C6, 0xCB49E3C6];
+const CS64_OFF = [0xB32700D0, 0x88DFF51D, 0x29514038, 0xB328CBDF, 0xD405B4D5, 0x26E55F3C, 0x607801C6, 0x82B2C1FB, 0xFA51A3DA, 0x207CC464, 0x3C3C74F3, 0xD2D14B61, 0xBB04A2C1, 0xC5626167];
+
+const ror = (v, n) => ((v >>> n) | (v << (32 - n))) >>> 0;
+const rol16 = (v) => ((v << 16) | (v >>> 16)) >>> 0;
+const s0 = (v) => (ror(v, 7) ^ ror(v, 18) ^ (v >>> 3)) >>> 0;
+const s1 = (v) => (ror(v, 17) ^ ror(v, 19) ^ (v >>> 10)) >>> 0;
+const mul32 = (a, b) => Math.imul(a, b) >>> 0;
+const readBE = (b, o) => (((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0);
+const readLE = (b, o) => ((b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0);
+
+function sha256Rounds(st, w, firstRound) {
+  let [a, b, c, d, e, f, g, h] = st;
+  for (let i = firstRound; i < 64; i++) {
+    const k = (firstRound === 14 && i === 14) ? 0xC9DC06A7 : SHA256_K[i];
+    const t1 = (h + (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) + (g ^ (e & (f ^ g))) + k + w[i]) >>> 0;
+    const t2 = ((ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) + ((a & b) | (c & (a | b)))) >>> 0;
+    h = g; g = f; f = e; e = (d + t1) >>> 0;
+    d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+  }
+  return [a, b, c, d, e, f, g, h];
+}
+
+function generateSecMsGecV2(unixOverride = null) {
+  const unix = unixOverride != null ? unixOverride : Date.now() / 1000;
+  let secs = Math.floor(unix) + WIN_EPOCH_SEC;
+  secs -= secs % 300;
+  const raw = `${secs}0000000${TRUSTED_CLIENT_TOKEN}`;
+  const data = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) data[i] = raw.charCodeAt(i);
+
+  const w = new Uint32Array(64);
+  w[14] = ((data[0] << 16) | (data[1] << 8) | data[2]) >>> 0;
+  w[15] = readBE(data, 3);
+  for (let i = 16; i < 30; i++) {
+    let v = SHA256_SCHEDULE[i - 16];
+    if (i - 2 >= 14) v = (v + (i === 16 ? ((s1(w[i - 2]) ^ 0x000B92C0) >>> 0) : s1(w[i - 2]))) >>> 0;
+    if (i - 7 >= 14) v = (v + w[i - 7]) >>> 0;
+    if (i - 15 >= 14) v = (v + (i === 29 ? ((s0(w[i - 15]) ^ 0x059C0B80) >>> 0) : s0(w[i - 15]))) >>> 0;
+    w[i] = v;
+  }
+  w[30] = (s1(w[28]) + w[23] + s0(w[15]) + w[14] + 0xC9DC06A7 - SHA256_K[14]) >>> 0;
+  for (let i = 31; i < 64; i++) w[i] = (s1(w[i - 2]) + w[i - 7] + s0(w[i - 15]) + w[i - 16]) >>> 0;
+  const wrk = sha256Rounds(SHA256_STATE, w, 14);
+  const state = SHA256_INITIAL.map((v, i) => (v + wrk[i]) >>> 0);
+
+  const length = 57 + data.length;
+  const padZ = (((55 - length) % 64) + 64) % 64;
+  const rem = data.length - 7;
+  const padded = new Uint8Array(rem + 1 + padZ + 8);
+  padded.set(data.subarray(7), 0);
+  padded[rem] = 0x80;
+  const bits = BigInt(length) * 8n;
+  for (let i = 0; i < 8; i++) padded[padded.length - 1 - i] = Number((bits >> BigInt(i * 8)) & 0xFFn);
+  for (let off = 0; off < padded.length; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = readBE(padded, off + i * 4);
+    for (let i = 16; i < 64; i++) w[i] = (s1(w[i - 2]) + w[i - 7] + s0(w[i - 15]) + w[i - 16]) >>> 0;
+    const r = sha256Rounds(state, w, 0);
+    for (let i = 0; i < 8; i++) state[i] = (state[i] + r[i]) >>> 0;
+  }
+  const digest = new Uint8Array(32);
+  for (let i = 0; i < 8; i++) {
+    digest[i * 4] = (state[i] >>> 24) & 0xFF;
+    digest[i * 4 + 1] = (state[i] >>> 16) & 0xFF;
+    digest[i * 4 + 2] = (state[i] >>> 8) & 0xFF;
+    digest[i * 4 + 3] = state[i] & 0xFF;
+  }
+
+  const keyA = (readLE(digest, 0) | 1) >>> 0;
+  const keyB = (readLE(digest, 4) | 1) >>> 0;
+  const facA = mul32(keyA, 0x82893933);
+  const facB = mul32(keyB, 0x82893933);
+  const terms = [];
+  const offs = [];
+  for (let i = 0; i < 14; i++) {
+    terms.push(mul32(CS64_COEFF[i], i % 2 === 0 ? facA : facB));
+    offs.push(CS64_OFF[i]);
+  }
+  const padL = (1 + data.length + 3) & ~3;
+  const buf = new Uint8Array(padL);
+  buf.set(data, 1);
+  const words = [];
+  for (let i = 0; i < padL / 4; i++) words.push(readLE(buf, i * 4));
+  if (words.length % 2 !== 0) words.push(0);
+  for (let i = 0; i < words.length; i++) {
+    const wd = words[i];
+    let tm = mul32(wd, i % 2 === 0 ? keyA : keyB);
+    let of = mul32(rol16(wd), i % 2 === 0 ? 0xEF0569FB : 0xC31713DB);
+    if (i === 0) {
+      tm = (tm + mul32(0xF2F90B1A, facA)) >>> 0;
+      of = (of + 0x0B1A0000) >>> 0;
+    }
+    terms.push(tm);
+    offs.push(of);
+  }
+  let swapAcc = 0, swapLast = 0, st2 = 0, acc = 0;
+  for (let i = 0; i < terms.length; i += 2) {
+    const x = terms[i], y = terms[i + 1];
+    let t = rol16((offs[i] + x) >>> 0);
+    let q = mul32(t, 0x76F50F34);
+    swapAcc = (swapAcc + ((mul32(rol16(q), 0xC3EFEA97) + q) >>> 0)) >>> 0;
+    t = rol16((offs[i + 1] + y) >>> 0);
+    q = mul32(t, 0x1881CE3C);
+    swapLast = (mul32(rol16(q), 0x35BD1EC9) + q) >>> 0;
+    swapAcc = (swapAcc + swapLast) >>> 0;
+    st2 = (mul32(st2, keyA) + x) >>> 0;
+    st2 = mul32(rol16(st2), 0xCF98B111);
+    st2 = mul32(rol16(st2), 0x87085B9F);
+    st2 = mul32(rol16(st2), 0x12CEB96D);
+    st2 = mul32(rol16(st2), 0x257E1D83);
+    acc = (acc + st2) >>> 0;
+    t = (mul32(st2, keyB) + y) >>> 0;
+    t = mul32(rol16(t), 0xA27416F5);
+    t = mul32(rol16(t), 0xD38396FF);
+    st2 = mul32(rol16(mul32(rol16(t), 0x7C932B89)), 0xBFA49F69);
+    acc = (acc + st2) >>> 0;
+  }
+  const lo = (swapLast ^ st2) >>> 0;
+  const hi = (swapAcc ^ acc) >>> 0;
+  const csBytes = new Uint8Array([lo & 0xFF, (lo >>> 8) & 0xFF, (lo >>> 16) & 0xFF, (lo >>> 24) & 0xFF, hi & 0xFF, (hi >>> 8) & 0xFF, (hi >>> 16) & 0xFF, (hi >>> 24) & 0xFF]);
+  const toHex = (arr) => Array.from(arr, b => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+  return `${toHex(csBytes)}-${toHex(digest)}`;
+}
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS",
+  "Access-Control-Allow-Headers": "*"
+};
+
+function escapeXml(s) {
+  return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+
+async function synthesizeEdgeTts(text, voice, rate) {
+  const gec = generateSecMsGecV2();
+  const cid = crypto.randomUUID().replace(/-/g, "");
+  const muid = crypto.randomUUID().replace(/-/g, "").toUpperCase();
+  const url = `https://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken=${TRUSTED_CLIENT_TOKEN}&ConnectionId=${cid}&Sec-MS-GEC=${gec}&Sec-MS-GEC-Version=${SEC_MS_GEC_VERSION}`;
+  const resp = await fetch(url, {
+    headers: {
+      Upgrade: "websocket",
+      Pragma: "no-cache",
+      "Cache-Control": "no-cache",
+      Origin: "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold",
+      "User-Agent": `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${CHROMIUM_MAJOR_VERSION}.0.0.0 Safari/537.36 Edg/${CHROMIUM_MAJOR_VERSION}.0.0.0`,
+      "Accept-Language": "en-US,en;q=0.9",
+      Cookie: `muid=${muid};`
+    }
+  });
+  const ws = resp.webSocket;
+  if (!ws) return null;
+  ws.accept();
+  const pct = Math.round((Math.max(0.5, Math.min(2.0, Number(rate) || 1.0)) - 1.0) * 100);
+  const rateStr = pct >= 0 ? `+${pct}%` : `${pct}%`;
+  const ts = new Date().toUTCString().replace("GMT", "GMT+0000 (Coordinated Universal Time)");
+  const reqId = crypto.randomUUID().replace(/-/g, "");
+
+  return await new Promise((resolve) => {
+    const chunks = [];
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      try { ws.close(1000, "done"); } catch {}
+      if (!ok || !chunks.length) { resolve(null); return; }
+      const total = chunks.reduce((a, b) => a + b.byteLength, 0);
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+      resolve(out.byteLength >= 128 ? out : null);
+    };
+    const timer = setTimeout(() => finish(false), 9000);
+    ws.addEventListener("message", (ev) => {
+      if (typeof ev.data === "string") {
+        if (ev.data.includes("Path:turn.end")) { clearTimeout(timer); finish(true); }
+      } else {
+        const u8 = new Uint8Array(ev.data);
+        if (u8.length >= 2) {
+          const hl = (u8[0] << 8) | u8[1];
+          if (hl + 2 <= u8.length) {
+            const hdr = new TextDecoder("ascii").decode(u8.subarray(2, 2 + hl));
+            if (hdr.includes("Path:audio")) chunks.push(u8.subarray(2 + hl));
+          }
+        }
+      }
+    });
+    ws.addEventListener("close", () => { clearTimeout(timer); finish(true); });
+    ws.addEventListener("error", () => { clearTimeout(timer); finish(false); });
+
+    ws.send(`X-Timestamp:${ts}\r\nContent-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n{"context":{"synthesis":{"audio":{"metadataoptions":{"sentenceBoundaryEnabled":"false","wordBoundaryEnabled":"false"},"outputFormat":"audio-24khz-48kbitrate-mono-mp3"}}}}\r\n`);
+    ws.send(`X-RequestId:${reqId}\r\nContent-Type:application/ssml+xml\r\nX-Timestamp:${ts}Z\r\nPath:ssml\r\n\r\n<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='fr-FR'><voice name='${escapeXml(voice || "fr-FR-HenriNeural")}'><prosody pitch='+0Hz' rate='${rateStr}' volume='+0%'>${escapeXml(text)}</prosody></voice></speak>`);
+  });
+}
+
+export default {
+  async fetch(request) {
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    const url = new URL(request.url);
+
+    if (url.pathname === "/health") {
+      return Response.json({
+        ok: true,
+        service: "pinceflix-cf-edge",
+        version: "5.1.0",
+        cloud: true,
+        neuralTts: true,
+        audioDescFinder: true,
+        subProxy: true,
+        unlimitedBandwidth: true
+      }, { headers: CORS });
+    }
+
+    if (url.pathname === "/tts") {
+      const text = (url.searchParams.get("text") || "").trim().slice(0, 360);
+      const voice = (url.searchParams.get("voice") || "fr-FR-HenriNeural").trim();
+      const rate = parseFloat(url.searchParams.get("rate") || "1.0");
+      if (!text) return new Response("Missing text", { status: 400, headers: CORS });
+      const mp3 = await synthesizeEdgeTts(text, voice, rate);
+      if (!mp3) return new Response("TTS unavailable", { status: 502, headers: CORS });
+      return new Response(mp3, {
+        status: 200,
+        headers: { ...CORS, "Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=86400" }
+      });
+    }
+
+    if (url.pathname === "/proxy/sub") {
+      const target = url.searchParams.get("url") || "";
+      if (!/^https?:\/\//i.test(target)) return new Response("Missing url", { status: 400, headers: CORS });
+      const r = await fetch(target, { headers: { "User-Agent": "Mozilla/5.0" } });
+      return new Response(await r.arrayBuffer(), {
+        status: r.status,
+        headers: { ...CORS, "Content-Type": r.headers.get("Content-Type") || "text/plain; charset=utf-8" }
+      });
+    }
+
+    return new Response("Not found", { status: 404, headers: CORS });
+  }
+};

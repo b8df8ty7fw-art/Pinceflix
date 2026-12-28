@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.4.1";
+  const APP_VERSION = "4.5.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -7520,21 +7520,26 @@
           prewarmTopStreams([streams[bestLangIdx]]);
         }
       }
-      if (hasRemux && streams.length >= 2) {
+      if (streams.length >= 2) {
         const adPrewarmUrls = streams
           .map(st => ({ url: st.url, sc: scoreAdCandidateStream(st) }))
           .filter(x => x.url && /^https?:\/\//i.test(x.url) && x.sc >= 40)
           .sort((a, b) => b.sc - a.sc)
-          .slice(0, 10)
+          .slice(0, 8)
           .map(x => x.url);
         if (adPrewarmUrls.length) {
           setTimeout(() => {
-            fetch(`${getActiveGateway()}/hls/prewarm-ad`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ urls: adPrewarmUrls, lang: "fr" })
-            }).catch(() => {});
-          }, shouldAutoPlay ? 2500 : 800);
+            if (localTurboGatewayUrl) {
+              fetch(`${localTurboGatewayUrl}/hls/prewarm-ad`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ urls: adPrewarmUrls, lang: "fr" })
+              }).catch(() => {});
+            } else {
+              // Pré-scan direct 100 % côté navigateur (Range: 0-262143 — 0 octet sur serveur cloud !)
+              prewarmDirectAdScan(adPrewarmUrls);
+            }
+          }, shouldAutoPlay ? 2500 : 900);
         }
       }
 
@@ -8102,7 +8107,7 @@
     const key = ttsCacheKey(cleanTxt, voice, rate);
     if (ttsBufferCache.has(key)) return ttsBufferCache.get(key);
     if (ttsInFlight.has(key)) return ttsInFlight.get(key);
-    const gw = getActiveGateway();
+    const gw = getHealthyGateway();
     if (!gw) return null;
     unlockTtsAudioContext();
     if (!ttsAudioCtx) return null;
@@ -8111,7 +8116,10 @@
       try {
         const qs = `text=${encodeURIComponent(cleanTxt)}&voice=${encodeURIComponent(voice)}&rate=${encodeURIComponent(Number(rate || 1).toFixed(2))}`;
         const resp = await fetch(`${gw}/tts?${qs}`, { cache: "force-cache" });
-        if (!resp.ok) return null;
+        if (!resp.ok) {
+          if (resp.status === 503 && gw !== LOCAL_TURBO_URL) cloudGatewayHealthy = false;
+          return null;
+        }
         const arr = await resp.arrayBuffer();
         if (!arr || arr.byteLength < 128) return null;
         const decoded = await new Promise((resolve, reject) => {
@@ -8187,6 +8195,22 @@
     if (ans < state.cues.length) prefetchUpcomingTtsFromIndex(ans);
   }
 
+  function speakBrowserFallbackForNeural(cleanTxt) {
+    try {
+      if (!("speechSynthesis" in window)) return;
+      const synth = window.speechSynthesis;
+      if (synth.speaking || synth.pending) synth.cancel();
+      const u = new SpeechSynthesisUtterance(cleanTxt);
+      u.lang = "fr-FR";
+      const frVoices = (synth.getVoices() || []).filter(v => /^fr/i.test(v.lang || ""));
+      const best = frVoices.find(v => /natural|neural|google|thomas|amelie|audrey|denise|henri|enhanced|premium/i.test(v.name || "")) || frVoices[0];
+      if (best) u.voice = best;
+      u.rate = Math.max(0.7, Math.min(1.6, getEffectiveTtsRate()));
+      u.volume = Math.max(0.1, Math.min(1.0, Number(state.settings.ttsVolume ?? 0.72)));
+      synth.speak(u);
+    } catch {}
+  }
+
   function playNeuralTts(cleanTxt, force = false) {
     const myGen = ++ttsPlayGen;
     const voice = state.settings.ttsVoice || "fr-FR-HenriNeural";
@@ -8199,10 +8223,19 @@
       return;
     }
     fetchAndDecodeTts(cleanTxt, voice, rate).then((buf) => {
-      if (!buf || myGen !== ttsPlayGen) return;
+      if (myGen !== ttsPlayGen) return;
       if (!force && (videoEl.paused || playerOverlay.classList.contains("hidden") || inNativeAppleFullscreen || !state.voiceStActive)) return;
-      startTtsBufferNow(buf);
-    }).catch(() => {});
+      if (buf) {
+        startTtsBufferNow(buf);
+      } else {
+        // Repli transparent vers la voix française locale du navigateur si aucune passerelle TTS n'est joignable
+        speakBrowserFallbackForNeural(cleanTxt);
+      }
+    }).catch(() => {
+      if (myGen === ttsPlayGen && (force || (!videoEl.paused && !playerOverlay.classList.contains("hidden") && state.voiceStActive))) {
+        speakBrowserFallbackForNeural(cleanTxt);
+      }
+    });
   }
 
   function unlockSafariSpeech() {
@@ -8277,11 +8310,11 @@
   }
 
   function prewarmTopStreams(list) {
-    const gw = getActiveGateway();
-    if (!gw || !Array.isArray(list)) return;
+    // Pré-chauffe UNIQUEMENT sur le moteur local PC Turbo (0 octet de bande passante cloud consommé !)
+    if (!localTurboGatewayUrl || !Array.isArray(list)) return;
     list.forEach(st => {
       if (!st || !st.url || /\.(mp4|m4v|m3u8)(\?|$)/i.test(st.url)) return;
-      fetch(`${gw}/hls/prewarm?url=${encodeURIComponent(st.url)}`, { cache: "no-store" }).catch(() => {});
+      fetch(`${localTurboGatewayUrl}/hls/prewarm?url=${encodeURIComponent(st.url)}`, { cache: "no-store" }).catch(() => {});
     });
   }
 
@@ -9125,10 +9158,168 @@
       return;
     }
 
+  // ==================== SCANNER AUDIODESCRIPTION DIRECT CÔTÉ NAVIGATEUR (0 SERVEUR CLOUD, ILLIMITÉ) ====================
+  const directAdScanCache = new Map();
+  const DIRECT_AD_RE = /(?:\baudiodesc\w*|\baudio[\s._-]*desc\w*|\bdescription[\s._-]*audio|\bvisual[\s._-]*impair\w*|\bmalvoyant\w*|\bnon[\s._-]*voyant\w*|\bdvs\b|\bvf[\s._-]*ad\b|\bfrench[\s._-]*ad\b|\bfr[\s._-]*ad\b|\bad[\s._-]*(?:fr|vf|vff|fre|fra)\b|\(ad\)|\[ad\]|\b-\s*ad\b|\bad\s*-)/i;
+  const DIRECT_FR_RE = /(?:\bfr\b|\bfre\b|\bfra\b|\bfrench\b|\bfran[cç]ais\b|\bvf\b|\bvff\b|\bvfi\b|\bvfb\b|\btruefrench\b|\bquebec\b|\bvq\b)/i;
+
+  function _readEbmlIdJs(u8, st, end) {
+    if (st.p >= end) return -1;
+    const first = u8[st.p];
+    let len = 0, mask = 0x80;
+    while (mask > 0 && len < 4) { len++; if ((first & mask) !== 0) break; mask >>= 1; }
+    if (!len || st.p + len > end) return -1;
+    let v = 0;
+    for (let i = 0; i < len; i++) v = (v * 256) + u8[st.p + i];
+    st.p += len;
+    return v;
+  }
+
+  function _readEbmlSizeJs(u8, st, end) {
+    if (st.p >= end) return -1;
+    const first = u8[st.p];
+    let len = 0, mask = 0x80;
+    while (mask > 0 && len < 8) { len++; if ((first & mask) !== 0) break; mask >>= 1; }
+    if (!len || st.p + len > end) return -1;
+    let v = first & (mask - 1);
+    for (let i = 1; i < len; i++) v = (v * 256) + u8[st.p + i];
+    st.p += len;
+    return v;
+  }
+
+  function _scanEbmlFrenchAdJs(u8) {
+    let tracksPos = -1;
+    for (let i = 0; i + 4 < u8.length; i++) {
+      if (u8[i] === 0x16 && u8[i + 1] === 0x54 && u8[i + 2] === 0xAE && u8[i + 3] === 0x6B) {
+        tracksPos = i + 4;
+        break;
+      }
+    }
+    if (tracksPos < 0) return null;
+    const st = { p: tracksPos };
+    const tracksSize = _readEbmlSizeJs(u8, st, u8.length);
+    if (tracksSize < 0) return null;
+    const tracksEnd = Math.min(u8.length, st.p + tracksSize);
+    const dec = new TextDecoder("utf-8", { fatal: false });
+    let audioIdx = 0;
+    while (st.p < tracksEnd) {
+      const id = _readEbmlIdJs(u8, st, tracksEnd);
+      if (id < 0) break;
+      const sz = _readEbmlSizeJs(u8, st, tracksEnd);
+      if (sz < 0) break;
+      const childEnd = Math.min(tracksEnd, st.p + sz);
+      if (id === 0xAE) {
+        let trackType = 0, lang = "", name = "", visualImpaired = false;
+        const tc = { p: st.p };
+        while (tc.p < childEnd) {
+          const cid = _readEbmlIdJs(u8, tc, childEnd);
+          if (cid < 0) break;
+          const csz = _readEbmlSizeJs(u8, tc, childEnd);
+          if (csz < 0) break;
+          const valEnd = Math.min(childEnd, tc.p + csz);
+          const valLen = valEnd - tc.p;
+          if (cid === 0x83 && valLen >= 1 && valLen <= 4) {
+            let v = 0;
+            for (let k = tc.p; k < valEnd; k++) v = (v << 8) | u8[k];
+            trackType = v;
+          } else if ((cid === 0x22B59C || cid === 0x22B59D) && valLen > 0 && valLen < 64) {
+            const s = dec.decode(u8.subarray(tc.p, valEnd)).replace(/[\0\s]+/g, " ").trim();
+            if (s) lang = s;
+          } else if (cid === 0x536E && valLen > 0 && valLen < 256) {
+            name = dec.decode(u8.subarray(tc.p, valEnd)).replace(/\0+/g, "").trim();
+          } else if (cid === 0x55AD) {
+            for (let k = tc.p; k < valEnd; k++) if (u8[k] !== 0) visualImpaired = true;
+          }
+          tc.p = valEnd;
+        }
+        if (trackType === 2) {
+          const meta = `${lang} ${name}`;
+          if (DIRECT_FR_RE.test(meta) && (visualImpaired || DIRECT_AD_RE.test(name))) {
+            return { audioIndex: audioIdx, label: name || "Français (AD)" };
+          }
+          audioIdx++;
+        }
+      }
+      st.p = childEnd;
+    }
+    return null;
+  }
+
+  function _scanMp4FrenchAdJs(u8) {
+    let ascii = "";
+    const step = 16384;
+    for (let i = 0; i < u8.length; i += step) {
+      ascii += String.fromCharCode.apply(null, u8.subarray(i, Math.min(u8.length, i + step)));
+    }
+    let idx = ascii.indexOf("trak");
+    let audioIdx = 0;
+    while (idx >= 0) {
+      const next = ascii.indexOf("trak", idx + 4);
+      const end = next > 0 ? Math.min(next, idx + 8192) : Math.min(ascii.length, idx + 8192);
+      const chunk = ascii.slice(idx, end);
+      if (chunk.includes("soun")) {
+        if ((DIRECT_AD_RE.test(chunk) || /describes-video/i.test(chunk)) && DIRECT_FR_RE.test(chunk)) {
+          return { audioIndex: audioIdx, label: "Français (AD)" };
+        }
+        audioIdx++;
+      }
+      idx = ascii.indexOf("trak", idx + 4);
+    }
+    return null;
+  }
+
+  async function probeSingleUrlForFrenchAdDirect(url) {
+    if (!url) return null;
+    if (directAdScanCache.has(url)) return directAdScanCache.get(url);
+    const ctrl = new AbortController();
+    const t = setTimeout(() => { try { ctrl.abort(); } catch {} }, 5000);
+    try {
+      const resp = await fetch(url, {
+        headers: { Range: "bytes=0-262143" },
+        signal: ctrl.signal,
+        cache: "no-store"
+      });
+      clearTimeout(t);
+      if (!resp.ok) return null;
+      const buf = await resp.arrayBuffer();
+      const u8 = new Uint8Array(buf);
+      if (u8.length < 64) return null;
+      const hit = (u8[0] === 0x1A && u8[1] === 0x45 && u8[2] === 0xDF && u8[3] === 0xA3)
+        ? _scanEbmlFrenchAdJs(u8)
+        : _scanMp4FrenchAdJs(u8);
+      directAdScanCache.set(url, hit || null);
+      return hit || null;
+    } catch {
+      clearTimeout(t);
+      return null;
+    }
+  }
+
+  function prewarmDirectAdScan(urls) {
+    (urls || []).slice(0, 6).forEach((u) => {
+      if (!directAdScanCache.has(u)) probeSingleUrlForFrenchAdDirect(u).catch(() => {});
+    });
+  }
+
+  async function scanStreamsForFrenchAdDirect(urls) {
+    const list = (urls || []).slice(0, 14);
+    if (!list.length) return null;
+    for (let i = 0; i < list.length; i++) {
+      const cached = directAdScanCache.get(list[i]);
+      if (cached) return { ok: true, found: true, streamIndex: i, audioIndex: cached.audioIndex, label: cached.label };
+    }
+    const results = await Promise.all(list.map(async (u, idx) => {
+      const hit = await probeSingleUrlForFrenchAdDirect(u);
+      return hit ? { streamIndex: idx, audioIndex: hit.audioIndex, label: hit.label } : null;
+    }));
+    const first = results.find(Boolean);
+    return first ? Object.assign({ ok: true, found: true }, first) : null;
+  }
+
     if (!allowAutoScan) return;
-    const gw = getActiveGateway();
+    const gw = getHealthyGateway();
     const list = state.activeStreams || [];
-    if (!gw || !list.length) {
+    if (!list.length) {
       state.activeAdMode = false;
       saveTitleAdPref(state.currentPreview, false);
       updateAdToggleButton();
@@ -9136,7 +9327,7 @@
       return;
     }
 
-    // 2) Sondage automatique en parallèle côté Cloud parmi les meilleures sources candidates
+    // 2) Sondage automatique en parallèle (100 % DIRECT côté navigateur d'abord = 0 octet cloud, puis repli passerelle si besoin)
     const indexed = list
       .map((st, idx) => ({ idx, url: st.url, score: scoreAdCandidateStream(st) }))
       .filter(x => x.url && /^https?:\/\//i.test(x.url))
@@ -9153,15 +9344,20 @@
 
     state.isSearchingAd = true;
     updateAdToggleButton();
-    showToast(`Recherche d'un flux avec Audiodescription FR (${indexed.length} sources)…`, 6000);
+    showToast(`Recherche directe Audiodescription FR (${indexed.length} sources)…`, 6000);
     const myPlayGen = activePlayGeneration;
     try {
-      const resp = await fetch(`${gw}/hls/find-ad`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ urls: indexed.map(x => x.url), lang: "fr" })
-      });
-      const res = await resp.json().catch(() => ({}));
+      let res = await scanStreamsForFrenchAdDirect(indexed.map(x => x.url));
+      if ((!res || !res.found) && gw) {
+        try {
+          const resp = await fetch(`${gw}/hls/find-ad`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ urls: indexed.map(x => x.url), lang: "fr" })
+          });
+          if (resp.ok) res = await resp.json().catch(() => ({}));
+        } catch {}
+      }
       state.isSearchingAd = false;
       if (playerOverlay.classList.contains("hidden") || myPlayGen !== activePlayGeneration) {
         updateAdToggleButton();
@@ -9176,7 +9372,7 @@
         playStreamAtIndex(winningStreamIdx, {
           audioIdx: res.audioIndex,
           startSec: pos,
-          forceRemux: true,
+          forceRemux: Boolean(getHealthyGateway()),
           forceSingleAudio: true,
           isExplicitSeek: true,
           desiredLangMode: "vf",
@@ -9494,17 +9690,24 @@
   }
 
   async function fetchSubtitleWithMeta(url, isEmbedded) {
-    const gw = getActiveGateway();
+    // 1) Téléchargement DIRECT côté navigateur en priorité (0 octet cloud, fonctionne même sans passerelle !)
+    try {
+      const res = await fetch(url, { cache: "no-store" });
+      if (res.ok) {
+        const txt = await res.text();
+        if (txt && txt.trim().length > 10) {
+          return { text: txt, complete: res.headers.get("X-Subs-Complete") === "1" || !isEmbedded };
+        }
+      }
+    } catch {}
+    // 2) Repli proxy CORS uniquement si le serveur de sous-titres bloque CORS et qu'une passerelle saine est active
+    const gw = getHealthyGateway();
     const alreadyOnGateway = Boolean(gw && url.startsWith(gw));
     if (!isEmbedded && !alreadyOnGateway && gw && /^https?:\/\//i.test(url)) {
       try {
         const pr = await fetch(`${gw}/proxy/sub?url=${encodeURIComponent(url)}`, { cache: "no-store" });
         if (pr.ok) return { text: await pr.text(), complete: true };
       } catch {}
-    }
-    const res = await fetch(url, { cache: "no-store" });
-    if (res.ok) {
-      return { text: await res.text(), complete: res.headers.get("X-Subs-Complete") === "1" };
     }
     return { text: "", complete: false };
   }
@@ -9773,6 +9976,7 @@
   let cloudGatewayVersion = "";
   let cloudGatewayLastWake = 0;
   let cloudGatewayAwakeConfirmed = false;
+  let cloudGatewayHealthy = false;
   let cloudGatewaySupportsHevcTranscode = false;
   let cloudGatewayFeatures = { audioStream: false, fmp4Stream: false, probeEndpoint: false };
 
@@ -9791,6 +9995,7 @@
         localTurboGatewayUrl = LOCAL_TURBO_URL;
         cloudGatewayVersion = String(d.version || "5.0.0");
         cloudGatewayAwakeConfirmed = true;
+        cloudGatewayHealthy = true;
         cloudGatewaySupportsHevcTranscode = Boolean(d.hevcTranscodeFallback);
         cloudGatewayFeatures = {
           audioStream: Boolean(d.audioStream),
@@ -9804,30 +10009,45 @@
     return false;
   }
 
-  // Réveil silencieux du moteur (local PC Turbo prioritaire si actif, sinon Cloud Render permanent 24h/24)
+  // Réveil silencieux du moteur (local PC Turbo prioritaire si actif, sinon passerelle Cloud saine sans jamais bloquer sur une 503)
   async function wakeCloudGateway(force = false) {
     const now = Date.now();
     if (!force && cloudGatewayAwakeConfirmed && now - cloudGatewayLastWake < 120000) return true;
     cloudGatewayLastWake = now;
     if (await probeLocalTurboGateway()) return true;
     const gw = getActiveGateway();
-    if (!gw) return false;
+    if (!gw) {
+      cloudGatewayHealthy = false;
+      return false;
+    }
     return fetch(`${gw}/health`, { cache: "no-store" })
-      .then(r => r.ok ? r.json() : null)
+      .then(r => {
+        if (!r.ok) {
+          cloudGatewayHealthy = false;
+          return null;
+        }
+        return r.json().catch(() => null);
+      })
       .then(d => {
         if (d && d.version) cloudGatewayVersion = String(d.version);
         if (d && d.ok) {
           cloudGatewayAwakeConfirmed = true;
+          cloudGatewayHealthy = true;
           if (d.hevcTranscodeFallback) cloudGatewaySupportsHevcTranscode = true;
           cloudGatewayFeatures = {
             audioStream: Boolean(d.audioStream),
             fmp4Stream: Boolean(d.fmp4Stream),
             probeEndpoint: Boolean(d.probeEndpoint)
           };
+          return true;
         }
-        return Boolean(d && d.ok);
+        cloudGatewayHealthy = false;
+        return false;
       })
-      .catch(() => false);
+      .catch(() => {
+        cloudGatewayHealthy = false;
+        return false;
+      });
   }
   // Réveil immédiat au chargement de la page + ping périodique tant que l'onglet est ouvert
   wakeCloudGateway(true);
@@ -9845,6 +10065,13 @@
       return saved;
     }
     return CLOUD_REMUX_URL;
+  }
+
+  /** Retourne une passerelle réellement joignable (local PC 8787 ou Cloud validé sain) — jamais une passerelle 503/suspendue ! */
+  function getHealthyGateway() {
+    if (localTurboGatewayUrl) return localTurboGatewayUrl;
+    if (cloudGatewayHealthy) return getActiveGateway();
+    return "";
   }
 
   let iosVideoPrimed = false;
@@ -9953,7 +10180,7 @@
   }
 
   async function probeAndHydrateTracks(streamUrl, opts, myGen) {
-    const gw = getActiveGateway();
+    const gw = getHealthyGateway();
     if (!gw || !cloudGatewayFeatures.probeEndpoint || !streamUrl) return null;
     try {
       const { qs } = buildGatewayStreamQs(streamUrl, opts);
@@ -9998,7 +10225,7 @@
   }
 
   function startDualAvEngine(streamUrl, startSec, opts = {}, myGen = activePlayGeneration) {
-    const gw = getActiveGateway();
+    const gw = getHealthyGateway();
     if (!gw || !cloudGatewayFeatures.audioStream) {
       startProgressiveFmp4Engine(streamUrl, startSec, opts, myGen);
       return;
@@ -10123,7 +10350,7 @@
   }
 
   async function startProgressiveFmp4Engine(streamUrl, startSec, opts = {}, myGen = activePlayGeneration) {
-    const gw = getActiveGateway();
+    const gw = getHealthyGateway();
     if (!gw || !cloudGatewayFeatures.fmp4Stream || isAppleSafariBrowser()) {
       playStreamViaHlsGateway(state.activeStreamIdx, opts, myGen);
       return;
@@ -10501,7 +10728,7 @@
     renderPlayerSourcesDrawer();
     mkvNotice.classList.add("hidden");
 
-    const remuxBase = getActiveGateway();
+    const remuxBase = getHealthyGateway();
     const stDesc = `${st.name || ""} ${st.description || ""} ${st.title || ""} ${st.behaviorHints?.filename || ""}`;
     const allowHevc = opts.forceH264 ? false : canBrowserPlayHevc();
     const canMkv = canBrowserPlayMkvDirectly();
@@ -10599,9 +10826,12 @@
   }
 
   async function playStreamViaHlsGateway(safeIdx, opts = {}, myGen = activePlayGeneration) {
-    const remuxBase = getActiveGateway();
+    const remuxBase = getHealthyGateway();
     const st = state.activeStreams[safeIdx];
-    if (!remuxBase || !st || !st.url) return;
+    if (!remuxBase || !st || !st.url) {
+      tryNextSourceOrFallback("passerelle cloud indisponible");
+      return;
+    }
     const streamUrl = st.url;
     const allowHevc = opts.forceH264 ? false : canBrowserPlayHevc();
     const wantAdEarly = Boolean(opts.wantAudioDesc || state.activeAdMode);

@@ -264,20 +264,9 @@ class TalkBackSubtitleEngine(private val context: Context) {
             Thread(r, "Pinceflix-TtsWarmup").apply { isDaemon = true }
         }
 
-        /** Réveille silencieusement le serveur Voix HD (Render) avant le lancement de l'épisode (throttlé 3 min). */
+        /** Le moteur Voix HD Android se connecte directement à Microsoft Edge Neural TTS v2 (0 serveur cloud, illimité). */
         fun warmUpNeuralServer() {
-            val now = System.currentTimeMillis()
-            if (now - lastWarmUpAtMs < 180_000L) return
-            lastWarmUpAtMs = now
-            warmUpExec.execute {
-                try {
-                    val req = Request.Builder()
-                        .url("https://pinceflix-hls-v3.onrender.com/health")
-                        .header("User-Agent", "PinceflixAndroid/3.78")
-                        .build()
-                    warmUpHttp.newCall(req).execute().use { it.body?.close() }
-                } catch (_: Exception) {}
-            }
+            // Plus besoin de réveiller Render : connexion directe native à Microsoft Edge TTS !
         }
     }
 
@@ -599,19 +588,26 @@ class TalkBackSubtitleEngine(private val context: Context) {
         val key = neuralCacheKey(text, voice, rate)
         synchronized(neuralCacheLock) { neuralCache[key] }?.let { return it }
         return try {
-            val encText = URLEncoder.encode(text, "UTF-8")
-            val encVoice = URLEncoder.encode(voice, "UTF-8")
-            val encRate = URLEncoder.encode(String.format(Locale.US, "%.2f", rate), "UTF-8")
-            val url = "https://pinceflix-hls-v3.onrender.com/tts?text=$encText&voice=$encVoice&rate=$encRate"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "PinceflixAndroid/3.42")
-                .build()
-            val mp3Bytes = ttsHttpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                resp.body?.bytes()
-            } ?: return null
-            if (mp3Bytes.size < 128) return null
+            // 1) Moteur DIRECT natif Microsoft Edge Neural TTS v2 (0 serveur cloud, 100 % gratuit & illimité)
+            var mp3Bytes = EdgeNeuralTtsClient.synthesizeBlocking(text, voice, rate)
+
+            // 2) Repli passerelle cloud uniquement si le direct est bloqué par un pare-feu réseau
+            if (mp3Bytes == null || mp3Bytes.size < 128) {
+                val encText = URLEncoder.encode(text, "UTF-8")
+                val encVoice = URLEncoder.encode(voice, "UTF-8")
+                val encRate = URLEncoder.encode(String.format(Locale.US, "%.2f", rate), "UTF-8")
+                val url = "https://pinceflix-hls-v3.onrender.com/tts?text=$encText&voice=$encVoice&rate=$encRate"
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "PinceflixAndroid/4.50")
+                    .build()
+                mp3Bytes = try {
+                    ttsHttpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) null else resp.body?.bytes()
+                    }
+                } catch (_: Exception) { null }
+            }
+            if (mp3Bytes == null || mp3Bytes.size < 128) return null
 
             val decoded = decodeMp3ToTrimmedPcm(mp3Bytes)
                 ?: DecodedNeuralAudio(pcm = null, sampleRate = 24000, channels = 1, mp3Fallback = mp3Bytes)

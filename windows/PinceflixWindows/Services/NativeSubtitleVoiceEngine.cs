@@ -190,15 +190,22 @@ public sealed class NativeSubtitleVoiceEngine : IDisposable
         {
             try
             {
-                var gw = string.IsNullOrWhiteSpace(GatewayBaseUrl)
-                    ? "https://pinceflix-hls-v3.onrender.com"
-                    : GatewayBaseUrl.TrimEnd('/');
-                var url = $"{gw}/tts?text={Uri.EscapeDataString(clean)}&voice={Uri.EscapeDataString(VoiceName)}&rate={rateClamped.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)}";
-                var bytes = await Http.GetByteArrayAsync(url);
+                // 1) Moteur DIRECT Microsoft Edge Neural TTS v2 (0 serveur cloud, 100 % gratuit & illimité)
+                byte[]? bytes = await EdgeNeuralTtsClient.SynthesizeAsync(clean, VoiceName, rateClamped).ConfigureAwait(false);
+
+                // 2) Repli passerelle locale/cloud uniquement si le direct échoue
+                if (bytes == null || bytes.Length < 128)
+                {
+                    var gw = string.IsNullOrWhiteSpace(GatewayBaseUrl)
+                        ? "http://127.0.0.1:8787"
+                        : GatewayBaseUrl.TrimEnd('/');
+                    var url = $"{gw}/tts?text={Uri.EscapeDataString(clean)}&voice={Uri.EscapeDataString(VoiceName)}&rate={rateClamped.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)}";
+                    bytes = await Http.GetByteArrayAsync(url).ConfigureAwait(false);
+                }
                 if (bytes == null || bytes.Length < 128) return null;
                 var hash = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(cacheKey)))[..16];
                 var path = Path.Combine(_cacheDir, $"tts_{hash}.mp3");
-                await File.WriteAllBytesAsync(path, bytes);
+                await File.WriteAllBytesAsync(path, bytes).ConfigureAwait(false);
                 _audioFileCache[cacheKey] = path;
                 return path;
             }

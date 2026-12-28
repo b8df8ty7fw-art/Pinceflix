@@ -348,17 +348,9 @@ final class SubtitleVoiceController: ObservableObject {
 
     private static var lastWarmUpAt: Date = .distantPast
 
-    /// Réveille silencieusement le serveur Voix HD (Render) avant le lancement de l'épisode (throttlé 3 min).
+    /// Le moteur Voix HD Apple se connecte directement à Microsoft Edge Neural TTS v2 (0 serveur cloud, illimité).
     static func warmUpNeuralServer() {
-        let now = Date()
-        guard now.timeIntervalSince(lastWarmUpAt) >= 180 else { return }
-        lastWarmUpAt = now
-        guard let url = URL(string: "https://pinceflix-hls-v3.onrender.com/health") else { return }
-        Task.detached(priority: .utility) {
-            var req = URLRequest(url: url)
-            req.timeoutInterval = 8
-            _ = try? await URLSession.shared.data(for: req)
-        }
+        // Plus besoin de réveiller Render : connexion directe native à Microsoft Edge TTS !
     }
 
     func load(from urlString: String, isGrowingVTT: Bool = false, aroundTime: Double = 0) async {
@@ -557,28 +549,36 @@ final class SubtitleVoiceController: ObservableObject {
     private func fetchNeuralMp3(text: String, voice: String, rate: Float) async -> Data? {
         let key = neuralCacheKey(text: text, voice: voice, rate: rate)
         if let cached = neuralCache[key] { return cached }
-        var comps = URLComponents(string: "https://pinceflix-hls-v3.onrender.com/tts")
-        comps?.queryItems = [
-            URLQueryItem(name: "text", value: text),
-            URLQueryItem(name: "voice", value: voice),
-            URLQueryItem(name: "rate", value: String(format: "%.2f", rate))
-        ]
-        guard let url = comps?.url else { return nil }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 8
-        do {
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            guard let http = resp as? HTTPURLResponse, http.statusCode == 200, data.count > 128 else { return nil }
-            neuralCache[key] = data
-            neuralCacheOrder.append(key)
-            while neuralCacheOrder.count > 80 {
-                let oldest = neuralCacheOrder.removeFirst()
-                neuralCache.removeValue(forKey: oldest)
+
+        // 1) Moteur DIRECT natif Microsoft Edge Neural TTS v2 (0 serveur cloud, 100 % gratuit & illimité)
+        var mp3Data = await EdgeNeuralTtsClient.shared.synthesize(text: text, voice: voice, rate: rate)
+
+        // 2) Repli passerelle cloud uniquement si le direct échoue
+        if mp3Data == nil || (mp3Data?.count ?? 0) < 128 {
+            var comps = URLComponents(string: "https://pinceflix-hls-v3.onrender.com/tts")
+            comps?.queryItems = [
+                URLQueryItem(name: "text", value: text),
+                URLQueryItem(name: "voice", value: voice),
+                URLQueryItem(name: "rate", value: String(format: "%.2f", rate))
+            ]
+            if let url = comps?.url {
+                var req = URLRequest(url: url)
+                req.timeoutInterval = 8
+                if let (data, resp) = try? await URLSession.shared.data(for: req),
+                   let http = resp as? HTTPURLResponse, http.statusCode == 200, data.count > 128 {
+                    mp3Data = data
+                }
             }
-            return data
-        } catch {
-            return nil
         }
+
+        guard let data = mp3Data, data.count >= 128 else { return nil }
+        neuralCache[key] = data
+        neuralCacheOrder.append(key)
+        while neuralCacheOrder.count > 80 {
+            let oldest = neuralCacheOrder.removeFirst()
+            neuralCache.removeValue(forKey: oldest)
+        }
+        return data
     }
 
     private func prefetchUpcomingNeuralTts(aroundTime targetTime: Double) {

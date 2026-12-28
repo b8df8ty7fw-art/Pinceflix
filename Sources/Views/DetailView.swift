@@ -3538,21 +3538,16 @@ struct PlayerScreen: View {
                 neuralVolume: appState.neuralTtsVolume,
                 neuralRate: appState.neuralTtsRate
             )
-            // Pré-scan silencieux Audiodescription en arrière-plan pour rendre le bouton AD quasi-instantané
+            // Pré-scan silencieux Audiodescription 100 % DIRECT sur l'appareil (0 serveur cloud, illimité)
             if activeStreams.count >= 2 && !activeAudioDescMode {
                 let prewarmUrls = activeStreams.compactMap { st -> (String, Int)? in
                     guard let u = st.playableURL?.absoluteString, u.hasPrefix("http") else { return nil }
                     let sc = scoreAdCandidate(st)
                     return sc >= 40 ? (u, sc) : nil
                 }.sorted { $0.1 > $1.1 }.prefix(10).map(\.0)
-                if !prewarmUrls.isEmpty, let ep = URL(string: "https://pinceflix-hls-v3.onrender.com/hls/prewarm-ad") {
+                if !prewarmUrls.isEmpty {
                     Task.detached(priority: .background) {
-                        var req = URLRequest(url: ep)
-                        req.httpMethod = "POST"
-                        req.timeoutInterval = 8
-                        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                        req.httpBody = try? JSONSerialization.data(withJSONObject: ["urls": prewarmUrls, "lang": "fr"])
-                        _ = try? await URLSession.shared.data(for: req)
+                        await AudioDescHeaderScanner.shared.prewarmFrenchAudioDesc(urls: prewarmUrls)
                     }
                 }
             }
@@ -5189,7 +5184,7 @@ struct PlayerScreen: View {
             return (i, u, scoreAdCandidate(st))
         }.sorted { $0.score > $1.score }.prefix(14).map { $0 }
 
-        guard !candidates.isEmpty, let endpoint = URL(string: "https://pinceflix-hls-v3.onrender.com/hls/find-ad") else {
+        guard !candidates.isEmpty else {
             activeAudioDescMode = false
             appState.setPreferredAudioDesc(false, for: request.preview, canonicalId: request.canonicalContentId)
             presentLangToast("Aucune source disponible pour l'audiodescription")
@@ -5197,34 +5192,44 @@ struct PlayerScreen: View {
         }
 
         isSearchingAudioDesc = true
-        presentLangToast("Recherche d'un flux avec Audiodescription FR (\(candidates.count) sources)…")
+        presentLangToast("Recherche directe Audiodescription FR (\(candidates.count) sources)…")
         defer { isSearchingAudioDesc = false }
 
-        do {
-            var req = URLRequest(url: endpoint)
-            req.httpMethod = "POST"
-            req.timeoutInterval = 22
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try JSONSerialization.data(withJSONObject: ["urls": candidates.map(\.url), "lang": "fr"])
-            let (data, _) = try await URLSession.shared.data(for: req)
-            if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-               (json["found"] as? Bool) == true,
-               let relIdx = json["streamIndex"] as? Int,
-               relIdx >= 0, relIdx < candidates.count {
-                let targetIdx = candidates[relIdx].idx
-                pendingAdAudioIndex = json["audioIndex"] as? Int
-                presentLangToast("Audiodescription FR trouvée (source #\(targetIdx + 1)) — bascule…")
-                playSource(at: targetIdx, resetAttempts: false, startAt: vlc.currentTimeSeconds)
-                return
-            }
-            activeAudioDescMode = false
-            appState.setPreferredAudioDesc(false, for: request.preview, canonicalId: request.canonicalContentId)
-            presentLangToast("Aucune audiodescription FR trouvée parmi \(candidates.count) sources")
-        } catch {
-            activeAudioDescMode = false
-            appState.setPreferredAudioDesc(false, for: request.preview, canonicalId: request.canonicalContentId)
-            presentLangToast("Recherche Audiodescription indisponible")
+        // 1) Scanner natif direct sur l'appareil (Range: 0-262143 EBML/MP4 — 0 serveur cloud, illimité !)
+        if let hit = await AudioDescHeaderScanner.shared.findFrenchAudioDesc(urls: candidates.map(\.url)),
+           hit.streamIndex >= 0, hit.streamIndex < candidates.count {
+            let targetIdx = candidates[hit.streamIndex].idx
+            pendingAdAudioIndex = hit.audioIndex
+            presentLangToast("Audiodescription FR trouvée (source #\(targetIdx + 1)) — bascule…")
+            playSource(at: targetIdx, resetAttempts: false, startAt: vlc.currentTimeSeconds)
+            return
         }
+
+        // 2) Repli passerelle cloud uniquement si le scan direct n'a rien trouvé
+        if let endpoint = URL(string: "https://pinceflix-hls-v3.onrender.com/hls/find-ad") {
+            do {
+                var req = URLRequest(url: endpoint)
+                req.httpMethod = "POST"
+                req.timeoutInterval = 14
+                req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                req.httpBody = try JSONSerialization.data(withJSONObject: ["urls": candidates.map(\.url), "lang": "fr"])
+                let (data, _) = try await URLSession.shared.data(for: req)
+                if let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   (json["found"] as? Bool) == true,
+                   let relIdx = json["streamIndex"] as? Int,
+                   relIdx >= 0, relIdx < candidates.count {
+                    let targetIdx = candidates[relIdx].idx
+                    pendingAdAudioIndex = json["audioIndex"] as? Int
+                    presentLangToast("Audiodescription FR trouvée (source #\(targetIdx + 1)) — bascule…")
+                    playSource(at: targetIdx, resetAttempts: false, startAt: vlc.currentTimeSeconds)
+                    return
+                }
+            } catch {}
+        }
+
+        activeAudioDescMode = false
+        appState.setPreferredAudioDesc(false, for: request.preview, canonicalId: request.canonicalContentId)
+        presentLangToast("Aucune audiodescription FR trouvée parmi \(candidates.count) sources")
     }
 
     private func applyPlayerLanguageMode(_ mode: PlaybackLanguageMode, showToast: Bool = false, allowStreamFallback: Bool = false) {
