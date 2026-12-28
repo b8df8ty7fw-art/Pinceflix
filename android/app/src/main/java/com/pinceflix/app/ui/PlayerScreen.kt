@@ -2586,47 +2586,13 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                         val frac = (currentPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
                         // Aperçu de scène facultatif au-dessus de la barre de lecture pendant l'avance/retour
                         if (appState.seekPreviewEnabled && seekPreviewMs >= 0L) {
-                            val prevFrac = (seekPreviewMs.toFloat() / durationMs.toFloat()).coerceIn(0.08f, 0.92f)
-                            val epThumb = request.allEpisodes.firstOrNull { it.id == activeEpId }?.thumbnail
-                            val previewImgUrl = epThumb ?: request.preview.background ?: request.preview.poster
-                            BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(if (appState.isTV) 118.dp else 94.dp)) {
-                                val cardW = if (appState.isTV) 188.dp else 148.dp
-                                val cardH = if (appState.isTV) 106.dp else 84.dp
-                                val xOff = (maxWidth * prevFrac - cardW / 2).coerceIn(0.dp, (maxWidth - cardW).coerceAtLeast(0.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .offset(x = xOff)
-                                        .width(cardW)
-                                        .height(cardH)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(Color(0xFF14141F))
-                                        .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
-                                ) {
-                                    if (!previewImgUrl.isNullOrBlank()) {
-                                        AsyncImage(
-                                            model = previewImgUrl,
-                                            contentDescription = null,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.BottomCenter)
-                                            .fillMaxWidth()
-                                            .background(Color.Black.copy(alpha = 0.78f))
-                                            .padding(vertical = 3.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            formatMs(seekPreviewMs),
-                                            color = Color.White,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 12.sp
-                                        )
-                                    }
-                                }
-                            }
+                            PlayerSeekPreviewBar(
+                                seekPreviewMs = seekPreviewMs,
+                                durationMs = durationMs,
+                                previewImgUrl = request.allEpisodes.firstOrNull { it.id == activeEpId }?.thumbnail
+                                    ?: request.preview.background ?: request.preview.poster,
+                                isTV = appState.isTV
+                            )
                         }
                         if (appState.isTV) {
                             // Timeline TV navigable style Apple TV : Gauche/Droite = -10s/+10s (-30s/+30s en rafale), OK = Pause/Lecture, Bas = boutons d'action !
@@ -2907,214 +2873,44 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
 
         // ÉCRAN / CARTE « ÉPISODE SUIVANT » (traduit 100 % en français + arrière-plan raccord avec la série à la fin !)
         if (showNextEpOverlay && nextEpisode != null) {
-            var nextEpFr by remember(nextEpisode.id) { mutableStateOf(nextEpisode) }
-            LaunchedEffect(nextEpisode.id) {
-                val rawT = nextEpisode.title?.takeIf { it.isNotBlank() } ?: nextEpisode.name
-                val needsT = StremioClient.needsFrenchTranslation(rawT)
-                val needsO = StremioClient.needsFrenchTranslation(nextEpisode.overview)
-                if (needsT || needsO) {
-                    val trList = StremioClient.translateEpisodesToFrench(listOf(nextEpisode))
-                    trList.firstOrNull()?.let { nextEpFr = it }
-                }
-            }
-            val endBackdropUrl = request.preview.background ?: nextEpFr.thumbnail ?: request.preview.poster
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = if (isEpisodeEndedFullScreen) Alignment.Center else Alignment.BottomEnd
-            ) {
-                if (isEpisodeEndedFullScreen) {
-                    // Arrière-plan cinématique raccord avec la série (fanart HD + dégradé sombre élégant)
-                    if (!endBackdropUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = endBackdropUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+            PlayerNextEpisodeOverlay(
+                appState = appState,
+                request = request,
+                activeEpId = activeEpId,
+                nextEpisode = nextEpisode,
+                isEpisodeEndedFullScreen = isEpisodeEndedFullScreen,
+                shouldAutoAdvanceNext = shouldAutoAdvanceNext,
+                nextEpFocus = nextEpFocus,
+                onPlayNext = { ep -> loadNextEpisodeNow(ep) },
+                onGoHome = { ep ->
+                    hasQueuedNextEpisode = true
+                    val curEp = request.allEpisodes.firstOrNull { it.id == activeEpId }
+                    if (curEp != null) {
+                        appState.markEpisodeWatched(request.preview, curEp, request.allEpisodes, request.canonicalContentId)
+                    } else {
+                        appState.queueNextEpisodeInContinueWatching(request.preview, ep, request.canonicalContentId)
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color(0xA608080F),
-                                        Color(0xCC0A0A12),
-                                        Color(0xEB08080E)
-                                    )
-                                )
-                            )
-                    )
-                }
-
-                Column(
-                    modifier = Modifier
-                        .padding(if (isEpisodeEndedFullScreen) 24.dp else 28.dp)
-                        .widthIn(max = if (isEpisodeEndedFullScreen) 660.dp else 540.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(if (isEpisodeEndedFullScreen) 0xDD12121C else 0xF014141E))
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    if (isEpisodeEndedFullScreen) {
-                        OfficialTitleLogo(
-                            item = request.preview,
-                            apiKey = appState.effectiveTmdbApiKey,
-                            maxHeight = if (appState.isTV) 72.dp else 48.dp,
-                            maxWidth = if (appState.isTV) 360.dp else 240.dp,
-                            fallbackFontSize = if (appState.isTV) 24.sp else 18.sp
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            if (isEpisodeEndedFullScreen) "ÉPISODE TERMINÉ" else "ÉPISODE SUIVANT",
-                            color = Color(0xFFE50914),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.2.sp
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            when {
-                                shouldAutoAdvanceNext && !isEpisodeEndedFullScreen -> "Lancement auto à la fin"
-                                else -> "Enchaînement manuel"
-                            },
-                            color = Color.White.copy(alpha = 0.72f),
-                            fontSize = 12.sp
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        if (isEpisodeEndedFullScreen && !nextEpFr.thumbnail.isNullOrBlank()) {
-                            AsyncImage(
-                                model = nextEpFr.thumbnail,
-                                contentDescription = nextEpFr.displayTitle,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .size(width = if (appState.isTV) 176.dp else 118.dp, height = if (appState.isTV) 100.dp else 68.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
-                            )
-                        }
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                nextEpFr.displayTitle,
-                                color = Color.White,
-                                fontSize = if (isEpisodeEndedFullScreen) 19.sp else 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (isEpisodeEndedFullScreen && !nextEpFr.overview.isNullOrBlank()) {
-                                Text(
-                                    nextEpFr.overview!!,
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    fontSize = 13.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PinceflixFocusButton(
-                            text = "▶ Lancer l'épisode suivant",
-                            primary = true,
-                            onClick = { loadNextEpisodeNow(nextEpFr) },
-                            modifier = Modifier.focusRequester(nextEpFocus)
-                        )
-                        PinceflixFocusButton(
-                            text = "🏠 Accueil",
-                            onClick = {
-                                hasQueuedNextEpisode = true
-                                val curEp = request.allEpisodes.firstOrNull { it.id == activeEpId }
-                                if (curEp != null) {
-                                    appState.markEpisodeWatched(request.preview, curEp, request.allEpisodes, request.canonicalContentId)
-                                } else {
-                                    appState.queueNextEpisodeInContinueWatching(request.preview, nextEpFr, request.canonicalContentId)
-                                }
-                                appState.returnToHome()
-                            }
-                        )
-                    }
-                    if (!isEpisodeEndedFullScreen) {
-                        PinceflixFocusButton(
-                            text = "Regarder le générique",
-                            onClick = { dismissedEndCard = true; showNextEpOverlay = false }
-                        )
-                    }
-                }
-            }
+                    appState.returnToHome()
+                },
+                onWatchCredits = { dismissedEndCard = true; showNextEpOverlay = false }
+            )
         }
 
         // ÉCRAN FIN DE FILM / FIN DE SÉRIE : ARRIÈRE-PLAN RACCORD + « À REGARDER ENSUITE » + J'AIME / J'AIME PAS + RETOUR ACCUEIL
         if (showEndSuggestions) {
-            val sugBgUrl = request.preview.background ?: request.preview.poster
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!sugBgUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = sugBgUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+            PlayerEndSuggestionsOverlay(
+                appState = appState,
+                request = request,
+                endSuggestions = endSuggestions,
+                endSuggestionsFocus = endSuggestionsFocus,
+                onWatchCredits = { dismissedEndCard = true; showEndSuggestions = false },
+                onGoHome = { persistProgressNow(); appState.returnToHome() },
+                onOpenSuggestion = { sug ->
+                    persistProgressNow()
+                    appState.activePlayback = null
+                    appState.openDetail(sug)
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xB808080F), Color(0xE00A0A12), Color(0xF508080E))
-                            )
-                        )
-                        .padding(if (appState.isTV) 42.dp else 18.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text("À regarder ensuite", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
-                            Text("Sélectionné selon vos goûts après « ${request.preview.name} »", color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp)
-                        }
-                        PinceflixFocusIconButton(
-                            icon = Icons.Default.ThumbUp,
-                            contentDescription = "J'aime",
-                            activeColor = if (appState.isLiked(request.preview)) Color(0xFF16A34A) else null,
-                            onClick = { appState.setRating(ContentRating.LIKED, request.preview) }
-                        )
-                        PinceflixFocusIconButton(
-                            icon = Icons.Default.ThumbDown,
-                            contentDescription = "Je n'aime pas",
-                            activeColor = if (appState.isDisliked(request.preview)) Color(0xFFDC2626) else null,
-                            onClick = { appState.setRating(ContentRating.DISLIKED, request.preview) }
-                        )
-                        PinceflixFocusButton(text = "Générique", onClick = { dismissedEndCard = true; showEndSuggestions = false })
-                        PinceflixFocusButton(
-                            text = "🏠 Accueil",
-                            primary = true,
-                            onClick = { persistProgressNow(); appState.returnToHome() },
-                            modifier = Modifier.focusRequester(endSuggestionsFocus)
-                        )
-                    }
-
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        items(endSuggestions, key = { it.uniqueKey }) { sug ->
-                            PosterCard(item = sug, isTV = appState.isTV, posterSize = appState.posterCardSize, onClick = {
-                                persistProgressNow()
-                                appState.activePlayback = null
-                                appState.openDetail(sug)
-                            })
-                        }
-                    }
-                }
-                }
-            }
+            )
         }
 
         // Modale style Apple TV / Web App : Audio, Sous-titres & Voix HD en 3 onglets ultra-clairs à la télécommande TV !
@@ -3560,103 +3356,375 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
 
         // Modale choix manuel de source
         if (showSourcesModal) {
+            PlayerSourcesModalOverlay(
+                appState = appState,
+                request = request,
+                isLiveTv = isLiveTv,
+                activeStreams = activeStreams,
+                currentIdx = currentIdx,
+                screenCaps = screenCaps,
+                sourcesModalFocus = sourcesModalFocus,
+                onRelancerLive = {
+                    showSourcesModal = false
+                    playSourceAt(currentIdx.coerceIn(0, activeStreams.lastIndex), 0.0)
+                },
+                onClose = {
+                    showSourcesModal = false
+                    hudInitialFocusTarget = "sources"
+                    showControls = true
+                },
+                onSelectSource = { idx ->
+                    showSourcesModal = false
+                    playSourceAt(idx, currentPosMs / 1000.0)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerSeekPreviewBar(
+    seekPreviewMs: Long,
+    durationMs: Long,
+    previewImgUrl: String?,
+    isTV: Boolean
+) {
+    val prevFrac = (seekPreviewMs.toFloat() / durationMs.toFloat().coerceAtLeast(1f)).coerceIn(0.08f, 0.92f)
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(if (isTV) 118.dp else 94.dp)) {
+        val cardW = if (isTV) 188.dp else 148.dp
+        val cardH = if (isTV) 106.dp else 84.dp
+        val xOff = (maxWidth * prevFrac - cardW / 2).coerceIn(0.dp, (maxWidth - cardW).coerceAtLeast(0.dp))
+        Box(
+            modifier = Modifier
+                .offset(x = xOff)
+                .width(cardW)
+                .height(cardH)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF14141F))
+                .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+        ) {
+            if (!previewImgUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = previewImgUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.78f))
+                    .padding(vertical = 3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    formatMs(seekPreviewMs),
+                    color = Color.White,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerNextEpisodeOverlay(
+    appState: AppState,
+    request: PlaybackRequest,
+    activeEpId: String?,
+    nextEpisode: VideoEpisode,
+    isEpisodeEndedFullScreen: Boolean,
+    shouldAutoAdvanceNext: Boolean,
+    nextEpFocus: FocusRequester,
+    onPlayNext: (VideoEpisode) -> Unit,
+    onGoHome: (VideoEpisode) -> Unit,
+    onWatchCredits: () -> Unit
+) {
+    var nextEpFr by remember(nextEpisode.id) { mutableStateOf(nextEpisode) }
+    LaunchedEffect(nextEpisode.id) {
+        val rawT = nextEpisode.title?.takeIf { it.isNotBlank() } ?: nextEpisode.name
+        val needsT = StremioClient.needsFrenchTranslation(rawT)
+        val needsO = StremioClient.needsFrenchTranslation(nextEpisode.overview)
+        if (needsT || needsO) {
+            val trList = StremioClient.translateEpisodesToFrench(listOf(nextEpisode))
+            trList.firstOrNull()?.let { nextEpFr = it }
+        }
+    }
+    val endBackdropUrl = request.preview.background ?: nextEpFr.thumbnail ?: request.preview.poster
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = if (isEpisodeEndedFullScreen) Alignment.Center else Alignment.BottomEnd
+    ) {
+        if (isEpisodeEndedFullScreen) {
+            if (!endBackdropUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = endBackdropUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.85f))
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF151520))
-                        .padding(18.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    .background(
+                        Brush.verticalGradient(listOf(Color(0xA608080F), Color(0xCC0A0A12), Color(0xEB08080E)))
+                    )
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .padding(if (isEpisodeEndedFullScreen) 24.dp else 28.dp)
+                .widthIn(max = if (isEpisodeEndedFullScreen) 660.dp else 540.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(if (isEpisodeEndedFullScreen) 0xDD12121C else 0xF014141E))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(20.dp))
+                .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (isEpisodeEndedFullScreen) {
+                OfficialTitleLogo(
+                    item = request.preview,
+                    apiKey = appState.effectiveTmdbApiKey,
+                    maxHeight = if (appState.isTV) 72.dp else 48.dp,
+                    maxWidth = if (appState.isTV) 360.dp else 240.dp,
+                    fallbackFontSize = if (appState.isTV) 24.sp else 18.sp
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (isEpisodeEndedFullScreen) "ÉPISODE TERMINÉ" else "ÉPISODE SUIVANT",
+                    color = Color(0xFFE50914),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.2.sp
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (shouldAutoAdvanceNext && !isEpisodeEndedFullScreen) "Lancement auto à la fin" else "Enchaînement manuel",
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 12.sp
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (isEpisodeEndedFullScreen && !nextEpFr.thumbnail.isNullOrBlank()) {
+                    AsyncImage(
+                        model = nextEpFr.thumbnail,
+                        contentDescription = nextEpFr.displayTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(width = if (appState.isTV) 176.dp else 118.dp, height = if (appState.isTV) 100.dp else 68.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        nextEpFr.displayTitle,
+                        color = Color.White,
+                        fontSize = if (isEpisodeEndedFullScreen) 19.sp else 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (isEpisodeEndedFullScreen && !nextEpFr.overview.isNullOrBlank()) {
                         Text(
-                            if (isLiveTv) "Choisir un flux TV (${activeStreams.size})" else "Choisir une source (${activeStreams.size})",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 18.sp
-                        )
-                        Spacer(Modifier.weight(1f))
-                        if (isLiveTv && activeStreams.isNotEmpty()) {
-                            PinceflixFocusButton(
-                                text = "Relancer",
-                                icon = Icons.Default.Refresh,
-                                fontSize = 12.sp,
-                                horizontalPadding = 10.dp,
-                                verticalPadding = 7.dp,
-                                onClick = {
-                                    showSourcesModal = false
-                                    playSourceAt(currentIdx.coerceIn(0, activeStreams.lastIndex), 0.0)
-                                }
-                            )
-                        }
-                        PinceflixFocusButton(
-                            text = "Fermer",
+                            nextEpFr.overview!!,
+                            color = Color.White.copy(alpha = 0.72f),
                             fontSize = 13.sp,
-                            onClick = {
-                                showSourcesModal = false
-                                hudInitialFocusTarget = "sources"
-                                showControls = true
-                            },
-                            modifier = Modifier.focusRequester(sourcesModalFocus)
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 360.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        itemsIndexed(activeStreams) { idx, st ->
-                            val isLast = !isLiveTv && appState.isLastUsedStream(request.preview, st, request.canonicalContentId)
-                            val qa = if (!isLiveTv) StremioClient.analyzeStreamQuality(st, screenCaps, appState.adaptToScreen, appState.maxQualityPref) else null
-                            PinceflixFocusRow(
-                                selected = idx == currentIdx,
-                                unfocusedBg = Color(0xFF1E1E2B),
-                                selectedBg = Color(0xFF2B141A),
-                                onClick = {
-                                    showSourcesModal = false
-                                    playSourceAt(idx, currentPosMs / 1000.0)
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { isFocused ->
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            "#${idx + 1} • ${st.displayName}",
-                                            color = when { isFocused -> Color.Black; idx == currentIdx -> Color(0xFFE50914); else -> Color.White },
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        if (isLast) {
-                                            Text(
-                                                "✓ Dernière utilisée",
-                                                color = if (isFocused) Color(0xFF065F46) else Color(0xFF4ADE80),
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.sp
-                                            )
-                                        }
-                                        qa?.incompatibleReason?.let { r ->
-                                            Text(
-                                                "⚠ $r",
-                                                color = if (isFocused) Color(0xFF92400E) else Color(0xFFFBBF24),
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 11.sp
-                                            )
-                                        }
-                                    }
-                                    if (st.displayDetails.isNotBlank()) {
-                                        Text(
-                                            st.displayDetails,
-                                            color = if (isFocused) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.7f),
-                                            fontSize = 12.sp,
-                                            maxLines = 2
-                                        )
-                                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PinceflixFocusButton(
+                    text = "▶ Lancer l'épisode suivant",
+                    primary = true,
+                    onClick = { onPlayNext(nextEpFr) },
+                    modifier = Modifier.focusRequester(nextEpFocus)
+                )
+                PinceflixFocusButton(
+                    text = "🏠 Accueil",
+                    onClick = { onGoHome(nextEpFr) }
+                )
+            }
+            if (!isEpisodeEndedFullScreen) {
+                PinceflixFocusButton(text = "Regarder le générique", onClick = onWatchCredits)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerEndSuggestionsOverlay(
+    appState: AppState,
+    request: PlaybackRequest,
+    endSuggestions: List<MetaPreview>,
+    endSuggestionsFocus: FocusRequester,
+    onWatchCredits: () -> Unit,
+    onGoHome: () -> Unit,
+    onOpenSuggestion: (MetaPreview) -> Unit
+) {
+    val sugBgUrl = request.preview.background ?: request.preview.poster
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (!sugBgUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = sugBgUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0xB808080F), Color(0xE00A0A12), Color(0xF508080E))))
+                .padding(if (appState.isTV) 42.dp else 18.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("À regarder ensuite", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                        Text("Sélectionné selon vos goûts après « ${request.preview.name} »", color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp)
+                    }
+                    PinceflixFocusIconButton(
+                        icon = Icons.Default.ThumbUp,
+                        contentDescription = "J'aime",
+                        activeColor = if (appState.isLiked(request.preview)) Color(0xFF16A34A) else null,
+                        onClick = { appState.setRating(ContentRating.LIKED, request.preview) }
+                    )
+                    PinceflixFocusIconButton(
+                        icon = Icons.Default.ThumbDown,
+                        contentDescription = "Je n'aime pas",
+                        activeColor = if (appState.isDisliked(request.preview)) Color(0xFFDC2626) else null,
+                        onClick = { appState.setRating(ContentRating.DISLIKED, request.preview) }
+                    )
+                    PinceflixFocusButton(text = "Générique", onClick = onWatchCredits)
+                    PinceflixFocusButton(
+                        text = "🏠 Accueil",
+                        primary = true,
+                        onClick = onGoHome,
+                        modifier = Modifier.focusRequester(endSuggestionsFocus)
+                    )
+                }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    items(endSuggestions, key = { it.uniqueKey }) { sug ->
+                        PosterCard(item = sug, isTV = appState.isTV, posterSize = appState.posterCardSize, onClick = {
+                            onOpenSuggestion(sug)
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerSourcesModalOverlay(
+    appState: AppState,
+    request: PlaybackRequest,
+    isLiveTv: Boolean,
+    activeStreams: List<StremioStream>,
+    currentIdx: Int,
+    screenCaps: StremioClient.ScreenCapabilities,
+    sourcesModalFocus: FocusRequester,
+    onRelancerLive: () -> Unit,
+    onClose: () -> Unit,
+    onSelectSource: (Int) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.85f))
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF151520))
+                .padding(18.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (isLiveTv) "Choisir un flux TV (${activeStreams.size})" else "Choisir une source (${activeStreams.size})",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp
+                )
+                Spacer(Modifier.weight(1f))
+                if (isLiveTv && activeStreams.isNotEmpty()) {
+                    PinceflixFocusButton(
+                        text = "Relancer",
+                        icon = Icons.Default.Refresh,
+                        fontSize = 12.sp,
+                        horizontalPadding = 10.dp,
+                        verticalPadding = 7.dp,
+                        onClick = onRelancerLive
+                    )
+                }
+                PinceflixFocusButton(
+                    text = "Fermer",
+                    fontSize = 13.sp,
+                    onClick = onClose,
+                    modifier = Modifier.focusRequester(sourcesModalFocus)
+                )
+            }
+            LazyColumn(
+                modifier = Modifier.heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(activeStreams) { idx, st ->
+                    val isLast = !isLiveTv && appState.isLastUsedStream(request.preview, st, request.canonicalContentId)
+                    val qa = if (!isLiveTv) StremioClient.analyzeStreamQuality(st, screenCaps, appState.adaptToScreen, appState.maxQualityPref) else null
+                    PinceflixFocusRow(
+                        selected = idx == currentIdx,
+                        unfocusedBg = Color(0xFF1E1E2B),
+                        selectedBg = Color(0xFF2B141A),
+                        onClick = { onSelectSource(idx) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { isFocused ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "#${idx + 1} • ${st.displayName}",
+                                    color = when { isFocused -> Color.Black; idx == currentIdx -> Color(0xFFE50914); else -> Color.White },
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (isLast) {
+                                    Text(
+                                        "✓ Dernière utilisée",
+                                        color = if (isFocused) Color(0xFF065F46) else Color(0xFF4ADE80),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    )
                                 }
+                                qa?.incompatibleReason?.let { r ->
+                                    Text(
+                                        "⚠ $r",
+                                        color = if (isFocused) Color(0xFF92400E) else Color(0xFFFBBF24),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                            if (st.displayDetails.isNotBlank()) {
+                                Text(
+                                    st.displayDetails,
+                                    color = if (isFocused) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.7f),
+                                    fontSize = 12.sp,
+                                    maxLines = 2
+                                )
                             }
                         }
                     }

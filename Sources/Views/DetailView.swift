@@ -2706,8 +2706,10 @@ struct PlayerScreen: View {
                                 GeometryReader { geo in
                                     let cardW: CGFloat = isPlayerTV ? 210 : 148
                                     let cardH: CGFloat = isPlayerTV ? 118 : 84
-                                    let rawX = geo.size.width * frac - cardW / 2
-                                    let clampedX = max(12, min(rawX, max(12, geo.size.width - cardW - 12)))
+                                    let rawX: CGFloat = geo.size.width * CGFloat(frac) - cardW / 2
+                                    let pad: CGFloat = 12
+                                    let maxOff: CGFloat = max(pad, geo.size.width - cardW - pad)
+                                    let clampedX: CGFloat = max(pad, min(rawX, maxOff))
                                     ZStack(alignment: .bottom) {
                                         CachedAsyncImage(urlString: thumbUrl) {
                                             Color(red: 0.08, green: 0.08, blue: 0.12)
