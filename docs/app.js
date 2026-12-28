@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.6.0";
+  const APP_VERSION = "4.6.1";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -6522,6 +6522,50 @@
 
   // Mémorisation de la ligne et de l'affiche exacte (TV, PC, mobile, tablette) avant d'ouvrir une fiche ou un film
   let lastReturnOrigin = null;
+  let webLastWatchedPreview = null;
+  let webPendingReturnToCw = false;
+
+  function focusWatchedItemInContinueWatching(preview) {
+    const cwRow = document.getElementById("continue-watching-row");
+    if (!cwRow) return false;
+    const cards = [...cwRow.querySelectorAll(".poster-card")];
+    if (!cards.length) return false;
+    const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+    const targetName = norm(preview?.name);
+    const targetCard = cards.find((c) => {
+      const lbl = norm(c.getAttribute("aria-label") || c.querySelector(".poster-title")?.textContent || "");
+      return targetName && lbl && (lbl === targetName || lbl.includes(targetName));
+    }) || cards[0];
+    if (!targetCard) return false;
+    const scroller = cwRow.querySelector(".row-scroll");
+    if (scroller) scroller.scrollLeft = Math.max(0, targetCard.offsetLeft - 16);
+    try { targetCard.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" }); }
+    catch { targetCard.scrollIntoView({ block: "center", inline: "nearest" }); }
+    if (typeof targetCard.focus === "function") {
+      try { targetCard.focus({ preventScroll: true }); } catch {}
+    }
+    return true;
+  }
+
+  function closeDetailOverlay() {
+    detailOverlay.classList.add("hidden");
+    if (playerOverlay?.classList.contains("hidden")) {
+      if (webPendingReturnToCw && webLastWatchedPreview) {
+        const target = webLastWatchedPreview;
+        webPendingReturnToCw = false;
+        if (document.getElementById("view-home")?.classList.contains("hidden")) {
+          switchTab("home");
+        }
+        requestAnimationFrame(() => {
+          if (!focusWatchedItemInContinueWatching(target)) {
+            restoreHomeReturnOrigin();
+          }
+        });
+      } else {
+        restoreHomeReturnOrigin();
+      }
+    }
+  }
   function captureHomeReturnOrigin(candidateEl) {
     const anyOverlayOpen =
       (detailOverlay && !detailOverlay.classList.contains("hidden")) ||
@@ -6573,12 +6617,7 @@
     if (card) captureHomeReturnOrigin(card);
   }, true);
 
-  function closeDetailOverlay() {
-    detailOverlay.classList.add("hidden");
-    if (playerOverlay?.classList.contains("hidden")) {
-      restoreHomeReturnOrigin();
-    }
-  }
+  // (closeDetailOverlay défini ci-dessus avec retour exact vers « Reprendre la lecture »)
   function closePersonOverlay() {
     personOverlay?.classList.add("hidden");
     if (detailOverlay?.classList.contains("hidden") && playerOverlay?.classList.contains("hidden")) {
@@ -12737,6 +12776,12 @@
 
   function closePlayer() {
     const wasLiveTv = state.isLiveTvPlayback;
+    const playedPreview = !wasLiveTv ? state.currentPreview : null;
+    const playedEpId = !wasLiveTv ? state.currentEpisodeId : null;
+    if (!wasLiveTv && playedPreview) {
+      webLastWatchedPreview = playedPreview;
+      webPendingReturnToCw = true;
+    }
     if (!wasLiveTv) {
       const curPos = realCurrentTime();
       const curDur = realDuration();
@@ -12790,8 +12835,23 @@
     mkvNotice.classList.add("hidden");
     sourcesDrawer.classList.add("hidden");
     avDrawer.classList.add("hidden");
-    if (!wasLiveTv) refreshOpenDetailResumeButton();
-    if (detailOverlay.classList.contains("hidden")) {
+    if (!wasLiveTv && playedPreview) {
+      // 1er Retour depuis le lecteur -> TOUJOURS revenir sur la fiche détail exacte de la série/film regardé (jamais un autre titre ni l'accueil) !
+      const detailOpenForSame = !detailOverlay.classList.contains("hidden")
+        && state.currentDetail
+        && (state.currentDetail.id === playedPreview.id || state.currentPreview?.id === playedPreview.id);
+      if (detailOpenForSame) {
+        refreshOpenDetailResumeButton();
+        requestAnimationFrame(() => {
+          const qb = document.getElementById("btn-quick-play");
+          if (qb && !qb.classList.contains("hidden")) {
+            try { qb.focus({ preventScroll: true }); } catch {}
+          }
+        });
+      } else {
+        openDetail(playedPreview, false, playedEpId);
+      }
+    } else if (detailOverlay.classList.contains("hidden")) {
       restoreHomeReturnOrigin();
     }
   }

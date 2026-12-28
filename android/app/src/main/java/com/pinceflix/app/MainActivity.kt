@@ -154,8 +154,12 @@ private fun PinceflixRoot(appState: AppState) {
     BackHandler(enabled = appState.activePlayback != null || appState.activeDetailPreview != null || appState.activePerson != null || (appState.showProfilePicker && appState.activeProfile != null)) {
         when {
             appState.activePlayback != null -> {
-                appState.activePlayback = null
-                if (appState.activeDetailPreview == null) appState.triggerRestoreFocus()
+                val pb = appState.activePlayback!!
+                appState.exitPlaybackToDetail(
+                    preview = pb.preview,
+                    episodeId = appState.activeDetailResumeEpId ?: pb.episodeId,
+                    isLiveTv = pb.tvChannel != null
+                )
             }
             appState.activeDetailPreview != null -> appState.closeDetail()
             appState.activePerson != null -> appState.closePerson()
@@ -209,20 +213,26 @@ private fun PinceflixRoot(appState: AppState) {
                                 appState = appState,
                                 request = pb,
                                 onExit = {
-                                    appState.activePlayback = null
-                                    if (appState.activeDetailPreview == null) appState.triggerRestoreFocus()
+                                    appState.exitPlaybackToDetail(
+                                        preview = pb.preview,
+                                        episodeId = appState.activeDetailResumeEpId ?: pb.episodeId,
+                                        isLiveTv = pb.tvChannel != null
+                                    )
                                 }
                             )
                         }
                     }
                 }
                 appState.activeDetailPreview != null -> {
+                    val detailPrev = appState.activeDetailPreview!!
                     Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0F))) {
-                        DetailScreen(
-                            appState = appState,
-                            preview = appState.activeDetailPreview!!,
-                            autoResumeEpId = appState.activeDetailResumeEpId
-                        )
+                        key(detailPrev.uniqueKey) {
+                            DetailScreen(
+                                appState = appState,
+                                preview = detailPrev,
+                                autoResumeEpId = appState.activeDetailResumeEpId
+                            )
+                        }
                         TouchEdgeExitZones(isTV = appState.isTV, onClose = { appState.closeDetail() })
                     }
                 }

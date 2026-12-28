@@ -602,6 +602,30 @@ fun HomeScreen(appState: AppState) {
             moveToHomeRow(0, animate = false)
         }
     }
+    // 2e Retour après visionnage d'un épisode/film -> pose EXACTEMENT la bulle blanche et le scroll
+    // sur la fiche du titre regardé dans la ligne « Reprendre la lecture » (jamais tout en haut !)
+    LaunchedEffect(appState.focusCwTargetNonce) {
+        if (appState.focusCwTargetNonce <= 0) return@LaunchedEffect
+        val cwOrderIdx = latestOrderedKeys.indexOf("cw")
+        if (cwOrderIdx < 0) return@LaunchedEffect
+        val maxIdx = (appState.continueWatchingItems.size - 1).coerceAtLeast(0)
+        val targetIdx = appState.focusCwTargetIdx.coerceIn(0, maxIdx)
+        rowLastFocusedIdx["cw"] = targetIdx
+        heroPlayFocused = false
+        heroFavFocused = false
+        val cwState = rowListStateFor("cw")
+        val cwReg = rowRegistryFor("cw")
+        TvFocusCoordinator.markTransition(520L)
+        delay(65)
+        runCatching { listState.scrollToItem(cwOrderIdx, -64) }
+        runCatching { cwState.scrollToItem(targetIdx) }
+        if (appState.isTV) {
+            repeat(14) { attempt ->
+                if (attempt > 0) withFrameNanos {}
+                if (runCatching { cwReg.requester(targetIdx).requestFocus() }.isSuccess) return@LaunchedEffect
+            }
+        }
+    }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),

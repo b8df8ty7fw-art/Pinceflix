@@ -346,6 +346,9 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     fun persistProgressNow() {
         // Mode TV en direct : ne jamais enregistrer dans « Reprendre la lecture » Films/Séries !
         if (isLiveTv) return
+        if (activeEpId != null) {
+            appState.activeDetailResumeEpId = activeEpId
+        }
         // CRITIQUE : si l'épisode suivant a déjà été placé dans « Reprendre la lecture », NE JAMAIS l'écraser
         // lors du onDispose() du lecteur avec l'épisode terminé à 99 % !
         if (hasQueuedNextEpisode) return

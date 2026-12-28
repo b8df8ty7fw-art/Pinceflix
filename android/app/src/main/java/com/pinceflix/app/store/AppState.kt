@@ -85,6 +85,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var activePlayback by mutableStateOf<PlaybackRequest?>(null)
     var lastOpenedOriginKey by mutableStateOf<String?>(null)
     var restoreFocusNonce by mutableIntStateOf(0)
+    var pendingReturnToContinueWatchingPreview by mutableStateOf<MetaPreview?>(null)
+    var focusCwTargetNonce by mutableIntStateOf(0)
+    var focusCwTargetIdx by mutableIntStateOf(0)
 
     // Recherche persistante (jamais réinitialisée au retour d'une fiche !) + historique + filtres + personnalités
     var searchQuery by mutableStateOf("")
@@ -894,13 +897,48 @@ class AppState(application: Application) : AndroidViewModel(application) {
 
     fun openDetail(preview: MetaPreview, resumeEpId: String? = null, originKey: String? = null) {
         if (originKey != null) lastOpenedOriginKey = originKey
+        pendingReturnToContinueWatchingPreview = null
         activeDetailPreview = preview
         activeDetailResumeEpId = resumeEpId
     }
 
+    /** 1er Retour depuis le lecteur vidéo -> revient TOUJOURS sur la fiche détail du titre exact regardé (jamais un autre titre ni l'accueil). */
+    fun exitPlaybackToDetail(preview: MetaPreview, episodeId: String?, isLiveTv: Boolean) {
+        activePlayback = null
+        if (!isLiveTv) {
+            activeDetailPreview = preview
+            activeDetailResumeEpId = episodeId
+            pendingReturnToContinueWatchingPreview = preview
+        } else {
+            triggerRestoreFocus()
+        }
+    }
+
+    private fun focusItemInContinueWatching(target: MetaPreview): Boolean {
+        val cwList = continueWatchingItems
+        if (cwList.isEmpty()) return false
+        val targetBase = canonicalBaseId(target.id)
+        val targetNorm = if (looksLikeRawId(target.name)) "" else normalizeTitle(target.name)
+        val foundIdx = cwList.indexOfFirst { entry ->
+            canonicalBaseId(entry.item.id) == targetBase ||
+                (targetNorm.isNotEmpty() && !looksLikeRawId(entry.item.name) && normalizeTitle(entry.item.name) == targetNorm)
+        }
+        val idx = if (foundIdx >= 0) foundIdx else 0
+        selectedTab = 0
+        lastOpenedOriginKey = "cw::${cwList[idx].item.uniqueKey}"
+        focusCwTargetIdx = idx
+        focusCwTargetNonce++
+        return true
+    }
+
     fun closeDetail() {
+        val watched = pendingReturnToContinueWatchingPreview
+        pendingReturnToContinueWatchingPreview = null
         activeDetailPreview = null
         activeDetailResumeEpId = null
+        if (watched != null) {
+            focusItemInContinueWatching(watched)
+        }
         restoreFocusNonce++
     }
 
@@ -921,12 +959,17 @@ class AppState(application: Application) : AndroidViewModel(application) {
     }
 
     fun returnToHome() {
+        val playedPreview = activePlayback?.takeIf { it.tvChannel == null }?.preview ?: activeDetailPreview
+        pendingReturnToContinueWatchingPreview = null
         activePlayback = null
         activeDetailPreview = null
         activeDetailResumeEpId = null
         activePerson = null
         activeCollectionRow = null
         selectedTab = 0
+        if (playedPreview != null) {
+            focusItemInContinueWatching(playedPreview)
+        }
         restoreFocusNonce++
     }
 

@@ -49,6 +49,7 @@ struct DetailView: View {
     @State private var scrollToEpisodeTargetId: String? = nil
     @State private var scrollToEpisodeNonce: Int = 0
     @State private var activePlayback: PlaybackRequest?
+    @State private var didLaunchPlaybackInDetail: Bool = false
     @State private var errorMessage: String?
     @State private var unavailableLangMessage: String?
     @State private var showUnavailableAlert = false
@@ -919,11 +920,26 @@ struct DetailView: View {
         .task {
             await loadAll()
         }
-        .fullScreenCover(item: $activePlayback) { req in
+        .fullScreenCover(item: $activePlayback, onDismiss: {
+            didLaunchPlaybackInDetail = true
+            syncContinueWatchingReturnAnchor()
+            #if os(tvOS)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                isPlayButtonFocused = true
+            }
+            #endif
+        }) { req in
             PlayerScreen(request: req)
                 .environmentObject(appState)
         }
+        .onDisappear {
+            if didLaunchPlaybackInDetail {
+                syncContinueWatchingReturnAnchor()
+                appState.restoreHomeCardNonce &+= 1
+            }
+        }
         .onChange(of: appState.returnToHomeTrigger) { _, _ in
+            syncContinueWatchingReturnAnchor()
             activePlayback = nil
             dismissDetail()
         }
@@ -936,6 +952,20 @@ struct DetailView: View {
             Button("Compris", role: .cancel) {}
         } message: {
             Text(unavailableLangMessage ?? "Aucun flux VF ni VOSTFR n'a pu être trouvé pour ce contenu.")
+        }
+    }
+
+    private func syncContinueWatchingReturnAnchor() {
+        let items = appState.continueWatchingItems
+        guard !items.isEmpty else { return }
+        let targetBase = AppState.canonicalBaseId(preview.id)
+        let targetName = preview.name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR")).trimmingCharacters(in: .whitespacesAndNewlines)
+        let match = items.first { entry in
+            AppState.canonicalBaseId(entry.item.id) == targetBase
+                || (!targetName.isEmpty && entry.item.name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR")).trimmingCharacters(in: .whitespacesAndNewlines) == targetName)
+        } ?? items.first
+        if let entry = match {
+            appState.rememberHomeCard(rowId: "home_row_cw", cardId: "cw::\(entry.item.uniqueKey)")
         }
     }
 

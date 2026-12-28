@@ -1,8 +1,8 @@
 {
-  "version": "4.6.0",
-  "build": 163,
+  "version": "4.6.1",
+  "build": 164,
   "releaseDate": "2026-12-28",
-  "notes": "v4.6.0 : Correction définitive de l'absence de son sur les films 4K (TrueHD / Dolby Atmos / DTS / DTS-HD / E-AC-3 / AC-3 — ex. L'Odyssée) sur toutes les plateformes ! Décodage audio logiciel Jellyfin FFmpeg prioritaire en PCM universel sur Android TV / Chromecast / Freebox / Fire TV (pas de passthrough HDMI muet) + watchdog anti-silence + désactivation passthrough WASAPI sur Windows LibVLC + séparation stricte DTS/TrueHD sur la Web App.",
+  "notes": "v4.6.1 : Correction de la navigation Retour en 2 étapes sur toutes les plateformes : 1er Retour depuis un épisode -> revient toujours sur la fiche exacte de la série regardée (jamais un autre titre comme Harry Potter) ; 2e Retour depuis la fiche -> pose directement la sélection sur la carte de cette série dans « Reprendre la lecture » (jamais tout en haut sur la barre supérieure).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://lexington-foster-directive-owned.trycloudflare.com",
