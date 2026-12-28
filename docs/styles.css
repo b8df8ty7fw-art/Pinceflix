@@ -959,13 +959,13 @@ html[data-poster-size="large"] { --poster-w: 132px; }
 .pill-btn.active { background: #fff; color: #000; font-weight: 800; }
 
 #episode-list.nf-ep-carousel {
+  position: relative;
   display: flex;
   flex-direction: row;
   gap: 14px;
   overflow-x: auto;
   overflow-y: hidden;
   padding: 6px 2px 12px;
-  scroll-behavior: smooth;
   scrollbar-width: thin;
   scrollbar-color: rgba(255,255,255,0.28) transparent;
 }

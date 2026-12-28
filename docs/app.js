@@ -7025,13 +7025,19 @@
       });
     }
 
+    function cardScrollLeftInCarousel(el, card) {
+      if (!el || !card) return 0;
+      return Math.max(0, Math.round(card.getBoundingClientRect().left - el.getBoundingClientRect().left + el.scrollLeft));
+    }
+
     function scrollEpisodesToSeason(s, smooth = true) {
       const el = document.getElementById("episode-list");
       const firstCard = firstCardBySeason.get(s);
       if (!el || !firstCard) return;
-      suppressEpScrollSyncUntil = Date.now() + 550;
-      const targetLeft = Math.max(0, firstCard.offsetLeft - 4);
-      el.scrollTo({ left: targetLeft, behavior: smooth ? "smooth" : "auto" });
+      const targetLeft = Math.max(0, cardScrollLeftInCarousel(el, firstCard) - 4);
+      const bigJump = Math.abs(targetLeft - el.scrollLeft) > 1800;
+      suppressEpScrollSyncUntil = Date.now() + (bigJump ? 180 : 480);
+      el.scrollTo({ left: targetLeft, behavior: (smooth && !bigJump) ? "smooth" : "auto" });
     }
 
     function refreshEpisodeCardsWatchedUi() {
@@ -7307,11 +7313,11 @@
         if (scrollRaf) return;
         scrollRaf = requestAnimationFrame(() => {
           scrollRaf = 0;
-          const leftEdge = el.scrollLeft + 48;
-          let matchedSeason = selectedSeason;
+          const leftEdge = el.scrollLeft + 64;
+          let matchedSeason = seasons[0] ?? selectedSeason;
           for (const s of seasons) {
             const fc = firstCardBySeason.get(s);
-            if (fc && fc.offsetLeft <= leftEdge) {
+            if (fc && cardScrollLeftInCarousel(el, fc) <= leftEdge) {
               matchedSeason = s;
             }
           }
@@ -7329,8 +7335,8 @@
       // Positionne directement sur l'épisode actif/repris à l'ouverture
       const activeCard = state.currentEpisodeId ? cardElsByEpId.get(state.currentEpisodeId) : firstCardBySeason.get(selectedSeason);
       if (activeCard) {
-        suppressEpScrollSyncUntil = Date.now() + 400;
-        el.scrollLeft = Math.max(0, activeCard.offsetLeft - 4);
+        suppressEpScrollSyncUntil = Date.now() + 250;
+        el.scrollLeft = Math.max(0, cardScrollLeftInCarousel(el, activeCard) - 4);
       }
 
       // Charge immédiatement les titres & miniatures FR de la saison active + la saison suivante
