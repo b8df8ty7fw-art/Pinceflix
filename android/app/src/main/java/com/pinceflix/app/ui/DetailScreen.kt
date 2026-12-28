@@ -176,6 +176,16 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
         val langSel = StremioClient.selectStreamForLanguage(verifiedStreams, foundSubs, prefLang, resolvedOrigLang)
         unavailableLangMessage = langSel.unavailableMessage
         isLoading = false
+        // Pré-résolution silencieuse des redirections AllDebrid CDN pour lancement Direct Play instantané (style Nuvio)
+        if (verifiedStreams.isNotEmpty() && !autoPlayNow && !pendingAutoLaunch) {
+            val topUrls = buildList {
+                verifiedStreams.getOrNull(langSel.streamIndex)?.url?.let { add(it) }
+                verifiedStreams.firstOrNull()?.url?.let { if (!contains(it)) add(it) }
+            }
+            if (topUrls.isNotEmpty()) {
+                scope.launch { StremioClient.preResolveTopStreamUrls(topUrls) }
+            }
+        }
         if (autoPlayNow || pendingAutoLaunch) {
             pendingAutoLaunch = false
             if (langSel.unavailableMessage != null) {

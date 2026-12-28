@@ -5,21 +5,75 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 object StremioClient {
     const val PUBLIC_TMDB_FR_BASE = "https://tmdb.elfhosted.com/%7B%22language%22%3A%22fr-FR%22%7D"
 
     val http: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+        .retryOnConnectionFailure(true)
+        .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(true)
         .build()
+
+    // Cache 5 min des URLs AllDebrid CDN directes pré-résolues (supprime les 302 en série au clic Lecture !)
+    private val directUrlCache = ConcurrentHashMap<String, Pair<Long, String>>()
+    private val directUrlInFlight = ConcurrentHashMap.newKeySet<String>()
+
+    fun getCachedDirectUrl(rawUrl: String): String {
+        val hit = directUrlCache[rawUrl]
+        if (hit != null && (System.currentTimeMillis() - hit.first) < 300_000L) {
+            return hit.second
+        }
+        return rawUrl
+    }
+
+    suspend fun resolveDirectAllDebridUrl(rawUrl: String, allowHttpLiveTv: Boolean = false): String = withContext(Dispatchers.IO) {
+        if (!isSafeDirectStreamUrl(rawUrl, allowHttpLiveTv = allowHttpLiveTv)) return@withContext rawUrl
+        val cached = directUrlCache[rawUrl]
+        if (cached != null && (System.currentTimeMillis() - cached.first) < 300_000L) {
+            return@withContext cached.second
+        }
+        try {
+            val req = Request.Builder()
+                .url(rawUrl)
+                .header("User-Agent", "Pinceflix-Android/4.1.0")
+                .header("Range", "bytes=0-0")
+                .build()
+            http.newCall(req).execute().use { resp ->
+                val finalUrl = resp.request.url.toString()
+                if (finalUrl.isNotBlank() && isSafeDirectStreamUrl(finalUrl, allowHttpLiveTv = allowHttpLiveTv)) {
+                    directUrlCache[rawUrl] = System.currentTimeMillis() to finalUrl
+                    return@withContext finalUrl
+                }
+            }
+        } catch (_: Exception) {}
+        rawUrl
+    }
+
+    suspend fun preResolveTopStreamUrls(urls: List<String>) = withContext(Dispatchers.IO) {
+        urls.distinct().take(2).forEach { u ->
+            if (!isSafeDirectStreamUrl(u, allowHttpLiveTv = false)) return@forEach
+            val hit = directUrlCache[u]
+            if (hit != null && (System.currentTimeMillis() - hit.first) < 240_000L) return@forEach
+            if (!directUrlInFlight.add(u)) return@forEach
+            try {
+                resolveDirectAllDebridUrl(u, allowHttpLiveTv = false)
+            } finally {
+                directUrlInFlight.remove(u)
+            }
+        }
+    }
 
     private val genreFrMap = mapOf(
         "action" to "Action",

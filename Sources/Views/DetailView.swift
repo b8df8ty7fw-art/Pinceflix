@@ -1564,6 +1564,19 @@ struct DetailView: View {
 
         let wantLaunch = autoPlay || pendingLaunchAfterLoad
         pendingLaunchAfterLoad = false
+        // Pré-résolution directe AllDebrid CDN avant le clic Lecture (démarrage Direct Play instantané style Nuvio)
+        if !wantLaunch, !playableStreams.isEmpty {
+            var topURLs: [URL] = []
+            if langSel.streamIndex < playableStreams.count, let u = playableStreams[langSel.streamIndex].playableURL {
+                topURLs.append(u)
+            }
+            if let first = playableStreams.first?.playableURL, !topURLs.contains(first) {
+                topURLs.append(first)
+            }
+            if !topURLs.isEmpty {
+                StremioClient.shared.preResolveDirectURLs(topURLs)
+            }
+        }
         if wantLaunch {
             if langSel.unavailableMessage != nil {
                 showUnavailableAlert = true
@@ -5168,8 +5181,10 @@ struct PlayerScreen: View {
         statusMessage = "Source \(idx + 1)/\(activeStreams.count) • \(stream.displayName)"
 
         let wantVOSTFR = (activeLanguageMode == .vostfr)
+        // Direct Play AllDebrid CDN (URL déjà pré-résolue sans sauts 302 !) — 100 % bande passante pour VLCKit à t=0
+        let directUrl = request.isLiveTv ? url : StremioClient.shared.cachedDirectURL(for: url)
         vlc.play(
-            url: url,
+            url: directUrl,
             startAtSeconds: startAt,
             languageMode: activeLanguageMode,
             hasExternalSubtitles: true,
@@ -5179,15 +5194,26 @@ struct PlayerScreen: View {
             isAnimation: request.isAnimation
         )
 
-        // Toujours pré-indexer les pistes ST du MKV en arrière-plan (pour bascule VF -> VOSTFR instantanée !),
-        // et en VOSTFR toujours auto-sélectionner la piste FR complète du MKV dès qu'elle est découverte (prioritaire sur OpenSubtitles) !
-        subtitleController.startNativeMKVStream(
-            url: url,
-            autoSelectIfNoExternalFR: wantVOSTFR,
-            onAutoSelected: { [weak vlc] in
-                vlc?.disableEmbeddedSubtitles()
+        // Décaler l'ouverture du flux MKV sous-titres de 450 ms (jamais en Live TV) pour laisser 100 % du débit au 1er frame vidéo,
+        // tout en conservant l'extraction complète MKV + Voix HD FR / VoiceOver !
+        if !request.isLiveTv {
+            let expectedIdx = idx
+            let rawUrlForSubs = url
+            Task {
+                let resolvedSubUrl = await StremioClient.shared.resolveDirectAllDebridURL(for: rawUrlForSubs, allowHttpLiveTv: false)
+                try? await Task.sleep(nanoseconds: 450_000_000)
+                await MainActor.run {
+                    guard currentIndex == expectedIdx else { return }
+                    subtitleController.startNativeMKVStream(
+                        url: resolvedSubUrl,
+                        autoSelectIfNoExternalFR: wantVOSTFR,
+                        onAutoSelected: { [weak vlc] in
+                            vlc?.disableEmbeddedSubtitles()
+                        }
+                    )
+                }
             }
-        )
+        }
 
         failoverTask = Task {
             for _ in 0..<16 {

@@ -89,9 +89,12 @@ public partial class NativePlayerControl : UserControl, IDisposable
         _libVlc = new LibVLC(
             "--no-video-title-show",
             "--avcodec-hw=any",
-            "--network-caching=1200",
-            "--live-caching=1000",
-            "--file-caching=600",
+            "--network-caching=500",
+            "--live-caching=800",
+            "--file-caching=350",
+            "--input-fast-seek",
+            "--drop-late-frames",
+            "--skip-frames",
             "--http-reconnect",
             "--sub-text-scale=105",
             "--quiet"
@@ -253,8 +256,10 @@ public partial class NativePlayerControl : UserControl, IDisposable
 
         try
         {
+            var directUrl = _payload.IsLiveTv ? st.Url : StreamRedirectResolver.GetCachedOrOriginal(st.Url);
+            if (!_payload.IsLiveTv) StreamRedirectResolver.PreResolveInBackground(st.Url);
             _currentMedia?.Dispose();
-            _currentMedia = new Media(_libVlc, new Uri(st.Url));
+            _currentMedia = new Media(_libVlc, new Uri(directUrl));
             _currentMedia.AddOption(":http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) Pinceflix/" + App.AppVersion);
             if (_pendingStartSeconds >= 5 && !_payload.IsLiveTv)
             {

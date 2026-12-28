@@ -123,11 +123,14 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
 
         let media = VLCMedia(url: url)
         var mediaOptions: [String: Any] = [
-            "network-caching": 750,
-            "live-caching": 1100,
-            "file-caching": 550,
+            "network-caching": 550,
+            "live-caching": 900,
+            "file-caching": 350,
             "input-fast-seek": true,
             "http-reconnect": true,
+            "mkv-preload-local-dir": false,
+            "drop-late-frames": true,
+            "skip-frames": true,
             "avcodec-hw": "any",
             "videotoolbox": true,
             "spdif": false,

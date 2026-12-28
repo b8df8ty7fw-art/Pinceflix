@@ -15,12 +15,77 @@ enum StremioClientError: LocalizedError {
 final class StremioClient {
     static let shared = StremioClient()
     private let session: URLSession
+    private let directUrlLock = NSLock()
+    private var directUrlCache: [String: (ts: TimeInterval, url: URL)] = [:]
+    private var directUrlInFlight: Set<String> = []
 
     private init() {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 30
+        config.httpMaximumConnectionsPerHost = 8
         self.session = URLSession(configuration: config)
+    }
+
+    /// Retourne l'URL AllDebrid CDN directe déjà pré-résolue (< 5 min), sinon l'URL d'origine.
+    func cachedDirectURL(for url: URL) -> URL {
+        let key = url.absoluteString
+        directUrlLock.lock()
+        let hit = directUrlCache[key]
+        directUrlLock.unlock()
+        if let hit, Date().timeIntervalSince1970 - hit.ts < 300 {
+            return hit.url
+        }
+        return url
+    }
+
+    /// Suit en 1 requête Range=0-0 les redirections 301/302 (AIOStreams -> AllDebrid CDN) pour supprimer toute latence au lancement !
+    func resolveDirectAllDebridURL(for url: URL, allowHttpLiveTv: Bool = false) async -> URL {
+        let key = url.absoluteString
+        let cached = cachedDirectURL(for: url)
+        if cached.absoluteString != key {
+            return cached
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 7
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        do {
+            let (_, resp) = try await session.data(for: req)
+            if let finalURL = resp.url {
+                let probe = StremioStream(name: nil, title: nil, description: nil, url: finalURL.absoluteString)
+                if probe.isSafeDirectStream(allowHttpLiveTv: allowHttpLiveTv) {
+                    directUrlLock.lock()
+                    directUrlCache[key] = (Date().timeIntervalSince1970, finalURL)
+                    directUrlLock.unlock()
+                    return finalURL
+                }
+            }
+        } catch {}
+        return url
+    }
+
+    /// Pré-résout silencieusement les 2 meilleures sources sur la fiche (avant le clic Lecture) pour un démarrage Direct Play style Nuvio.
+    func preResolveDirectURLs(_ urls: [URL]) {
+        for u in urls.prefix(2) {
+            let key = u.absoluteString
+            directUrlLock.lock()
+            let fresh = directUrlCache[key].map { Date().timeIntervalSince1970 - $0.ts < 240 } ?? false
+            let busy = directUrlInFlight.contains(key)
+            if !fresh && !busy {
+                directUrlInFlight.insert(key)
+            }
+            directUrlLock.unlock()
+            if fresh || busy { continue }
+            Task.detached(priority: .utility) {
+                _ = await StremioClient.shared.resolveDirectAllDebridURL(for: u, allowHttpLiveTv: false)
+                self.directUrlLock.lock()
+                self.directUrlInFlight.remove(key)
+                self.directUrlLock.unlock()
+            }
+        }
     }
 
     func baseURL(from manifestURL: String) -> String {
@@ -291,7 +356,7 @@ final class StremioClient {
 
     func fetchGatewayURL() async -> String? {
         if let cachedGatewayURL { return cachedGatewayURL }
-        let defaultCloud = "https://pinceflix-hls.onrender.com"
+        let defaultCloud = "https://pinceflix-hls-v3.onrender.com"
         guard let url = URL(string: "https://b8df8ty7fw-art.github.io/Pinceflix/gateway.json?ts=\(Int(Date().timeIntervalSince1970))") else {
             cachedGatewayURL = defaultCloud
             return defaultCloud

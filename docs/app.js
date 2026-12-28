@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.0.0";
+  const APP_VERSION = "4.1.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -7222,11 +7222,26 @@
         langErrEl.innerHTML = "";
       }
 
-      // Pré-chauffe légère (résolution CDN + probe 0.2s, sans lancer ni tuer de session ffmpeg !)
+      // Pré-chauffe légère (preconnect TLS CDN + pré-résolution AllDebrid Windows natif + probe 0.2s, sans jamais tuer de session !)
       const getLiveResumeSec = () => getSavedResume(preview, state.currentEpisodeId);
       const bestLangIdx = langSel.unavailableMessage ? 0 : langSel.streamIndex;
-      if (hasRemux && !shouldAutoPlay && streams[bestLangIdx]) {
-        prewarmTopStreams([streams[bestLangIdx]]);
+      if (!shouldAutoPlay && streams[bestLangIdx]?.url) {
+        const topUrl = streams[bestLangIdx].url;
+        try {
+          const origin = new URL(topUrl).origin;
+          if (origin && !document.querySelector(`link[rel="preconnect"][href="${origin}"]`)) {
+            const lnk = document.createElement("link");
+            lnk.rel = "preconnect";
+            lnk.href = origin;
+            document.head.appendChild(lnk);
+          }
+        } catch {}
+        if (window.PINCEFLIX_DESKTOP && window.chrome?.webview) {
+          window.chrome.webview.postMessage({ type: "prewarmDirectUrl", url: topUrl });
+        }
+        if (hasRemux) {
+          prewarmTopStreams([streams[bestLangIdx]]);
+        }
       }
       if (hasRemux && streams.length >= 2) {
         const adPrewarmUrls = streams
@@ -9594,7 +9609,7 @@
         nfSeek.max = String(state.hlsTotalDuration);
         nfTimeDur.textContent = formatShortTime(state.hlsTotalDuration);
       }
-      if (Array.isArray(d.subtitleTracks) && d.subtitleTracks.length && state.activeLangMode === "vostfr" && !state.selectedSubUrl && !state.embeddedSubs.length) {
+      if (Array.isArray(d.subtitleTracks) && d.subtitleTracks.length && (state.activeLangMode === "vostfr" || state.voiceStActive) && !state.selectedSubUrl && !state.embeddedSubs.length) {
         fetch(`${gw}/sub/extract?url=${encodeURIComponent(streamUrl)}`, { cache: "no-store" })
           .then(sr => sr.ok ? sr.json() : null)
           .then(sd => {

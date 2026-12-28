@@ -70,6 +70,10 @@ public sealed class NativeSubtitleVoiceEngine : IDisposable
 
         if (string.IsNullOrWhiteSpace(text)) return 0;
         _cues = ParseSubtitles(text);
+        if (VoiceEnabled && _cues.Count > 0)
+        {
+            PrefetchNextCues(-1);
+        }
         return _cues.Count;
     }
 

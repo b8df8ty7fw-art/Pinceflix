@@ -297,18 +297,18 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         val renderersFactory = DefaultRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         val dsFactory = OkHttpDataSource.Factory(StremioClient.http)
-            .setUserAgent("Pinceflix-Android/3.28.0")
+            .setUserAgent("Pinceflix-Android/4.1.0")
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
-        // Démarrage quasi-instantané + Seek ultra-rapide + ZÉRO écran noir :
-        // - Buffer de démarrage réduit à 350 ms (au lieu de 600 ms) et reprise seek à 650 ms (au lieu de 900 ms)
+        // Démarrage quasi-instantané (style Nuvio Direct Play AllDebrid CDN) + Seek ultra-rapide + ZÉRO écran noir :
+        // - Buffer de démarrage réduit à 250 ms et reprise seek à 500 ms
         // - setPrioritizeTimeOverSizeThresholds(true) : un gros MKV 4K HDR ne bloque jamais sur le seuil octets !
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(6_000, 22_000, 350, 650)
+            .setBufferDurationsMs(8_000, 30_000, 250, 500)
             .setBackBuffer(if (isLiveTv) 180_000 else 45_000, true)
-            .setTargetBufferBytes(if (isLiveTv) 40 * 1024 * 1024 else 28 * 1024 * 1024)
+            .setTargetBufferBytes(if (isLiveTv) 40 * 1024 * 1024 else 32 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
@@ -846,18 +846,20 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         if (isVoiceReadingOn && !isLiveTv) {
             TalkBackSubtitleEngine.warmUpNeuralServer()
         }
-        // Lancer ExoPlayer EN PREMIER avec 100 % de la bande passante (pas de 2e connexion MKV concurrente à t=0 !)
-        exoPlayer.setMediaItem(MediaItem.fromUri(url), startMs)
+        // Direct Play AllDebrid CDN (URL déjà pré-résolue sans sauts 302 !) — 100 % bande passante pour ExoPlayer
+        val directUrl = if (isLiveTv) url else StremioClient.getCachedDirectUrl(url)
+        exoPlayer.setMediaItem(MediaItem.fromUri(directUrl), startMs)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
-        // Décaler le lookahead MKV de 450 ms et ne l'ouvrir que si les sous-titres / Voix HD sont utiles (jamais en Live TV)
+        // Décaler le lookahead MKV de 450 ms et utiliser l'URL directe AllDebrid CDN (Voix HD FR intacte, 0 latence au démarrage !)
         if (!isLiveTv) {
             scope.launch {
+                val resolvedForSubs = StremioClient.resolveDirectAllDebridUrl(url, allowHttpLiveTv = false)
                 delay(450L)
                 if (activeStreams.getOrNull(currentIdx)?.url == url &&
                     (activeLangMode == PlaybackLanguageMode.VOSTFR || isVoiceReadingOn || selectedSubKey != "off")
                 ) {
-                    subEngine.startNativeMkvLookahead(url, startMs)
+                    subEngine.startNativeMkvLookahead(resolvedForSubs, startMs)
                 }
             }
         }

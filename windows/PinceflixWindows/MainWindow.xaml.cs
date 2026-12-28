@@ -133,6 +133,12 @@ public partial class MainWindow : Window
                     case "toggleFullscreen":
                         ToggleFullscreen();
                         break;
+                    case "prewarmDirectUrl":
+                        if (!string.IsNullOrWhiteSpace(env.Url))
+                        {
+                            Services.StreamRedirectResolver.PreResolveInBackground(env.Url);
+                        }
+                        break;
                     case "installWindowsUpdate":
                         if (!string.IsNullOrWhiteSpace(env.Url))
                         {
