@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.5.0";
+  const APP_VERSION = "4.5.1";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -8107,7 +8107,7 @@
     const key = ttsCacheKey(cleanTxt, voice, rate);
     if (ttsBufferCache.has(key)) return ttsBufferCache.get(key);
     if (ttsInFlight.has(key)) return ttsInFlight.get(key);
-    const gw = getHealthyGateway();
+    const gw = getEdgeGateway();
     if (!gw) return null;
     unlockTtsAudioContext();
     if (!ttsAudioCtx) return null;
@@ -9971,8 +9971,11 @@
   }
 
   const CLOUD_REMUX_URL = "https://pinceflix-hls-v3.onrender.com";
+  const DYNAMIC_GATEWAY_REGISTRY_URL = "https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pinceflix-gateway.json";
   const LOCAL_TURBO_URL = "http://127.0.0.1:8787";
   let localTurboGatewayUrl = "";
+  let resolvedDynamicCloudUrl = "";
+  let resolvedDynamicEdgeUrl = "";
   let cloudGatewayVersion = "";
   let cloudGatewayLastWake = 0;
   let cloudGatewayAwakeConfirmed = false;
@@ -9986,7 +9989,7 @@
     if (isAppleSafariBrowser() || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "")) return false;
     try {
       const ctrl = new AbortController();
-      const t = setTimeout(() => { try { ctrl.abort(); } catch {} }, 400);
+      const t = setTimeout(() => { try { ctrl.abort(); } catch {} }, 450);
       const r = await fetch(`${LOCAL_TURBO_URL}/health`, { signal: ctrl.signal, cache: "no-store" });
       clearTimeout(t);
       if (!r.ok) return false;
@@ -10009,45 +10012,81 @@
     return false;
   }
 
-  // Réveil silencieux du moteur (local PC Turbo prioritaire si actif, sinon passerelle Cloud saine sans jamais bloquer sur une 503)
+  async function probeSingleCloudCandidate(baseUrl, timeoutMs = 4500) {
+    const clean = String(baseUrl || "").trim().replace(/\/+$/, "");
+    if (!clean || !clean.startsWith("https://")) return null;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch {} }, timeoutMs);
+    try {
+      const r = await fetch(`${clean}/health`, { signal: ctrl.signal, cache: "no-store" });
+      clearTimeout(timer);
+      if (!r.ok) return null;
+      const d = await r.json().catch(() => null);
+      if (d && d.ok) return { url: clean, data: d };
+    } catch {
+      clearTimeout(timer);
+    }
+    return null;
+  }
+
+  // Découverte automatique multi-passerelles : Local PC Turbo -> Réglage utilisateur -> Registre dynamique illimité (Cloudflare/Back4App) -> Render
   async function wakeCloudGateway(force = false) {
     const now = Date.now();
-    if (!force && cloudGatewayAwakeConfirmed && now - cloudGatewayLastWake < 120000) return true;
+    if (!force && cloudGatewayHealthy && now - cloudGatewayLastWake < 120000) return true;
     cloudGatewayLastWake = now;
     if (await probeLocalTurboGateway()) return true;
-    const gw = getActiveGateway();
-    if (!gw) {
-      cloudGatewayHealthy = false;
-      return false;
+
+    const candidates = [];
+    const saved = (state.settings.remuxUrl || "").trim().replace(/\/+$/, "");
+    if (saved && saved.startsWith("https://") && !isLocalOrTempGateway(saved)) {
+      candidates.push(saved);
     }
-    return fetch(`${gw}/health`, { cache: "no-store" })
-      .then(r => {
-        if (!r.ok) {
-          cloudGatewayHealthy = false;
-          return null;
-        }
-        return r.json().catch(() => null);
-      })
-      .then(d => {
-        if (d && d.version) cloudGatewayVersion = String(d.version);
-        if (d && d.ok) {
-          cloudGatewayAwakeConfirmed = true;
-          cloudGatewayHealthy = true;
-          if (d.hevcTranscodeFallback) cloudGatewaySupportsHevcTranscode = true;
-          cloudGatewayFeatures = {
-            audioStream: Boolean(d.audioStream),
-            fmp4Stream: Boolean(d.fmp4Stream),
-            probeEndpoint: Boolean(d.probeEndpoint)
+    try {
+      const regCtrl = new AbortController();
+      const rt = setTimeout(() => { try { regCtrl.abort(); } catch {} }, 4000);
+      const rr = await fetch(`${DYNAMIC_GATEWAY_REGISTRY_URL}?t=${Date.now()}`, { signal: regCtrl.signal, cache: "no-store" });
+      clearTimeout(rt);
+      if (rr.ok) {
+        const reg = await rr.json().catch(() => null);
+        if (reg && typeof reg === "object") {
+          const addCand = (u) => {
+            const c = String(u || "").trim().replace(/\/+$/, "");
+            if (c.startsWith("https://") && !candidates.includes(c)) candidates.push(c);
           };
-          return true;
+          addCand(reg.cloudUrl);
+          addCand(reg.edgeUrl);
+          if (Array.isArray(reg.fallbackUrls)) reg.fallbackUrls.forEach(addCand);
+          if (reg.edgeUrl && String(reg.edgeUrl).startsWith("https://")) {
+            const edgeHit = await probeSingleCloudCandidate(reg.edgeUrl, 4000);
+            if (edgeHit) resolvedDynamicEdgeUrl = edgeHit.url;
+          }
         }
-        cloudGatewayHealthy = false;
-        return false;
-      })
-      .catch(() => {
-        cloudGatewayHealthy = false;
-        return false;
-      });
+      }
+    } catch {}
+
+    if (!candidates.includes(CLOUD_REMUX_URL)) candidates.push(CLOUD_REMUX_URL);
+
+    for (const cand of candidates) {
+      const hit = await probeSingleCloudCandidate(cand, 4500);
+      if (hit) {
+        const d = hit.data;
+        resolvedDynamicCloudUrl = hit.url;
+        if (!resolvedDynamicEdgeUrl && d.neuralTts) resolvedDynamicEdgeUrl = hit.url;
+        if (d.version) cloudGatewayVersion = String(d.version);
+        cloudGatewayAwakeConfirmed = true;
+        cloudGatewayHealthy = true;
+        if (d.hevcTranscodeFallback) cloudGatewaySupportsHevcTranscode = true;
+        cloudGatewayFeatures = {
+          audioStream: Boolean(d.audioStream),
+          fmp4Stream: Boolean(d.fmp4Stream),
+          probeEndpoint: Boolean(d.probeEndpoint)
+        };
+        return true;
+      }
+    }
+    resolvedDynamicCloudUrl = "";
+    cloudGatewayHealthy = false;
+    return false;
   }
   // Réveil immédiat au chargement de la page + ping périodique tant que l'onglet est ouvert
   wakeCloudGateway(true);
@@ -10060,6 +10099,7 @@
 
   function getActiveGateway() {
     if (localTurboGatewayUrl) return localTurboGatewayUrl;
+    if (resolvedDynamicCloudUrl) return resolvedDynamicCloudUrl;
     const saved = (state.settings.remuxUrl || "").trim().replace(/\/+$/, "");
     if (saved && saved.startsWith("https://") && !isLocalOrTempGateway(saved)) {
       return saved;
@@ -10067,11 +10107,19 @@
     return CLOUD_REMUX_URL;
   }
 
-  /** Retourne une passerelle réellement joignable (local PC 8787 ou Cloud validé sain) — jamais une passerelle 503/suspendue ! */
+  /** Retourne une passerelle vidéo réellement joignable (local PC 8787 ou passerelle dynamique/cloud validée saine) — jamais une 503 ! */
   function getHealthyGateway() {
     if (localTurboGatewayUrl) return localTurboGatewayUrl;
+    if (cloudGatewayHealthy && resolvedDynamicCloudUrl) return resolvedDynamicCloudUrl;
     if (cloudGatewayHealthy) return getActiveGateway();
     return "";
+  }
+
+  /** Passerelle prioritaire pour Voix HD /tts, AD et sous-titres (Cloudflare Edge illimité ou local 8787). */
+  function getEdgeGateway() {
+    if (localTurboGatewayUrl) return localTurboGatewayUrl;
+    if (resolvedDynamicEdgeUrl) return resolvedDynamicEdgeUrl;
+    return getHealthyGateway();
   }
 
   let iosVideoPrimed = false;
