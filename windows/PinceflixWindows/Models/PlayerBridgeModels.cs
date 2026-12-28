@@ -44,6 +44,21 @@ public sealed class NativePlayPayload
     [JsonPropertyName("nextEpisodeTitle")]
     public string? NextEpisodeTitle { get; set; }
 
+    [JsonPropertyName("voiceStActive")]
+    public bool VoiceStActive { get; set; }
+
+    [JsonPropertyName("ttsVoice")]
+    public string TtsVoice { get; set; } = "fr-FR-HenriNeural";
+
+    [JsonPropertyName("ttsVolume")]
+    public double TtsVolume { get; set; } = 0.72;
+
+    [JsonPropertyName("ttsRate")]
+    public double TtsRate { get; set; } = 1.05;
+
+    [JsonPropertyName("gatewayUrl")]
+    public string GatewayUrl { get; set; } = "https://pinceflix-hls-v3.onrender.com";
+
     [JsonPropertyName("streams")]
     public List<BridgeStreamItem> Streams { get; set; } = new();
 

@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.99.0";
+  const APP_VERSION = "4.0.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -8508,25 +8508,44 @@
       return false;
     };
 
+    const allowHevc = canBrowserPlayHevc();
+    const canMkv = canBrowserPlayMkvDirectly();
+    const canDolby = canBrowserPlayDolbyAudio();
     const scoredVf = [];
     const scoredVostfr = [];
     streams.forEach((st, idx) => {
       const b = blob(st);
-      // Conserve l'avantage de réactivité H.264/AAC établi par prepareWebStreamsForEpisode (évite qu'un HEVC 10-bit batte un H.264 AAC à langue égale)
-      const orderBias = Math.max(0, 18 - idx * 2);
+      const u = String(st?.url || "");
+      const isDirectCont = /\.(mp4|m4v|m3u8|webm)(\?|$)/i.test(u) || /\bmp4\b/i.test(b);
+      const isDirectMkv = canMkv && !/\b\.?avi\b/i.test(b) && !/\.avi(\?|$)/i.test(u);
+      const isHevc = /\b(dv|dolby\s*vision|dovi|hdr10\+|10bit|10-bit|hevc|x265|h\.?265)\b/i.test(b);
+      const isDolby = /\b(ac3|ac-3|eac3|e-ac-3|dd\+|ddp|dts|dts-hd|truehd|atmos)\b/i.test(b);
+      const isDirectAudio = /\b(aac|opus|mp3|flac)\b/i.test(b) && !isDolby;
+      const isHeavy4k = /\b(2160p|4k|uhd|remux|bdremux)\b/i.test(b);
+      // Priorité majeure aux sources 100 % Direct-Play CDN (0 % serveur, lancement < 0,6s, fluidité identique à Nuvio !)
+      let webDirectBonus = Math.max(0, 24 - idx * 2);
+      if ((isDirectCont || isDirectMkv) && (allowHevc || !isHevc) && (canDolby || !isDolby) && !isHeavy4k) {
+        webDirectBonus += 150;
+      }
+      if (isDirectAudio) webDirectBonus += 55;
+      if (/\b(x264|h\.?264|avc)\b/i.test(b)) webDirectBonus += 45;
+      if (isDolby && !canDolby) webDirectBonus -= 95;
+      if (isHevc && !allowHevc) webDirectBonus -= 220;
+      if (isHeavy4k) webDirectBonus -= 65;
+
       if (isVfAudio(b)) {
-        let sc = orderBias;
+        let sc = webDirectBonus;
         if (b.includes("vff") || b.includes("truefrench")) sc += 45;
-        if (isMulti(b)) sc += 40;
+        if (isMulti(b)) sc += 30;
         if (hasFrenchTag(b)) sc += 25;
         if (b.includes("vfq")) sc -= 5;
         scoredVf.push({ idx, sc });
       }
       if (isValidVostfr(b)) {
-        let sc = orderBias;
+        let sc = webDirectBonus;
         if (orig && streamMatchesCountryTagWeb(b, orig)) sc += 55;
-        if (isMulti(b)) sc += 45;
-        if (isExplicitVostfr(b)) sc += 40;
+        if (isMulti(b)) sc += 35;
+        if (isExplicitVostfr(b)) sc += 45;
         if (hasExtFrSubs && !isVfOnly(b)) sc += 20;
         if (orig && orig !== "en" && /\b(eng|english)\b/.test(b) && !isMulti(b) && !streamMatchesCountryTagWeb(b, orig)) sc -= 35;
         scoredVostfr.push({ idx, sc });
@@ -9323,6 +9342,11 @@
             origLang: origIso,
             isLiveTv: Boolean(state.isLiveTvPlayback),
             nextEpisodeTitle: nextEpObj ? formatEpLabel(nextEpObj) : null,
+            voiceStActive: Boolean(loadProfileVoicePref()),
+            ttsVoice: String(state.settings.ttsVoice || "fr-FR-HenriNeural"),
+            ttsVolume: Number(getEffectiveTtsVolume()),
+            ttsRate: Number(getEffectiveTtsRate()),
+            gatewayUrl: String(getActiveGateway() || CLOUD_REMUX_URL),
             streams: mappedStreams,
             subtitles: mappedSubs
           }
@@ -9366,19 +9390,50 @@
   }
 
   const CLOUD_REMUX_URL = "https://pinceflix-hls-v3.onrender.com";
+  const LOCAL_TURBO_URL = "http://127.0.0.1:8787";
+  let localTurboGatewayUrl = "";
   let cloudGatewayVersion = "";
   let cloudGatewayLastWake = 0;
   let cloudGatewayAwakeConfirmed = false;
   let cloudGatewaySupportsHevcTranscode = false;
   let cloudGatewayFeatures = { audioStream: false, fmp4Stream: false, probeEndpoint: false };
 
-  // Réveil silencieux du serveur Cloud dès l'ouverture de la Web App + toutes les 4 min (évite tout cold-start 45s)
-  function wakeCloudGateway(force = false) {
-    const gw = getActiveGateway();
-    if (!gw) return Promise.resolve(false);
+  // Détection silencieuse ultra-rapide (350 ms) d'un moteur local PC Turbo v5.0 (http://127.0.0.1:8787)
+  // -> 0 ms de latence, 0 coupure, 100 % AC-3/EAC-3/DTS/HEVC/MULTI directement sur le CPU local du PC Windows !
+  async function probeLocalTurboGateway() {
+    if (isAppleSafariBrowser() || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "")) return false;
+    try {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => { try { ctrl.abort(); } catch {} }, 400);
+      const r = await fetch(`${LOCAL_TURBO_URL}/health`, { signal: ctrl.signal, cache: "no-store" });
+      clearTimeout(t);
+      if (!r.ok) return false;
+      const d = await r.json().catch(() => null);
+      if (d && d.ok && (d.audioStream || d.fmp4Stream)) {
+        localTurboGatewayUrl = LOCAL_TURBO_URL;
+        cloudGatewayVersion = String(d.version || "5.0.0");
+        cloudGatewayAwakeConfirmed = true;
+        cloudGatewaySupportsHevcTranscode = Boolean(d.hevcTranscodeFallback);
+        cloudGatewayFeatures = {
+          audioStream: Boolean(d.audioStream),
+          fmp4Stream: Boolean(d.fmp4Stream),
+          probeEndpoint: Boolean(d.probeEndpoint)
+        };
+        return true;
+      }
+    } catch {}
+    localTurboGatewayUrl = "";
+    return false;
+  }
+
+  // Réveil silencieux du moteur (local PC Turbo prioritaire si actif, sinon Cloud Render permanent 24h/24)
+  async function wakeCloudGateway(force = false) {
     const now = Date.now();
-    if (!force && cloudGatewayAwakeConfirmed && now - cloudGatewayLastWake < 120000) return Promise.resolve(true);
+    if (!force && cloudGatewayAwakeConfirmed && now - cloudGatewayLastWake < 120000) return true;
     cloudGatewayLastWake = now;
+    if (await probeLocalTurboGateway()) return true;
+    const gw = getActiveGateway();
+    if (!gw) return false;
     return fetch(`${gw}/health`, { cache: "no-store" })
       .then(r => r.ok ? r.json() : null)
       .then(d => {
@@ -9406,7 +9461,7 @@
   }
 
   function getActiveGateway() {
-    // Force systématiquement le serveur Cloud permanent 24h/24 (PC éteint), zéro gestion manuelle
+    if (localTurboGatewayUrl) return localTurboGatewayUrl;
     const saved = (state.settings.remuxUrl || "").trim().replace(/\/+$/, "");
     if (saved && saved.startsWith("https://") && !isLocalOrTempGateway(saved)) {
       return saved;
@@ -9764,9 +9819,18 @@
         }
         return;
       }
-      // 3) Vidéo + Audio 100 % OK en Direct natif ! Hydrate les pistes en arrière-plan (0.2s) si besoin
+      // 3) Vidéo + Audio 100 % OK en Direct natif ! Hydrate les pistes en arrière-plan (0.2s) et aligne si MULTI piste #0 != langue demandée
       if (vW > 0 && getActiveGateway() && cloudGatewayFeatures.probeEndpoint) {
-        probeAndHydrateTracks(streamUrl, opts, myGen);
+        probeAndHydrateTracks(streamUrl, opts, myGen).then((d) => {
+          if (!d || myGen !== activePlayGeneration || playbackEngineMode !== "direct" || playerOverlay.classList.contains("hidden")) return;
+          if (Array.isArray(d.audioTracks) && d.audioTracks.length > 1 && typeof d.recommendedAudio === "number" && d.recommendedAudio > 0 && cloudGatewayFeatures.audioStream) {
+            state.selectedAudioIdx = d.recommendedAudio;
+            startDualAvEngine(streamUrl, videoEl.currentTime || 0, Object.assign({}, opts, {
+              audioIdx: d.recommendedAudio,
+              keepDirectVideo: true
+            }), myGen);
+          }
+        });
       }
     }, 1250);
   }
@@ -12382,6 +12446,9 @@
         const lm = data.langMode === "vostfr" ? "vostfr" : "vf";
         state.activeLangMode = lm;
         saveTitleLangPref(state.currentPreview, lm);
+      } else if (evType === "voiceToggle") {
+        state.voiceStActive = Boolean(data.enabled);
+        saveProfileVoicePref(state.voiceStActive);
       } else if (evType === "closed") {
         refreshOpenDetailResumeButton();
         refreshAllPosterBadges();

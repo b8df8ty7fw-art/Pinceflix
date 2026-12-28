@@ -19,6 +19,8 @@ public partial class NativePlayerControl : UserControl, IDisposable
     private LibVLC? _libVlc;
     private VlcMediaPlayer? _mediaPlayer;
     private Media? _currentMedia;
+    private readonly NativeSubtitleVoiceEngine _voiceEngine = new();
+    private string _activeExternalSubUrl = "";
 
     private NativePlayPayload? _payload;
     private int _currentStreamIdx;
@@ -184,11 +186,24 @@ public partial class NativePlayerControl : UserControl, IDisposable
         _activeLangMode = string.Equals(payload.LangMode, "vostfr", StringComparison.OrdinalIgnoreCase) ? "vostfr" : "vf";
         _wantAudioDesc = payload.WantAudioDesc;
         _pendingStartSeconds = payload.StartSeconds;
+        _activeExternalSubUrl = "";
+
+        _voiceEngine.Clear();
+        _voiceEngine.VoiceEnabled = payload.VoiceStActive;
+        _voiceEngine.VoiceName = string.IsNullOrWhiteSpace(payload.TtsVoice) ? "fr-FR-HenriNeural" : payload.TtsVoice;
+        _voiceEngine.VoiceVolume = payload.TtsVolume > 0 ? payload.TtsVolume : 0.72;
+        _voiceEngine.VoiceRate = payload.TtsRate > 0 ? payload.TtsRate : 1.05;
+        _voiceEngine.GatewayBaseUrl = string.IsNullOrWhiteSpace(payload.GatewayUrl)
+            ? "https://pinceflix-hls-v3.onrender.com"
+            : payload.GatewayUrl;
+        SubtitleOverlayBorder.Visibility = Visibility.Collapsed;
+        SubtitleOverlayText.Text = "";
 
         TxtTitle.Text = string.IsNullOrWhiteSpace(payload.Title) ? "Pinceflix" : payload.Title;
         TimelineRow.Visibility = payload.IsLiveTv ? Visibility.Collapsed : Visibility.Visible;
         BtnSeekBack.Visibility = payload.IsLiveTv ? Visibility.Collapsed : Visibility.Visible;
         BtnSeekFwd.Visibility = payload.IsLiveTv ? Visibility.Collapsed : Visibility.Visible;
+        BtnVoiceToggle.Visibility = payload.IsLiveTv ? Visibility.Collapsed : Visibility.Visible;
         BtnLangToggle.Visibility = payload.IsLiveTv ? Visibility.Collapsed : Visibility.Visible;
         BtnNextEpisode.Visibility = (!payload.IsLiveTv && !string.IsNullOrWhiteSpace(payload.NextEpisodeTitle))
             ? Visibility.Visible
@@ -196,12 +211,17 @@ public partial class NativePlayerControl : UserControl, IDisposable
         BtnNextEpisode.ToolTip = payload.NextEpisodeTitle ?? "Épisode suivant";
 
         UpdateLangButtonLabel();
+        UpdateVoiceButtonLabel();
         AvDrawer.Visibility = Visibility.Collapsed;
         SourcesDrawer.Visibility = Visibility.Collapsed;
         ShowHud(autoHide: false);
 
         var startIdx = payload.Streams.Count > 0 ? Math.Clamp(payload.StartIndex, 0, payload.Streams.Count - 1) : 0;
         PlayStreamIndex(startIdx);
+        if (!payload.IsLiveTv && (_activeLangMode == "vostfr" || _voiceEngine.VoiceEnabled))
+        {
+            _ = LoadVoiceSubtitlesForCurrentStreamAsync();
+        }
         _uiTimer.Start();
         Focus();
     }
@@ -411,6 +431,23 @@ public partial class NativePlayerControl : UserControl, IDisposable
             TxtCurTime.Text = FormatTime(curSec);
             TxtTotalTime.Text = FormatTime(durSec);
         }
+        if (!_payload.IsLiveTv && _voiceEngine.HasCues && (_voiceEngine.VoiceEnabled || _activeLangMode == "vostfr"))
+        {
+            var line = _voiceEngine.EvaluateAt(curSec, _mediaPlayer.IsPlaying);
+            if (!string.IsNullOrWhiteSpace(line) && _voiceEngine.VoiceEnabled)
+            {
+                SubtitleOverlayText.Text = line;
+                SubtitleOverlayBorder.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                SubtitleOverlayBorder.Visibility = Visibility.Collapsed;
+            }
+        }
+        else if (SubtitleOverlayBorder.Visibility == Visibility.Visible)
+        {
+            SubtitleOverlayBorder.Visibility = Visibility.Collapsed;
+        }
         if ((DateTime.UtcNow - _lastProgressPushAt).TotalSeconds >= 5 && curSec >= 2 && !_payload.IsLiveTv)
         {
             EmitProgressNow(force: false);
@@ -434,6 +471,8 @@ public partial class NativePlayerControl : UserControl, IDisposable
         _uiTimer.Stop();
         _hudHideTimer.Stop();
         _failoverTimer.Stop();
+        _voiceEngine.Clear();
+        SubtitleOverlayBorder.Visibility = Visibility.Collapsed;
         if (notifyWeb) EmitProgressNow(force: true);
         try { _mediaPlayer?.Stop(); } catch { }
         try { _currentMedia?.Dispose(); _currentMedia = null; } catch { }
@@ -481,6 +520,10 @@ public partial class NativePlayerControl : UserControl, IDisposable
                 e.Handled = true;
                 ToggleMute();
                 break;
+            case Key.V:
+                e.Handled = true;
+                ToggleVoiceSubtitles();
+                break;
             case Key.Escape:
                 e.Handled = true;
                 if (AvDrawer.Visibility == Visibility.Visible || SourcesDrawer.Visibility == Visibility.Visible)
@@ -503,6 +546,7 @@ public partial class NativePlayerControl : UserControl, IDisposable
         if (_mediaPlayer.IsPlaying)
         {
             _mediaPlayer.Pause();
+            _voiceEngine.StopSpeaking();
             ShowToast("⏸ Pause");
         }
         else
@@ -519,6 +563,8 @@ public partial class NativePlayerControl : UserControl, IDisposable
         var nextMs = Math.Max(0, _mediaPlayer.Time + (long)(deltaSec * 1000));
         if (_mediaPlayer.Length > 0) nextMs = Math.Min(nextMs, _mediaPlayer.Length - 500);
         _mediaPlayer.Time = nextMs;
+        _voiceEngine.StopSpeaking();
+        _voiceEngine.ResetSpokenTracking();
         ShowToast(deltaSec > 0 ? $"+{(int)deltaSec}s" : $"{(int)deltaSec}s");
         ShowHud(autoHide: true);
     }
@@ -549,6 +595,81 @@ public partial class NativePlayerControl : UserControl, IDisposable
     private void UpdateLangButtonLabel()
     {
         BtnLangToggle.Content = _activeLangMode == "vostfr" ? "VOSTFR" : "VF";
+    }
+
+    private void UpdateVoiceButtonLabel()
+    {
+        BtnVoiceToggle.Content = _voiceEngine.VoiceEnabled ? "🔊 Voix ON" : "🔇 Voix ST";
+        BtnVoiceToggle.Background = new SolidColorBrush(_voiceEngine.VoiceEnabled
+            ? Color.FromRgb(229, 9, 20)
+            : Color.FromArgb(170, 26, 26, 36));
+    }
+
+    private void ToggleVoiceSubtitles()
+    {
+        if (_payload?.IsLiveTv == true) return;
+        _voiceEngine.VoiceEnabled = !_voiceEngine.VoiceEnabled;
+        if (!_voiceEngine.VoiceEnabled)
+        {
+            _voiceEngine.StopSpeaking();
+            SubtitleOverlayBorder.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            _voiceEngine.ResetSpokenTracking();
+            if (!_voiceEngine.HasCues)
+            {
+                _ = LoadVoiceSubtitlesForCurrentStreamAsync();
+            }
+        }
+        UpdateVoiceButtonLabel();
+        BridgeEvent?.Invoke("voiceToggle", new { enabled = _voiceEngine.VoiceEnabled });
+        ShowToast(_voiceEngine.VoiceEnabled ? "🔊 Lecture vocale HD activée" : "🔇 Lecture vocale désactivée");
+        ShowHud(autoHide: true);
+    }
+
+    private async System.Threading.Tasks.Task LoadVoiceSubtitlesForCurrentStreamAsync()
+    {
+        if (_payload == null || _payload.IsLiveTv) return;
+        var ext = _payload.Subtitles.FirstOrDefault(s => s.IsFrench && StreamSecurityShield.IsSafeStreamUrl(s.Url, true))
+                  ?? _payload.Subtitles.FirstOrDefault(s => StreamSecurityShield.IsSafeStreamUrl(s.Url, true));
+        if (ext != null && !string.Equals(_activeExternalSubUrl, ext.Url, StringComparison.OrdinalIgnoreCase))
+        {
+            _activeExternalSubUrl = ext.Url;
+            var count = await _voiceEngine.LoadFromUrlAsync(ext.Url);
+            if (count > 0) return;
+        }
+
+        // Si aucun sous-titre externe n'existe, extraire la piste FR intégrée du MKV via /sub/extract (0 % vidéo)
+        var curStream = _payload.Streams.ElementAtOrDefault(_currentStreamIdx);
+        if (curStream == null || string.IsNullOrWhiteSpace(curStream.Url) || string.IsNullOrWhiteSpace(_voiceEngine.GatewayBaseUrl)) return;
+        try
+        {
+            using var client = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+            var gw = _voiceEngine.GatewayBaseUrl.TrimEnd('/');
+            var resp = await client.GetStringAsync($"{gw}/sub/extract?url={Uri.EscapeDataString(curStream.Url)}");
+            using var doc = System.Text.Json.JsonDocument.Parse(resp);
+            if (doc.RootElement.TryGetProperty("subtitleTracks", out var arr) && arr.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                string? pickedRel = null;
+                foreach (var item in arr.EnumerateArray())
+                {
+                    var rel = item.TryGetProperty("url", out var uProp) ? uProp.GetString() : null;
+                    var isFr = item.TryGetProperty("isFrench", out var fProp) && fProp.GetBoolean();
+                    var isForced = item.TryGetProperty("isForced", out var foProp) && foProp.GetBoolean();
+                    if (string.IsNullOrWhiteSpace(rel)) continue;
+                    if (isFr && !isForced) { pickedRel = rel; break; }
+                    pickedRel ??= rel;
+                }
+                if (!string.IsNullOrWhiteSpace(pickedRel))
+                {
+                    var fullVtt = pickedRel.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? pickedRel : $"{gw}{pickedRel}";
+                    _activeExternalSubUrl = fullVtt;
+                    await _voiceEngine.LoadFromUrlAsync(fullVtt);
+                }
+            }
+        }
+        catch { }
     }
 
     private void ShowHud(bool autoHide)
@@ -723,6 +844,7 @@ public partial class NativePlayerControl : UserControl, IDisposable
     private void BtnSeekBack_Click(object sender, RoutedEventArgs e) => SeekRelative(-10);
     private void BtnSeekFwd_Click(object sender, RoutedEventArgs e) => SeekRelative(10);
     private void BtnMute_Click(object sender, RoutedEventArgs e) => ToggleMute();
+    private void BtnVoiceToggle_Click(object sender, RoutedEventArgs e) => ToggleVoiceSubtitles();
 
     private void BtnLangToggle_Click(object sender, RoutedEventArgs e)
     {
@@ -730,6 +852,10 @@ public partial class NativePlayerControl : UserControl, IDisposable
         _wantAudioDesc = false;
         UpdateLangButtonLabel();
         ApplyPreferredAudioAndSubtitleTracks();
+        if (_activeLangMode == "vostfr" && !_voiceEngine.HasCues)
+        {
+            _ = LoadVoiceSubtitlesForCurrentStreamAsync();
+        }
         BridgeEvent?.Invoke("langChanged", new { langMode = _activeLangMode });
         ShowToast(_activeLangMode == "vostfr" ? "Mode VOSTFR activé" : "Mode VF activé");
     }
@@ -791,6 +917,8 @@ public partial class NativePlayerControl : UserControl, IDisposable
         if (_mediaPlayer != null && _payload?.IsLiveTv != true)
         {
             _mediaPlayer.Time = (long)(SeekSlider.Value * 1000);
+            _voiceEngine.StopSpeaking();
+            _voiceEngine.ResetSpokenTracking();
         }
         ResetHudHideTimer();
     }
@@ -816,6 +944,7 @@ public partial class NativePlayerControl : UserControl, IDisposable
     public void Dispose()
     {
         StopPlayback(notifyWeb: false);
+        _voiceEngine.Dispose();
         try { _mediaPlayer?.Dispose(); } catch { }
         try { _libVlc?.Dispose(); } catch { }
     }

@@ -1,8 +1,8 @@
 {
-  "version": "3.99.0",
-  "build": 153,
+  "version": "4.0.0",
+  "build": 154,
   "releaseDate": "2026-12-28",
-  "notes": "v3.99.0 : Nouveau moteur interne Web App Pinceflix Turbo v5.0 — lecture directe native MKV/MP4 (H.264/HEVC/AAC/Opus, 0 % serveur, lancement < 0,6 s, 0 coupure), moteur Vidéo directe + Audio HD synchronisé (pour Dolby AC-3/EAC-3/DTS et MULTI VF/VOSTFR/AD sans envoyer la vidéo sur le serveur), flux continu fMP4 zéro-disque (0 Mo /tmp, suppression définitive du SIGSTOP et du bug d'auto-coupure en milieu d'épisode) + passerelle Cloud v5.0.",
+  "notes": "v4.0.0 : Moteur Direct Play CDN style Nuvio (lancement < 0,6 s, 0 coupure) + auto-détection du moteur local PC Turbo v5.0 (Vidéo directe CDN + Audio HD / Flux continu fMP4 zéro-disque) + Lecture vocale HD FR (13 voix Microsoft Neural) désormais intégrée nativement dans l'application Windows PC (Pinceflix.exe + LibVLC 4K/MKV) !",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

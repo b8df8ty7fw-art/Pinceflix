@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "4.0.0",
+          "date": "2026-12-28",
+          "localizedDescription": "v4.0.0 : Moteur Direct Play CDN style Nuvio + moteur local PC Turbo v5.0 + lecture vocale HD FR intégrée nativement dans Pinceflix Windows PC (LibVLC 4K/MKV).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.99.0",
           "date": "2026-12-28",
           "localizedDescription": "v3.99.0 : Nouveau moteur interne Web App Pinceflix Turbo v5.0 (lecture directe MKV/MP4, Vidéo directe + Audio HD synchronisé, flux continu fMP4 zéro-disque, passerelle Cloud v5.0 sans coupure).",

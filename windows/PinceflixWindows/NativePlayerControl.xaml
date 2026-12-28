@@ -27,6 +27,25 @@
                     </StackPanel>
                 </Border>
 
+                <!-- Sous-titres synchronisés pour lecture vocale HD -->
+                <Border x:Name="SubtitleOverlayBorder"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Bottom"
+                        Margin="48,0,48,118"
+                        MaxWidth="960"
+                        Background="#B8000000"
+                        CornerRadius="10"
+                        Padding="18,10"
+                        IsHitTestVisible="False"
+                        Visibility="Collapsed">
+                    <TextBlock x:Name="SubtitleOverlayText"
+                               Foreground="White"
+                               FontSize="24"
+                               FontWeight="SemiBold"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"/>
+                </Border>
+
                 <!-- Feedback rapide (-10s / +10s / Volume / Langue) -->
                 <Border x:Name="ToastBadge"
                         HorizontalAlignment="Center"
@@ -193,6 +212,7 @@
 
                                 <!-- Actions droite -->
                                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="BtnVoiceToggle" Style="{StaticResource HudPillButton}" Content="🔊 Voix ST" ToolTip="Lecture vocale HD des sous-titres (V)" Click="BtnVoiceToggle_Click" Margin="0,0,8,0"/>
                                     <Button x:Name="BtnLangToggle" Style="{StaticResource HudPillButton}" Content="VF" Click="BtnLangToggle_Click" Margin="0,0,8,0"/>
                                     <Button x:Name="BtnNextEpisode" Style="{StaticResource HudPillButton}" Content="⏭ Suivant" Visibility="Collapsed" Click="BtnNextEpisode_Click" Margin="0,0,8,0"/>
                                     <Button x:Name="BtnAvDrawer" Style="{StaticResource HudPillButton}" Content="Audio &amp; ST" Click="BtnAvDrawer_Click" Margin="0,0,8,0"/>
