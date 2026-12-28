@@ -1,8 +1,8 @@
 {
-  "version": "4.5.2",
-  "build": 162,
+  "version": "4.6.0",
+  "build": 163,
   "releaseDate": "2026-12-28",
-  "notes": "v4.5.2 : Serveur Cloudflare Edge 24h/24 dédié (pinceflix-edge-gateway.pinceflix-ezio.workers.dev — 0 €, bande passante illimitée, 0 ms de réveil, fonctionne même PC éteint) branché sur la Web App, Android TV/Mobile, Apple TV/iOS/iPadOS/Mac et Windows PC pour la Voix HD Microsoft Edge, l'Audiodescription FR et les sous-titres.",
+  "notes": "v4.6.0 : Correction définitive de l'absence de son sur les films 4K (TrueHD / Dolby Atmos / DTS / DTS-HD / E-AC-3 / AC-3 — ex. L'Odyssée) sur toutes les plateformes ! Décodage audio logiciel Jellyfin FFmpeg prioritaire en PCM universel sur Android TV / Chromecast / Freebox / Fire TV (pas de passthrough HDMI muet) + watchdog anti-silence + désactivation passthrough WASAPI sur Windows LibVLC + séparation stricte DTS/TrueHD sur la Web App.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://lexington-foster-directive-owned.trycloudflare.com",

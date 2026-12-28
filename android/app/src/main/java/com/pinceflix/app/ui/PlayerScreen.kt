@@ -1,6 +1,7 @@
 @file:kotlin.OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package com.pinceflix.app.ui
 
+import android.content.Context
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -63,6 +64,9 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.audio.AudioCapabilities
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import coil.Coil
@@ -284,8 +288,26 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         // Libérer la RAM du cache d'affiches avant d'ouvrir le décodeur 4K (crucial sur Chromecast 4K / Thomson 2 Go RAM !)
         try { Coil.imageLoader(context).memoryCache?.clear() } catch (_: Exception) {}
 
-        val renderersFactory = DefaultRenderersFactory(context)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        // DÉCODEUR AUDIO UNIVERSEL 4K (Anti-Silence TrueHD / Atmos / DTS / DTS-HD / E-AC-3 / AC-3) :
+        // 1) EXTENSION_RENDERER_MODE_PREFER : place Jellyfin FfmpegAudioRenderer EN PRIORITÉ devant MediaCodecAudioRenderer
+        //    (les vidéos 4K HEVC/H.264 restent 100 % matérielles car media3-ffmpeg-decoder ne gère que l'audio !).
+        // 2) AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES : désactive le passthrough HDMI brut buggé sur les TV/Chromecast/Box
+        //    pour décoder 100 % des pistes 4K (TrueHD, Atmos, DTS-HD, EAC3, AC3) en PCM propre garanti avec du son !
+        val renderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                ctx: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(ctx)
+                    .setAudioCapabilities(AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+            }
+        }
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setEnableDecoderFallback(true)
         val dsFactory = OkHttpDataSource.Factory(StremioClient.http)
             .setUserAgent("Pinceflix-Android/4.1.0")
         val audioAttrs = AudioAttributes.Builder()
@@ -451,14 +473,24 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             }
         }
 
-        data class AudioCandidate(val group: Tracks.Group, val groupIdx: Int, val idx: Int, val lang: String?, val label: String?, val roleFlags: Int)
+        data class AudioCandidate(
+            val group: Tracks.Group,
+            val groupIdx: Int,
+            val idx: Int,
+            val lang: String?,
+            val label: String?,
+            val roleFlags: Int,
+            val supported: Boolean,
+            val mime: String?
+        )
         val allAudio = audioGroups.flatMapIndexed { gi, g ->
             (0 until g.length).map { i ->
                 val f = g.getTrackFormat(i)
-                AudioCandidate(g, gi, i, f.language, f.label, f.roleFlags)
+                AudioCandidate(g, gi, i, f.language, f.label, f.roleFlags, g.isTrackSupported(i), f.sampleMimeType)
             }
         }
-        val cleanAudio = allAudio.filterNot { isCommentaryTrack(it.label) }.ifEmpty { allAudio }
+        val playableAudio = allAudio.filter { it.supported }.ifEmpty { allAudio }
+        val cleanAudio = playableAudio.filterNot { isCommentaryTrack(it.label) }.ifEmpty { playableAudio }
 
         val rawOrigLang = request.preview.originalLanguage?.lowercase()?.takeIf { it.isNotBlank() }
         val isFrenchOriginal = rawOrigLang == "fr" || rawOrigLang == "fre" || rawOrigLang == "fra"
@@ -553,7 +585,9 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
 
         val pb = exoPlayer.trackSelectionParameters.buildUpon()
         pb.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+        pb.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
         pb.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        exoPlayer.volume = 1.0f
 
         val effectiveMode = if (mode == PlaybackLanguageMode.VF && frAudio != null) PlaybackLanguageMode.VF else PlaybackLanguageMode.VOSTFR
         var openManualFallback = false
@@ -1056,6 +1090,31 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             exoPlayer.removeListener(listener)
             exoPlayer.release()
             subEngine.release()
+        }
+    }
+
+    // Watchdog anti-silence 4K : si la vidéo tourne > 2,2 s mais qu'aucune piste audio n'est active/décodable,
+    // force immédiatement une piste audio supportée (PCM FFmpeg) ou bascule sur la source suivante !
+    LaunchedEffect(currentIdx, isPlaying, tracksRevision) {
+        if (!isPlaying || isLiveTv) return@LaunchedEffect
+        delay(2200)
+        if (!exoPlayer.isPlaying || exoPlayer.currentPosition < 1200L) return@LaunchedEffect
+        val audioGroups = exoPlayer.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (audioGroups.isNotEmpty() && audioGroups.none { it.isSelected }) {
+            val firstSupported = audioGroups.firstNotNullOfOrNull { g ->
+                (0 until g.length).firstOrNull { g.isTrackSupported(it) }?.let { idx -> g to idx }
+            }
+            if (firstSupported != null) {
+                val (g, idx) = firstSupported
+                val pb = exoPlayer.trackSelectionParameters.buildUpon()
+                pb.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                pb.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                pb.setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, idx))
+                exoPlayer.trackSelectionParameters = pb.build()
+                exoPlayer.volume = 1.0f
+            } else {
+                switchToNextCompatibleSource("piste audio 4K incompatible")
+            }
         }
     }
 

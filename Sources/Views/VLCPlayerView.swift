@@ -509,7 +509,14 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
             case .playing:
                 if self.isBuffering { self.isBuffering = false }
                 if self.didFail { self.didFail = false }
+                self.mediaPlayer.audio?.isMuted = false
+                if (self.mediaPlayer.audio?.volume ?? 100) < 5 {
+                    self.mediaPlayer.audio?.volume = 100
+                }
                 self.refreshTracksAndApplyPrefs()
+                if self.mediaPlayer.currentAudioTrackIndex < 0, let firstAudio = self.audioTracks.first {
+                    self.selectAudioTrack(firstAudio.id)
+                }
                 self.attemptPendingResumeSeekIfNeeded(currentSecs: self.currentTimeSeconds, durationSecs: self.durationSeconds)
             case .buffering, .opening:
                 if self.currentTimeSeconds < 0.5 && !self.isBuffering {

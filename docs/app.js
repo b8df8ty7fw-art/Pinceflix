@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.5.2";
+  const APP_VERSION = "4.6.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -8919,17 +8919,20 @@
       const isDirectCont = /\.(mp4|m4v|m3u8|webm)(\?|$)/i.test(u) || /\bmp4\b/i.test(b);
       const isDirectMkv = canMkv && !/\b\.?avi\b/i.test(b) && !/\.avi(\?|$)/i.test(u);
       const isHevc = /\b(dv|dolby\s*vision|dovi|hdr10\+|10bit|10-bit|hevc|x265|h\.?265)\b/i.test(b);
-      const isDolby = /\b(ac3|ac-3|eac3|e-ac-3|dd\+|ddp|dts|dts-hd|truehd|atmos)\b/i.test(b);
-      const isDirectAudio = /\b(aac|opus|mp3|flac)\b/i.test(b) && !isDolby;
+      const isBrowserUnsupportedAudio = /\b(dts|dts[\s._-]?hd|dts[\s._-]?x|truehd|true[\s._-]?hd|mlp|lpcm)\b/i.test(b);
+      const isDolbyAc3 = /\b(ac3|ac-3|eac3|e-ac-3|dd\+|ddp|dd5|atmos)\b/i.test(b);
+      const isDirectAudio = /\b(aac|opus|mp3|flac)\b/i.test(b) && !isBrowserUnsupportedAudio && !isDolbyAc3;
       const isHeavy4k = /\b(2160p|4k|uhd|remux|bdremux)\b/i.test(b);
-      // Priorité majeure aux sources 100 % Direct-Play CDN (0 % serveur, lancement < 0,6s, fluidité identique à Nuvio !)
+      const audioDirectOk = !isBrowserUnsupportedAudio && ((canDolby && isDirectCont) || !isDolbyAc3);
+      // Priorité majeure aux sources 100 % Direct-Play CDN (0 % serveur, lancement < 0,6s, 100 % son garanti !)
       let webDirectBonus = Math.max(0, 24 - idx * 2);
-      if ((isDirectCont || isDirectMkv) && (allowHevc || !isHevc) && (canDolby || !isDolby) && !isHeavy4k) {
+      if ((isDirectCont || isDirectMkv) && (allowHevc || !isHevc) && audioDirectOk && !isHeavy4k) {
         webDirectBonus += 150;
       }
-      if (isDirectAudio) webDirectBonus += 55;
+      if (isDirectAudio) webDirectBonus += 65;
       if (/\b(x264|h\.?264|avc)\b/i.test(b)) webDirectBonus += 45;
-      if (isDolby && !canDolby) webDirectBonus -= 95;
+      if (isBrowserUnsupportedAudio) webDirectBonus -= 180;
+      else if (isDolbyAc3 && !(canDolby && isDirectCont)) webDirectBonus -= 105;
       if (isHevc && !allowHevc) webDirectBonus -= 220;
       if (isHeavy4k) webDirectBonus -= 65;
 
@@ -10456,26 +10459,29 @@
       if (videoEl.paused) return;
       const vW = videoEl.videoWidth || 0;
       const aBytes = videoEl.webkitAudioDecodedByteCount;
+      const healthyGw = getHealthyGateway();
       // 1) Écran noir / codec vidéo non décodé -> bascule immédiate sur Flux continu fMP4 / source H.264 !
       if (vW === 0 && videoEl.readyState >= 2) {
-        if (getActiveGateway()) {
+        if (healthyGw) {
           startProgressiveFmp4Engine(streamUrl, realCurrentTime(), Object.assign({}, opts, { forceH264: true }), myGen);
         } else {
           tryNextSourceOrFallback("vidéo non décodée");
         }
         return;
       }
-      // 2) Vidéo OK mais audio muet (AC-3 / E-AC-3 / DTS sur Chrome) -> promotion INSTANTANÉE en Vidéo directe + Audio HD (0 rechargement vidéo !)
+      // 2) Vidéo OK mais audio muet (TrueHD / DTS / AC-3 / E-AC-3) -> promotion INSTANTANÉE en Audio HD ou bascule sur source sonore !
       if (vW > 0 && typeof aBytes === "number" && aBytes === 0 && videoEl.currentTime > 0.65) {
-        if (getActiveGateway() && cloudGatewayFeatures.audioStream) {
+        if (healthyGw && cloudGatewayFeatures.audioStream) {
           startDualAvEngine(streamUrl, videoEl.currentTime, Object.assign({}, opts, { keepDirectVideo: true }), myGen);
-        } else if (getActiveGateway()) {
+        } else if (healthyGw) {
           startProgressiveFmp4Engine(streamUrl, videoEl.currentTime, opts, myGen);
+        } else {
+          tryNextSourceOrFallback("piste audio incompatible (DTS/TrueHD)");
         }
         return;
       }
       // 3) Vidéo + Audio 100 % OK en Direct natif ! Hydrate les pistes en arrière-plan (0.2s) et aligne si MULTI piste #0 != langue demandée
-      if (vW > 0 && getActiveGateway() && cloudGatewayFeatures.probeEndpoint) {
+      if (vW > 0 && healthyGw && cloudGatewayFeatures.probeEndpoint) {
         probeAndHydrateTracks(streamUrl, opts, myGen).then((d) => {
           if (!d || myGen !== activePlayGeneration || playbackEngineMode !== "direct" || playerOverlay.classList.contains("hidden")) return;
           if (Array.isArray(d.audioTracks) && d.audioTracks.length > 1 && typeof d.recommendedAudio === "number" && d.recommendedAudio > 0 && cloudGatewayFeatures.audioStream) {
@@ -10784,7 +10790,8 @@
     const canMkv = canBrowserPlayMkvDirectly();
     const canDolby = canBrowserPlayDolbyAudio();
     const looksHevc = /\b(dv|dolby\s*vision|dovi|hdr10\+|10bit|10-bit|hevc|x265|h\.?265)\b/i.test(stDesc);
-    const looksDolbyAudio = /\b(ac3|ac-3|eac3|e-ac-3|dd\+|ddp|dts|dts-hd|truehd|atmos)\b/i.test(stDesc);
+    const looksBrowserUnsupportedAudio = /\b(dts|dts[\s._-]?hd|dts[\s._-]?x|truehd|true[\s._-]?hd|mlp|lpcm)\b/i.test(stDesc);
+    const looksDolbyAc3 = /\b(ac3|ac-3|eac3|e-ac-3|dd\+|ddp|dd5|atmos)\b/i.test(stDesc);
     const isMultiStream = /\b(multi|dual)\b/i.test(stDesc);
     const isOldBrokenRender = Boolean(cloudGatewayVersion && cloudGatewayVersion.startsWith("3.2"));
     const wantAdEarly = Boolean(opts.wantAudioDesc || state.activeAdMode);
@@ -10793,15 +10800,16 @@
       || ((/\.(mp4|m4v|webm)\b/i.test(stDesc) || /\bmp4\b/i.test(stDesc)) && !/\b(avi)\b/i.test(stDesc));
     const isDirectMkvEligible = canMkv && !/\b\.?avi\b/i.test(stDesc) && !/\.avi(\?|$)/i.test(streamUrl);
     const videoDirectlyDecodable = (allowHevc || !looksHevc) && (isDirectContainer || isDirectMkvEligible);
+    const audioDirectlyDecodable = !looksBrowserUnsupportedAudio && ((canDolby && isDirectContainer) || !looksDolbyAc3);
     const needsAlternateAudioTrack = opts.audioIdx != null
       || wantAdEarly
       || (wantedModeEarly === "vostfr" && isMultiStream && !/\bvostfr\b/i.test(stDesc));
 
-    // TIER 1 : LECTURE DIRECTE NATIVE (0 ms serveur, 100 % débit CDN, 0 coupure !) — MP4/WebM/HLS ET MKV sur Chrome/Edge/Brave !
+    // TIER 1 : LECTURE DIRECTE NATIVE (0 ms serveur, 100 % débit CDN, 100 % son garanti — jamais DTS/TrueHD/AC3 MKV muet !)
     const canPlayDirectInBrowser = (!opts.forceRemux
       && !needsAlternateAudioTrack
       && videoDirectlyDecodable
-      && (canDolby || !looksDolbyAudio))
+      && audioDirectlyDecodable)
       || isOldBrokenRender;
 
     // TIER 2 : VIDÉO DIRECTE NATIVE + AUDIO HD SYNCHRONISÉ (pour MKV Dolby AC3/EAC3/DTS ou MULTI VF/VOSTFR/AD sur Chrome/Edge/Brave)

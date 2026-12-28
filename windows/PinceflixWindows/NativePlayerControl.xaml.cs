@@ -122,6 +122,10 @@ public partial class NativePlayerControl : UserControl, IDisposable
         _libVlc = new LibVLC(
             "--no-video-title-show",
             "--avcodec-hw=any",
+            "--no-spdif",
+            "--mmdevice-passthrough=0",
+            "--a52-dynrng",
+            "--dts-dynrng",
             "--network-caching=500",
             "--live-caching=800",
             "--file-caching=350",
