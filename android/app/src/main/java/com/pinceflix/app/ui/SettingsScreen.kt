@@ -395,6 +395,79 @@ private fun CategoryDetailContent(
                     )
                 }
 
+                SettingsCard("Adaptation à l'écran (4K / HDR / Dolby Vision) & Lecture") {
+                    val detectedCaps = remember { StremioClient.detectScreenCapabilities(context) }
+                    Text(
+                        "Écran détecté : ${detectedCaps.summaryLabel}",
+                        color = Color(0xFF4ADE80),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    PinceflixFocusSwitchRow(
+                        title = "Adapter automatiquement la qualité à l'écran",
+                        subtitle = "Met en fin de liste (ou masque) les sources 4K, HDR ou Dolby Vision incompatibles avec votre écran pour lancer plus vite sans bug.",
+                        checked = appState.adaptToScreen,
+                        onCheckedChange = { appState.adaptToScreen = it; appState.saveSettings() },
+                        modifier = leftBackMod
+                    )
+                    PinceflixFocusSwitchRow(
+                        title = "Masquer les flux au-delà de mon écran",
+                        subtitle = if (appState.hideIncompatibleQuality) "Activé : masque les sources 4K/HDR/DV non supportées pour un démarrage ultra-rapide (sauf si aucune autre source n'existe)."
+                        else "Désactivé : garde toutes les sources mais place les sources incompatibles en fin de liste avec un badge.",
+                        checked = appState.hideIncompatibleQuality,
+                        onCheckedChange = { appState.hideIncompatibleQuality = it; appState.saveSettings() },
+                        modifier = leftBackMod
+                    )
+                    Text("Qualité maximale des flux", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("auto" to "Auto écran", "2160" to "4K", "1080" to "1080p", "720" to "720p").forEach { (id, lbl) ->
+                            PinceflixFocusPill(
+                                text = lbl,
+                                selected = appState.maxQualityPref == id,
+                                onClick = { appState.maxQualityPref = id; appState.saveSettings() },
+                                fontSize = 13.sp,
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 8.dp
+                            )
+                        }
+                    }
+                    Text(
+                        "Maintenir OK pour accélérer la lecture (1,25× à 3×)",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(
+                            1.0f to "Désactivé",
+                            1.25f to "1,25×",
+                            1.5f to "1,5×",
+                            2.0f to "2× (défaut)",
+                            2.5f to "2,5×",
+                            3.0f to "3×"
+                        ).forEach { (rate, lbl) ->
+                            PinceflixFocusPill(
+                                text = lbl,
+                                selected = kotlin.math.abs(appState.holdSpeedRate - rate) < 0.05f,
+                                onClick = { appState.holdSpeedRate = rate; appState.saveSettings() },
+                                fontSize = 13.sp,
+                                horizontalPadding = 13.dp,
+                                verticalPadding = 8.dp
+                            )
+                        }
+                    }
+                    PinceflixFocusSwitchRow(
+                        title = "Aperçus sur la barre de lecture",
+                        subtitle = "Affiche une vignette de scène et le minutage précis pendant que vous avancez ou reculez.",
+                        checked = appState.seekPreviewEnabled,
+                        onCheckedChange = { appState.seekPreviewEnabled = it; appState.saveSettings() },
+                        modifier = leftBackMod
+                    )
+                }
+
                 SettingsCard("Audio Casque / Bluetooth & Intro PINCEFLIX") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         HeadphoneAudioMode.entries.forEach { m ->
@@ -719,15 +792,61 @@ private fun CategoryDetailContent(
                             }
                         }
                     }
-                    Text("Taille des sous-titres à l'écran", color = Color.White, fontSize = 13.sp)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(1.0f to "Normal", 1.15f to "Grand", 1.35f to "Très grand", 1.6f to "Géant").forEach { (sc, lbl) ->
+                    Text("Taille des sous-titres à l'écran", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf(
+                            0.85f to "Petit",
+                            1.0f to "Standard (défaut)",
+                            1.15f to "Grand",
+                            1.35f to "Très grand",
+                            1.6f to "Géant"
+                        ).forEach { (sc, lbl) ->
                             PinceflixFocusPill(
                                 text = lbl,
                                 selected = kotlin.math.abs(appState.subtitleFontScale - sc) < 0.05f,
                                 onClick = { appState.subtitleFontScale = sc; appState.saveSettings() },
                                 fontSize = 13.sp,
-                                horizontalPadding = 14.dp,
+                                horizontalPadding = 13.dp,
+                                verticalPadding = 8.dp
+                            )
+                        }
+                    }
+                    Text("Opacité des sous-titres (texte)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            1.0f to "100% (défaut)",
+                            0.85f to "85%",
+                            0.70f to "70%",
+                            0.55f to "55%"
+                        ).forEach { (op, lbl) ->
+                            PinceflixFocusPill(
+                                text = lbl,
+                                selected = kotlin.math.abs(appState.subtitleTextOpacity - op) < 0.05f,
+                                onClick = { appState.subtitleTextOpacity = op; appState.saveSettings() },
+                                fontSize = 13.sp,
+                                horizontalPadding = 13.dp,
+                                verticalPadding = 8.dp
+                            )
+                        }
+                    }
+                    Text("Opacité de l'arrière-plan des sous-titres", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            0.0f to "0% (défaut)",
+                            0.25f to "25%",
+                            0.50f to "50%",
+                            0.75f to "75%",
+                            0.90f to "90%"
+                        ).forEach { (op, lbl) ->
+                            PinceflixFocusPill(
+                                text = lbl,
+                                selected = kotlin.math.abs(appState.subtitleBgOpacity - op) < 0.05f,
+                                onClick = { appState.subtitleBgOpacity = op; appState.saveSettings() },
+                                fontSize = 13.sp,
+                                horizontalPadding = 12.dp,
                                 verticalPadding = 8.dp
                             )
                         }

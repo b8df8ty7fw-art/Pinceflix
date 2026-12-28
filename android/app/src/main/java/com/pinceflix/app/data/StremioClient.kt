@@ -1746,36 +1746,206 @@ object StremioClient {
         return score
     }
 
+    data class ScreenCapabilities(
+        val maxHeight: Int,
+        val supportsHdr: Boolean,
+        val supportsDolbyVision: Boolean,
+        val summaryLabel: String
+    )
+
+    data class StreamQualityAnalysis(
+        val height: Int,
+        val isHdr: Boolean,
+        val isDolbyVision: Boolean,
+        val incompatibleReason: String?
+    )
+
+    fun detectScreenCapabilities(context: android.content.Context): ScreenCapabilities {
+        var maxH = 1080
+        var hdr = false
+        var dv = false
+        try {
+            val dm = context.getSystemService(android.content.Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager
+            val disp = dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            if (disp != null) {
+                val modes = disp.supportedModes
+                var bestH = 0
+                if (modes != null && modes.isNotEmpty()) {
+                    for (m in modes) {
+                        val minDim = minOf(m.physicalWidth, m.physicalHeight)
+                        val maxDim = maxOf(m.physicalWidth, m.physicalHeight)
+                        val effH = if (maxDim >= 3600) 2160 else minDim
+                        if (effH > bestH) bestH = effH
+                    }
+                } else {
+                    val cur = disp.mode
+                    val maxDim = maxOf(cur.physicalWidth, cur.physicalHeight)
+                    bestH = if (maxDim >= 3600) 2160 else minOf(cur.physicalWidth, cur.physicalHeight)
+                }
+                maxH = when {
+                    bestH >= 2000 -> 2160
+                    bestH >= 1000 -> 1080
+                    bestH >= 700 -> 720
+                    else -> 1080
+                }
+                val hdrCaps = disp.hdrCapabilities
+                val types = hdrCaps?.supportedHdrTypes ?: IntArray(0)
+                if (types.isNotEmpty()) {
+                    for (t in types) {
+                        if (t == android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION) {
+                            dv = true
+                            hdr = true
+                        } else if (
+                            t == android.view.Display.HdrCapabilities.HDR_TYPE_HDR10 ||
+                            t == android.view.Display.HdrCapabilities.HDR_TYPE_HLG ||
+                            t == android.view.Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS
+                        ) {
+                            hdr = true
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        val parts = mutableListOf<String>()
+        parts.add(if (maxH >= 2160) "4K (2160p)" else "${maxH}p")
+        if (dv) parts.add("Dolby Vision")
+        if (hdr) parts.add("HDR")
+        else parts.add("SDR (sans HDR)")
+        return ScreenCapabilities(
+            maxHeight = maxH,
+            supportsHdr = hdr,
+            supportsDolbyVision = dv,
+            summaryLabel = parts.joinToString(" • ")
+        )
+    }
+
+    fun analyzeStreamQuality(
+        stream: StremioStream,
+        caps: ScreenCapabilities?,
+        adaptToScreen: Boolean = true,
+        maxQualityPref: String = "auto"
+    ): StreamQualityAnalysis {
+        val b = streamBlob(stream)
+        val height = when {
+            Regex("\\b(2160p|4k|uhd)\\b").containsMatchIn(b) -> 2160
+            Regex("\\b1080p\\b").containsMatchIn(b) -> 1080
+            Regex("\\b720p\\b").containsMatchIn(b) -> 720
+            Regex("\\b(480p|576p|sd)\\b").containsMatchIn(b) -> 480
+            else -> 0
+        }
+        val isDv = Regex("\\b(dolby[\\s._-]*vision|dovi|dv)\\b").containsMatchIn(b)
+        val isHdr = isDv || Regex("\\b(hdr10\\+|hdr10|hdr|hlg)\\b").containsMatchIn(b)
+        val prefLimit = maxQualityPref.toIntOrNull()
+        val effectiveMaxH = when {
+            prefLimit != null && prefLimit > 0 -> prefLimit
+            adaptToScreen && caps != null -> caps.maxHeight
+            else -> 2160
+        }
+        val reason = when {
+            height > effectiveMaxH -> if (height >= 2160) "4K" else "${height}p"
+            adaptToScreen && caps != null && isDv && !caps.supportsDolbyVision -> "Dolby Vision"
+            adaptToScreen && caps != null && isHdr && !caps.supportsHdr -> "HDR"
+            else -> null
+        }
+        return StreamQualityAnalysis(height = height, isHdr = isHdr, isDolbyVision = isDv, incompatibleReason = reason)
+    }
+
+    fun streamMatchesPreferredLanguage(
+        stream: StremioStream,
+        mode: PlaybackLanguageMode,
+        originalLanguage: String? = null,
+        hasExternalFrenchSubs: Boolean = false
+    ): Boolean {
+        val b = streamBlob(stream)
+        val orig = originalLanguage?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+        val isMulti = b.contains("multi") || b.contains("dual")
+        val isExpVost = b.contains("vostfr") || b.contains("subfr") || b.contains("subfrench") || Regex("\\bstfr\\b").containsMatchIn(b)
+        val hasFr = b.contains("truefrench") || b.contains("french") || b.contains("français") || b.contains("francais") || b.contains("🇫🇷") ||
+            Regex("\\b(vff|vfq|vfi|vf2|vfb|vf|fre|fra|fr)\\b").containsMatchIn(b)
+        val isVf = when {
+            isExpVost && !isMulti && !Regex("\\b(vff|vfq|vfi|truefrench|vf)\\b").containsMatchIn(b) -> false
+            isMulti || hasFr -> true
+            else -> orig == "fr" && !streamHasOtherForeignDubOnly(b, "fr")
+        }
+        if (mode == PlaybackLanguageMode.VF) return isVf
+        if (orig == "fr") return isVf
+        if (streamHasOtherForeignDubOnly(b, orig)) return false
+        if (isExpVost || isMulti) return true
+        val isVfOnly = isVf && !isMulti && !isExpVost && !streamMatchesCountryTag(b, orig)
+        return (orig != null && streamMatchesCountryTag(b, orig)) || (hasExternalFrenchSubs && !isVfOnly)
+    }
+
     /**
-     * Filtre et trie les sources d'un épisode (Kaamelott & toutes séries) :
-     * écarte les mauvais Livres/Saisons, mauvais numéros, Bonus et compilations dès qu'une vraie source correspondante existe.
+     * Filtre et trie les sources d'un film ou épisode :
+     * 1) Écarte les mauvais Livres/Saisons, mauvais numéros, Bonus et compilations (séries)
+     * 2) Adapte à l'écran (masque ou relègue en fin de liste 4K/HDR/Dolby Vision incompatibles, sans jamais vider la liste)
+     * 3) Place les sources dans la langue audio préférée (VF ou VOSTFR) en premier !
      */
     fun filterAndSortStreamsForEpisode(
         streams: List<StremioStream>,
         targetSeason: Int?,
         targetEpisode: Int?,
         targetTitle: String? = null,
-        seasonPeers: List<VideoEpisode> = emptyList()
+        seasonPeers: List<VideoEpisode> = emptyList(),
+        preferredMode: PlaybackLanguageMode? = null,
+        originalLanguage: String? = null,
+        subtitles: List<StremioSubtitle> = emptyList(),
+        screenCaps: ScreenCapabilities? = null,
+        adaptToScreen: Boolean = true,
+        hideIncompatibleQuality: Boolean = false,
+        maxQualityPref: String = "auto"
     ): List<StremioStream> {
-        if (streams.size <= 1 || targetSeason == null || targetEpisode == null) return streams
-        val annotated = streams.mapIndexed { idx, st ->
-            Triple(st, idx, scoreStreamEpisodeMatch(st, targetSeason, targetEpisode, targetTitle, seasonPeers))
+        if (streams.isEmpty()) return streams
+
+        // Étape 1 : filtrage exact par épisode (séries)
+        val epFiltered: List<Pair<StremioStream, Int>> = if (streams.size > 1 && targetSeason != null && targetEpisode != null) {
+            val annotated = streams.mapIndexed { idx, st ->
+                Triple(st, idx, scoreStreamEpisodeMatch(st, targetSeason, targetEpisode, targetTitle, seasonPeers))
+            }
+            val hasVerified = annotated.any { it.third >= 100 }
+            val hasClean = annotated.any { it.third >= 0 }
+            val kept = when {
+                hasVerified -> annotated.filter { it.third > -300 }
+                hasClean -> annotated.filter { it.third > -500 }
+                else -> annotated
+            }.ifEmpty { annotated }
+            kept.map { it.first to it.third }
+        } else {
+            streams.map { it to 0 }
         }
-        val hasVerified = annotated.any { it.third >= 100 }
-        val hasClean = annotated.any { it.third >= 0 }
-        val filtered = when {
-            hasVerified -> annotated.filter { it.third > -300 }
-            hasClean -> annotated.filter { it.third > -500 }
-            else -> annotated
-        }.ifEmpty { annotated }
-        return filtered
-            .sortedWith(compareByDescending<Triple<StremioStream, Int, Int>> {
-                when {
-                    it.third >= 100 -> 2
-                    it.third >= 0 -> 1
-                    else -> 0
+
+        // Étape 2 : filtrage adaptatif écran (4K / HDR / Dolby Vision / qualité max) avec filet de sécurité anti-liste vide
+        val hasExtFr = subtitles.any { it.isFrench }
+        val shouldFilter = (adaptToScreen && screenCaps != null) || (maxQualityPref != "auto" && maxQualityPref.toIntOrNull() != null)
+        val analyzed = epFiltered.mapIndexed { idx, (st, epScore) ->
+            val q = if (shouldFilter) analyzeStreamQuality(st, screenCaps, adaptToScreen, maxQualityPref)
+            else StreamQualityAnalysis(0, false, false, null)
+            val langMatch = preferredMode?.let { streamMatchesPreferredLanguage(st, it, originalLanguage, hasExtFr) } ?: false
+            Triple(st, idx, Triple(epScore, q, langMatch))
+        }
+
+        val compatible = analyzed.filter { it.third.second.incompatibleReason == null }
+        val working = if (hideIncompatibleQuality && shouldFilter && compatible.isNotEmpty()) compatible else analyzed
+
+        // Étape 3 : tri final (compatibilité écran d'abord -> match épisode -> langue préférée en premier -> ordre d'origine)
+        return working
+            .sortedWith(
+                compareByDescending<Triple<StremioStream, Int, Triple<Int, StreamQualityAnalysis, Boolean>>> {
+                    if (it.third.second.incompatibleReason == null) 1 else 0
+                }.thenByDescending {
+                    when {
+                        it.third.first >= 100 -> 2
+                        it.third.first >= 0 -> 1
+                        else -> 0
+                    }
+                }.thenByDescending {
+                    if (it.third.third) 1 else 0
+                }.thenByDescending {
+                    it.third.first
+                }.thenBy {
+                    it.second
                 }
-            }.thenByDescending { it.third }.thenBy { it.second })
+            )
             .map { it.first }
     }
 

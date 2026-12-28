@@ -191,6 +191,11 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
         lastPublishedTime = clamped
     }
 
+    func setPlaybackRate(_ rate: Float) {
+        let clamped = max(0.5, min(rate, 4.0))
+        mediaPlayer.rate = clamped
+    }
+
     func selectAudioTrack(_ trackId: Int32) {
         mediaPlayer.currentAudioTrackIndex = trackId
         currentAudioTrackId = trackId

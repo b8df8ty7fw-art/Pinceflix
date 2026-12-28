@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.2.0";
+  const APP_VERSION = "4.3.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -451,11 +451,117 @@
       voMigratedV31: true,
       voMigratedV337: true,
       rate: 1.0,
-      subSize: "large",
+      subSize: "normal",
       subBgOpacity: 0,
+      subTextOpacity: 1.0,
+      adaptToScreen: true,
+      hideIncompatibleQuality: true,
+      maxQualityPref: "auto",
+      holdSpeedRate: 2.0,
+      seekPreviewEnabled: true,
       screensaverDelaySeconds: 300,
       posterCardSize: "standard"
     };
+  }
+
+  // ==================== CAPACITÉS ÉCRAN (4K / 1080p / HDR / DOLBY VISION) & DERNIÈRE SOURCE UTILISÉE ====================
+  let _cachedWebScreenCaps = null;
+  function detectWebScreenCapabilities() {
+    if (_cachedWebScreenCaps) return _cachedWebScreenCaps;
+    try {
+      const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
+      const physW = Math.round((window.screen?.width || 1920) * dpr);
+      const physH = Math.round((window.screen?.height || 1080) * dpr);
+      const maxDim = Math.max(physW, physH);
+      const minDim = Math.min(physW, physH);
+      let maxHeight = 1080;
+      if (maxDim >= 3200 || minDim >= 1800) maxHeight = 2160;
+      else if (maxDim < 1400 && minDim < 800) maxHeight = 720;
+      const supportsHdr = Boolean(window.matchMedia && (
+        window.matchMedia("(dynamic-range: high)").matches ||
+        window.matchMedia("(video-dynamic-range: high)").matches
+      ));
+      const ua = navigator.userAgent || "";
+      const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|Edg|OPR|Android/i.test(ua);
+      const supportsDolbyVision = Boolean(supportsHdr && (isSafari || /Edg/i.test(ua)));
+      const resLbl = maxHeight >= 2160 ? "4K / 2160p" : (maxHeight >= 1080 ? "1080p Full HD" : "720p HD");
+      const dynLbl = supportsDolbyVision ? "Dolby Vision / HDR" : (supportsHdr ? "HDR" : "SDR");
+      _cachedWebScreenCaps = {
+        physW, physH, maxHeight, supportsHdr, supportsDolbyVision,
+        label: `${resLbl} • ${dynLbl} (${physW}×${physH})`
+      };
+    } catch {
+      _cachedWebScreenCaps = { physW: 1920, physH: 1080, maxHeight: 1080, supportsHdr: false, supportsDolbyVision: false, label: "1080p Full HD • SDR" };
+    }
+    return _cachedWebScreenCaps;
+  }
+
+  function effectiveMaxQualityHeightWeb() {
+    const pref = String(state.settings.maxQualityPref || "auto");
+    if (pref === "2160") return 2160;
+    if (pref === "1080") return 1080;
+    if (pref === "720") return 720;
+    return detectWebScreenCapabilities().maxHeight;
+  }
+
+  function analyzeStreamQualityWeb(st) {
+    const blob = `${st?.name || ""} ${st?.title || ""} ${st?.description || ""} ${st?.behaviorHints?.filename || ""}`;
+    let height = 1080;
+    if (/\b(2160p|4k|uhd)\b/i.test(blob)) height = 2160;
+    else if (/\b(1080p|fhd)\b/i.test(blob)) height = 1080;
+    else if (/\b(720p)\b/i.test(blob)) height = 720;
+    else if (/\b(480p|576p|sd|dvdrip)\b/i.test(blob)) height = 480;
+    const isDv = /\b(dv|dovi|dolby[\s._-]*vision)\b/i.test(blob);
+    const isHdr = isDv || /\b(hdr10\+|hdr10|hdr|hlg)\b/i.test(blob);
+    const caps = detectWebScreenCapabilities();
+    const maxH = effectiveMaxQualityHeightWeb();
+    const adapt = state.settings.adaptToScreen !== false;
+    let incompatibleReason = null;
+    if (adapt) {
+      if (height > maxH) incompatibleReason = `${height}p`;
+      else if (isDv && !caps.supportsDolbyVision) incompatibleReason = "Dolby Vision";
+      else if (isHdr && !caps.supportsHdr) incompatibleReason = "HDR";
+    }
+    return { height, isHdr, isDv, incompatibleReason };
+  }
+
+  function lastUsedStreamsStorageKey() {
+    return `pinceflix_last_streams_v1_${state.activeId || "default"}`;
+  }
+  function streamSignatureWeb(st) {
+    if (!st) return "";
+    const rawName = String(st.name || "").trim();
+    const firstLine = String(st.description || st.title || "").split(/\r?\n/)[0].trim().slice(0, 90);
+    return `${rawName}|${firstLine}`.toLowerCase();
+  }
+  function canonicalTitleKeyForLastStream(item) {
+    if (!item) return "";
+    const cid = canonicalBaseMediaId(state.currentDetail?.streamLookupId || item.streamLookupId || item.imdb_id || item.id);
+    return `${item.type || "movie"}:${cid || item.id}`;
+  }
+  function saveLastUsedStreamForItem(item, st) {
+    if (!item || !st || !st.url) return;
+    const k = canonicalTitleKeyForLastStream(item);
+    if (!k) return;
+    const map = loadJSON(lastUsedStreamsStorageKey(), {});
+    map[k] = { sig: streamSignatureWeb(st), url: st.url, ts: Date.now() };
+    const keys = Object.keys(map);
+    if (keys.length > 80) {
+      keys.sort((a, b) => (map[b].ts || 0) - (map[a].ts || 0)).slice(80).forEach(old => delete map[old]);
+    }
+    try { localStorage.setItem(lastUsedStreamsStorageKey(), JSON.stringify(map)); } catch {}
+  }
+  function getLastUsedStreamForItem(item) {
+    if (!item) return null;
+    const k = canonicalTitleKeyForLastStream(item);
+    if (!k) return null;
+    const map = loadJSON(lastUsedStreamsStorageKey(), {});
+    return map[k] || null;
+  }
+  function isStreamLastUsedWeb(item, st) {
+    const saved = getLastUsedStreamForItem(item);
+    if (!saved || !st) return false;
+    return (saved.url && st.url && saved.url === st.url) || (saved.sig && saved.sig === streamSignatureWeb(st));
   }
 
   const state = {
@@ -7290,23 +7396,70 @@
         });
       }
 
-      streams.forEach((st, idx) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "stream-card";
-        const nm = (st.name || "Flux").replace(/\n/g, " ");
-        const desc = (st.description || st.title || "").trim();
-        let badgeHtml = `<span class="badge-pill badge-mkv">MKV (VLC / App)</span>`;
-        if (isWebFriendly(st)) badgeHtml = `<span class="badge-pill badge-ok">Safari OK</span>`;
-        else if (hasRemux) badgeHtml = `<span class="badge-pill badge-remux">Passerelle MKV</span>`;
-
-        b.innerHTML = `<strong>#${idx + 1} • ${escapeHtml(nm)}${badgeHtml}</strong>${desc ? `<small>${escapeHtml(desc)}</small>` : ""}`;
-        b.addEventListener("click", () => {
-          primeVideoForIOS();
-          openPlayerWithList(streams, idx, displayTitle, getLiveResumeSec());
+      let detailSourceLangFilter = "auto";
+      let detailSourceQualFilter = "auto";
+      function renderDetailSourcesList() {
+        listEl.innerHTML = "";
+        const caps = detectWebScreenCapabilities();
+        const filterBar = document.createElement("div");
+        filterBar.className = "sources-filter-row";
+        const addFilterPill = (lbl, active, onClick) => {
+          const p = document.createElement("button");
+          p.type = "button";
+          p.className = "pill-btn" + (active ? " active" : "");
+          p.style.cssText = "padding:4px 10px;font-size:0.76rem;min-height:30px";
+          p.textContent = lbl;
+          p.addEventListener("click", onClick);
+          filterBar.appendChild(p);
+        };
+        [["auto", `Langue : ${titlePrefLang === "vostfr" ? "VOSTFR" : "VF"}`], ["vf", "VF"], ["vostfr", "VO / VOSTFR"], ["all", "Toutes langues"]].forEach(([val, lbl]) => {
+          addFilterPill(lbl, detailSourceLangFilter === val, () => { detailSourceLangFilter = val; renderDetailSourcesList(); });
         });
-        listEl.appendChild(b);
-      });
+        [["auto", state.settings.adaptToScreen !== false ? `Écran (${caps.maxHeight}p)` : "Toutes qualités"], ["all", "Tout afficher"], ["2160", "4K"], ["1080", "1080p"], ["720", "720p"]].forEach(([val, lbl]) => {
+          addFilterPill(lbl, detailSourceQualFilter === val, () => { detailSourceQualFilter = val; renderDetailSourcesList(); });
+        });
+        listEl.appendChild(filterBar);
+
+        const filteredEntries = streams.map((st, idx) => ({ st, idx, q: analyzeStreamQualityWeb(st) })).filter(({ st, q }) => {
+          const b = `${st.name || ""} ${st.title || ""} ${st.description || ""}`.toLowerCase();
+          if (detailSourceLangFilter === "vf") {
+            const hasFr = b.includes("multi") || b.includes("french") || b.includes("français") || b.includes("🇫🇷") || /\b(vff|vfq|vfi|truefrench|vf|fre|fra|fr)\b/.test(b);
+            if (!hasFr) return false;
+          } else if (detailSourceLangFilter === "vostfr") {
+            const hasVo = b.includes("multi") || b.includes("vostfr") || b.includes("subfr") || !/\b(vff|vfq|truefrench)\b/.test(b);
+            if (!hasVo) return false;
+          }
+          if (detailSourceQualFilter === "2160" && q.height < 2160) return false;
+          if (detailSourceQualFilter === "1080" && q.height !== 1080) return false;
+          if (detailSourceQualFilter === "720" && q.height !== 720) return false;
+          if (detailSourceQualFilter === "auto" && state.settings.adaptToScreen !== false && state.settings.hideIncompatibleQuality !== false && q.incompatibleReason) return false;
+          return true;
+        });
+        const visibleList = filteredEntries.length ? filteredEntries : streams.map((st, idx) => ({ st, idx, q: analyzeStreamQualityWeb(st) }));
+
+        visibleList.forEach(({ st, idx, q }) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "stream-card";
+          const nm = (st.name || "Flux").replace(/\n/g, " ");
+          const desc = (st.description || st.title || "").trim();
+          const lastUsed = isStreamLastUsedWeb(preview, st);
+          let badgeHtml = `<span class="badge-pill badge-mkv">MKV</span>`;
+          if (isWebFriendly(st)) badgeHtml = `<span class="badge-pill badge-ok">Direct OK</span>`;
+          else if (hasRemux) badgeHtml = `<span class="badge-pill badge-remux">Direct / Turbo</span>`;
+          if (lastUsed) badgeHtml += ` <span class="badge-pill badge-last-used">✓ Dernière utilisée</span>`;
+          if (q.incompatibleReason) badgeHtml += ` <span class="badge-pill badge-incompat">⚠️ ${escapeHtml(q.incompatibleReason)}</span>`;
+          if (lastUsed) b.style.borderColor = "rgba(74, 222, 128, 0.65)";
+
+          b.innerHTML = `<strong>#${idx + 1} • ${escapeHtml(nm)}${badgeHtml}</strong>${desc ? `<small>${escapeHtml(desc)}</small>` : ""}`;
+          b.addEventListener("click", () => {
+            primeVideoForIOS();
+            openPlayerWithList(streams, idx, displayTitle, getLiveResumeSec());
+          });
+          listEl.appendChild(b);
+        });
+      }
+      renderDetailSourcesList();
 
       if (shouldAutoPlay && streams[bestLangIdx] && !langSel.unavailableMessage) {
         openPlayerWithList(streams, bestLangIdx, displayTitle, getLiveResumeSec());
@@ -7461,10 +7614,12 @@
   }, true);
 
   function applySubtitleBannerSize() {
-    subBanner.classList.remove("size-normal", "size-large", "size-xlarge", "size-giant");
-    subBanner.classList.add(`size-${state.settings.subSize || "large"}`);
+    subBanner.classList.remove("size-small", "size-normal", "size-large", "size-xlarge", "size-giant");
+    subBanner.classList.add(`size-${state.settings.subSize || "normal"}`);
     const bgOp = Number.isFinite(Number(state.settings.subBgOpacity)) ? Math.min(Math.max(Number(state.settings.subBgOpacity), 0), 1) : 0;
+    const txtOp = Number.isFinite(Number(state.settings.subTextOpacity)) ? Math.min(Math.max(Number(state.settings.subTextOpacity), 0.3), 1) : 1.0;
     subBanner.style.background = bgOp > 0.01 ? `rgba(0, 0, 0, ${bgOp})` : "transparent";
+    subBanner.style.color = `rgba(255, 255, 255, ${txtOp})`;
     subBanner.style.boxShadow = bgOp > 0.01 ? "0 4px 20px rgba(0,0,0,0.75)" : "none";
   }
 
@@ -8038,7 +8193,12 @@
       if (idx === state.activeStreamIdx) b.style.border = "2px solid #e50914";
       const nm = (st.name || `Source ${idx + 1}`).replace(/\n/g, " ");
       const desc = (st.description || st.title || "").trim();
-      b.innerHTML = `<strong>${idx + 1}. ${escapeHtml(nm)}</strong>${desc ? `<small>${escapeHtml(desc.slice(0, 120))}</small>` : ""}`;
+      const q = analyzeStreamQualityWeb(st);
+      const lastUsed = isStreamLastUsedWeb(state.currentPreview, st);
+      let tags = "";
+      if (lastUsed) tags += ` <span class="badge-pill badge-last-used">✓ Dernière utilisée</span>`;
+      if (q.incompatibleReason) tags += ` <span class="badge-pill badge-incompat">⚠️ ${escapeHtml(q.incompatibleReason)}</span>`;
+      b.innerHTML = `<strong>${idx + 1}. ${escapeHtml(nm)}${tags}</strong>${desc ? `<small>${escapeHtml(desc.slice(0, 120))}</small>` : ""}`;
       b.addEventListener("click", () => {
         sourcesDrawer.classList.add("hidden");
         triedCount = 0;
@@ -8465,14 +8625,25 @@
 
   function prepareWebStreamsForEpisode(rawStreams, targetSeason, targetEpisode, targetTitle, seasonPeers, titlePrefLang) {
     if (!Array.isArray(rawStreams) || !rawStreams.length) return [];
+    const wantMode = titlePrefLang === "vostfr" ? "vostfr" : "vf";
+    const adaptOn = state.settings.adaptToScreen !== false;
+    const hideIncompat = adaptOn && state.settings.hideIncompatibleQuality !== false;
     const annotated = rawStreams.map((st, origIdx) => {
       const epScore = scoreStreamEpisodeMatchWeb(st, targetSeason, targetEpisode, targetTitle, seasonPeers);
       const speedScore = scoreWebStreamSpeed(st, titlePrefLang);
-      return { st, origIdx, epScore, speedScore };
+      const q = analyzeStreamQualityWeb(st);
+      const b = `${st?.name || ""} ${st?.title || ""} ${st?.description || ""} ${st?.behaviorHints?.filename || ""}`.toLowerCase();
+      const isMulti = b.includes("multi") || b.includes("dual");
+      const isFrTag = b.includes("truefrench") || b.includes("french") || b.includes("français") || b.includes("🇫🇷") || /\b(vff|vfq|vfi|vf|fre|fra|fr)\b/.test(b);
+      const isVostfrTag = b.includes("vostfr") || b.includes("subfr") || b.includes("subfrench") || /\bstfr\b/.test(b);
+      const matchesPrefLang = wantMode === "vostfr"
+        ? (isMulti || isVostfrTag || !isFrTag)
+        : (isMulti || isFrTag);
+      const isCompatible = !q.incompatibleReason;
+      return { st, origIdx, epScore, speedScore, matchesPrefLang, isCompatible };
     });
     const hasVerifiedMatch = annotated.some(x => x.epScore >= 100);
     const hasCleanMatch = annotated.some(x => x.epScore >= 0);
-    // Filtrer les flux manifestement hors-épisode / mauvais Livre / Bonus / Tome dès qu'au moins 1 vraie source existe !
     let pool = annotated;
     if (hasVerifiedMatch) {
       pool = annotated.filter(x => x.epScore > -300);
@@ -8480,11 +8651,21 @@
       pool = annotated.filter(x => x.epScore > -500);
     }
     if (!pool.length) pool = annotated;
+    // Si l'écran est bridé (ex. 1080p SDR) et l'option de masquage est active : écarter 4K/HDR/DV s'il existe au moins 1 source compatible !
+    if (hideIncompat) {
+      const compatPool = pool.filter(x => x.isCompatible);
+      if (compatPool.length > 0) pool = compatPool;
+    }
     pool.sort((a, b) => {
-      // 1) D'abord la fiabilité de l'épisode (évite tout décalage d'épisode), puis réactivité H.264/AAC Web !
+      // 1) Correspondance stricte épisode
       const epBucketA = a.epScore >= 100 ? 2 : (a.epScore >= 0 ? 1 : 0);
       const epBucketB = b.epScore >= 100 ? 2 : (b.epScore >= 0 ? 1 : 0);
       if (epBucketB !== epBucketA) return epBucketB - epBucketA;
+      // 2) Adaptation écran : sources compatibles avant les sources 4K / HDR / Dolby Vision incompatibles (qui passent en fin de liste !)
+      if (adaptOn && a.isCompatible !== b.isCompatible) return a.isCompatible ? -1 : 1;
+      // 3) Langue audio préférée en premier (VF ou VOSTFR) !
+      if (a.matchesPrefLang !== b.matchesPrefLang) return a.matchesPrefLang ? -1 : 1;
+      // 4) Réactivité Direct Play CDN / qualité adaptée
       const totA = a.speedScore + Math.min(a.epScore, 200) * 0.25;
       const totB = b.speedScore + Math.min(b.epScore, 200) * 0.25;
       if (totB !== totA) return totB - totA;
@@ -9349,6 +9530,10 @@
           state.currentPreview?.id
         ) || "";
         const nextEpObj = state.isLiveTvPlayback ? null : getNextEpisodeObj();
+        const lastSavedForWin = getLastUsedStreamForItem(state.currentPreview);
+        const curEpStill = (state.currentEpisodes || []).find(e => e.id === state.currentEpisodeId)?.thumbnail || "";
+        const winBackdrop = curEpStill || state.currentDetail?.background || state.currentPreview?.background || state.currentDetail?.poster || state.currentPreview?.poster || "";
+        if (streams[startIdx]) saveLastUsedStreamForItem(state.currentPreview, streams[startIdx]);
         window.chrome.webview.postMessage({
           type: "nativePlay",
           payload: {
@@ -9365,6 +9550,13 @@
             ttsVolume: Number(getEffectiveTtsVolume()),
             ttsRate: Number(getEffectiveTtsRate()),
             gatewayUrl: String(getActiveGateway() || CLOUD_REMUX_URL),
+            subFontScale: webSubSizeToFontScale(state.settings.subSize),
+            subBgOpacity: Number.isFinite(Number(state.settings.subBgOpacity)) ? Number(state.settings.subBgOpacity) : 0,
+            subTextOpacity: Number.isFinite(Number(state.settings.subTextOpacity)) ? Number(state.settings.subTextOpacity) : 1.0,
+            holdSpeedRate: Number.isFinite(Number(state.settings.holdSpeedRate)) ? Number(state.settings.holdSpeedRate) : 2.0,
+            seekPreviewEnabled: state.settings.seekPreviewEnabled !== false,
+            backdropUrl: winBackdrop,
+            lastUsedStreamUrl: lastSavedForWin?.url || "",
             streams: mappedStreams,
             subtitles: mappedSubs
           }
@@ -10127,6 +10319,9 @@
       return;
     }
     state.currentStreamUrl = streamUrl;
+    if (!state.isLiveTvPlayback && state.currentPreview) {
+      saveLastUsedStreamForItem(state.currentPreview, st);
+    }
     triedCount += 1;
 
     const links = externalUrls(streamUrl);
@@ -10673,6 +10868,7 @@
   }
 
   playerStage.addEventListener("click", (e) => {
+    if (webPointerHoldBoosted) { webPointerHoldBoosted = false; return; }
     if (e.target.closest("button, input, a, label, .nf-sheet, .mkv-notice, .nf-skip-btn, .nf-next-ep-card, .nf-end-suggestions, .tv-epg-drawer, .tv-box-bottom")) return;
 
     // Fermer d'abord un tiroir ouvert (Audio & ST, Sources ou Guide EPG) au clic à l'extérieur
@@ -10745,6 +10941,156 @@
     scheduleHudHide();
   });
 
+  // ==================== ACCÉLÉRATION AU MAINTIEN (1,25× à 3×) + APERÇU SCÈNE BARRE DE LECTURE ====================
+  const nfSpeedPill = document.getElementById("nf-speed-pill");
+  const nfSeekPreview = document.getElementById("nf-seek-preview");
+  const nfSeekPreviewImg = document.getElementById("nf-seek-preview-img");
+  const nfSeekPreviewCanvas = document.getElementById("nf-seek-preview-canvas");
+  const nfSeekPreviewTime = document.getElementById("nf-seek-preview-time");
+  let webHoldBoostTimer = null;
+  let webSpeedBoosting = false;
+  let webPointerHoldBoosted = false;
+  let webPreviewScrubVideo = null;
+  let webPreviewLastDrawTs = 0;
+
+  function startWebSpeedBoost() {
+    const rate = Number(state.settings.holdSpeedRate ?? 2.0);
+    if (state.isLiveTvPlayback || !Number.isFinite(rate) || rate <= 1.05 || webSpeedBoosting || videoEl.paused) return;
+    webSpeedBoosting = true;
+    try { videoEl.playbackRate = rate; } catch {}
+    if (playbackEngineMode === "dual-av") {
+      try { sidecarAudio.playbackRate = rate; } catch {}
+    }
+    if (nfSpeedPill) {
+      const lbl = (rate % 1 === 0) ? `${rate}×` : `${String(rate).replace(".", ",")}×`;
+      nfSpeedPill.textContent = `⏩ ${lbl}`;
+      nfSpeedPill.classList.remove("hidden");
+    }
+  }
+
+  function stopWebSpeedBoost() {
+    clearTimeout(webHoldBoostTimer);
+    webHoldBoostTimer = null;
+    if (!webSpeedBoosting) return;
+    webSpeedBoosting = false;
+    try { videoEl.playbackRate = 1.0; } catch {}
+    if (playbackEngineMode === "dual-av") {
+      try { sidecarAudio.playbackRate = 1.0; } catch {}
+    }
+    nfSpeedPill?.classList.add("hidden");
+  }
+
+  playerStage.addEventListener("pointerdown", (e) => {
+    if (e.button && e.button !== 0) return;
+    if (e.target.closest("button, input, a, label, .nf-sheet, .mkv-notice, .nf-skip-btn, .nf-next-ep-card, .nf-end-suggestions, .tv-epg-drawer, .tv-box-bottom")) return;
+    if (!avDrawer.classList.contains("hidden") || !sourcesDrawer.classList.contains("hidden")) return;
+    webPointerHoldBoosted = false;
+    const rate = Number(state.settings.holdSpeedRate ?? 2.0);
+    if (!state.isLiveTvPlayback && rate > 1.05 && !videoEl.paused) {
+      clearTimeout(webHoldBoostTimer);
+      webHoldBoostTimer = setTimeout(() => {
+        webPointerHoldBoosted = true;
+        startWebSpeedBoost();
+      }, 360);
+    }
+  });
+  const endPointerHold = () => {
+    clearTimeout(webHoldBoostTimer);
+    if (webSpeedBoosting) stopWebSpeedBoost();
+  };
+  playerStage.addEventListener("pointerup", endPointerHold);
+  playerStage.addEventListener("pointercancel", endPointerHold);
+  playerStage.addEventListener("pointerleave", endPointerHold);
+
+  document.addEventListener("keydown", (e) => {
+    if (playerOverlay.classList.contains("hidden") || state.isLiveTvPlayback) return;
+    const tag = (e.target && e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select") return;
+    if ((e.key === "Enter" || e.key === " ") && e.repeat) {
+      const rate = Number(state.settings.holdSpeedRate ?? 2.0);
+      if (rate > 1.05 && !videoEl.paused && avDrawer.classList.contains("hidden") && sourcesDrawer.classList.contains("hidden")) {
+        e.preventDefault();
+        startWebSpeedBoost();
+      }
+    }
+  });
+  document.addEventListener("keyup", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && webSpeedBoosting) {
+      e.preventDefault();
+      stopWebSpeedBoost();
+    }
+  });
+
+  function hideSeekPreview() {
+    nfSeekPreview?.classList.add("hidden");
+  }
+
+  function updateSeekPreviewAtClientX(clientX, targetSec) {
+    if (!nfSeekPreview || state.settings.seekPreviewEnabled === false || state.isLiveTvPlayback) {
+      hideSeekPreview();
+      return;
+    }
+    const rect = nfSeek.getBoundingClientRect();
+    const maxVal = Number(nfSeek.max) || realDuration() || 0;
+    if (!rect.width || maxVal <= 1) return;
+    const clampedSec = Math.max(0, Math.min(maxVal, targetSec));
+    const ratio = clampedSec / maxVal;
+    const px = Math.max(96, Math.min(rect.width - 96, ratio * rect.width));
+    nfSeekPreview.style.left = `${rect.left - nfSeek.parentElement.getBoundingClientRect().left + px}px`;
+    if (nfSeekPreviewTime) nfSeekPreviewTime.textContent = formatShortTime(clampedSec);
+
+    const curEpStill = (state.currentEpisodes || []).find(ep => ep.id === state.currentEpisodeId)?.thumbnail || "";
+    const fallbackImg = curEpStill || state.currentDetail?.background || state.currentPreview?.background || state.currentDetail?.poster || state.currentPreview?.poster || "";
+    if (nfSeekPreviewImg && fallbackImg && nfSeekPreviewImg.src !== fallbackImg) {
+      nfSeekPreviewImg.src = fallbackImg;
+    }
+    nfSeekPreview.classList.remove("hidden");
+
+    // Capture réelle d'image sur flux direct (throttlée 280 ms, sans jamais perturber le lecteur principal !)
+    const now = Date.now();
+    if (playbackEngineMode === "direct" && state.currentStreamUrl && nfSeekPreviewCanvas && now - webPreviewLastDrawTs > 280) {
+      webPreviewLastDrawTs = now;
+      try {
+        if (!webPreviewScrubVideo) {
+          webPreviewScrubVideo = document.createElement("video");
+          webPreviewScrubVideo.muted = true;
+          webPreviewScrubVideo.preload = "metadata";
+          webPreviewScrubVideo.playsInline = true;
+        }
+        if (webPreviewScrubVideo.src !== state.currentStreamUrl) {
+          webPreviewScrubVideo.src = state.currentStreamUrl;
+          webPreviewScrubVideo.load();
+        }
+        if (webPreviewScrubVideo.readyState >= 1) {
+          webPreviewScrubVideo.onseeked = () => {
+            try {
+              const ctx = nfSeekPreviewCanvas.getContext("2d");
+              if (ctx && webPreviewScrubVideo.videoWidth > 0) {
+                ctx.drawImage(webPreviewScrubVideo, 0, 0, nfSeekPreviewCanvas.width, nfSeekPreviewCanvas.height);
+                nfSeekPreviewCanvas.classList.remove("hidden");
+              }
+            } catch {
+              nfSeekPreviewCanvas.classList.add("hidden");
+            }
+          };
+          webPreviewScrubVideo.currentTime = clampedSec;
+        }
+      } catch {
+        nfSeekPreviewCanvas?.classList.add("hidden");
+      }
+    } else if (playbackEngineMode !== "direct") {
+      nfSeekPreviewCanvas?.classList.add("hidden");
+    }
+  }
+
+  nfSeek.addEventListener("mousemove", (e) => {
+    if (state.settings.seekPreviewEnabled === false) return;
+    updateSeekPreviewAtClientX(e.clientX, seekValFromClientX(e.clientX));
+  });
+  nfSeek.addEventListener("mouseleave", () => {
+    if (!isSeekingSlider) hideSeekPreview();
+  });
+
   let lastCommittedSliderSeekTs = 0;
   function seekValFromClientX(clientX) {
     const rect = nfSeek.getBoundingClientRect();
@@ -10758,6 +11104,7 @@
     if (now - lastCommittedSliderSeekTs < 120) return;
     lastCommittedSliderSeekTs = now;
     isSeekingSlider = false;
+    hideSeekPreview();
     seekToRealSeconds(val);
     scheduleHudHide();
   }
@@ -10769,6 +11116,7 @@
       const v = seekValFromClientX(t.clientX);
       nfSeek.value = String(v);
       nfTimeCur.textContent = formatShortTime(v);
+      updateSeekPreviewAtClientX(t.clientX, v);
     }
   }, { passive: true });
   nfSeek.addEventListener("touchmove", (e) => {
@@ -10779,6 +11127,7 @@
       const v = seekValFromClientX(t.clientX);
       nfSeek.value = String(v);
       nfTimeCur.textContent = formatShortTime(v);
+      updateSeekPreviewAtClientX(t.clientX, v);
     }
   }, { passive: true });
   nfSeek.addEventListener("touchend", () => {
@@ -10787,7 +11136,11 @@
   nfSeek.addEventListener("input", () => {
     clearTimeout(hudHideTimer);
     isSeekingSlider = true;
-    nfTimeCur.textContent = formatShortTime(Number(nfSeek.value));
+    const v = Number(nfSeek.value);
+    nfTimeCur.textContent = formatShortTime(v);
+    const rect = nfSeek.getBoundingClientRect();
+    const maxVal = Number(nfSeek.max) || realDuration() || 1;
+    updateSeekPreviewAtClientX(rect.left + (v / maxVal) * rect.width, v);
   });
   nfSeek.addEventListener("change", () => {
     commitSliderSeek(Number(nfSeek.value));
@@ -11954,6 +12307,11 @@
     nfHud.classList.remove("hidden");
     resetPlayerNetflixOverlays();
     stopSubtitleTicker();
+    stopWebSpeedBoost();
+    hideSeekPreview();
+    if (webPreviewScrubVideo) {
+      try { webPreviewScrubVideo.pause(); webPreviewScrubVideo.removeAttribute("src"); webPreviewScrubVideo.load(); } catch {}
+    }
     clearTimeout(playbackCheckTimer);
     clearTimeout(videoBlackCheckTimer);
     clearTimeout(hudHideTimer);
@@ -12589,7 +12947,14 @@
   const setRate = document.getElementById("set-rate");
   const avTtsRate = document.getElementById("av-tts-rate");
   const setSubSize = document.getElementById("set-sub-size");
+  const setSubTextOpacity = document.getElementById("set-sub-text-opacity");
   const setSubBgOpacity = document.getElementById("set-sub-bg-opacity");
+  const setAdaptScreen = document.getElementById("set-adapt-screen");
+  const setHideIncompat = document.getElementById("set-hide-incompat");
+  const setMaxQuality = document.getElementById("set-max-quality");
+  const setHoldSpeed = document.getElementById("set-hold-speed");
+  const setSeekPreview = document.getElementById("set-seek-preview");
+  const screenCapsHint = document.getElementById("screen-caps-hint");
   const setScreensaverDelay = document.getElementById("set-screensaver-delay");
   const setPosterSize = document.getElementById("set-poster-size");
   const remuxStatus = document.getElementById("remux-status");
@@ -12610,6 +12975,12 @@
     if (setAutoNextEp) setAutoNextEp.checked = Boolean(state.settings.autoPlayNextEpisode);
     if (setAutoShortEp) setAutoShortEp.checked = state.settings.autoPlayShortEpisodes !== false;
     if (setLangMode) setLangMode.value = state.settings.langMode || "vf";
+    if (setAdaptScreen) setAdaptScreen.checked = state.settings.adaptToScreen !== false;
+    if (setHideIncompat) setHideIncompat.checked = state.settings.hideIncompatibleQuality !== false;
+    if (setMaxQuality) setMaxQuality.value = String(state.settings.maxQualityPref || "auto");
+    if (setHoldSpeed) setHoldSpeed.value = String(state.settings.holdSpeedRate ?? 2);
+    if (setSeekPreview) setSeekPreview.checked = state.settings.seekPreviewEnabled !== false;
+    if (screenCapsHint) screenCapsHint.textContent = `Écran détecté : ${detectWebScreenCapabilities().label}`;
     if (setPlayer) setPlayer.value = state.settings.defaultPlayer || "auto";
     if (setRemux) setRemux.value = state.settings.remuxUrl || "";
     if (setAutoRead) setAutoRead.checked = Boolean(state.settings.autoRead);
@@ -12618,7 +12989,8 @@
     if (avTtsVoice) avTtsVoice.value = state.settings.ttsVoice || "fr-FR-HenriNeural";
     applyTtsVolumePct(Math.round(getEffectiveTtsVolume() * 100), false);
     applyTtsRate(getEffectiveTtsRate(), false, false, false);
-    if (setSubSize) setSubSize.value = state.settings.subSize || "large";
+    if (setSubSize) setSubSize.value = state.settings.subSize || "normal";
+    if (setSubTextOpacity) setSubTextOpacity.value = String(state.settings.subTextOpacity ?? 1);
     if (setSubBgOpacity) setSubBgOpacity.value = String(state.settings.subBgOpacity ?? 0);
     applySubtitleBannerSize();
   }
@@ -12725,7 +13097,13 @@
     });
   });
   if (setSubSize) setSubSize.addEventListener("change", () => { state.settings.subSize = setSubSize.value; saveState(); applySubtitleBannerSize(); });
+  if (setSubTextOpacity) setSubTextOpacity.addEventListener("change", () => { state.settings.subTextOpacity = Number(setSubTextOpacity.value); saveState(); applySubtitleBannerSize(); });
   if (setSubBgOpacity) setSubBgOpacity.addEventListener("change", () => { state.settings.subBgOpacity = Number(setSubBgOpacity.value); saveState(); applySubtitleBannerSize(); });
+  if (setAdaptScreen) setAdaptScreen.addEventListener("change", () => { state.settings.adaptToScreen = setAdaptScreen.checked; saveState(); });
+  if (setHideIncompat) setHideIncompat.addEventListener("change", () => { state.settings.hideIncompatibleQuality = setHideIncompat.checked; saveState(); });
+  if (setMaxQuality) setMaxQuality.addEventListener("change", () => { state.settings.maxQualityPref = setMaxQuality.value; saveState(); });
+  if (setHoldSpeed) setHoldSpeed.addEventListener("change", () => { state.settings.holdSpeedRate = Number(setHoldSpeed.value); saveState(); });
+  if (setSeekPreview) setSeekPreview.addEventListener("change", () => { state.settings.seekPreviewEnabled = setSeekPreview.checked; saveState(); });
 
   document.getElementById("btn-test-remux")?.addEventListener("click", async () => {
     const base = (setRemux?.value || "").trim().replace(/\/+$/, "");
@@ -13321,16 +13699,21 @@
   }
 
   function webSubSizeToFontScale(sz) {
-    if (sz === "medium") return 0.95;
-    if (sz === "xlarge") return 1.5;
-    return 1.15;
+    if (sz === "small") return 0.85;
+    if (sz === "normal" || sz === "medium") return 1.0;
+    if (sz === "large") return 1.2;
+    if (sz === "xlarge") return 1.45;
+    if (sz === "giant") return 1.75;
+    return 1.0;
   }
   function fontScaleToWebSubSize(scale) {
     const n = Number(scale);
-    if (!Number.isFinite(n)) return "large";
-    if (n <= 0.98) return "medium";
-    if (n >= 1.38) return "xlarge";
-    return "large";
+    if (!Number.isFinite(n)) return "normal";
+    if (n <= 0.90) return "small";
+    if (n <= 1.08) return "normal";
+    if (n <= 1.30) return "large";
+    if (n <= 1.60) return "xlarge";
+    return "giant";
   }
 
   function parseNuvioSettingsBlobField(row) {
@@ -13552,6 +13935,12 @@
       neuralTtsRate: Number.isFinite(Number(s.rate)) ? Number(s.rate) : 1.0,
       subtitleFontScale: webSubSizeToFontScale(s.subSize),
       subtitleBgOpacity: Number.isFinite(Number(s.subBgOpacity)) ? Number(s.subBgOpacity) : 0,
+      subtitleTextOpacity: Number.isFinite(Number(s.subTextOpacity)) ? Number(s.subTextOpacity) : 1.0,
+      adaptToScreen: s.adaptToScreen !== false,
+      hideIncompatibleQuality: s.hideIncompatibleQuality !== false,
+      maxQualityPref: String(s.maxQualityPref || "auto"),
+      holdSpeedRate: Number.isFinite(Number(s.holdSpeedRate)) ? Number(s.holdSpeedRate) : 2.0,
+      seekPreviewEnabled: s.seekPreviewEnabled !== false,
       screensaverDelaySeconds: Number.isFinite(Number(s.screensaverDelaySeconds)) ? Number(s.screensaverDelaySeconds) : 300,
       posterCardSize: s.posterCardSize || "standard",
       tmdbApiKey: (prof.tmdbKey || "").trim(),
@@ -13653,6 +14042,12 @@
         rate: Number.isFinite(Number(cfg.neuralTtsRate)) ? Math.min(1.5, Math.max(0.75, Number(cfg.neuralTtsRate))) : 1.0,
         subSize: fontScaleToWebSubSize(cfg.subtitleFontScale),
         subBgOpacity: Number.isFinite(Number(cfg.subtitleBgOpacity)) ? Math.min(1, Math.max(0, Number(cfg.subtitleBgOpacity))) : 0,
+        subTextOpacity: Number.isFinite(Number(cfg.subtitleTextOpacity)) ? Math.min(1, Math.max(0.3, Number(cfg.subtitleTextOpacity))) : 1.0,
+        adaptToScreen: cfg.adaptToScreen !== false,
+        hideIncompatibleQuality: cfg.hideIncompatibleQuality !== false,
+        maxQualityPref: ["auto", "2160", "1080", "720"].includes(String(cfg.maxQualityPref)) ? String(cfg.maxQualityPref) : "auto",
+        holdSpeedRate: Number.isFinite(Number(cfg.holdSpeedRate)) ? Math.min(3.0, Math.max(1.0, Number(cfg.holdSpeedRate))) : 2.0,
+        seekPreviewEnabled: cfg.seekPreviewEnabled !== false,
         screensaverDelaySeconds: Number.isFinite(Number(cfg.screensaverDelaySeconds)) ? Number(cfg.screensaverDelaySeconds) : 300,
         posterCardSize: ["compact", "standard", "large"].includes(cfg.posterCardSize) ? cfg.posterCardSize : "standard"
       });

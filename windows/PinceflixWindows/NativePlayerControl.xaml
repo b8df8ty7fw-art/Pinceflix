@@ -9,7 +9,8 @@
             <Grid x:Name="OverlayRoot"
                   Background="#01000000"
                   MouseMove="OverlayRoot_MouseMove"
-                  MouseLeftButtonDown="OverlayRoot_MouseLeftButtonDown">
+                  MouseLeftButtonDown="OverlayRoot_MouseLeftButtonDown"
+                  MouseLeftButtonUp="OverlayRoot_MouseLeftButtonUp">
 
                 <!-- Indicateur de chargement / buffer -->
                 <Border x:Name="LoadingBadge"
@@ -44,6 +45,21 @@
                                FontWeight="SemiBold"
                                TextAlignment="Center"
                                TextWrapping="Wrap"/>
+                </Border>
+
+                <!-- Pilule vitesse par maintien (1,25× à 3×) -->
+                <Border x:Name="SpeedBoostBadge"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top"
+                        Margin="0,28,0,0"
+                        Background="#E00B0B14"
+                        BorderBrush="#E50914"
+                        BorderThickness="1.5"
+                        CornerRadius="999"
+                        Padding="18,7"
+                        IsHitTestVisible="False"
+                        Visibility="Collapsed">
+                    <TextBlock x:Name="SpeedBoostText" Text="⏩ 2×" Foreground="White" FontSize="15" FontWeight="Bold"/>
                 </Border>
 
                 <!-- Feedback rapide (-10s / +10s / Volume / Langue) -->
@@ -172,6 +188,26 @@
                             </LinearGradientBrush>
                         </Border.Background>
                         <StackPanel>
+                            <!-- Aperçu scène au survol / glissement sur la barre de lecture (facultatif) -->
+                            <Canvas x:Name="SeekPreviewCanvas" Height="0" ClipToBounds="False" IsHitTestVisible="False">
+                                <Border x:Name="SeekPreviewCard"
+                                        Canvas.Top="-128"
+                                        Canvas.Left="0"
+                                        Width="188"
+                                        Background="#F00B0B12"
+                                        BorderBrush="#66FFFFFF"
+                                        BorderThickness="1.5"
+                                        CornerRadius="10"
+                                        Visibility="Collapsed">
+                                    <StackPanel>
+                                        <Border Height="96" CornerRadius="8,8,0,0" ClipToBounds="True" Background="#14141E">
+                                            <Image x:Name="SeekPreviewImg" Stretch="UniformToFill"/>
+                                        </Border>
+                                        <TextBlock x:Name="SeekPreviewTime" Text="0:00" Foreground="White" FontSize="12" FontWeight="Bold" HorizontalAlignment="Center" Margin="0,4,0,5"/>
+                                    </StackPanel>
+                                </Border>
+                            </Canvas>
+
                             <!-- Timeline -->
                             <Grid x:Name="TimelineRow" Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
@@ -187,6 +223,8 @@
                                         Value="0"
                                         IsMoveToPointEnabled="True"
                                         VerticalAlignment="Center"
+                                        MouseMove="SeekSlider_MouseMove"
+                                        MouseLeave="SeekSlider_MouseLeave"
                                         PreviewMouseLeftButtonDown="SeekSlider_DragStart"
                                         PreviewMouseLeftButtonUp="SeekSlider_DragEnd"
                                         ValueChanged="SeekSlider_ValueChanged"/>

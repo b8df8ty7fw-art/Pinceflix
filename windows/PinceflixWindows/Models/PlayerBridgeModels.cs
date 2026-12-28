@@ -59,6 +59,27 @@ public sealed class NativePlayPayload
     [JsonPropertyName("gatewayUrl")]
     public string GatewayUrl { get; set; } = "https://pinceflix-hls-v3.onrender.com";
 
+    [JsonPropertyName("subFontScale")]
+    public double SubFontScale { get; set; } = 1.0;
+
+    [JsonPropertyName("subBgOpacity")]
+    public double SubBgOpacity { get; set; } = 0.0;
+
+    [JsonPropertyName("subTextOpacity")]
+    public double SubTextOpacity { get; set; } = 1.0;
+
+    [JsonPropertyName("holdSpeedRate")]
+    public double HoldSpeedRate { get; set; } = 2.0;
+
+    [JsonPropertyName("seekPreviewEnabled")]
+    public bool SeekPreviewEnabled { get; set; } = true;
+
+    [JsonPropertyName("backdropUrl")]
+    public string BackdropUrl { get; set; } = "";
+
+    [JsonPropertyName("lastUsedStreamUrl")]
+    public string LastUsedStreamUrl { get; set; } = "";
+
     [JsonPropertyName("streams")]
     public List<BridgeStreamItem> Streams { get; set; } = new();
 

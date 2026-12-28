@@ -160,8 +160,14 @@ final class AppState: ObservableObject {
     @Published var neuralTtsVoice: String = "fr-FR-HenriNeural"
     @Published var neuralTtsVolume: Float = 0.65
     @Published var neuralTtsRate: Float = 1.0
-    @Published var subtitleFontScale: Double = 1.15
+    @Published var subtitleFontScale: Double = 1.0
+    @Published var subtitleTextOpacity: Double = 1.0
     @Published var subtitleBackgroundOpacity: Double = 0.0
+    @Published var adaptToScreen: Bool = true
+    @Published var hideIncompatibleQuality: Bool = true
+    @Published var maxQualityPref: String = "auto"
+    @Published var holdSpeedRate: Double = 2.0
+    @Published var seekPreviewEnabled: Bool = true
     @Published var screensaverDelaySeconds: Int = 300
     @Published var showScreensaverNow: Bool = false
     @Published var posterCardSize: PosterCardSize = .standard
@@ -691,6 +697,59 @@ final class AppState: ObservableObject {
         if let prof = activeProfile { schedulePushProfileConfig(for: prof) }
     }
 
+    private func profileLastStreamKeys(for profile: AddonProfile?) -> [String] {
+        guard let profile else { return ["pinceflix_last_streams_default"] }
+        var out = ["pinceflix_last_streams_\(profile.id.uuidString)"]
+        if let idx = profile.nuvioProfileIndex {
+            out.append("pinceflix_last_streams_nuvio_\(idx)")
+        }
+        return out
+    }
+
+    func saveLastUsedStream(_ stream: StremioStream, for item: MetaPreview, canonicalId: String? = nil) {
+        let keys = profileLastStreamKeys(for: activeProfile)
+        var dict: [String: [String: String]] = [:]
+        for sk in keys {
+            if let d = UserDefaults.standard.dictionary(forKey: sk) as? [String: [String: String]], !d.isEmpty {
+                dict = d
+                break
+            }
+        }
+        let u = (stream.url ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let sig = String("\(stream.displayName)|\(stream.displayDetails)".trimmingCharacters(in: .whitespacesAndNewlines).prefix(180))
+        let entry: [String: String] = ["url": u, "sig": sig]
+        for k in titlePrefKeys(for: item, canonicalId: canonicalId) {
+            dict[k] = entry
+        }
+        if dict.count > 140 {
+            let trimmed = Array(dict.keys.prefix(dict.count - 120))
+            for k in trimmed { dict.removeValue(forKey: k) }
+        }
+        for sk in keys {
+            UserDefaults.standard.set(dict, forKey: sk)
+        }
+    }
+
+    func isLastUsedStream(_ stream: StremioStream, for item: MetaPreview, canonicalId: String? = nil) -> Bool {
+        let keys = profileLastStreamKeys(for: activeProfile)
+        var dict: [String: [String: String]] = [:]
+        for sk in keys {
+            if let d = UserDefaults.standard.dictionary(forKey: sk) as? [String: [String: String]], !d.isEmpty {
+                dict = d
+                break
+            }
+        }
+        guard !dict.isEmpty else { return false }
+        let u = (stream.url ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let sig = String("\(stream.displayName)|\(stream.displayDetails)".trimmingCharacters(in: .whitespacesAndNewlines).prefix(180))
+        for k in titlePrefKeys(for: item, canonicalId: canonicalId) {
+            guard let e = dict[k] else { continue }
+            if !u.isEmpty && e["url"] == u { return true }
+            if !sig.isEmpty && e["sig"] == sig { return true }
+        }
+        return false
+    }
+
     init() {
         loadSaved()
         Task { await checkForAppUpdateInBackground() }
@@ -1079,8 +1138,14 @@ final class AppState: ObservableObject {
             neuralTtsVoice = (d["neuralTtsVoice"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "fr-FR-HenriNeural"
             neuralTtsVolume = min(max((d["neuralTtsVolume"] as? NSNumber)?.floatValue ?? 0.65, 0.10), 1.50)
             neuralTtsRate = min(max((d["neuralTtsRate"] as? NSNumber)?.floatValue ?? 1.0, 0.75), 1.50)
-            subtitleFontScale = (d["subtitleFontScale"] as? NSNumber)?.doubleValue ?? 1.25
+            subtitleFontScale = (d["subtitleFontScale"] as? NSNumber)?.doubleValue ?? 1.0
+            subtitleTextOpacity = min(max((d["subtitleTextOpacity"] as? NSNumber)?.doubleValue ?? 1.0, 0.3), 1.0)
             subtitleBackgroundOpacity = min(max((d["subtitleBackgroundOpacity"] as? NSNumber)?.doubleValue ?? 0.0, 0.0), 1.0)
+            adaptToScreen = (d["adaptToScreen"] as? Bool) ?? true
+            hideIncompatibleQuality = (d["hideIncompatibleQuality"] as? Bool) ?? true
+            maxQualityPref = (d["maxQualityPref"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "auto"
+            holdSpeedRate = min(max((d["holdSpeedRate"] as? NSNumber)?.doubleValue ?? 2.0, 1.0), 3.0)
+            seekPreviewEnabled = (d["seekPreviewEnabled"] as? Bool) ?? true
             screensaverDelaySeconds = (d["screensaverDelaySeconds"] as? NSNumber)?.intValue ?? 300
             posterCardSize = (d["posterCardSize"] as? String).flatMap(PosterCardSize.init(rawValue:)) ?? .standard
             audioDelayMs = (d["audioDelayMs"] as? NSNumber)?.intValue ?? 0
@@ -1105,8 +1170,14 @@ final class AppState: ObservableObject {
         neuralTtsVoice = "fr-FR-HenriNeural"
         neuralTtsVolume = 0.65
         neuralTtsRate = 1.0
-        subtitleFontScale = 1.25
+        subtitleFontScale = 1.0
+        subtitleTextOpacity = 1.0
         subtitleBackgroundOpacity = 0.0
+        adaptToScreen = true
+        hideIncompatibleQuality = true
+        maxQualityPref = "auto"
+        holdSpeedRate = 2.0
+        seekPreviewEnabled = true
         screensaverDelaySeconds = 300
         posterCardSize = .standard
         audioDelayMs = 0
@@ -1128,7 +1199,13 @@ final class AppState: ObservableObject {
             "neuralTtsVolume": neuralTtsVolume,
             "neuralTtsRate": neuralTtsRate,
             "subtitleFontScale": subtitleFontScale,
+            "subtitleTextOpacity": subtitleTextOpacity,
             "subtitleBackgroundOpacity": subtitleBackgroundOpacity,
+            "adaptToScreen": adaptToScreen,
+            "hideIncompatibleQuality": hideIncompatibleQuality,
+            "maxQualityPref": maxQualityPref,
+            "holdSpeedRate": holdSpeedRate,
+            "seekPreviewEnabled": seekPreviewEnabled,
             "screensaverDelaySeconds": screensaverDelaySeconds,
             "posterCardSize": posterCardSize.rawValue,
             "audioDelayMs": audioDelayMs,
@@ -3662,7 +3739,13 @@ final class AppState: ObservableObject {
                 "neuralTtsVolume": neuralTtsVolume,
                 "neuralTtsRate": neuralTtsRate,
                 "subtitleFontScale": subtitleFontScale,
+                "subtitleTextOpacity": subtitleTextOpacity,
                 "subtitleBackgroundOpacity": subtitleBackgroundOpacity,
+                "adaptToScreen": adaptToScreen,
+                "hideIncompatibleQuality": hideIncompatibleQuality,
+                "maxQualityPref": maxQualityPref,
+                "holdSpeedRate": holdSpeedRate,
+                "seekPreviewEnabled": seekPreviewEnabled,
                 "screensaverDelaySeconds": screensaverDelaySeconds,
                 "posterCardSize": posterCardSize.rawValue,
                 "audioDelayMs": audioDelayMs,
@@ -3772,8 +3855,14 @@ final class AppState: ObservableObject {
             "neuralTtsVoice": (sDict["neuralTtsVoice"] as? String) ?? "fr-FR-HenriNeural",
             "neuralTtsVolume": (sDict["neuralTtsVolume"] as? NSNumber)?.doubleValue ?? 0.65,
             "neuralTtsRate": (sDict["neuralTtsRate"] as? NSNumber)?.doubleValue ?? 1.0,
-            "subtitleFontScale": (sDict["subtitleFontScale"] as? NSNumber)?.doubleValue ?? 1.25,
+            "subtitleFontScale": (sDict["subtitleFontScale"] as? NSNumber)?.doubleValue ?? 1.0,
+            "subtitleTextOpacity": (sDict["subtitleTextOpacity"] as? NSNumber)?.doubleValue ?? 1.0,
             "subtitleBgOpacity": (sDict["subtitleBackgroundOpacity"] as? NSNumber)?.doubleValue ?? 0.0,
+            "adaptToScreen": (sDict["adaptToScreen"] as? Bool) ?? true,
+            "hideIncompatibleQuality": (sDict["hideIncompatibleQuality"] as? Bool) ?? true,
+            "maxQualityPref": (sDict["maxQualityPref"] as? String) ?? "auto",
+            "holdSpeedRate": (sDict["holdSpeedRate"] as? NSNumber)?.doubleValue ?? 2.0,
+            "seekPreviewEnabled": (sDict["seekPreviewEnabled"] as? Bool) ?? true,
             "screensaverDelaySeconds": (sDict["screensaverDelaySeconds"] as? NSNumber)?.intValue ?? 300,
             "posterCardSize": (sDict["posterCardSize"] as? String) ?? PosterCardSize.standard.rawValue,
             "tmdbApiKey": profile.tmdbApiKey ?? "",
@@ -3897,8 +3986,14 @@ final class AppState: ObservableObject {
             "neuralTtsVoice": (cfg["neuralTtsVoice"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "fr-FR-HenriNeural",
             "neuralTtsVolume": min(max((cfg["neuralTtsVolume"] as? NSNumber)?.floatValue ?? 0.65, 0.10), 1.50),
             "neuralTtsRate": min(max((cfg["neuralTtsRate"] as? NSNumber)?.floatValue ?? 1.0, 0.75), 1.50),
-            "subtitleFontScale": min(max((cfg["subtitleFontScale"] as? NSNumber)?.doubleValue ?? 1.25, 0.8), 2.0),
+            "subtitleFontScale": min(max((cfg["subtitleFontScale"] as? NSNumber)?.doubleValue ?? 1.0, 0.8), 2.0),
+            "subtitleTextOpacity": min(max((cfg["subtitleTextOpacity"] as? NSNumber)?.doubleValue ?? 1.0, 0.3), 1.0),
             "subtitleBackgroundOpacity": min(max((cfg["subtitleBgOpacity"] as? NSNumber)?.doubleValue ?? 0.0, 0.0), 1.0),
+            "adaptToScreen": (cfg["adaptToScreen"] as? Bool) ?? true,
+            "hideIncompatibleQuality": (cfg["hideIncompatibleQuality"] as? Bool) ?? true,
+            "maxQualityPref": (cfg["maxQualityPref"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "auto",
+            "holdSpeedRate": min(max((cfg["holdSpeedRate"] as? NSNumber)?.doubleValue ?? 2.0, 1.0), 3.0),
+            "seekPreviewEnabled": (cfg["seekPreviewEnabled"] as? Bool) ?? true,
             "screensaverDelaySeconds": (cfg["screensaverDelaySeconds"] as? NSNumber)?.intValue ?? 300,
             "posterCardSize": (cfg["posterCardSize"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? PosterCardSize.standard.rawValue,
             "audioDelayMs": (cfg["audioDelayMs"] as? NSNumber)?.intValue ?? 0,

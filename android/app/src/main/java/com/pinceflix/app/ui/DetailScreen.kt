@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -163,16 +165,24 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
             allEpisodes.firstOrNull { (it.season ?: 1) == season && it.episode == episode }
         } else null
         val matchedEpTitle = matchedEpObj?.let { translatedByEpId[it.id]?.title ?: it.title ?: it.name }
+        val resolvedOrigLang = detail?.originalLanguage ?: preview.originalLanguage
+        val prefLang = appState.preferredLanguageMode(preview, detail?.streamId)
+        val screenCaps = StremioClient.detectScreenCapabilities(context)
         val verifiedStreams = StremioClient.filterAndSortStreamsForEpisode(
             streams = foundStreams,
             targetSeason = season,
             targetEpisode = episode,
             targetTitle = matchedEpTitle,
-            seasonPeers = seasonPeers
+            seasonPeers = seasonPeers,
+            preferredMode = prefLang,
+            originalLanguage = resolvedOrigLang,
+            subtitles = foundSubs,
+            screenCaps = screenCaps,
+            adaptToScreen = appState.adaptToScreen,
+            hideIncompatibleQuality = appState.hideIncompatibleQuality,
+            maxQualityPref = appState.maxQualityPref
         )
         streams = verifiedStreams
-        val resolvedOrigLang = detail?.originalLanguage ?: preview.originalLanguage
-        val prefLang = appState.preferredLanguageMode(preview, detail?.streamId)
         val langSel = StremioClient.selectStreamForLanguage(verifiedStreams, foundSubs, prefLang, resolvedOrigLang)
         unavailableLangMessage = langSel.unavailableMessage
         isLoading = false
@@ -679,26 +689,97 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
             }
         }
 
-        // Liste manuelle des sources si ouverte
+        // Liste manuelle des sources si ouverte (filtres VF/VO/Qualité + badge Dernière utilisée + badge écran)
         if (showSources && streams.isNotEmpty()) {
             item {
+                val screenCaps = remember { StremioClient.detectScreenCapabilities(context) }
+                var srcLangFilter by remember { mutableStateOf("all") } // all, vf, vostfr
+                var srcQualFilter by remember { mutableStateOf("all") } // all, 2160, 1080, 720
+                val resolvedOrigLang = detail?.originalLanguage ?: preview.originalLanguage
+                val hasExtFr = subtitles.any { it.isFrench }
+                val filteredIndexed = remember(streams, srcLangFilter, srcQualFilter, resolvedOrigLang, hasExtFr, screenCaps, appState.adaptToScreen, appState.maxQualityPref) {
+                    streams.mapIndexed { idx, st -> idx to st }.filter { (_, st) ->
+                        val langOk = when (srcLangFilter) {
+                            "vf" -> StremioClient.streamMatchesPreferredLanguage(st, PlaybackLanguageMode.VF, resolvedOrigLang, hasExtFr)
+                            "vostfr" -> StremioClient.streamMatchesPreferredLanguage(st, PlaybackLanguageMode.VOSTFR, resolvedOrigLang, hasExtFr)
+                            else -> true
+                        }
+                        val qa = StremioClient.analyzeStreamQuality(st, screenCaps, appState.adaptToScreen, appState.maxQualityPref)
+                        val qualOk = when (srcQualFilter) {
+                            "2160" -> qa.height >= 2160
+                            "1080" -> qa.height == 1080
+                            "720" -> qa.height == 720
+                            else -> true
+                        }
+                        langOk && qualOk
+                    }
+                }
                 Column(
                     modifier = Modifier.padding(horizontal = hPad),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Sources disponibles (${streams.size})", color = Color.White, fontWeight = FontWeight.Bold)
-                    streams.take(12).forEachIndexed { idx, st ->
+                    Text(
+                        "Sources disponibles (${filteredIndexed.size}/${streams.size}) • Écran : ${screenCaps.summaryLabel}",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        listOf("all" to "Toutes langues", "vf" to "VF", "vostfr" to "VOSTFR").forEach { (id, lbl) ->
+                            PinceflixFocusPill(
+                                text = lbl,
+                                selected = srcLangFilter == id,
+                                onClick = { srcLangFilter = id },
+                                fontSize = 12.sp,
+                                horizontalPadding = 12.dp,
+                                verticalPadding = 6.dp
+                            )
+                        }
+                        listOf("all" to "Toutes qualités", "2160" to "4K", "1080" to "1080p", "720" to "720p").forEach { (id, lbl) ->
+                            PinceflixFocusPill(
+                                text = lbl,
+                                selected = srcQualFilter == id,
+                                onClick = { srcQualFilter = id },
+                                fontSize = 12.sp,
+                                horizontalPadding = 12.dp,
+                                verticalPadding = 6.dp
+                            )
+                        }
+                    }
+                    filteredIndexed.take(16).forEach { (origIdx, st) ->
+                        val isLast = appState.isLastUsedStream(preview, st, detail?.streamId)
+                        val qa = StremioClient.analyzeStreamQuality(st, screenCaps, appState.adaptToScreen, appState.maxQualityPref)
                         PinceflixFocusRow(
-                            onClick = { launchPlayer(idx, resume = resumeSeconds >= 5.0) },
+                            onClick = { launchPlayer(origIdx, resume = resumeSeconds >= 5.0) },
                             modifier = Modifier.fillMaxWidth()
                         ) { isFocused ->
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    "#${idx + 1} • ${st.displayName}",
-                                    color = if (isFocused) Color.Black else Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp
-                                )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        "#${origIdx + 1} • ${st.displayName}",
+                                        color = if (isFocused) Color.Black else Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                    if (isLast) {
+                                        Text(
+                                            "✓ Dernière utilisée",
+                                            color = if (isFocused) Color(0xFF065F46) else Color(0xFF4ADE80),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    qa.incompatibleReason?.let { r ->
+                                        Text(
+                                            "⚠ $r",
+                                            color = if (isFocused) Color(0xFF92400E) else Color(0xFFFBBF24),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
                                 if (st.displayDetails.isNotBlank()) {
                                     Text(
                                         st.displayDetails,

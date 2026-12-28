@@ -178,6 +178,12 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     var subOffsetSec by remember { mutableFloatStateOf(0f) }
     var toastMsg by remember { mutableStateOf("") }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var isHoldSpeedActive by remember { mutableStateOf(false) }
+    var holdOkDownActive by remember { mutableStateOf(false) }
+    var holdOkJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var seekPreviewMs by remember { mutableLongStateOf(-1L) }
+    var seekPreviewHideJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val screenCaps = remember { StremioClient.detectScreenCapabilities(context) }
 
     // Skip Intro/Outro (100 % cliquable, ZERO saut auto) + Fin d'épisode + Suggestions fin
     var skipSegments by remember { mutableStateOf<List<SkipSegment>>(emptyList()) }
@@ -836,6 +842,9 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         }
         currentIdx = idx
         lastRequestedStartSec = startSec
+        if (!isLiveTv) {
+            appState.saveLastUsedStream(request.preview, stream, request.canonicalContentId)
+        }
         hasRenderedFirstFrameForSource = false
         appliedInitialTracks = false
         isBuffering = true
@@ -1344,10 +1353,25 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 val code = ev.nativeKeyEvent.keyCode
                 val act = ev.nativeKeyEvent.action
                 // CRITIQUE Chromecast 4K / Google TV : avaler le ACTION_UP du bouton OK qui a réveillé le HUD
-                // pour éviter qu'il ne clique immédiatement sur Pause !
-                if (act == KeyEvent.ACTION_UP && ignoreNextCenterUp && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) {
-                    ignoreNextCenterUp = false
-                    return@onPreviewKeyEvent true
+                // ou relâcher l'accélération maintenue (1,25× à 3×) !
+                if (act == KeyEvent.ACTION_UP && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) {
+                    if (holdOkDownActive) {
+                        holdOkJob?.cancel()
+                        holdOkJob = null
+                        holdOkDownActive = false
+                        if (isHoldSpeedActive) {
+                            isHoldSpeedActive = false
+                            exoPlayer.setPlaybackSpeed(1.0f)
+                        } else {
+                            hudInitialFocusTarget = "play"
+                            showControls = true
+                        }
+                        return@onPreviewKeyEvent true
+                    }
+                    if (ignoreNextCenterUp) {
+                        ignoreNextCenterUp = false
+                        return@onPreviewKeyEvent true
+                    }
                 }
                 if (act == KeyEvent.ACTION_DOWN) {
                     lastInteractionMs = System.currentTimeMillis()
@@ -1517,6 +1541,20 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                         }
                         KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                             if (!showControls && noOverlayOpen && activeSkipSegment == null) {
+                                if (!isLiveTv && appState.holdSpeedRate > 1.05f) {
+                                    if (!holdOkDownActive) {
+                                        holdOkDownActive = true
+                                        holdOkJob?.cancel()
+                                        holdOkJob = scope.launch {
+                                            delay(340L)
+                                            if (holdOkDownActive) {
+                                                isHoldSpeedActive = true
+                                                exoPlayer.setPlaybackSpeed(appState.holdSpeedRate)
+                                            }
+                                        }
+                                    }
+                                    return@onPreviewKeyEvent true
+                                }
                                 ignoreNextCenterUp = true
                                 hudInitialFocusTarget = "play"
                                 showControls = true
@@ -1531,13 +1569,34 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 }
                 false
             }
-            .pointerInput(Unit) {
-                detectTapGestures {
-                    lastInteractionMs = System.currentTimeMillis()
-                    if (!showNextEpOverlay && !showEndSuggestions && !showAudioSubModal && !showSourcesModal && !showTvEpgDrawer) {
-                        showControls = !showControls
+            .pointerInput(isLiveTv, appState.holdSpeedRate) {
+                detectTapGestures(
+                    onPress = {
+                        if (!isLiveTv && appState.holdSpeedRate > 1.05f && !showNextEpOverlay && !showEndSuggestions && !showAudioSubModal && !showSourcesModal && !showTvEpgDrawer) {
+                            var boosted = false
+                            val job = scope.launch {
+                                delay(380L)
+                                boosted = true
+                                isHoldSpeedActive = true
+                                exoPlayer.setPlaybackSpeed(appState.holdSpeedRate)
+                            }
+                            tryAwaitRelease()
+                            job.cancel()
+                            if (boosted) {
+                                isHoldSpeedActive = false
+                                exoPlayer.setPlaybackSpeed(1.0f)
+                            }
+                        } else {
+                            tryAwaitRelease()
+                        }
+                    },
+                    onTap = {
+                        lastInteractionMs = System.currentTimeMillis()
+                        if (!isHoldSpeedActive && !showNextEpOverlay && !showEndSuggestions && !showAudioSubModal && !showSourcesModal && !showTvEpgDrawer) {
+                            showControls = !showControls
+                        }
                     }
-                }
+                )
             }
     ) {
         // Surface ExoPlayer plein écran (subtitleView natif MASQUÉ pour éviter le double affichage de sous-titres !)
@@ -1589,7 +1648,21 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             )
         }
 
-        if (toastMsg.isNotEmpty()) {
+        if (isHoldSpeedActive) {
+            val rateTxt = if (appState.holdSpeedRate % 1f == 0f) "${appState.holdSpeedRate.toInt()}×" else "%.2f×".format(appState.holdSpeedRate).replace(".", ",")
+            Text(
+                "⏩ Accélération $rateTxt",
+                color = Color.White,
+                fontWeight = FontWeight.Black,
+                fontSize = 15.sp,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 24.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFFE50914).copy(alpha = 0.92f))
+                    .padding(horizontal = 20.dp, vertical = 9.dp)
+            )
+        } else if (toastMsg.isNotEmpty()) {
             Text(
                 toastMsg,
                 color = Color.White,
@@ -1606,9 +1679,10 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         // Sous-titres visuels uniques haute lisibilité (strictement exclus de TalkBack via clearAndSetSemantics -> zéro double lecture !)
         if (currentSubtitleText.isNotEmpty() && activeLangMode == PlaybackLanguageMode.VOSTFR) {
             val bgOp = appState.subtitleBgOpacity.coerceIn(0f, 1f)
+            val txtOp = appState.subtitleTextOpacity.coerceIn(0.3f, 1f)
             Text(
                 text = currentSubtitleText,
-                color = Color.White,
+                color = Color.White.copy(alpha = txtOp),
                 fontSize = ((if (appState.isTV) 28f else 18f) * appState.subtitleFontScale).sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
@@ -2510,6 +2584,50 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 ) {
                     if (hasTimeline) {
                         val frac = (currentPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                        // Aperçu de scène facultatif au-dessus de la barre de lecture pendant l'avance/retour
+                        if (appState.seekPreviewEnabled && seekPreviewMs >= 0L) {
+                            val prevFrac = (seekPreviewMs.toFloat() / durationMs.toFloat()).coerceIn(0.08f, 0.92f)
+                            val epThumb = request.allEpisodes.firstOrNull { it.id == activeEpId }?.thumbnail
+                            val previewImgUrl = epThumb ?: request.preview.background ?: request.preview.poster
+                            BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(if (appState.isTV) 118.dp else 94.dp)) {
+                                val cardW = if (appState.isTV) 188.dp else 148.dp
+                                val cardH = if (appState.isTV) 106.dp else 84.dp
+                                val xOff = (maxWidth * prevFrac - cardW / 2).coerceIn(0.dp, (maxWidth - cardW).coerceAtLeast(0.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .offset(x = xOff)
+                                        .width(cardW)
+                                        .height(cardH)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF14141F))
+                                        .border(2.dp, Color.White.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                                ) {
+                                    if (!previewImgUrl.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = previewImgUrl,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .background(Color.Black.copy(alpha = 0.78f))
+                                            .padding(vertical = 3.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            formatMs(seekPreviewMs),
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 12.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         if (appState.isTV) {
                             // Timeline TV navigable style Apple TV : Gauche/Droite = -10s/+10s (-30s/+30s en rafale), OK = Pause/Lecture, Bas = boutons d'action !
                             Row(
@@ -2536,6 +2654,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                         val f = it.isFocused || it.hasFocus
                                         if (f && !isTimelineFocused) touchHud()
                                         isTimelineFocused = f
+                                        if (!f) seekPreviewMs = -1L
                                     }
                                     .onPreviewKeyEvent { kev ->
                                         if (kev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
@@ -2550,6 +2669,14 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                                 val target = (exoPlayer.currentPosition + delta).coerceIn(0L, (durationMs - 1000L).coerceAtLeast(0L))
                                                 exoPlayer.seekTo(target)
                                                 currentPosMs = target
+                                                if (appState.seekPreviewEnabled) {
+                                                    seekPreviewMs = target
+                                                    seekPreviewHideJob?.cancel()
+                                                    seekPreviewHideJob = scope.launch {
+                                                        delay(1400L)
+                                                        seekPreviewMs = -1L
+                                                    }
+                                                }
                                                 showToast("${if (delta > 0) "+" else ""}${delta / 1000}s • ${formatMs(target)}")
                                                 return@onPreviewKeyEvent true
                                             }
@@ -2594,7 +2721,16 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                 Text(formatMs(currentPosMs), color = Color.White, fontSize = 12.sp)
                                 Slider(
                                     value = currentPosMs.toFloat().coerceIn(0f, durationMs.toFloat()),
-                                    onValueChange = { touchHud(); exoPlayer.seekTo(it.toLong()); currentPosMs = it.toLong() },
+                                    onValueChange = {
+                                        touchHud()
+                                        val t = it.toLong()
+                                        exoPlayer.seekTo(t)
+                                        currentPosMs = t
+                                        if (appState.seekPreviewEnabled) seekPreviewMs = t
+                                    },
+                                    onValueChangeFinished = {
+                                        seekPreviewMs = -1L
+                                    },
                                     valueRange = 0f..durationMs.toFloat(),
                                     colors = SliderDefaults.colors(thumbColor = Color(0xFFE50914), activeTrackColor = Color(0xFFE50914)),
                                     modifier = Modifier.weight(1f)
@@ -3173,8 +3309,12 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                         }
 
                         1 -> {
-                            // ONGLET 2 : SOUS-TITRES + SYNCHRO + FOND
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // ONGLET 2 : SOUS-TITRES + SYNCHRO + TAILLE + OPACITÉ + FOND
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            ) {
                                 Text("Décalage : %+.1fs".format(subOffsetSec), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 listOf(-1.0f, -0.5f, 0f, 0.5f, 1.0f).forEach { d ->
                                     PinceflixFocusPill(
@@ -3188,19 +3328,45 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                         }
                                     )
                                 }
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Taille :", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                listOf(0.85f to "Petit", 1.0f to "Std", 1.15f to "Grand", 1.35f to "XL").forEach { (sc, lbl) ->
+                                    PinceflixFocusPill(
+                                        text = lbl,
+                                        selected = kotlin.math.abs(appState.subtitleFontScale - sc) < 0.05f,
+                                        fontSize = 12.sp,
+                                        horizontalPadding = 9.dp,
+                                        verticalPadding = 6.dp,
+                                        onClick = { appState.subtitleFontScale = sc; appState.saveSettings() }
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            ) {
+                                Text("Opacité :", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                listOf(1.0f to "100%", 0.85f to "85%", 0.70f to "70%", 0.55f to "55%").forEach { (op, lbl) ->
+                                    PinceflixFocusPill(
+                                        text = lbl,
+                                        selected = kotlin.math.abs(appState.subtitleTextOpacity - op) < 0.05f,
+                                        fontSize = 12.sp,
+                                        horizontalPadding = 9.dp,
+                                        verticalPadding = 6.dp,
+                                        onClick = { appState.subtitleTextOpacity = op; appState.saveSettings() }
+                                    )
+                                }
+                                Spacer(Modifier.width(6.dp))
                                 Text("Fond :", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 listOf(0f to "0%", 0.25f to "25%", 0.5f to "50%", 0.75f to "75%").forEach { (op, lbl) ->
                                     PinceflixFocusPill(
                                         text = lbl,
                                         selected = kotlin.math.abs(appState.subtitleBgOpacity - op) < 0.05f,
                                         fontSize = 12.sp,
-                                        horizontalPadding = 10.dp,
+                                        horizontalPadding = 9.dp,
                                         verticalPadding = 6.dp,
-                                        onClick = {
-                                            appState.subtitleBgOpacity = op
-                                            appState.saveSettings()
-                                        }
+                                        onClick = { appState.subtitleBgOpacity = op; appState.saveSettings() }
                                     )
                                 }
                             }
@@ -3446,6 +3612,8 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         itemsIndexed(activeStreams) { idx, st ->
+                            val isLast = !isLiveTv && appState.isLastUsedStream(request.preview, st, request.canonicalContentId)
+                            val qa = if (!isLiveTv) StremioClient.analyzeStreamQuality(st, screenCaps, appState.adaptToScreen, appState.maxQualityPref) else null
                             PinceflixFocusRow(
                                 selected = idx == currentIdx,
                                 unfocusedBg = Color(0xFF1E1E2B),
@@ -3456,12 +3624,30 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) { isFocused ->
-                                Column {
-                                    Text(
-                                        "#${idx + 1} • ${st.displayName}",
-                                        color = when { isFocused -> Color.Black; idx == currentIdx -> Color(0xFFE50914); else -> Color.White },
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            "#${idx + 1} • ${st.displayName}",
+                                            color = when { isFocused -> Color.Black; idx == currentIdx -> Color(0xFFE50914); else -> Color.White },
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        if (isLast) {
+                                            Text(
+                                                "✓ Dernière utilisée",
+                                                color = if (isFocused) Color(0xFF065F46) else Color(0xFF4ADE80),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                        qa?.incompatibleReason?.let { r ->
+                                            Text(
+                                                "⚠ $r",
+                                                color = if (isFocused) Color(0xFF92400E) else Color(0xFFFBBF24),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 11.sp
+                                            )
+                                        }
+                                    }
                                     if (st.displayDetails.isNotBlank()) {
                                         Text(
                                             st.displayDetails,

@@ -40,6 +40,11 @@ public partial class NativePlayerControl : UserControl, IDisposable
     private readonly DispatcherTimer _hudHideTimer;
     private readonly DispatcherTimer _toastTimer;
     private readonly DispatcherTimer _failoverTimer;
+    private readonly DispatcherTimer _holdSpeedTimer;
+    private bool _isSpeedBoosting;
+    private bool _mouseHoldTriggeredBoost;
+    private float _holdSpeedRate = 2.0f;
+    private bool _seekPreviewEnabled = true;
 
     public event Action<string, object>? BridgeEvent;
     public event Action? RequestClose;
@@ -80,6 +85,34 @@ public partial class NativePlayerControl : UserControl, IDisposable
                 TryNextSourceOrNotify("délai dépassé");
             }
         };
+
+        _holdSpeedTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(340) };
+        _holdSpeedTimer.Tick += (_, _) =>
+        {
+            _holdSpeedTimer.Stop();
+            if (_isClosing || _payload?.IsLiveTv == true) return;
+            _mouseHoldTriggeredBoost = true;
+            StartSpeedBoost();
+        };
+    }
+
+    private void StartSpeedBoost()
+    {
+        if (_mediaPlayer == null || _payload?.IsLiveTv == true || _holdSpeedRate <= 1.05f || _isSpeedBoosting) return;
+        _isSpeedBoosting = true;
+        try { _mediaPlayer.SetRate(_holdSpeedRate); } catch { }
+        var rateLabel = _holdSpeedRate % 1f == 0f ? $"{_holdSpeedRate:0}×" : $"{_holdSpeedRate:0.##}×".Replace('.', ',');
+        SpeedBoostText.Text = $"⏩ {rateLabel}";
+        SpeedBoostBadge.Visibility = Visibility.Visible;
+    }
+
+    private void StopSpeedBoost()
+    {
+        _holdSpeedTimer.Stop();
+        if (!_isSpeedBoosting) return;
+        _isSpeedBoosting = false;
+        try { _mediaPlayer?.SetRate(1.0f); } catch { }
+        SpeedBoostBadge.Visibility = Visibility.Collapsed;
     }
 
     private void EnsureVlcInitialized()
@@ -201,6 +234,27 @@ public partial class NativePlayerControl : UserControl, IDisposable
             : payload.GatewayUrl;
         SubtitleOverlayBorder.Visibility = Visibility.Collapsed;
         SubtitleOverlayText.Text = "";
+        var subScale = payload.SubFontScale > 0.5 ? Math.Clamp(payload.SubFontScale, 0.75, 2.0) : 1.0;
+        var subBgOp = Math.Clamp(payload.SubBgOpacity, 0.0, 1.0);
+        var subTxtOp = payload.SubTextOpacity > 0.05 ? Math.Clamp(payload.SubTextOpacity, 0.3, 1.0) : 1.0;
+        SubtitleOverlayText.FontSize = Math.Round(24.0 * subScale);
+        SubtitleOverlayText.Opacity = subTxtOp;
+        SubtitleOverlayBorder.Background = subBgOp > 0.01
+            ? new SolidColorBrush(Color.FromArgb((byte)(subBgOp * 255), 0, 0, 0))
+            : Brushes.Transparent;
+
+        _holdSpeedRate = payload.HoldSpeedRate >= 1.2 ? (float)Math.Clamp(payload.HoldSpeedRate, 1.25, 3.0) : 1.0f;
+        _seekPreviewEnabled = payload.SeekPreviewEnabled;
+        StopSpeedBoost();
+        SeekPreviewCard.Visibility = Visibility.Collapsed;
+        if (!string.IsNullOrWhiteSpace(payload.BackdropUrl) && Uri.TryCreate(payload.BackdropUrl, UriKind.Absolute, out var bgUri))
+        {
+            try { SeekPreviewImg.Source = new System.Windows.Media.Imaging.BitmapImage(bgUri); } catch { SeekPreviewImg.Source = null; }
+        }
+        else
+        {
+            SeekPreviewImg.Source = null;
+        }
 
         TxtTitle.Text = string.IsNullOrWhiteSpace(payload.Title) ? "Pinceflix" : payload.Title;
         TimelineRow.Visibility = payload.IsLiveTv ? Visibility.Collapsed : Visibility.Visible;
@@ -476,6 +530,8 @@ public partial class NativePlayerControl : UserControl, IDisposable
         _uiTimer.Stop();
         _hudHideTimer.Stop();
         _failoverTimer.Stop();
+        StopSpeedBoost();
+        SeekPreviewCard.Visibility = Visibility.Collapsed;
         _voiceEngine.Clear();
         SubtitleOverlayBorder.Visibility = Visibility.Collapsed;
         if (notifyWeb) EmitProgressNow(force: true);
@@ -497,8 +553,16 @@ public partial class NativePlayerControl : UserControl, IDisposable
         switch (e.Key)
         {
             case Key.Space:
+            case Key.Enter:
                 e.Handled = true;
-                TogglePlayPause();
+                if (e.IsRepeat)
+                {
+                    if (_payload?.IsLiveTv != true && _holdSpeedRate > 1.05f) StartSpeedBoost();
+                }
+                else if (!_isSpeedBoosting && e.Key == Key.Space)
+                {
+                    TogglePlayPause();
+                }
                 break;
             case Key.Left:
                 e.Handled = true;
@@ -542,6 +606,18 @@ public partial class NativePlayerControl : UserControl, IDisposable
                     ClosePlayerInternal();
                 }
                 break;
+        }
+    }
+
+    public void HandleShortcutKeyUp(KeyEventArgs e)
+    {
+        if (e.Key == Key.Space || e.Key == Key.Enter)
+        {
+            if (_isSpeedBoosting)
+            {
+                e.Handled = true;
+                StopSpeedBoost();
+            }
         }
     }
 
@@ -763,7 +839,9 @@ public partial class NativePlayerControl : UserControl, IDisposable
         {
             var idx = i;
             var st = _payload.Streams[i];
-            var title = $"#{i + 1} — {st.Name}";
+            var isLastUsed = !string.IsNullOrWhiteSpace(_payload.LastUsedStreamUrl)
+                && string.Equals(st.Url, _payload.LastUsedStreamUrl, StringComparison.OrdinalIgnoreCase);
+            var title = $"#{i + 1} — {st.Name}" + (isLastUsed ? "  ✓ Dernière utilisée" : "");
             if (!string.IsNullOrWhiteSpace(st.Description))
             {
                 var firstLine = st.Description.Replace("\r", "").Split('\n').FirstOrDefault()?.Trim() ?? "";
@@ -821,6 +899,25 @@ public partial class NativePlayerControl : UserControl, IDisposable
             ResetHudHideTimer();
             return;
         }
+        _mouseHoldTriggeredBoost = false;
+        if (_payload?.IsLiveTv != true && _holdSpeedRate > 1.05f && _mediaPlayer?.IsPlaying == true)
+        {
+            _holdSpeedTimer.Stop();
+            _holdSpeedTimer.Start();
+        }
+    }
+
+    private void OverlayRoot_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        _holdSpeedTimer.Stop();
+        if (_mouseHoldTriggeredBoost || _isSpeedBoosting)
+        {
+            _mouseHoldTriggeredBoost = false;
+            StopSpeedBoost();
+            return;
+        }
+        if (e.OriginalSource is DependencyObject dep && FindParent<Button>(dep) != null) return;
+        if (e.OriginalSource is DependencyObject depS && FindParent<Slider>(depS) != null) return;
         var now = DateTime.UtcNow;
         if ((now - _lastClickAt).TotalMilliseconds < 320)
         {
@@ -910,15 +1007,48 @@ public partial class NativePlayerControl : UserControl, IDisposable
         ResetHudHideTimer();
     }
 
+    private void UpdateSeekPreviewAtRatio(double ratio)
+    {
+        if (!_seekPreviewEnabled || _payload?.IsLiveTv == true || SeekSlider.Maximum <= 1)
+        {
+            SeekPreviewCard.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var clamped = Math.Clamp(ratio, 0.0, 1.0);
+        var sec = clamped * SeekSlider.Maximum;
+        SeekPreviewTime.Text = FormatTime(sec);
+        var trackWidth = SeekPreviewCanvas.ActualWidth > 10 ? SeekPreviewCanvas.ActualWidth : ActualWidth - 40;
+        var left = Math.Clamp(clamped * trackWidth - 94, 0, Math.Max(0, trackWidth - 188));
+        Canvas.SetLeft(SeekPreviewCard, left);
+        SeekPreviewCard.Visibility = Visibility.Visible;
+    }
+
+    private void SeekSlider_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_seekPreviewEnabled || SeekSlider.ActualWidth <= 10 || SeekSlider.Maximum <= 1) return;
+        var pos = e.GetPosition(SeekSlider);
+        UpdateSeekPreviewAtRatio(pos.X / SeekSlider.ActualWidth);
+    }
+
+    private void SeekSlider_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (!_isDraggingSeek) SeekPreviewCard.Visibility = Visibility.Collapsed;
+    }
+
     private void SeekSlider_DragStart(object sender, MouseButtonEventArgs e)
     {
         _isDraggingSeek = true;
         _hudHideTimer.Stop();
+        if (SeekSlider.ActualWidth > 10)
+        {
+            UpdateSeekPreviewAtRatio(e.GetPosition(SeekSlider).X / SeekSlider.ActualWidth);
+        }
     }
 
     private void SeekSlider_DragEnd(object sender, MouseButtonEventArgs e)
     {
         _isDraggingSeek = false;
+        SeekPreviewCard.Visibility = Visibility.Collapsed;
         if (_mediaPlayer != null && _payload?.IsLiveTv != true)
         {
             _mediaPlayer.Time = (long)(SeekSlider.Value * 1000);
@@ -933,6 +1063,7 @@ public partial class NativePlayerControl : UserControl, IDisposable
         if (_isDraggingSeek)
         {
             TxtCurTime.Text = FormatTime(SeekSlider.Value);
+            if (SeekSlider.Maximum > 1) UpdateSeekPreviewAtRatio(SeekSlider.Value / SeekSlider.Maximum);
         }
     }
 

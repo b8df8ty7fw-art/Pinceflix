@@ -1,4 +1,10 @@
 import Foundation
+#if canImport(AVFoundation)
+import AVFoundation
+#endif
+#if canImport(UIKit)
+import UIKit
+#endif
 
 enum StremioClientError: LocalizedError {
     case invalidURL
@@ -1942,31 +1948,173 @@ final class StremioClient {
         return score
     }
 
+    struct DisplayScreenCapabilities {
+        let maxHeight: Int
+        let supportsHdr: Bool
+        let supportsDolbyVision: Bool
+        let summaryLabel: String
+
+        static func detect() -> DisplayScreenCapabilities {
+            var maxH = 1080
+            var hdr = false
+            var dv = false
+            #if canImport(UIKit)
+            let nb = UIScreen.main.nativeBounds
+            let longSide = max(nb.width, nb.height)
+            let shortSide = min(nb.width, nb.height)
+            if longSide >= 3200 || shortSide >= 1800 {
+                maxH = 2160
+            } else if shortSide >= 1000 || longSide >= 1700 {
+                maxH = 1080
+            } else {
+                maxH = 720
+            }
+            #endif
+            #if canImport(AVFoundation)
+            let modes = AVPlayer.availableHDRModes
+            if modes.contains(.dolbyVision) {
+                dv = true
+                hdr = true
+            }
+            if modes.contains(.hdr10) || modes.contains(.hlg) {
+                hdr = true
+            }
+            #endif
+            var parts: [String] = [maxH >= 2160 ? "4K (2160p)" : "\(maxH)p"]
+            if dv { parts.append("Dolby Vision") }
+            if hdr { parts.append("HDR") } else { parts.append("SDR (sans HDR)") }
+            return DisplayScreenCapabilities(
+                maxHeight: maxH,
+                supportsHdr: hdr,
+                supportsDolbyVision: dv,
+                summaryLabel: parts.joined(separator: " • ")
+            )
+        }
+    }
+
+    struct StreamQualityAnalysis {
+        let height: Int
+        let isHdr: Bool
+        let isDolbyVision: Bool
+        let incompatibleReason: String?
+    }
+
+    static func analyzeStreamQuality(
+        _ stream: StremioStream,
+        caps: DisplayScreenCapabilities?,
+        adaptToScreen: Bool = true,
+        maxQualityPref: String = "auto"
+    ) -> StreamQualityAnalysis {
+        let b = streamBlob(stream)
+        let height: Int
+        if hasRegexWord(b, "\\b(2160p|4k|uhd)\\b") { height = 2160 }
+        else if hasRegexWord(b, "\\b1080p\\b") { height = 1080 }
+        else if hasRegexWord(b, "\\b720p\\b") { height = 720 }
+        else if hasRegexWord(b, "\\b(480p|576p|sd)\\b") { height = 480 }
+        else { height = 0 }
+
+        let isDv = hasRegexWord(b, "\\b(dolby[\\s._-]*vision|dovi|dv)\\b")
+        let isHdr = isDv || hasRegexWord(b, "\\b(hdr10\\+|hdr10|hdr|hlg)\\b")
+        let prefLimit = Int(maxQualityPref)
+        let effectiveMaxH: Int
+        if let prefLimit, prefLimit > 0 { effectiveMaxH = prefLimit }
+        else if adaptToScreen, let caps { effectiveMaxH = caps.maxHeight }
+        else { effectiveMaxH = 2160 }
+
+        var reason: String? = nil
+        if height > effectiveMaxH {
+            reason = height >= 2160 ? "4K" : "\(height)p"
+        } else if adaptToScreen, let caps {
+            if isDv && !caps.supportsDolbyVision { reason = "Dolby Vision" }
+            else if isHdr && !caps.supportsHdr { reason = "HDR" }
+        }
+        return StreamQualityAnalysis(height: height, isHdr: isHdr, isDolbyVision: isDv, incompatibleReason: reason)
+    }
+
+    static func streamMatchesPreferredLanguage(
+        _ stream: StremioStream,
+        mode: PlaybackLanguageMode,
+        originalLanguage: String? = nil,
+        hasExternalFrenchSubs: Bool = false
+    ) -> Bool {
+        let b = streamBlob(stream)
+        let orig = originalLanguage?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let isMulti = b.contains("multi") || b.contains("dual")
+        let isExpVost = b.contains("vostfr") || b.contains("subfr") || b.contains("subfrench") || hasRegexWord(b, "\\bstfr\\b")
+        let hasFr = b.contains("truefrench") || b.contains("french") || b.contains("français") || b.contains("francais") || b.contains("🇫🇷")
+            || hasRegexWord(b, "\\b(vff|vfq|vfi|vf2|vfb|vf|fre|fra|fr)\\b")
+        let isVf: Bool
+        if isExpVost && !isMulti && !hasRegexWord(b, "\\b(vff|vfq|vfi|truefrench|vf)\\b") { isVf = false }
+        else if isMulti || hasFr { isVf = true }
+        else { isVf = (orig == "fr" && !streamHasOtherForeignDubOnly(b, origIso: "fr")) }
+
+        if mode == .vf { return isVf }
+        if orig == "fr" { return isVf }
+        if streamHasOtherForeignDubOnly(b, origIso: orig) { return false }
+        if isExpVost || isMulti { return true }
+        let isVfOnly = isVf && !isMulti && !isExpVost && !streamMatchesCountryTag(b, iso: orig)
+        return (orig != nil && streamMatchesCountryTag(b, iso: orig)) || (hasExternalFrenchSubs && !isVfOnly)
+    }
+
     static func filterAndSortStreamsForEpisode(
         _ streams: [StremioStream],
         targetSeason: Int?,
         targetEpisode: Int?,
         targetTitle: String? = nil,
-        seasonPeers: [VideoEpisode] = []
+        seasonPeers: [VideoEpisode] = [],
+        preferredMode: PlaybackLanguageMode? = nil,
+        originalLanguage: String? = nil,
+        subtitles: [StremioSubtitle] = [],
+        screenCaps: DisplayScreenCapabilities? = nil,
+        adaptToScreen: Bool = true,
+        hideIncompatibleQuality: Bool = false,
+        maxQualityPref: String = "auto"
     ) -> [StremioStream] {
-        guard streams.count > 1, let targetSeason, let targetEpisode else { return streams }
-        let annotated = streams.enumerated().map { (idx, st) in
-            (st: st, idx: idx, sc: scoreStreamEpisodeMatch(st, targetSeason: targetSeason, targetEpisode: targetEpisode, targetTitle: targetTitle, seasonPeers: seasonPeers))
+        guard !streams.isEmpty else { return streams }
+
+        // 1) Filtrage strict par épisode (séries)
+        let epAnnotated: [(st: StremioStream, epSc: Int)]
+        if streams.count > 1, let targetSeason, let targetEpisode {
+            let scored = streams.map { st in
+                (st: st, epSc: scoreStreamEpisodeMatch(st, targetSeason: targetSeason, targetEpisode: targetEpisode, targetTitle: targetTitle, seasonPeers: seasonPeers))
+            }
+            let hasVerified = scored.contains(where: { $0.epSc >= 100 })
+            let hasClean = scored.contains(where: { $0.epSc >= 0 })
+            var kept = scored
+            if hasVerified { kept = scored.filter { $0.epSc > -300 } }
+            else if hasClean { kept = scored.filter { $0.epSc > -500 } }
+            epAnnotated = kept.isEmpty ? scored : kept
+        } else {
+            epAnnotated = streams.map { (st: $0, epSc: 0) }
         }
-        let hasVerified = annotated.contains(where: { $0.sc >= 100 })
-        let hasClean = annotated.contains(where: { $0.sc >= 0 })
-        var filtered = annotated
-        if hasVerified {
-            filtered = annotated.filter { $0.sc > -300 }
-        } else if hasClean {
-            filtered = annotated.filter { $0.sc > -500 }
+
+        // 2) Adaptation écran (4K / HDR / Dolby Vision) + langue préférée en premier (filet de sécurité anti-liste vide)
+        let hasExtFr = subtitles.contains(where: \.isFrench)
+        let shouldFilter = (adaptToScreen && screenCaps != nil) || (maxQualityPref != "auto" && Int(maxQualityPref) != nil)
+        let analyzed = epAnnotated.enumerated().map { (idx, entry) in
+            let qa = shouldFilter
+                ? analyzeStreamQuality(entry.st, caps: screenCaps, adaptToScreen: adaptToScreen, maxQualityPref: maxQualityPref)
+                : StreamQualityAnalysis(height: 0, isHdr: false, isDolbyVision: false, incompatibleReason: nil)
+            let langMatch = preferredMode.map {
+                streamMatchesPreferredLanguage(entry.st, mode: $0, originalLanguage: originalLanguage, hasExternalFrenchSubs: hasExtFr)
+            } ?? false
+            return (st: entry.st, idx: idx, epSc: entry.epSc, qa: qa, langMatch: langMatch)
         }
-        if filtered.isEmpty { filtered = annotated }
-        return filtered.sorted { a, b in
-            let bA = a.sc >= 100 ? 2 : (a.sc >= 0 ? 1 : 0)
-            let bB = b.sc >= 100 ? 2 : (b.sc >= 0 ? 1 : 0)
+
+        let compatible = analyzed.filter { $0.qa.incompatibleReason == nil }
+        let working = (hideIncompatibleQuality && shouldFilter && !compatible.isEmpty) ? compatible : analyzed
+
+        return working.sorted { a, b in
+            let cA = a.qa.incompatibleReason == nil ? 1 : 0
+            let cB = b.qa.incompatibleReason == nil ? 1 : 0
+            if cA != cB { return cA > cB }
+            let bA = a.epSc >= 100 ? 2 : (a.epSc >= 0 ? 1 : 0)
+            let bB = b.epSc >= 100 ? 2 : (b.epSc >= 0 ? 1 : 0)
             if bA != bB { return bA > bB }
-            if a.sc != b.sc { return a.sc > b.sc }
+            let lA = a.langMatch ? 1 : 0
+            let lB = b.langMatch ? 1 : 0
+            if lA != lB { return lA > lB }
+            if a.epSc != b.epSc { return a.epSc > b.epSc }
             return a.idx < b.idx
         }.map(\.st)
     }

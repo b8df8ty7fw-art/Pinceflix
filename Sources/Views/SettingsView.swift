@@ -766,6 +766,58 @@ struct SettingsView: View {
                 }
         }
 
+        Section("Adaptation à l'écran (4K / HDR / Dolby Vision) & Lecture") {
+            let caps = StremioClient.DisplayScreenCapabilities.detect()
+            Text("Écran détecté : \(caps.summaryLabel)")
+                .font(.caption.bold())
+                .foregroundStyle(.green)
+
+            Toggle("Adapter automatiquement la qualité à l'écran", isOn: $appState.adaptToScreen)
+                .onChange(of: appState.adaptToScreen) { _, _ in
+                    appState.saveAccessibilitySettings()
+                }
+
+            Toggle("Masquer les flux incompatibles (4K / HDR / DV)", isOn: $appState.hideIncompatibleQuality)
+                .onChange(of: appState.hideIncompatibleQuality) { _, _ in
+                    appState.saveAccessibilitySettings()
+                }
+            Text(appState.hideIncompatibleQuality
+                 ? "Activé : masque les sources au-delà de votre écran pour démarrer plus vite (sauf si aucune autre source n'existe)."
+                 : "Désactivé : garde toutes les sources mais place les flux incompatibles en fin de liste avec un badge.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Picker("Qualité maximale des flux", selection: $appState.maxQualityPref) {
+                Text("Auto écran (recommandé)").tag("auto")
+                Text("4K (2160p)").tag("2160")
+                Text("Full HD (1080p)").tag("1080")
+                Text("HD (720p)").tag("720")
+            }
+            .onChange(of: appState.maxQualityPref) { _, _ in
+                appState.saveAccessibilitySettings()
+            }
+
+            Picker("Maintenir OK pour accélérer la lecture", selection: $appState.holdSpeedRate) {
+                Text("Désactivé (1×)").tag(1.0)
+                Text("1,25×").tag(1.25)
+                Text("1,5×").tag(1.5)
+                Text("2× (défaut)").tag(2.0)
+                Text("2,5×").tag(2.5)
+                Text("3×").tag(3.0)
+            }
+            .onChange(of: appState.holdSpeedRate) { _, _ in
+                appState.saveAccessibilitySettings()
+            }
+
+            Toggle("Aperçus sur la barre de lecture", isOn: $appState.seekPreviewEnabled)
+                .onChange(of: appState.seekPreviewEnabled) { _, _ in
+                    appState.saveAccessibilitySettings()
+                }
+            Text("Affiche une vignette de scène et le minutage précis lorsque vous avancez ou reculez.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+
         Section("Audio Casque / AirPods & Synchro A/V") {
             Picker("Mode Casque / AirPods", selection: $appState.headphoneAudioMode) {
                 ForEach(HeadphoneAudioMode.allCases) { mode in
@@ -909,7 +961,8 @@ struct SettingsView: View {
             }
 
             Picker("Taille des sous-titres à l'écran", selection: $appState.subtitleFontScale) {
-                Text("Normal").tag(1.0)
+                Text("Petit (85 %)").tag(0.85)
+                Text("Standard (défaut)").tag(1.0)
                 Text("Grand").tag(1.15)
                 Text("Très grand").tag(1.35)
                 Text("Géant (malvoyant)").tag(1.6)
@@ -918,8 +971,18 @@ struct SettingsView: View {
                 appState.saveAccessibilitySettings()
             }
 
+            Picker("Opacité des sous-titres (texte)", selection: $appState.subtitleTextOpacity) {
+                Text("100 % (défaut)").tag(1.0)
+                Text("85 %").tag(0.85)
+                Text("70 %").tag(0.70)
+                Text("55 %").tag(0.55)
+            }
+            .onChange(of: appState.subtitleTextOpacity) { _, _ in
+                appState.saveAccessibilitySettings()
+            }
+
             Picker("Opacité de l'arrière-plan des sous-titres", selection: $appState.subtitleBackgroundOpacity) {
-                Text("0 % (Sans arrière-plan)").tag(0.0)
+                Text("0 % (Sans arrière-plan — défaut)").tag(0.0)
                 Text("25 % (Très léger)").tag(0.25)
                 Text("50 % (Moyen)").tag(0.50)
                 Text("75 % (Foncé)").tag(0.75)

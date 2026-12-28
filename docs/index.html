@@ -15,13 +15,13 @@
   <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="manifest" href="manifest.webmanifest?v=4.2.0" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=4.2.0" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=4.2.0" />
-  <link rel="stylesheet" href="styles.css?v=4.2.0" />
+  <link rel="manifest" href="manifest.webmanifest?v=4.3.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=4.3.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=4.3.0" />
+  <link rel="stylesheet" href="styles.css?v=4.3.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=4.2.0" preload="none"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=4.3.0" preload="none"></audio>
   <!-- Ancre de focus silencieuse hors-écran -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-label=" "></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -275,6 +275,42 @@
             </select>
 
             <label class="toggle-row">
+              <span>Adapter automatiquement à l'écran (4K / HDR / Dolby Vision)</span>
+              <input id="set-adapt-screen" type="checkbox" checked />
+            </label>
+            <div id="screen-caps-hint" class="status-text" style="padding:0 0 8px">Détection automatique de votre écran en cours…</div>
+
+            <label class="toggle-row">
+              <span>Masquer les flux au-delà de mon écran (gain de vitesse)</span>
+              <input id="set-hide-incompat" type="checkbox" checked />
+            </label>
+            <div class="status-text" style="padding:0 0 8px">Activé par défaut : évite les flux 4K/HDR/Dolby Vision sur un écran non compatible (sinon placés en fin de liste).</div>
+
+            <label class="field-label" for="set-max-quality">Qualité d'image maximale</label>
+            <select id="set-max-quality" class="input">
+              <option value="auto">Automatique (selon mon écran — défaut)</option>
+              <option value="2160">4K / 2160p (illimitée)</option>
+              <option value="1080">1080p Full HD max</option>
+              <option value="720">720p HD max</option>
+            </select>
+
+            <label class="field-label" for="set-hold-speed">Maintenir OK / clic long pour accélérer la lecture</label>
+            <select id="set-hold-speed" class="input">
+              <option value="1">Désactivé (1×)</option>
+              <option value="1.25">1,25×</option>
+              <option value="1.5">1,5×</option>
+              <option value="2">2× (recommandé — défaut)</option>
+              <option value="2.5">2,5×</option>
+              <option value="3">3×</option>
+            </select>
+
+            <label class="toggle-row">
+              <span>Aperçus sur la barre de lecture (facultatif)</span>
+              <input id="set-seek-preview" type="checkbox" checked />
+            </label>
+            <div class="status-text" style="padding:0 0 8px">Affiche un aperçu de la scène et le temps exact quand vous avancez ou reculez sur la barre de lecture.</div>
+
+            <label class="toggle-row">
               <span>Lancer automatiquement la 1re source</span>
               <input id="set-autoplay" type="checkbox" />
             </label>
@@ -455,12 +491,21 @@
               <button class="pill-btn tts-rate-preset" data-rate="1.50" type="button">1,5x</button>
             </div>
 
-            <label class="field-label" for="set-sub-size">Taille des sous-titres adaptés</label>
+            <label class="field-label" for="set-sub-size">Taille des sous-titres</label>
             <select id="set-sub-size" class="input">
-              <option value="normal">Normal</option>
-              <option value="large">Grand (recommandé)</option>
-              <option value="xlarge">Très grand</option>
-              <option value="giant">Géant (malvoyant)</option>
+              <option value="small">Petit (85 %)</option>
+              <option value="normal">Standard (par défaut — 100 %)</option>
+              <option value="large">Grand (120 %)</option>
+              <option value="xlarge">Très grand (145 %)</option>
+              <option value="giant">Géant (175 % — malvoyant)</option>
+            </select>
+
+            <label class="field-label" for="set-sub-text-opacity">Opacité des sous-titres</label>
+            <select id="set-sub-text-opacity" class="input">
+              <option value="1">100 % (Par défaut)</option>
+              <option value="0.85">85 % (Doux)</option>
+              <option value="0.7">70 % (Semi-transparent)</option>
+              <option value="0.55">55 % (Discret)</option>
             </select>
 
             <label class="field-label" for="set-sub-bg-opacity">Opacité de l'arrière-plan des sous-titres</label>
@@ -721,6 +766,13 @@
         </div>
 
         <div class="nf-hud-bottom">
+          <div id="nf-seek-preview" class="nf-seek-preview hidden" aria-hidden="true">
+            <div class="nf-seek-preview-media">
+              <img id="nf-seek-preview-img" class="nf-seek-preview-img" alt="" />
+              <canvas id="nf-seek-preview-canvas" class="nf-seek-preview-canvas hidden" width="192" height="108"></canvas>
+            </div>
+            <span id="nf-seek-preview-time" class="nf-seek-preview-time">0:00</span>
+          </div>
           <div class="nf-timeline-row">
             <span id="nf-time-cur" class="nf-time" aria-hidden="true">0:00</span>
             <input id="nf-seek" class="nf-seek" type="range" min="0" max="100" value="0" step="0.5" aria-label="Position dans la vidéo" />
@@ -832,6 +884,9 @@
           <div id="tv-oqee-strip-cards" class="tv-oqee-strip-cards"></div>
         </div>
       </div>
+
+      <!-- PILULE ACCÉLÉRATION PAR MAINTIEN (1,25× à 3×) -->
+      <div id="nf-speed-pill" class="nf-speed-pill hidden" aria-live="off">⏩ 2×</div>
 
       <!-- BOUTON CLIQUABLE NETFLIX « PASSER L'INTRO / LE RÉCAP / L'OUTRO » (ZÉRO SAUT AUTO) -->
       <button id="btn-skip-segment" class="nf-skip-btn hidden" type="button" aria-label="Passer l'introduction">Passer l'intro ⏭</button>
@@ -979,6 +1034,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=4.2.0" defer></script>
+  <script src="app.js?v=4.3.0" defer></script>
 </body>
 </html>

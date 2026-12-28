@@ -283,6 +283,14 @@ public partial class MainWindow : Window
         }
     }
 
+    private void MainWindow_PreviewKeyUp(object sender, KeyEventArgs e)
+    {
+        if (NativePlayer.Visibility == Visibility.Visible)
+        {
+            NativePlayer.HandleShortcutKeyUp(e);
+        }
+    }
+
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         NativePlayer.Dispose();

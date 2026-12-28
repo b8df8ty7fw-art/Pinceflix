@@ -12,6 +12,7 @@
         WindowStartupLocation="CenterScreen"
         Background="#0B0B0F"
         PreviewKeyDown="MainWindow_PreviewKeyDown"
+        PreviewKeyUp="MainWindow_PreviewKeyUp"
         Closing="MainWindow_Closing">
     <Grid Background="#0B0B0F">
         <!-- Interface complète Pinceflix embarquée (Edge WebView2 GPU) -->

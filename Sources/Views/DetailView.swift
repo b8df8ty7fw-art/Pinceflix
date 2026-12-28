@@ -51,6 +51,8 @@ struct DetailView: View {
     @State private var pendingLaunchAfterLoad = false
     @State private var credits: [CastMember] = []
     @State private var similarRecommendations: [MetaPreview] = []
+    @State private var srcLangFilter: String = "all"
+    @State private var srcQualFilter: String = "all"
     @FocusState private var isPlayButtonFocused: Bool
 
     private var playableStreams: [StremioStream] {
@@ -625,26 +627,93 @@ struct DetailView: View {
                         }
                     }
 
-                    // Sources selector (collapsible pour garder l'interface épurée façon Netflix)
+                    // Sources selector (filtres VF/VO/Qualité + badge Dernière utilisée + badge écran)
                     if showSourcesSection {
+                        let screenCaps = StremioClient.DisplayScreenCapabilities.detect()
+                        let resolvedOrig = StremioClient.inferOriginalLanguage(
+                            raw: detail?.original_language,
+                            country: detail?.country,
+                            language: detail?.language,
+                            id: preview.id
+                        )
+                        let hasExtFr = subtitles.contains(where: \.isFrench)
+                        let canonId = (resolvedStreamBaseId?.hasPrefix("tt") == true ? resolvedStreamBaseId : detail?.imdb_id)
+                        let filteredStreams: [(Int, StremioStream)] = playableStreams.enumerated().filter { (_, st) in
+                            let langOk: Bool
+                            switch srcLangFilter {
+                            case "vf": langOk = StremioClient.streamMatchesPreferredLanguage(st, mode: .vf, originalLanguage: resolvedOrig, hasExternalFrenchSubs: hasExtFr)
+                            case "vostfr": langOk = StremioClient.streamMatchesPreferredLanguage(st, mode: .vostfr, originalLanguage: resolvedOrig, hasExternalFrenchSubs: hasExtFr)
+                            default: langOk = true
+                            }
+                            let qa = StremioClient.analyzeStreamQuality(st, caps: screenCaps, adaptToScreen: appState.adaptToScreen, maxQualityPref: appState.maxQualityPref)
+                            let qualOk: Bool
+                            switch srcQualFilter {
+                            case "2160": qualOk = qa.height >= 2160
+                            case "1080": qualOk = qa.height == 1080
+                            case "720": qualOk = qa.height == 720
+                            default: qualOk = true
+                            }
+                            return langOk && qualOk
+                        }
                         VStack(alignment: .leading, spacing: 10) {
+                            Text("Sources (\(filteredStreams.count)/\(playableStreams.count)) • Écran : \(screenCaps.summaryLabel)")
+                                .font(.caption.bold())
+                                .foregroundStyle(.white.opacity(0.75))
+                                .padding(.horizontal)
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach([("all", "Toutes langues"), ("vf", "VF"), ("vostfr", "VOSTFR")], id: \.0) { id, lbl in
+                                        Button(lbl) { srcLangFilter = id }
+                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: srcLangFilter == id, horizontalPadding: 12, verticalPadding: 6))
+                                    }
+                                    ForEach([("all", "Toutes qualités"), ("2160", "4K"), ("1080", "1080p"), ("720", "720p")], id: \.0) { id, lbl in
+                                        Button(lbl) { srcQualFilter = id }
+                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: srcQualFilter == id, horizontalPadding: 12, verticalPadding: 6))
+                                    }
+                                }
+                                .padding(.horizontal)
+                            }
+
                             if let errorMessage {
                                 Text(errorMessage)
                                     .foregroundStyle(.red)
                                     .padding(.horizontal)
-                            } else if playableStreams.isEmpty {
-                                Text("Aucun flux trouvé.")
+                            } else if filteredStreams.isEmpty {
+                                Text("Aucun flux correspondant aux filtres sélectionnés.")
                                     .foregroundStyle(.secondary)
                                     .padding(.horizontal)
                             } else {
-                                ForEach(Array(playableStreams.enumerated()), id: \.element.id) { idx, stream in
+                                ForEach(filteredStreams, id: \.1.id) { idx, stream in
+                                    let isLast = appState.isLastUsedStream(stream, for: enrichedPreview, canonicalId: canonId)
+                                    let qa = StremioClient.analyzeStreamQuality(stream, caps: screenCaps, adaptToScreen: appState.adaptToScreen, maxQualityPref: appState.maxQualityPref)
                                     Button {
                                         launchPlayer(startIndex: idx, resume: savedResumeSeconds >= 5, autoPickLanguageStream: false)
                                     } label: {
                                         VStack(alignment: .leading, spacing: 4) {
-                                            Text("#\(idx + 1) • \(stream.displayName)")
-                                                .font(.subheadline.bold())
-                                                .foregroundStyle(.white)
+                                            HStack(spacing: 8) {
+                                                Text("#\(idx + 1) • \(stream.displayName)")
+                                                    .font(.subheadline.bold())
+                                                    .foregroundStyle(.white)
+                                                if isLast {
+                                                    Text("✓ Dernière utilisée")
+                                                        .font(.caption2.bold())
+                                                        .padding(.horizontal, 8)
+                                                        .padding(.vertical, 2)
+                                                        .background(Color.green.opacity(0.24))
+                                                        .foregroundStyle(Color(red: 0.53, green: 0.94, blue: 0.67))
+                                                        .clipShape(Capsule())
+                                                }
+                                                if let reason = qa.incompatibleReason {
+                                                    Text("⚠ \(reason)")
+                                                        .font(.caption2.bold())
+                                                        .padding(.horizontal, 8)
+                                                        .padding(.vertical, 2)
+                                                        .background(Color.orange.opacity(0.24))
+                                                        .foregroundStyle(.orange)
+                                                        .clipShape(Capsule())
+                                                }
+                                            }
                                             if !stream.displayDetails.isEmpty {
                                                 Text(stream.displayDetails)
                                                     .font(.caption)
@@ -1520,25 +1589,6 @@ struct DetailView: View {
             }
         }
 
-        let epObjForFilter = currentEpisodeObj
-        let epTitleForFilter = epObjForFilter.flatMap { ep in
-            ep.episode.flatMap { frenchEpisodes[$0]?.name } ?? ep.title ?? ep.name
-        }
-        let seasonPeersForFilter = epObjForFilter.map { ep in
-            sortedAllEpisodes.filter { ($0.season ?? 1) == (ep.season ?? 1) }
-        } ?? []
-        let verifiedStreams = StremioClient.filterAndSortStreamsForEpisode(
-            foundStreams,
-            targetSeason: epObjForFilter?.season,
-            targetEpisode: epObjForFilter?.episode,
-            targetTitle: epTitleForFilter,
-            seasonPeers: seasonPeersForFilter
-        )
-        streams = verifiedStreams
-        if verifiedStreams.isEmpty, let lastError {
-            errorMessage = lastError
-        }
-
         var subs = await initialSubsTask
         let subTarget = winningId.hasPrefix("tt")
             ? winningId
@@ -1559,6 +1609,32 @@ struct DetailView: View {
             for: enrichedPreview,
             canonicalId: (resolvedStreamBaseId?.hasPrefix("tt") == true ? resolvedStreamBaseId : detail?.imdb_id)
         )
+        let screenCaps = StremioClient.DisplayScreenCapabilities.detect()
+        let epObjForFilter = currentEpisodeObj
+        let epTitleForFilter = epObjForFilter.flatMap { ep in
+            ep.episode.flatMap { frenchEpisodes[$0]?.name } ?? ep.title ?? ep.name
+        }
+        let seasonPeersForFilter = epObjForFilter.map { ep in
+            sortedAllEpisodes.filter { ($0.season ?? 1) == (ep.season ?? 1) }
+        } ?? []
+        let verifiedStreams = StremioClient.filterAndSortStreamsForEpisode(
+            foundStreams,
+            targetSeason: epObjForFilter?.season,
+            targetEpisode: epObjForFilter?.episode,
+            targetTitle: epTitleForFilter,
+            seasonPeers: seasonPeersForFilter,
+            preferredMode: titleMode,
+            originalLanguage: resolvedOrig,
+            subtitles: subs,
+            screenCaps: screenCaps,
+            adaptToScreen: appState.adaptToScreen,
+            hideIncompatibleQuality: appState.hideIncompatibleQuality,
+            maxQualityPref: appState.maxQualityPref
+        )
+        streams = verifiedStreams
+        if verifiedStreams.isEmpty, let lastError {
+            errorMessage = lastError
+        }
         let langSel = StremioClient.selectStreamForLanguage(playableStreams, subtitles: subs, mode: titleMode, originalLanguage: resolvedOrig)
         unavailableLangMessage = langSel.unavailableMessage
 
@@ -1633,6 +1709,10 @@ struct PlayerScreen: View {
     @State private var lastProgressSavedAt: Date = .distantPast
     @State private var seekFlashDelta: Int = 0
     @State private var seekFlashHideTask: Task<Void, Never>?
+    @State private var isHoldSpeedActive: Bool = false
+    @State private var seekPreviewSeconds: Double? = nil
+    @State private var seekPreviewHideTask: Task<Void, Never>?
+    @State private var isDraggingSlider: Bool = false
     @State private var apiSkipSegments: [SkipSegment] = []
     @State private var dismissedSkipIds: Set<String> = []
     @State private var skipLoadTask: Task<Void, Never>?
@@ -2008,6 +2088,33 @@ struct PlayerScreen: View {
             }
             .padding(.top, 4)
 
+            // Opacité du texte des sous-titres (100 % par défaut)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("OPACITÉ DES SOUS-TITRES (\(Int((appState.subtitleTextOpacity * 100).rounded())) %)")
+                    .font(.caption.weight(.black))
+                    .tracking(1.2)
+                    .foregroundStyle(.white.opacity(0.55))
+
+                HStack(spacing: isPlayerTV ? 10 : 6) {
+                    ForEach([(1.0, "100 %"), (0.85, "85 %"), (0.70, "70 %"), (0.55, "55 %")], id: \.0) { val, label in
+                        let selected = abs(appState.subtitleTextOpacity - val) < 0.05
+                        Button {
+                            appState.subtitleTextOpacity = val
+                            appState.saveAccessibilitySettings()
+                        } label: {
+                            Text(label)
+                                .font(isPlayerTV ? .callout.bold() : .caption.bold())
+                        }
+                        .buttonStyle(PinceflixFocusPillButtonStyle(
+                            isSelected: selected,
+                            cornerRadius: 12,
+                            horizontalPadding: isPlayerTV ? 16 : 10,
+                            verticalPadding: isPlayerTV ? 10 : 8
+                        ))
+                    }
+                }
+            }
+
             // Taille des sous-titres
             VStack(alignment: .leading, spacing: 8) {
                 Text("TAILLE DES SOUS-TITRES")
@@ -2015,8 +2122,8 @@ struct PlayerScreen: View {
                     .tracking(1.2)
                     .foregroundStyle(.white.opacity(0.55))
 
-                HStack(spacing: isPlayerTV ? 10 : 6) {
-                    ForEach([(1.0, "Normal"), (1.15, "Grand"), (1.35, "Très grand"), (1.6, "Géant")], id: \.0) { val, label in
+                HStack(spacing: isPlayerTV ? 8 : 5) {
+                    ForEach([(0.85, "Petit"), (1.0, "Std"), (1.15, "Grand"), (1.35, "XL"), (1.6, "Géant")], id: \.0) { val, label in
                         let selected = abs(appState.subtitleFontScale - val) < 0.05
                         Button {
                             appState.subtitleFontScale = val
@@ -2028,7 +2135,7 @@ struct PlayerScreen: View {
                         .buttonStyle(PinceflixFocusPillButtonStyle(
                             isSelected: selected,
                             cornerRadius: 12,
-                            horizontalPadding: isPlayerTV ? 16 : 10,
+                            horizontalPadding: isPlayerTV ? 14 : 9,
                             verticalPadding: isPlayerTV ? 10 : 8
                         ))
                     }
@@ -2200,17 +2307,40 @@ struct PlayerScreen: View {
                 .padding(.top, isPlayerTV ? 36 : 18)
 
                 ScrollView {
+                    let screenCaps = StremioClient.DisplayScreenCapabilities.detect()
                     LazyVStack(spacing: isPlayerTV ? 12 : 8) {
                         ForEach(Array(activeStreams.enumerated()), id: \.element.id) { idx, stream in
                             let isCur = idx == currentIndex
+                            let isLast = !request.isLiveTv && appState.isLastUsedStream(stream, for: request.preview, canonicalId: request.canonicalContentId)
+                            let qa = !request.isLiveTv ? StremioClient.analyzeStreamQuality(stream, caps: screenCaps, adaptToScreen: appState.adaptToScreen, maxQualityPref: appState.maxQualityPref) : nil
                             Button {
                                 withAnimation(.easeOut(duration: 0.16)) { showSourcesSheet = false }
                                 playSource(at: idx, resetAttempts: true, startAt: vlc.currentTimeSeconds)
                             } label: {
                                 HStack(spacing: 14) {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text("#\(idx + 1) • \(stream.displayName)")
-                                            .font(isPlayerTV ? .callout.bold() : .subheadline.bold())
+                                        HStack(spacing: 8) {
+                                            Text("#\(idx + 1) • \(stream.displayName)")
+                                                .font(isPlayerTV ? .callout.bold() : .subheadline.bold())
+                                            if isLast {
+                                                Text("✓ Dernière utilisée")
+                                                    .font(.caption2.bold())
+                                                    .padding(.horizontal, 7)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.green.opacity(0.25))
+                                                    .foregroundStyle(Color(red: 0.53, green: 0.94, blue: 0.67))
+                                                    .clipShape(Capsule())
+                                            }
+                                            if let reason = qa?.incompatibleReason {
+                                                Text("⚠ \(reason)")
+                                                    .font(.caption2.bold())
+                                                    .padding(.horizontal, 7)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.orange.opacity(0.25))
+                                                    .foregroundStyle(.orange)
+                                                    .clipShape(Capsule())
+                                            }
+                                        }
                                         if !stream.displayDetails.isEmpty {
                                             Text(stream.displayDetails)
                                                 .font(.caption)
@@ -2271,6 +2401,16 @@ struct PlayerScreen: View {
                                 onSeek: { delta in
                                     triggerDoubleTapSeek(delta)
                                 },
+                                onHoldSpeedChanged: { active in
+                                    guard !request.isLiveTv, appState.holdSpeedRate > 1.05 else { return }
+                                    if active {
+                                        isHoldSpeedActive = true
+                                        vlc.setPlaybackRate(Float(appState.holdSpeedRate))
+                                    } else if isHoldSpeedActive {
+                                        isHoldSpeedActive = false
+                                        vlc.setPlaybackRate(1.0)
+                                    }
+                                },
                                 onExitPlayer: {
                                     // Anti-double-déclenchement : si le HUD vient tout juste d'être masqué par Retour (< 350 ms), ne pas quitter !
                                     guard Date().timeIntervalSince(lastHudHiddenAt) > 0.35 else { return }
@@ -2316,6 +2456,17 @@ struct PlayerScreen: View {
                                     .onTapGesture {
                                         toggleControlsOverlay()
                                     }
+                                    .onLongPressGesture(minimumDuration: 0.35, maximumDistance: 50, pressing: { pressing in
+                                        guard !request.isLiveTv, appState.holdSpeedRate > 1.05 else { return }
+                                        if !pressing && isHoldSpeedActive {
+                                            isHoldSpeedActive = false
+                                            vlc.setPlaybackRate(1.0)
+                                        }
+                                    }, perform: {
+                                        guard !request.isLiveTv, appState.holdSpeedRate > 1.05 else { return }
+                                        isHoldSpeedActive = true
+                                        vlc.setPlaybackRate(Float(appState.holdSpeedRate))
+                                    })
 
                                 Color.clear
                                     .contentShape(Rectangle())
@@ -2365,8 +2516,25 @@ struct PlayerScreen: View {
                     .clipShape(Circle())
             }
 
-            // Toast discret lors du changement VF ↔ VOSTFR (disparaît seul après 1,8s)
-            if !langToastText.isEmpty {
+            // Pastille flottante d'accélération maintenue (1,25× à 3×) ou toast discret
+            if isHoldSpeedActive {
+                let rateFmt = appState.holdSpeedRate.truncatingRemainder(dividingBy: 1) == 0
+                    ? "\(Int(appState.holdSpeedRate))×"
+                    : String(format: "%.2f×", appState.holdSpeedRate).replacingOccurrences(of: ".", with: ",")
+                VStack {
+                    Text("⏩ Accélération \(rateFmt)")
+                        .font(.subheadline.weight(.black))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                        .background(Color(red: 0.90, green: 0.04, blue: 0.08).opacity(0.92))
+                        .clipShape(Capsule())
+                        .padding(.top, 26)
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+                .transition(.opacity)
+            } else if !langToastText.isEmpty {
                 VStack {
                     Text(langToastText)
                         .font(.subheadline.bold())
@@ -2383,14 +2551,15 @@ struct PlayerScreen: View {
                 .transition(.opacity)
             }
 
-            // Sous-titres haute lisibilité (opacité d'arrière-plan réglable, 0 % = transparent par défaut)
+            // Sous-titres haute lisibilité (opacité texte + opacité arrière-plan réglables, valeurs de base par défaut)
             VStack {
                 Spacer()
                 if !subtitleController.currentText.isEmpty {
                     let bgOp = appState.subtitleBackgroundOpacity
+                    let txtOp = max(0.3, min(1.0, appState.subtitleTextOpacity))
                     Text(subtitleController.currentText)
                         .font(.system(size: baseSubtitlePointSize * appState.subtitleFontScale, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.white.opacity(txtOp))
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, bgOp > 0.01 ? 20 : 10)
                         .padding(.vertical, bgOp > 0.01 ? 10 : 4)
@@ -2528,8 +2697,38 @@ struct PlayerScreen: View {
 
                         Spacer()
 
-                        // Barre basse Netflix (timeline rouge + actions propres)
+                        // Barre basse Netflix (aperçu de scène facultatif + timeline rouge + actions propres)
                         VStack(spacing: 12) {
+                            if appState.seekPreviewEnabled, let previewSec = seekPreviewSeconds, vlc.durationSeconds > 1 {
+                                let frac = max(0.08, min(0.92, previewSec / max(vlc.durationSeconds, 1)))
+                                let epThumb = request.allEpisodes.first(where: { $0.id == activeEpisodeId })?.thumbnail
+                                let thumbUrl = epThumb ?? request.preview.background ?? request.preview.poster
+                                GeometryReader { geo in
+                                    let cardW: CGFloat = isPlayerTV ? 210 : 148
+                                    let cardH: CGFloat = isPlayerTV ? 118 : 84
+                                    let rawX = geo.size.width * frac - cardW / 2
+                                    let clampedX = max(12, min(rawX, max(12, geo.size.width - cardW - 12)))
+                                    ZStack(alignment: .bottom) {
+                                        CachedAsyncImage(urlString: thumbUrl) {
+                                            Color(red: 0.08, green: 0.08, blue: 0.12)
+                                        }
+                                        .frame(width: cardW, height: cardH)
+                                        .clipped()
+                                        Text(formatTime(previewSec))
+                                            .font(.caption.bold().monospacedDigit())
+                                            .foregroundStyle(.white)
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 3)
+                                            .background(Color.black.opacity(0.78))
+                                    }
+                                    .frame(width: cardW, height: cardH)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.85), lineWidth: 2))
+                                    .offset(x: clampedX)
+                                }
+                                .frame(height: isPlayerTV ? 122 : 88)
+                                .allowsHitTesting(false)
+                            }
                             #if os(iOS)
                             if vlc.durationSeconds > 1 {
                                 HStack(spacing: 10) {
@@ -2539,9 +2738,19 @@ struct PlayerScreen: View {
                                     Slider(
                                         value: Binding(
                                             get: { vlc.currentTimeSeconds },
-                                            set: { vlc.seek(toSeconds: $0) }
+                                            set: {
+                                                vlc.seek(toSeconds: $0)
+                                                if appState.seekPreviewEnabled { seekPreviewSeconds = $0 }
+                                            }
                                         ),
-                                        in: 0...max(vlc.durationSeconds, 1)
+                                        in: 0...max(vlc.durationSeconds, 1),
+                                        onEditingChanged: { editing in
+                                            isDraggingSlider = editing
+                                            if !editing {
+                                                seekPreviewSeconds = nil
+                                                scheduleAutoHideControls()
+                                            }
+                                        }
                                     )
                                     .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
                                     Text(formatTime(vlc.durationSeconds))
@@ -3646,7 +3855,17 @@ struct PlayerScreen: View {
     }
 
     private func triggerDoubleTapSeek(_ delta: Int) {
+        let targetSec = max(0, min(vlc.currentTimeSeconds + Double(delta), max(vlc.durationSeconds, vlc.currentTimeSeconds + Double(delta))))
         vlc.seek(by: Int32(delta))
+        if appState.seekPreviewEnabled && !request.isLiveTv && vlc.durationSeconds > 1 {
+            seekPreviewSeconds = targetSec
+            seekPreviewHideTask?.cancel()
+            seekPreviewHideTask = Task {
+                try? await Task.sleep(nanoseconds: 1_400_000_000)
+                guard !Task.isCancelled else { return }
+                await MainActor.run { seekPreviewSeconds = nil }
+            }
+        }
         withAnimation(.easeOut(duration: 0.15)) {
             if (delta < 0 && seekFlashDelta < 0) || (delta > 0 && seekFlashDelta > 0) {
                 seekFlashDelta += delta
@@ -5178,6 +5397,9 @@ struct PlayerScreen: View {
         triedCount = resetAttempts ? 1 : (triedCount + 1)
         userManuallyPickedSubtitle = false
         let stream = activeStreams[idx]
+        if !request.isLiveTv {
+            appState.saveLastUsedStream(stream, for: request.preview, canonicalId: request.canonicalContentId)
+        }
         statusMessage = "Source \(idx + 1)/\(activeStreams.count) • \(stream.displayName)"
 
         let wantVOSTFR = (activeLanguageMode == .vostfr)
@@ -5352,6 +5574,7 @@ private struct TVRemoteHiddenCatcher: UIViewControllerRepresentable {
     let onShowHud: () -> Void
     let onPlayPause: () -> Void
     let onSeek: (Int) -> Void
+    let onHoldSpeedChanged: (Bool) -> Void
     let onExitPlayer: () -> Void
 
     func makeUIViewController(context: Context) -> TVRemoteHiddenVC {
@@ -5359,6 +5582,7 @@ private struct TVRemoteHiddenCatcher: UIViewControllerRepresentable {
         vc.onShowHud = onShowHud
         vc.onPlayPause = onPlayPause
         vc.onSeek = onSeek
+        vc.onHoldSpeedChanged = onHoldSpeedChanged
         vc.onExitPlayer = onExitPlayer
         return vc
     }
@@ -5367,6 +5591,7 @@ private struct TVRemoteHiddenCatcher: UIViewControllerRepresentable {
         uiViewController.onShowHud = onShowHud
         uiViewController.onPlayPause = onPlayPause
         uiViewController.onSeek = onSeek
+        uiViewController.onHoldSpeedChanged = onHoldSpeedChanged
         uiViewController.onExitPlayer = onExitPlayer
     }
 
@@ -5374,6 +5599,7 @@ private struct TVRemoteHiddenCatcher: UIViewControllerRepresentable {
         var onShowHud: (() -> Void)?
         var onPlayPause: (() -> Void)?
         var onSeek: ((Int) -> Void)?
+        var onHoldSpeedChanged: ((Bool) -> Void)?
         var onExitPlayer: (() -> Void)?
         private var installedRecognizers: [UIGestureRecognizer] = []
         private weak var attachedWindow: UIWindow?
@@ -5391,6 +5617,7 @@ private struct TVRemoteHiddenCatcher: UIViewControllerRepresentable {
 
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
+            onHoldSpeedChanged?(false)
             removeRecognizers()
         }
 
@@ -5398,12 +5625,17 @@ private struct TVRemoteHiddenCatcher: UIViewControllerRepresentable {
             guard installedRecognizers.isEmpty, let targetView = view.window ?? view else { return }
             attachedWindow = view.window
 
+            let selectLong = UILongPressGestureRecognizer(target: self, action: #selector(handleSelectLongPress(_:)))
+            selectLong.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
+            selectLong.minimumPressDuration = 0.35
+
             let selectTap = UITapGestureRecognizer(target: self, action: #selector(handleShow))
             selectTap.allowedPressTypes = [
                 NSNumber(value: UIPress.PressType.select.rawValue),
                 NSNumber(value: UIPress.PressType.upArrow.rawValue),
                 NSNumber(value: UIPress.PressType.downArrow.rawValue)
             ]
+            selectTap.require(toFail: selectLong)
 
             let menuTap = UITapGestureRecognizer(target: self, action: #selector(handleMenuExit))
             menuTap.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
@@ -5419,7 +5651,7 @@ private struct TVRemoteHiddenCatcher: UIViewControllerRepresentable {
             let rightTap = UITapGestureRecognizer(target: self, action: #selector(handleRight))
             rightTap.allowedPressTypes = [NSNumber(value: UIPress.PressType.rightArrow.rawValue)]
 
-            let recs: [UIGestureRecognizer] = [selectTap, menuTap, ppTap, leftTap, rightTap]
+            let recs: [UIGestureRecognizer] = [selectLong, selectTap, menuTap, ppTap, leftTap, rightTap]
             for r in recs {
                 if r !== ppTap && r !== menuTap { r.cancelsTouchesInView = false }
                 targetView.addGestureRecognizer(r)
@@ -5437,6 +5669,13 @@ private struct TVRemoteHiddenCatcher: UIViewControllerRepresentable {
             attachedWindow = nil
         }
 
+        @objc private func handleSelectLongPress(_ gr: UILongPressGestureRecognizer) {
+            if gr.state == .began {
+                onHoldSpeedChanged?(true)
+            } else if gr.state == .ended || gr.state == .cancelled || gr.state == .failed {
+                onHoldSpeedChanged?(false)
+            }
+        }
         @objc private func handleShow() { onShowHud?() }
         @objc private func handleMenuExit() { onExitPlayer?() }
         @objc private func handlePlayPause() { onPlayPause?() }

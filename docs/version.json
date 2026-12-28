@@ -1,8 +1,8 @@
 {
-  "version": "4.2.0",
-  "build": 156,
+  "version": "4.3.0",
+  "build": 157,
   "releaseDate": "2026-12-28",
-  "notes": "v4.2.0 : Correction définitive du bouton Lecture/Reprendre sur la Web App (variable resumeSec manquante qui bloquait le clic Lecture sur toutes les fiches) et uniformisation de la reprise sur les films/épisodes déjà terminés (>= 90 % ou 20 dernières secondes -> redémarrage propre à 0:00 sans bloquer en fin de fichier) sur Web, Windows PC, Android/Android TV et Apple TV/iOS/iPadOS/Mac.",
+  "notes": "v4.3.0 : Sous-titres de base par défaut + réglages Taille et Opacité (texte & fond), sources dans la langue audio préférée (VF/VOSTFR) affichées en premier avec badge ✓ Dernière utilisée, filtrage adaptatif automatique selon l'écran (4K / 1080p / HDR / Dolby Vision) + filtres VF/VO/Qualité, Maintenir OK pour accélérer (1,25× à 3×) et Aperçus de scène sur la barre de lecture — déployé sur Web, Windows PC, Android/Android TV et Apple TV/iOS/iPadOS/Mac.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

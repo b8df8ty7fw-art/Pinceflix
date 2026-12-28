@@ -108,8 +108,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var neuralTtsVoice by mutableStateOf("fr-FR-HenriNeural")
     var neuralTtsVolume by mutableFloatStateOf(0.65f)
     var neuralTtsRate by mutableFloatStateOf(1.0f)
-    var subtitleFontScale by mutableFloatStateOf(1.15f)
+    var subtitleFontScale by mutableFloatStateOf(1.0f)
+    var subtitleTextOpacity by mutableFloatStateOf(1.0f)
     var subtitleBgOpacity by mutableFloatStateOf(0.0f)
+    var adaptToScreen by mutableStateOf(true)
+    var hideIncompatibleQuality by mutableStateOf(true)
+    var maxQualityPref by mutableStateOf("auto")
+    var holdSpeedRate by mutableFloatStateOf(2.0f)
+    var seekPreviewEnabled by mutableStateOf(true)
     var screensaverDelaySeconds by mutableIntStateOf(300)
     var showScreensaverNow by mutableStateOf(false)
     var homeScrollToTopNonce by mutableIntStateOf(0)
@@ -565,8 +571,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 obj.put("neural_tts_voice", prefs.getString("neural_tts_voice", "fr-FR-HenriNeural") ?: "fr-FR-HenriNeural")
                 obj.put("neural_tts_volume", prefs.getFloat("neural_tts_volume", 0.65f).coerceIn(0.10f, 1.50f).toDouble())
                 obj.put("neural_tts_rate", prefs.getFloat("neural_tts_rate", 1.0f).coerceIn(0.75f, 1.50f).toDouble())
-                obj.put("sub_font_scale", prefs.getFloat("sub_font_scale", 1.15f).toDouble())
+                obj.put("sub_font_scale", prefs.getFloat("sub_font_scale", 1.0f).toDouble())
+                obj.put("sub_text_opacity", prefs.getFloat("sub_text_opacity", 1.0f).coerceIn(0.3f, 1.0f).toDouble())
                 obj.put("sub_bg_opacity", prefs.getFloat("sub_bg_opacity", 0.0f).coerceIn(0.0f, 1.0f).toDouble())
+                obj.put("adapt_to_screen", true)
+                obj.put("hide_incompat_quality", true)
+                obj.put("max_quality_pref", "auto")
+                obj.put("hold_speed_rate", 2.0)
+                obj.put("seek_preview_enabled", true)
                 obj.put("screensaver_delay_sec", prefs.getInt("screensaver_delay_sec", 300))
                 obj.put("poster_card_size", prefs.getString("poster_card_size", PosterCardSize.STANDARD.id) ?: PosterCardSize.STANDARD.id)
                 val ed = prefs.edit()
@@ -605,8 +617,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 neuralTtsVoice = obj.optString("neural_tts_voice", "fr-FR-HenriNeural").ifBlank { "fr-FR-HenriNeural" }
                 neuralTtsVolume = obj.optDouble("neural_tts_volume", 0.65).toFloat().coerceIn(0.10f, 1.50f)
                 neuralTtsRate = obj.optDouble("neural_tts_rate", 1.0).toFloat().coerceIn(0.75f, 1.50f)
-                subtitleFontScale = obj.optDouble("sub_font_scale", 1.15).toFloat().coerceIn(0.8f, 2.0f)
+                subtitleFontScale = obj.optDouble("sub_font_scale", 1.0).toFloat().coerceIn(0.8f, 2.0f)
+                subtitleTextOpacity = obj.optDouble("sub_text_opacity", 1.0).toFloat().coerceIn(0.3f, 1.0f)
                 subtitleBgOpacity = obj.optDouble("sub_bg_opacity", 0.0).toFloat().coerceIn(0.0f, 1.0f)
+                adaptToScreen = obj.optBoolean("adapt_to_screen", true)
+                hideIncompatibleQuality = obj.optBoolean("hide_incompat_quality", true)
+                maxQualityPref = obj.optString("max_quality_pref", "auto").ifBlank { "auto" }
+                holdSpeedRate = obj.optDouble("hold_speed_rate", 2.0).toFloat().coerceIn(1.0f, 3.0f)
+                seekPreviewEnabled = obj.optBoolean("seek_preview_enabled", true)
                 screensaverDelaySeconds = obj.optInt("screensaver_delay_sec", 300)
                 posterCardSize = PosterCardSize.fromId(obj.optString("poster_card_size", PosterCardSize.STANDARD.id))
                 return
@@ -627,8 +645,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
         neuralTtsVoice = "fr-FR-HenriNeural"
         neuralTtsVolume = 0.65f
         neuralTtsRate = 1.0f
-        subtitleFontScale = 1.15f
+        subtitleFontScale = 1.0f
+        subtitleTextOpacity = 1.0f
         subtitleBgOpacity = 0.0f
+        adaptToScreen = true
+        hideIncompatibleQuality = true
+        maxQualityPref = "auto"
+        holdSpeedRate = 2.0f
+        seekPreviewEnabled = true
         screensaverDelaySeconds = 300
         posterCardSize = PosterCardSize.STANDARD
     }
@@ -650,7 +674,13 @@ class AppState(application: Application) : AndroidViewModel(application) {
         obj.put("neural_tts_volume", neuralTtsVolume.toDouble())
         obj.put("neural_tts_rate", neuralTtsRate.toDouble())
         obj.put("sub_font_scale", subtitleFontScale.toDouble())
+        obj.put("sub_text_opacity", subtitleTextOpacity.toDouble())
         obj.put("sub_bg_opacity", subtitleBgOpacity.toDouble())
+        obj.put("adapt_to_screen", adaptToScreen)
+        obj.put("hide_incompat_quality", hideIncompatibleQuality)
+        obj.put("max_quality_pref", maxQualityPref)
+        obj.put("hold_speed_rate", holdSpeedRate.toDouble())
+        obj.put("seek_preview_enabled", seekPreviewEnabled)
         obj.put("screensaver_delay_sec", screensaverDelaySeconds)
         obj.put("poster_card_size", posterCardSize.id)
         val raw = obj.toString()
@@ -799,6 +829,65 @@ class AppState(application: Application) : AndroidViewModel(application) {
             ed.apply()
             activeProfile?.let { schedulePushProfileConfig(it) }
         } catch (_: Exception) {}
+    }
+
+    private fun profileLastStreamKeys(profile: AddonProfile?): List<String> {
+        if (profile == null) return listOf("last_used_streams_default")
+        val out = mutableListOf("last_used_streams_${profile.id}")
+        profile.nuvioProfileIndex?.let { out.add("last_used_streams_nuvio_$it") }
+        return out
+    }
+
+    private fun streamFingerprint(stream: StremioStream): String {
+        val u = stream.url?.trim().orEmpty()
+        val sig = "${stream.displayName}|${stream.displayDetails}".trim().take(180)
+        return if (u.isNotEmpty()) "$u||$sig" else sig
+    }
+
+    fun saveLastUsedStream(item: MetaPreview, stream: StremioStream, canonicalId: String? = null) {
+        try {
+            val keys = profileLastStreamKeys(activeProfile)
+            val existing = keys.firstNotNullOfOrNull { k -> prefs.getString(k, null)?.takeIf { it.isNotBlank() } }
+            val obj = existing?.let { JSONObject(it) } ?: JSONObject()
+            val entry = JSONObject()
+                .put("url", stream.url?.trim().orEmpty())
+                .put("sig", "${stream.displayName}|${stream.displayDetails}".trim().take(180))
+                .put("ts", System.currentTimeMillis())
+            for (k in titlePrefKeys(item, canonicalId)) obj.put(k, entry)
+            // Limiter à 120 entrées les plus récentes
+            if (obj.length() > 140) {
+                val allKeys = mutableListOf<Pair<String, Long>>()
+                val it = obj.keys()
+                while (it.hasNext()) {
+                    val kk = it.next()
+                    allKeys.add(kk to (obj.optJSONObject(kk)?.optLong("ts", 0L) ?: 0L))
+                }
+                allKeys.sortedBy { it.second }.take(obj.length() - 120).forEach { (kk, _) -> obj.remove(kk) }
+            }
+            val json = obj.toString()
+            val ed = prefs.edit()
+            for (k in keys) ed.putString(k, json)
+            ed.apply()
+        } catch (_: Exception) {}
+    }
+
+    fun isLastUsedStream(item: MetaPreview, stream: StremioStream, canonicalId: String? = null): Boolean {
+        val raw = profileLastStreamKeys(activeProfile).firstNotNullOfOrNull { k ->
+            prefs.getString(k, null)?.takeIf { it.isNotBlank() }
+        } ?: return false
+        return try {
+            val obj = JSONObject(raw)
+            val stUrl = stream.url?.trim().orEmpty()
+            val stSig = "${stream.displayName}|${stream.displayDetails}".trim().take(180)
+            for (k in titlePrefKeys(item, canonicalId)) {
+                val e = obj.optJSONObject(k) ?: continue
+                val savedUrl = e.optString("url", "")
+                val savedSig = e.optString("sig", "")
+                if (stUrl.isNotEmpty() && savedUrl == stUrl) return true
+                if (stSig.isNotEmpty() && savedSig == stSig) return true
+            }
+            false
+        } catch (_: Exception) { false }
     }
 
     // MARK: - Navigation
@@ -2400,7 +2489,13 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 .put("neural_tts_volume", neuralTtsVolume.toDouble())
                 .put("neural_tts_rate", neuralTtsRate.toDouble())
                 .put("sub_font_scale", subtitleFontScale.toDouble())
+                .put("sub_text_opacity", subtitleTextOpacity.toDouble())
                 .put("sub_bg_opacity", subtitleBgOpacity.toDouble())
+                .put("adapt_to_screen", adaptToScreen)
+                .put("hide_incompat_quality", hideIncompatibleQuality)
+                .put("max_quality_pref", maxQualityPref)
+                .put("hold_speed_rate", holdSpeedRate.toDouble())
+                .put("seek_preview_enabled", seekPreviewEnabled)
                 .put("screensaver_delay_sec", screensaverDelaySeconds)
                 .put("poster_card_size", posterCardSize.id)
         } else {
@@ -2456,8 +2551,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
         cfg.put("neuralTtsVoice", rawSettings.optString("neural_tts_voice", "fr-FR-HenriNeural"))
         cfg.put("neuralTtsVolume", rawSettings.optDouble("neural_tts_volume", 0.65))
         cfg.put("neuralTtsRate", rawSettings.optDouble("neural_tts_rate", 1.0))
-        cfg.put("subtitleFontScale", rawSettings.optDouble("sub_font_scale", 1.15))
+        cfg.put("subtitleFontScale", rawSettings.optDouble("sub_font_scale", 1.0))
+        cfg.put("subtitleTextOpacity", rawSettings.optDouble("sub_text_opacity", 1.0))
         cfg.put("subtitleBgOpacity", rawSettings.optDouble("sub_bg_opacity", 0.0))
+        cfg.put("adaptToScreen", rawSettings.optBoolean("adapt_to_screen", true))
+        cfg.put("hideIncompatibleQuality", rawSettings.optBoolean("hide_incompat_quality", true))
+        cfg.put("maxQualityPref", rawSettings.optString("max_quality_pref", "auto"))
+        cfg.put("holdSpeedRate", rawSettings.optDouble("hold_speed_rate", 2.0))
+        cfg.put("seekPreviewEnabled", rawSettings.optBoolean("seek_preview_enabled", true))
         cfg.put("screensaverDelaySeconds", rawSettings.optInt("screensaver_delay_sec", 300))
         cfg.put("posterCardSize", rawSettings.optString("poster_card_size", PosterCardSize.STANDARD.id))
         cfg.put("tmdbApiKey", profile.tmdbApiKey ?: "")
@@ -2579,8 +2680,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
         sObj.put("neural_tts_voice", cfg.optString("neuralTtsVoice", "fr-FR-HenriNeural").ifBlank { "fr-FR-HenriNeural" })
         sObj.put("neural_tts_volume", cfg.optDouble("neuralTtsVolume", 0.65).coerceIn(0.10, 1.50))
         sObj.put("neural_tts_rate", cfg.optDouble("neuralTtsRate", 1.0).coerceIn(0.75, 1.50))
-        sObj.put("sub_font_scale", cfg.optDouble("subtitleFontScale", 1.15).coerceIn(0.8, 2.0))
+        sObj.put("sub_font_scale", cfg.optDouble("subtitleFontScale", 1.0).coerceIn(0.8, 2.0))
+        sObj.put("sub_text_opacity", cfg.optDouble("subtitleTextOpacity", 1.0).coerceIn(0.3, 1.0))
         sObj.put("sub_bg_opacity", cfg.optDouble("subtitleBgOpacity", 0.0).coerceIn(0.0, 1.0))
+        sObj.put("adapt_to_screen", cfg.optBoolean("adaptToScreen", true))
+        sObj.put("hide_incompat_quality", cfg.optBoolean("hideIncompatibleQuality", true))
+        sObj.put("max_quality_pref", cfg.optString("maxQualityPref", "auto").ifBlank { "auto" })
+        sObj.put("hold_speed_rate", cfg.optDouble("holdSpeedRate", 2.0).coerceIn(1.0, 3.0))
+        sObj.put("seek_preview_enabled", cfg.optBoolean("seekPreviewEnabled", true))
         sObj.put("screensaver_delay_sec", cfg.optInt("screensaverDelaySeconds", 300))
         sObj.put("poster_card_size", cfg.optString("posterCardSize", PosterCardSize.STANDARD.id).ifBlank { PosterCardSize.STANDARD.id })
         val rawS = sObj.toString()
