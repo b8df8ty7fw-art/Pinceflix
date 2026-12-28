@@ -807,20 +807,18 @@ def stop_session(sid: str):
 
 
 def _cloud_ram_guard_loop():
-    """Régule /tmp et la RAM sur Render Free (512 Mo) pour éviter tout OOM-kill de ffmpeg en milieu d'épisode."""
+    """Purge glissante douce de /tmp sur Render Free (512 Mo) sans JAMAIS SIGSTOP ffmpeg (zéro coupure toutes les 2s !)."""
     seg_re = re.compile(r"seg_(?:vid_)?(\d+)\.(?:ts|m4s)$")
-    high_water = 190 * 1024 * 1024
-    low_water = 135 * 1024 * 1024
-    prune_water = 90 * 1024 * 1024
+    prune_water = 55 * 1024 * 1024
+    hard_water = 160 * 1024 * 1024
     while True:
-        time.sleep(1.5)
+        time.sleep(2.0)
         try:
             with SESSIONS_LOCK:
                 snapshot = list(SESSIONS.values())
             for sess in snapshot:
-                proc = sess.get("proc")
                 sdir_str = sess.get("dir")
-                if not proc or not sdir_str:
+                if not sdir_str:
                     continue
                 sdir = pathlib.Path(sdir_str)
                 if not sdir.is_dir():
@@ -839,37 +837,18 @@ def _cloud_ram_guard_loop():
                     seg_files.append((int(m.group(1)), entry, sz))
                     total_bytes += sz
 
-                is_short_ep = 0 < float(sess.get("duration") or 0) < 600
-                if not is_short_ep and total_bytes > prune_water and last_seg > 25:
-                    cutoff = last_seg - 25
-                    for idx, fpath, sz in seg_files:
-                        if idx < cutoff:
-                            try:
-                                fpath.unlink()
-                                total_bytes -= sz
-                            except OSError:
-                                pass
-
-                alive = proc.poll() is None
-                paused = bool(sess.get("paused_by_guard"))
-                if paused:
-                    elapsed = time.time() - float(sess.get("paused_at", 0) or 0)
-                    if not alive or total_bytes < low_water or elapsed > 12.0:
-                        if alive and hasattr(signal, "SIGCONT"):
-                            try:
-                                os.kill(proc.pid, signal.SIGCONT)
-                            except Exception:
-                                pass
-                        sess["paused_by_guard"] = False
-                        if alive and total_bytes > high_water:
-                            time.sleep(0.35)
-                elif alive and total_bytes > high_water and hasattr(signal, "SIGSTOP"):
-                    try:
-                        os.kill(proc.pid, signal.SIGSTOP)
-                        sess["paused_by_guard"] = True
-                        sess["paused_at"] = time.time()
-                    except Exception:
-                        pass
+                if total_bytes > prune_water and seg_files:
+                    seg_files.sort(key=lambda x: x[0])
+                    max_idx = seg_files[-1][0]
+                    cutoff = max(last_seg - 14, max_idx - 22 if total_bytes > hard_water else -1)
+                    if cutoff > 0:
+                        for idx, fpath, sz in seg_files:
+                            if idx < cutoff:
+                                try:
+                                    fpath.unlink()
+                                    total_bytes -= sz
+                                except OSError:
+                                    pass
         except Exception as e:
             log(f"[RAMGuard] Avertissement : {e}")
 
@@ -1027,11 +1006,10 @@ def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float =
         cmd += ["-ss", f"{start_sec:.2f}"]
     cmd += ["-i", direct_url]
 
-    # Sur serveur Cloud gratuit (0,1 vCPU / 512 Mo RAM), limiter à 2 pistes audio max et 1er segment ultra-court (0.5s init / 2s)
-    # pour un démarrage quasi-instantané et un retour arrière fluide sur Safari iPad / iPhone !
+    # Segments 4s (1s init) : 2x moins d'I/O disque et de polling hls.js -> lecture continue sans micro-coupures !
     max_mux_tracks = 2 if IS_CLOUD_ENV else 4
-    hls_seg_time = "2" if IS_CLOUD_ENV else "2"
-    hls_init_time = "0.5"
+    hls_seg_time = "4" if IS_CLOUD_ENV else "3"
+    hls_init_time = "1"
 
     # Sur Cloud, nettoyer immédiatement les anciennes sessions AVANT de démarrer ffmpeg pour libérer toute la RAM
     if IS_CLOUD_ENV:
@@ -1139,10 +1117,10 @@ def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float =
                 "-hls_segment_filename", "seg_%05d.ts", "index.m3u8",
             ]
 
-    # Extraction simultanée des pistes texte intégrées au MKV (ignorée sur seek rapide si le client possède déjà les sous-titres !)
+    # Sur Cloud, n'extraire les sous-titres dans le même ffmpeg que si VOSTFR (2 pistes max) pour ne pas ralentir le démarrage vidéo !
     extracted_subs = []
-    if not skip_subs:
-        max_subs = 4
+    if not skip_subs and (not IS_CLOUD_ENV or (lang_mode or "").lower() == "vostfr"):
+        max_subs = 2 if IS_CLOUD_ENV else 4
         for st in sub_tracks[:max_subs]:
             sub_fname = f"sub_{st['index']}.vtt"
             cmd += ["-map", f"0:s:{st['index']}", "-c:s", "webvtt", "-flush_packets", "1", "-f", "webvtt", sub_fname]
@@ -1440,7 +1418,7 @@ class HLSHandler(BaseHTTPRequestHandler):
             self.send_json({
                 "ok": True,
                 "service": "pinceflix-hls",
-                "version": "4.4.0",
+                "version": "5.0.0",
                 "cloud": IS_CLOUD_ENV,
                 "ffprobe": bool(FFPROBE_EXE),
                 "hls": True,
@@ -1456,7 +1434,240 @@ class HLSHandler(BaseHTTPRequestHandler):
                 "directLangStart": True,
                 "fastSeek": True,
                 "hevcTranscodeFallback": True,
+                "probeEndpoint": True,
+                "audioStream": True,
+                "fmp4Stream": True,
+                "zeroSigstop": True,
             })
+            return
+
+        if path == "/media/probe":
+            qs = urllib.parse.parse_qs(parsed.query)
+            target_url = (qs.get("url") or [""])[0]
+            lang_mode = (qs.get("lang") or [""])[0]
+            orig_lang = (qs.get("orig") or [""])[0]
+            is_anim = (qs.get("anim") or ["0"])[0] == "1"
+            if not target_url.startswith(("http://", "https://")):
+                self.send_json({"ok": False, "error": "Paramètre url manquant"}, status=400)
+                return
+            try:
+                _assert_safe_media_url(target_url)
+                direct_url = resolve_direct_url(target_url)
+                _assert_safe_media_url(direct_url)
+                info = probe_media(direct_url)
+                tracks = info["audio_tracks"]
+                rec_idx = pick_audio_index_for_mode(tracks, info["default_audio_idx"], lang_mode=lang_mode, orig_lang=orig_lang, is_anim=is_anim)
+                self.send_json({
+                    "ok": True,
+                    "vCodec": info["v_codec"],
+                    "pixFmt": info["pix_fmt"],
+                    "duration": info["duration"],
+                    "defaultAudio": info["default_audio_idx"],
+                    "recommendedAudio": rec_idx,
+                    "audioTracks": tracks,
+                    "subtitleTracks": info["subtitle_tracks"],
+                })
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, status=502)
+            return
+
+        if path == "/audio/stream":
+            qs = urllib.parse.parse_qs(parsed.query)
+            target_url = (qs.get("url") or [""])[0]
+            if not target_url.startswith(("http://", "https://")):
+                self.send_error(400, "Missing url")
+                return
+            audio_raw = (qs.get("audio") or [""])[0]
+            audio_idx = int(audio_raw) if audio_raw.isdigit() else None
+            lang_mode = (qs.get("lang") or [""])[0]
+            orig_lang = (qs.get("orig") or [""])[0]
+            is_anim = (qs.get("anim") or ["0"])[0] == "1"
+            try:
+                start_sec = max(0.0, float((qs.get("t") or ["0"])[0]))
+            except Exception:
+                start_sec = 0.0
+            proc = None
+            try:
+                _assert_safe_media_url(target_url)
+                direct_url = resolve_direct_url(target_url)
+                _assert_safe_media_url(direct_url)
+                info = probe_media(direct_url)
+                tracks = info["audio_tracks"]
+                chosen = pick_audio_index_for_mode(tracks, info["default_audio_idx"], lang_mode=lang_mode, orig_lang=orig_lang, is_anim=is_anim)
+                if audio_idx is not None and 0 <= audio_idx < max(len(tracks), 1):
+                    chosen = audio_idx
+
+                cmd = [
+                    FFMPEG_EXE, "-hide_banner", "-loglevel", "error",
+                    "-probesize", "131072", "-analyzeduration", "250000",
+                    "-fflags", "+discardcorrupt+nobuffer+fastseek",
+                    "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
+                    "-user_agent", "Mozilla/5.0",
+                ]
+                if start_sec >= 0.25:
+                    cmd += ["-ss", f"{start_sec:.2f}"]
+                cmd += [
+                    "-i", direct_url,
+                    "-vn", "-sn", "-dn",
+                    "-map", f"0:a:{chosen}",
+                    "-c:a", "libmp3lame", "-b:a", "160k", "-ac", "2", "-ar", "48000",
+                    "-af", "aresample=async=1",
+                    "-f", "mp3", "pipe:1",
+                ]
+                log(f"[AudioPipe] a=#{chosen} ss={start_sec:.2f}s (0 Mo disque)")
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+                first_chunk = proc.stdout.read(8192)
+                if not first_chunk:
+                    self.send_error(502, "Audio stream unavailable")
+                    return
+                self.send_response(200)
+                self.send_cors_headers()
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(f"{len(first_chunk):x}\r\n".encode("ascii") + first_chunk + b"\r\n")
+                    self.wfile.flush()
+                    while True:
+                        chunk = proc.stdout.read(16384)
+                        if not chunk:
+                            break
+                        self.wfile.write(f"{len(chunk):x}\r\n".encode("ascii") + chunk + b"\r\n")
+                        self.wfile.flush()
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                pass
+            except Exception as e:
+                log(f"[AudioPipe] Erreur : {e}")
+                try:
+                    self.send_error(502, str(e))
+                except Exception:
+                    pass
+            finally:
+                if proc and proc.poll() is None:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=2)
+                    except Exception:
+                        pass
+            return
+
+        if path == "/stream/fmp4":
+            qs = urllib.parse.parse_qs(parsed.query)
+            target_url = (qs.get("url") or [""])[0]
+            if not target_url.startswith(("http://", "https://")):
+                self.send_error(400, "Missing url")
+                return
+            audio_raw = (qs.get("audio") or [""])[0]
+            audio_idx = int(audio_raw) if audio_raw.isdigit() else None
+            lang_mode = (qs.get("lang") or [""])[0]
+            orig_lang = (qs.get("orig") or [""])[0]
+            is_anim = (qs.get("anim") or ["0"])[0] == "1"
+            allow_hevc = (qs.get("hevc") or ["1"])[0] != "0"
+            allow_transcode = (qs.get("transcode") or ["0"])[0] == "1"
+            try:
+                start_sec = max(0.0, float((qs.get("t") or ["0"])[0]))
+            except Exception:
+                start_sec = 0.0
+            proc = None
+            try:
+                _assert_safe_media_url(target_url)
+                direct_url = resolve_direct_url(target_url)
+                _assert_safe_media_url(direct_url)
+                info = probe_media(direct_url)
+                tracks = info["audio_tracks"]
+                chosen = pick_audio_index_for_mode(tracks, info["default_audio_idx"], lang_mode=lang_mode, orig_lang=orig_lang, is_anim=is_anim)
+                if audio_idx is not None and 0 <= audio_idx < max(len(tracks), 1):
+                    chosen = audio_idx
+
+                v_codec = info["v_codec"]
+                pix_fmt = info["pix_fmt"]
+                can_copy_h264 = v_codec in ("h264", "unknown") and pix_fmt in ("yuv420p", "yuvj420p", "unknown")
+                can_copy_hevc = allow_hevc and v_codec in ("hevc", "h265") and pix_fmt in ("yuv420p", "yuvj420p", "yuv420p10le", "unknown")
+                if not can_copy_h264 and not can_copy_hevc and IS_CLOUD_ENV and not allow_transcode:
+                    self.send_json({"ok": False, "needH264Source": True, "vCodec": v_codec, "pixFmt": pix_fmt}, status=415)
+                    return
+
+                chosen_meta = tracks[chosen] if 0 <= chosen < len(tracks) else {}
+                a_args = _audio_encode_args(chosen_meta, out_idx=None)
+                cmd = [
+                    FFMPEG_EXE, "-hide_banner", "-loglevel", "error",
+                    "-probesize", "262144", "-analyzeduration", "350000",
+                    "-fflags", "+discardcorrupt+nobuffer+fastseek",
+                    "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
+                    "-user_agent", "Mozilla/5.0",
+                ]
+                if start_sec >= 1.0:
+                    if can_copy_h264 or can_copy_hevc:
+                        cmd += ["-noaccurate_seek"]
+                    cmd += ["-ss", f"{start_sec:.2f}"]
+                cmd += ["-i", direct_url, "-sn", "-dn", "-map", "0:v:0"]
+                if info["has_audio"]:
+                    cmd += ["-map", f"0:a:{chosen}"]
+                else:
+                    cmd += ["-map", "0:a:0?"]
+
+                if can_copy_h264:
+                    mode_lbl = "fmp4-copy-h264"
+                    cmd += ["-c:v", "copy"]
+                elif can_copy_hevc:
+                    mode_lbl = "fmp4-copy-hevc"
+                    cmd += ["-c:v", "copy", "-tag:v", "hvc1"]
+                else:
+                    mode_lbl = f"fmp4-transcode({v_codec}/{pix_fmt})"
+                    if IS_CLOUD_ENV:
+                        cmd += ["-vf", "scale=-2:'min(720,ih)'"]
+                    cmd += [
+                        "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+                        "-crf", "24", "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.1",
+                    ]
+                cmd += [
+                    *a_args,
+                    "-max_muxing_queue_size", "1024",
+                    "-f", "mp4",
+                    "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+                    "pipe:1",
+                ]
+                log(f"[fMP4Pipe] mode={mode_lbl} a=#{chosen} ss={start_sec:.1f}s (0 Mo disque)")
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+                first_chunk = proc.stdout.read(32768)
+                if not first_chunk:
+                    self.send_error(502, "fMP4 stream unavailable")
+                    return
+                self.send_response(200)
+                self.send_cors_headers()
+                self.send_header("Content-Type", "video/mp4")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(f"{len(first_chunk):x}\r\n".encode("ascii") + first_chunk + b"\r\n")
+                    self.wfile.flush()
+                    while True:
+                        chunk = proc.stdout.read(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(f"{len(chunk):x}\r\n".encode("ascii") + chunk + b"\r\n")
+                        self.wfile.flush()
+                    self.wfile.write(b"0\r\n\r\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                pass
+            except Exception as e:
+                log(f"[fMP4Pipe] Erreur : {e}")
+                try:
+                    self.send_error(502, str(e))
+                except Exception:
+                    pass
+            finally:
+                if proc and proc.poll() is None:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=2)
+                    except Exception:
+                        pass
             return
 
         if path == "/tts":

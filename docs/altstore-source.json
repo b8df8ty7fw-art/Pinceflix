@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "3.99.0",
+          "date": "2026-12-28",
+          "localizedDescription": "v3.99.0 : Nouveau moteur interne Web App Pinceflix Turbo v5.0 (lecture directe MKV/MP4, Vidéo directe + Audio HD synchronisé, flux continu fMP4 zéro-disque, passerelle Cloud v5.0 sans coupure).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "3.98.0",
           "date": "2026-12-28",
           "localizedDescription": "v3.98.0 : Nouvelle application PC Windows native dédiée (Pinceflix-Windows-Setup.exe) avec lecteur LibVLC matériel intégré (4K/MKV/HEVC/TV en direct), mise à jour automatique Windows et synchronisation complète sur toutes les plateformes.",

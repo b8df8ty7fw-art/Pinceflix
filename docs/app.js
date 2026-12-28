@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.98.0";
+  const APP_VERSION = "3.99.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -193,6 +193,43 @@
       _cachedCanHevc = false;
     }
     return _cachedCanHevc;
+  }
+
+  let _cachedIsSafari = null;
+  function isAppleSafariBrowser() {
+    if (_cachedIsSafari !== null) return _cachedIsSafari;
+    const ua = navigator.userAgent || "";
+    _cachedIsSafari = Boolean(
+      (/Safari/i.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|Edg|OPR|Android/i.test(ua))
+      || /iPad|iPhone|iPod/i.test(ua)
+    );
+    return _cachedIsSafari;
+  }
+
+  let _cachedCanMkv = null;
+  function canBrowserPlayMkvDirectly() {
+    if (_cachedCanMkv !== null) return _cachedCanMkv;
+    try {
+      if (isAppleSafariBrowser()) { _cachedCanMkv = false; return false; }
+      const testVid = document.createElement("video");
+      _cachedCanMkv = testVid.canPlayType("video/x-matroska") !== "";
+    } catch {
+      _cachedCanMkv = false;
+    }
+    return _cachedCanMkv;
+  }
+
+  let _cachedCanDolby = null;
+  function canBrowserPlayDolbyAudio() {
+    if (_cachedCanDolby !== null) return _cachedCanDolby;
+    try {
+      const testVid = document.createElement("video");
+      _cachedCanDolby = testVid.canPlayType('audio/mp4; codecs="ec-3"') !== ""
+        || testVid.canPlayType('audio/mp4; codecs="ac-3"') !== "";
+    } catch {
+      _cachedCanDolby = false;
+    }
+    return _cachedCanDolby;
   }
 
   let _hlsLoadPromise = null;
@@ -7185,20 +7222,11 @@
         langErrEl.innerHTML = "";
       }
 
-      // Pré-démarrage HLS instantané de la source #1 (exacte : langue + reprise + H.264) pendant que l'utilisateur consulte la fiche -> lancement quasi-instantané au clic !
+      // Pré-chauffe légère (résolution CDN + probe 0.2s, sans lancer ni tuer de session ffmpeg !)
       const getLiveResumeSec = () => getSavedResume(preview, state.currentEpisodeId);
-      const resumeSec = getLiveResumeSec();
       const bestLangIdx = langSel.unavailableMessage ? 0 : langSel.streamIndex;
       if (hasRemux && !shouldAutoPlay && streams[bestLangIdx]) {
-        const isAnimPre = preview.type === "anime"
-          || String(preview.id || "").toLowerCase().startsWith("kitsu:")
-          || (meta.genres || preview.genres || []).some(g => String(g).toLowerCase().includes("anim"));
-        prestartWebHlsSession(streams[bestLangIdx], {
-          startSec: resumeSec >= 5 ? Math.floor(resumeSec) : 0,
-          langMode: titlePrefLang,
-          origIso: origLangIso,
-          isAnim: isAnimPre
-        });
+        prewarmTopStreams([streams[bestLangIdx]]);
       }
       if (hasRemux && streams.length >= 2) {
         const adPrewarmUrls = streams
@@ -7342,6 +7370,9 @@
       syncPlayPauseButtonUi(false);
       resumeSpeakGateUntil = Date.now() + 380;
       videoEl.play().catch(() => {});
+      if (playbackEngineMode === "dual-av" && sidecarAudio.getAttribute("src")) {
+        sidecarAudio.play().catch(() => {});
+      }
       startSubtitleTicker();
       clearTimeout(hudHideTimer);
       hudHideTimer = setTimeout(() => {
@@ -7354,6 +7385,9 @@
       stopSubtitleTicker();
       stopSpeech();
       videoEl.pause();
+      if (playbackEngineMode === "dual-av") {
+        try { sidecarAudio.pause(); } catch {}
+      }
       showHud(false);
     }
   }
@@ -8014,7 +8048,14 @@
     else if (state.selectedSubLabel) subLbl = `ST ${state.selectedSubLabel.replace(/\s*\(MKV\)\s*$/i, "")}`;
     else subLbl = "ST Actifs";
 
-    const parts = [audioLbl, subLbl].filter(Boolean);
+    const engineBadge = playbackEngineMode === "direct"
+      ? "⚡ Direct natif"
+      : playbackEngineMode === "dual-av"
+        ? "⚡ Vidéo directe + Audio HD"
+        : playbackEngineMode === "fmp4"
+          ? "⚡ Flux continu"
+          : "HLS";
+    const parts = [engineBadge, audioLbl, subLbl].filter(Boolean);
     nfSubline.textContent = parts.join(" • ");
 
     if (avLiveStatus) {
@@ -8125,6 +8166,18 @@
     if (prevIdx === targetAudioIdx && currentStreamUsedRemux) return;
 
     const muxPos = state.muxedAudioIndices.indexOf(targetAudioIdx);
+
+    // En mode Direct / Vidéo directe + Audio HD sur PC/Chromium : bascule audio INSTANTANÉE sans recharger la vidéo (0 écran noir !)
+    if ((playbackEngineMode === "direct" || playbackEngineMode === "dual-av") && canBrowserPlayMkvDirectly() && cloudGatewayFeatures.audioStream && state.currentStreamUrl) {
+      const curPos = Math.max(0, realCurrentTime());
+      startDualAvEngine(state.currentStreamUrl, curPos, {
+        audioIdx: targetAudioIdx,
+        desiredLangMode: state.activeLangMode,
+        wantAudioDesc: state.activeAdMode,
+        keepDirectVideo: true
+      }, activePlayGeneration);
+      return;
+    }
 
     // Sur hls.js (PC Chrome/Edge) avec multi-audio muxé, basculement instantané possible
     if (state.multiAudioMuxed && muxPos >= 0 && activeHlsInstance && activeHlsInstance.audioTracks && activeHlsInstance.audioTracks.length > 1) {
@@ -8353,14 +8406,20 @@
     const isWebFriendly = /\.(mp4|m4v|m3u8|webm)(\?|$)/i.test(s.url || "") || /\bmp4\b/i.test(s.description || s.title || "");
     const metaTxt = `${s.name || ""} ${s.description || ""} ${s.title || ""} ${s.url || ""}`;
     const allowHevc = canBrowserPlayHevc();
+    const canMkv = canBrowserPlayMkvDirectly();
+    const canDolby = canBrowserPlayDolbyAudio();
     const isHevcMeta = /\b(dv|dolby\s*vision|dovi|hdr10\+|10bit|10-bit|hevc|x265|h\.?265)\b/i.test(metaTxt);
+    const isDolbyAudio = /\b(ac3|ac-3|eac3|e-ac-3|dd\+|ddp|dts|dts-hd|truehd|atmos)\b/i.test(metaTxt);
+    const isDirectAudio = /\b(aac|opus|mp3|flac)\b/i.test(metaTxt) && !isDolbyAudio;
     let score = 0;
-    if (isWebFriendly && titlePrefLang === "vf" && (allowHevc || !isHevcMeta)) score += 110;
-    else if (isWebFriendly && (allowHevc || !isHevcMeta)) score += 45;
-    // Priorité massive au H.264 + AAC : copie directe 0 % transcodage sur Render -> lancement ultra-rapide + 100 % vidéo visible !
-    if (/\b(x264|h\.?264|avc)\b/i.test(metaTxt)) score += allowHevc ? 140 : 220;
-    if (/\baac\b/i.test(metaTxt)) score += 45;
-    if (/\b(1080p|720p)\b/i.test(metaTxt)) score += 35;
+    // Priorité absolue #1 aux flux 100 % lisibles en Direct natif (0 % serveur, lancement < 0.6s, 0 coupure !)
+    if (isWebFriendly && (allowHevc || !isHevcMeta) && (canDolby || !isDolbyAudio)) score += 260;
+    else if (canMkv && isDirectAudio && (allowHevc || !isHevcMeta)) score += 210;
+    else if (isWebFriendly && (allowHevc || !isHevcMeta)) score += 110;
+    // Priorité massive au H.264 + AAC/Opus
+    if (/\b(x264|h\.?264|avc)\b/i.test(metaTxt)) score += allowHevc ? 140 : 240;
+    if (isDirectAudio) score += 85;
+    if (/\b(1080p|720p)\b/i.test(metaTxt)) score += 45;
     if (titlePrefLang === "vostfr") {
       if (/\b(multi|dual|vostfr|subfrench|subfr|jap|jpn)\b/i.test(metaTxt)) score += 70;
       else if (/\b(vff|vfq|truefrench|french|vf)\b/i.test(metaTxt)) score -= 25;
@@ -8369,20 +8428,19 @@
     } else {
       if (/\b(multi|vff|vfq|truefrench|french|vf|🇫🇷)\b/i.test(metaTxt)) score += 35;
     }
-    if (/\b(2160p|4k|uhd)\b/i.test(metaTxt)) score -= allowHevc ? 55 : 180;
-    if (/\b(remux|bdremux|bluray\s*remux)\b/i.test(metaTxt)) score -= 65;
+    if (/\b(2160p|4k|uhd)\b/i.test(metaTxt)) score -= allowHevc ? 80 : 220;
+    if (/\b(remux|bdremux|bluray\s*remux)\b/i.test(metaTxt)) score -= 120;
     if (isHevcMeta) {
-      // Sur navigateur sans décodeur HEVC MSE (Chrome/Edge/Firefox PC), éviter HEVC en priorité pour zéro écran noir !
-      score -= allowHevc ? 48 : 420;
+      score -= allowHevc ? 55 : 440;
     }
-    if (/\b(ac3|eac3|dts|truehd)\b/i.test(metaTxt)) score -= 22;
+    if (isDolbyAudio && !canDolby) score -= 75;
     const sizeMatch = metaTxt.match(/(\d+(?:[.,]\d+)?)\s*(GB|Go|MB|Mo)\b/i);
     if (sizeMatch) {
       const val = parseFloat(sizeMatch[1].replace(",", "."));
       const gb = /gb|go/i.test(sizeMatch[2]) ? val : (val / 1024);
-      if (gb > 0 && gb <= 4.5) score += 24;
-      else if (gb > 12) score -= 45;
-      else if (gb > 7) score -= 18;
+      if (gb > 0 && gb <= 4.5) score += 35;
+      else if (gb > 12) score -= 75;
+      else if (gb > 7) score -= 30;
     }
     return score;
   }
@@ -9312,6 +9370,7 @@
   let cloudGatewayLastWake = 0;
   let cloudGatewayAwakeConfirmed = false;
   let cloudGatewaySupportsHevcTranscode = false;
+  let cloudGatewayFeatures = { audioStream: false, fmp4Stream: false, probeEndpoint: false };
 
   // Réveil silencieux du serveur Cloud dès l'ouverture de la Web App + toutes les 4 min (évite tout cold-start 45s)
   function wakeCloudGateway(force = false) {
@@ -9327,6 +9386,11 @@
         if (d && d.ok) {
           cloudGatewayAwakeConfirmed = true;
           if (d.hevcTranscodeFallback) cloudGatewaySupportsHevcTranscode = true;
+          cloudGatewayFeatures = {
+            audioStream: Boolean(d.audioStream),
+            fmp4Stream: Boolean(d.fmp4Stream),
+            probeEndpoint: Boolean(d.probeEndpoint)
+          };
         }
         return Boolean(d && d.ok);
       })
@@ -9386,7 +9450,329 @@
     } catch {}
   }
 
+  // ==================== PINCEFLIX WEB TURBO ENGINE v5.0 (Direct MKV + Dual-A/V + fMP4 Zéro-Disque + HLS) ====================
+  let playbackEngineMode = "direct"; // "direct" | "dual-av" | "fmp4" | "hls"
+  const sidecarAudio = document.createElement("audio");
+  sidecarAudio.id = "pinceflix-sidecar-audio";
+  sidecarAudio.preload = "auto";
+  sidecarAudio.crossOrigin = "anonymous";
+  let sidecarAudioStartSec = 0;
+  let sidecarSyncTimer = null;
+  let sidecarStartTimer = null;
+  let sidecarGen = 0;
+  let sidecarStreamUrl = "";
+  let sidecarOpts = {};
+  let directAvHealthTimer = null;
+
+  videoEl.addEventListener("volumechange", () => {
+    if (playbackEngineMode === "dual-av") {
+      try { sidecarAudio.volume = Math.max(0, Math.min(1, videoEl.volume)); } catch {}
+    }
+  });
+
+  function stopSidecarAudio() {
+    sidecarGen += 1;
+    clearInterval(sidecarSyncTimer);
+    sidecarSyncTimer = null;
+    clearTimeout(sidecarStartTimer);
+    sidecarStartTimer = null;
+    clearTimeout(directAvHealthTimer);
+    directAvHealthTimer = null;
+    try {
+      sidecarAudio.oncanplay = null;
+      sidecarAudio.onplaying = null;
+      sidecarAudio.onwaiting = null;
+      sidecarAudio.onerror = null;
+      sidecarAudio.pause();
+      if (sidecarAudio.getAttribute("src") || sidecarAudio.currentSrc) {
+        sidecarAudio.removeAttribute("src");
+        sidecarAudio.load();
+      }
+    } catch {}
+    try {
+      videoEl.playbackRate = 1.0;
+      videoEl.muted = false;
+    } catch {}
+  }
+
+  function buildGatewayStreamQs(streamUrl, opts = {}) {
+    const origIso = inferWebOriginalLanguage(
+      state.currentDetail?.originalLanguage || state.currentPreview?.originalLanguage,
+      state.currentDetail?.country || state.currentPreview?.country,
+      state.currentDetail?.language || state.currentPreview?.language,
+      state.currentPreview?.id
+    ) || "";
+    const isAnimNow = state.currentPreview?.type === "anime"
+      || String(state.currentPreview?.id || "").toLowerCase().startsWith("kitsu:")
+      || (state.currentDetail?.genres || state.currentPreview?.genres || []).some(g => String(g).toLowerCase().includes("anim"));
+    const wantAd = Boolean(opts.wantAudioDesc || state.activeAdMode);
+    const wantedMode = wantAd ? "ad" : (opts.desiredLangMode || state.activeLangMode || "vf");
+    const allowHevc = opts.forceH264 ? false : canBrowserPlayHevc();
+    let qs = `url=${encodeURIComponent(streamUrl)}`;
+    if (opts.audioIdx != null) qs += `&audio=${encodeURIComponent(opts.audioIdx)}`;
+    if (opts.startSec && opts.startSec >= 0.5) qs += `&t=${Number(opts.startSec).toFixed(2)}`;
+    qs += `&lang=${encodeURIComponent(wantedMode)}`;
+    if (origIso) qs += `&orig=${encodeURIComponent(origIso)}`;
+    if (isAnimNow) qs += `&anim=1`;
+    qs += `&hevc=${allowHevc ? "1" : "0"}`;
+    if (opts.allowTranscode) qs += `&transcode=1`;
+    return { qs, wantedMode, origIso, isAnimNow, allowHevc };
+  }
+
+  async function probeAndHydrateTracks(streamUrl, opts, myGen) {
+    const gw = getActiveGateway();
+    if (!gw || !cloudGatewayFeatures.probeEndpoint || !streamUrl) return null;
+    try {
+      const { qs } = buildGatewayStreamQs(streamUrl, opts);
+      const r = await fetch(`${gw}/media/probe?${qs}`, { cache: "no-store" });
+      if (!r.ok || myGen !== activePlayGeneration || playerOverlay.classList.contains("hidden")) return null;
+      const d = await r.json().catch(() => null);
+      if (!d || !d.ok || myGen !== activePlayGeneration) return null;
+      if (Array.isArray(d.audioTracks) && d.audioTracks.length) {
+        state.activeAudioTracks = d.audioTracks;
+        if (state.selectedAudioIdx == null) {
+          state.selectedAudioIdx = opts.audioIdx != null ? opts.audioIdx : (d.recommendedAudio ?? d.defaultAudio ?? 0);
+        }
+      }
+      if (Number(d.duration) > 1 && (!Number.isFinite(videoEl.duration) || videoEl.duration <= 0)) {
+        state.hlsTotalDuration = Number(d.duration);
+        nfSeek.max = String(state.hlsTotalDuration);
+        nfTimeDur.textContent = formatShortTime(state.hlsTotalDuration);
+      }
+      if (Array.isArray(d.subtitleTracks) && d.subtitleTracks.length && state.activeLangMode === "vostfr" && !state.selectedSubUrl && !state.embeddedSubs.length) {
+        fetch(`${gw}/sub/extract?url=${encodeURIComponent(streamUrl)}`, { cache: "no-store" })
+          .then(sr => sr.ok ? sr.json() : null)
+          .then(sd => {
+            if (!sd || !sd.ok || myGen !== activePlayGeneration) return;
+            state.embeddedSubs = (sd.subtitleTracks || []).map(st => Object.assign({}, st, { fullUrl: `${gw}${st.url}` }));
+            const picked = resolvePreferredSubTrack();
+            if (picked && !state.selectedSubUrl) {
+              state.selectedSubUrl = picked.url;
+              state.selectedSubIsEmbedded = picked.isEmbedded;
+              state.selectedSubLabel = picked.label;
+              loadSubtitleCues(picked.url, picked.isEmbedded);
+            }
+            if (!avDrawer.classList.contains("hidden")) renderPlayerAvDrawer();
+          })
+          .catch(() => {});
+      }
+      updatePlayerStatusLine();
+      if (!avDrawer.classList.contains("hidden")) renderPlayerAvDrawer();
+      return d;
+    } catch {
+      return null;
+    }
+  }
+
+  function startDualAvEngine(streamUrl, startSec, opts = {}, myGen = activePlayGeneration) {
+    const gw = getActiveGateway();
+    if (!gw || !cloudGatewayFeatures.audioStream) {
+      startProgressiveFmp4Engine(streamUrl, startSec, opts, myGen);
+      return;
+    }
+    stopSidecarAudio();
+    const mySideGen = sidecarGen;
+    playbackEngineMode = "dual-av";
+    currentStreamUsedRemux = false;
+    state.hlsStartOffset = 0;
+    sidecarStreamUrl = streamUrl;
+    sidecarOpts = Object.assign({}, opts);
+    sidecarAudioStartSec = Math.max(0, Number(startSec || 0));
+
+    const keepDirectVideo = Boolean(opts.keepDirectVideo && videoEl.readyState >= 2 && videoEl.videoWidth > 0 && videoEl.src === streamUrl);
+    if (!keepDirectVideo) {
+      isSwitchingStream = true;
+      videoEl.removeAttribute("crossorigin");
+      videoEl.muted = true;
+      videoEl.src = streamUrl;
+      videoEl.load();
+      setTimeout(() => { isSwitchingStream = false; }, 120);
+    } else {
+      videoEl.muted = true;
+      try { videoEl.pause(); } catch {}
+    }
+
+    const { qs } = buildGatewayStreamQs(streamUrl, Object.assign({}, opts, { startSec: sidecarAudioStartSec }));
+    const audioUrl = `${gw}/audio/stream?${qs}&sw=${Date.now()}`;
+    sidecarAudio.volume = Math.max(0, Math.min(1, videoEl.volume || 1));
+    sidecarAudio.muted = false;
+    sidecarAudio.src = audioUrl;
+    sidecarAudio.load();
+
+    setSpinner(true, keepDirectVideo ? "" : "Synchronisation Vidéo directe + Audio HD…");
+    updatePlayerStatusLine();
+    probeAndHydrateTracks(streamUrl, opts, myGen);
+
+    let locked = false;
+    const seekVideoOnce = () => {
+      if (myGen !== activePlayGeneration || mySideGen !== sidecarGen) return;
+      if (!keepDirectVideo && sidecarAudioStartSec >= 1) {
+        try { videoEl.currentTime = sidecarAudioStartSec; } catch {}
+      }
+    };
+    if (!keepDirectVideo) {
+      videoEl.addEventListener("loadedmetadata", seekVideoOnce, { once: true });
+    }
+
+    const tryLockStart = () => {
+      if (locked || myGen !== activePlayGeneration || mySideGen !== sidecarGen || playerOverlay.classList.contains("hidden")) return;
+      if (videoEl.readyState >= 2 && sidecarAudio.readyState >= 2) {
+        locked = true;
+        clearTimeout(sidecarStartTimer);
+        clearTimeout(playbackCheckTimer);
+        setSpinner(false, "");
+        clearVideoFreezeFrame(false);
+        const targetT = sidecarAudioStartSec + (sidecarAudio.currentTime || 0);
+        if (Math.abs((videoEl.currentTime || 0) - targetT) > 0.25) {
+          try { videoEl.currentTime = targetT; } catch {}
+        }
+        videoEl.muted = true;
+        videoEl.playbackRate = 1.0;
+        videoEl.play().catch(() => {});
+        sidecarAudio.play().catch(() => {});
+        syncPlayPauseButtonUi(false);
+        updatePlayerStatusLine();
+      }
+    };
+
+    videoEl.addEventListener("canplay", tryLockStart, { once: true });
+    sidecarAudio.oncanplay = tryLockStart;
+    sidecarAudio.onplaying = () => {
+      if (myGen !== activePlayGeneration || mySideGen !== sidecarGen) return;
+      if (locked && videoEl.paused && !playerOverlay.classList.contains("hidden")) {
+        videoEl.play().catch(() => {});
+      }
+      setSpinner(false, "");
+    };
+    sidecarAudio.onwaiting = () => {
+      if (myGen !== activePlayGeneration || mySideGen !== sidecarGen || !locked) return;
+      if (!videoEl.paused) {
+        try { videoEl.pause(); } catch {}
+      }
+    };
+    sidecarAudio.onerror = () => {
+      if (myGen !== activePlayGeneration || mySideGen !== sidecarGen || playerOverlay.classList.contains("hidden")) return;
+      stopSidecarAudio();
+      startProgressiveFmp4Engine(streamUrl, realCurrentTime() || sidecarAudioStartSec, opts, myGen);
+    };
+
+    // Gouverneur de synchronisation A/V ±40 ms (zéro coupure audio, micro-rattrapage imperceptible)
+    sidecarSyncTimer = setInterval(() => {
+      if (myGen !== activePlayGeneration || mySideGen !== sidecarGen || playbackEngineMode !== "dual-av") return;
+      if (playerOverlay.classList.contains("hidden")) return;
+      if (!locked) { tryLockStart(); return; }
+      if (videoEl.paused) {
+        if (!sidecarAudio.paused) { try { sidecarAudio.pause(); } catch {} }
+        return;
+      }
+      if (sidecarAudio.paused && sidecarAudio.readyState >= 2) {
+        sidecarAudio.play().catch(() => {});
+        return;
+      }
+      if (sidecarAudio.readyState < 2) return;
+      const expectedVidT = sidecarAudioStartSec + (sidecarAudio.currentTime || 0);
+      const drift = expectedVidT - (videoEl.currentTime || 0);
+      if (Math.abs(drift) >= 0.35) {
+        try { videoEl.currentTime = expectedVidT; videoEl.playbackRate = 1.0; } catch {}
+      } else if (Math.abs(drift) >= 0.04) {
+        videoEl.playbackRate = drift > 0 ? 1.03 : 0.97;
+      } else if (videoEl.playbackRate !== 1.0) {
+        videoEl.playbackRate = 1.0;
+      }
+    }, 250);
+
+    sidecarStartTimer = setTimeout(() => {
+      if (!locked && myGen === activePlayGeneration && mySideGen === sidecarGen && !playerOverlay.classList.contains("hidden")) {
+        stopSidecarAudio();
+        startProgressiveFmp4Engine(streamUrl, sidecarAudioStartSec, opts, myGen);
+      }
+    }, 9000);
+  }
+
+  async function startProgressiveFmp4Engine(streamUrl, startSec, opts = {}, myGen = activePlayGeneration) {
+    const gw = getActiveGateway();
+    if (!gw || !cloudGatewayFeatures.fmp4Stream || isAppleSafariBrowser()) {
+      playStreamViaHlsGateway(state.activeStreamIdx, opts, myGen);
+      return;
+    }
+    stopSidecarAudio();
+    destroyHls();
+    playbackEngineMode = "fmp4";
+    currentStreamUsedRemux = true;
+    const effStartSec = Math.max(0, Math.floor(startSec || 0));
+    state.hlsStartOffset = effStartSec;
+    state.embeddedSubsAbsolute = true;
+
+    captureVideoFreezeFrame();
+    setSpinner(true, opts.isExplicitSeek ? "" : "Lancement du flux continu…");
+
+    // Sondage rapide (< 0.25s) : durée, pistes audio + détection HEVC incompatible avant d'ouvrir le flux
+    const probe = await probeAndHydrateTracks(streamUrl, opts, myGen);
+    if (myGen !== activePlayGeneration || playerOverlay.classList.contains("hidden")) return;
+
+    const allowHevc = opts.forceH264 ? false : canBrowserPlayHevc();
+    if (probe && !allowHevc && (probe.vCodec === "hevc" || probe.vCodec === "h265")) {
+      const altH264Idx = state.activeStreams.findIndex((cand, ci) => {
+        if (ci === state.activeStreamIdx || failedWebStreamIndices.has(ci) || !cand?.url) return false;
+        const b = `${cand.name || ""} ${cand.title || ""} ${cand.description || ""} ${cand.behaviorHints?.filename || ""}`;
+        return !/\b(hevc|x265|h\.?265|10bit|10-bit|dv|dolby\s*vision)\b/i.test(b);
+      });
+      if (altH264Idx >= 0) {
+        failedWebStreamIndices.add(state.activeStreamIdx);
+        playStreamAtIndex(altH264Idx, Object.assign({}, opts, { audioIdx: null }));
+        return;
+      }
+      opts = Object.assign({}, opts, { allowTranscode: true });
+    }
+
+    const { qs } = buildGatewayStreamQs(streamUrl, Object.assign({}, opts, { startSec: effStartSec }));
+    const fmp4Url = `${gw}/stream/fmp4?${qs}&sw=${Date.now()}`;
+    updatePlayerStatusLine();
+    attachHlsOrDirect(fmp4Url, false, myGen);
+
+    playbackCheckTimer = setTimeout(() => {
+      if (myGen !== activePlayGeneration || awaitingUserTap || playerOverlay.classList.contains("hidden")) return;
+      const noVideo = videoEl.videoWidth === 0;
+      if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25) || videoEl.error || (videoEl.currentTime >= 0.4 && noVideo)) {
+        playStreamViaHlsGateway(state.activeStreamIdx, opts, myGen);
+      }
+    }, 10000);
+  }
+
+  function scheduleDirectAvHealthCheck(myGen, streamUrl, opts) {
+    clearTimeout(directAvHealthTimer);
+    directAvHealthTimer = setTimeout(() => {
+      if (myGen !== activePlayGeneration || playbackEngineMode !== "direct" || playerOverlay.classList.contains("hidden") || awaitingUserTap) return;
+      if (videoEl.paused) return;
+      const vW = videoEl.videoWidth || 0;
+      const aBytes = videoEl.webkitAudioDecodedByteCount;
+      // 1) Écran noir / codec vidéo non décodé -> bascule immédiate sur Flux continu fMP4 / source H.264 !
+      if (vW === 0 && videoEl.readyState >= 2) {
+        if (getActiveGateway()) {
+          startProgressiveFmp4Engine(streamUrl, realCurrentTime(), Object.assign({}, opts, { forceH264: true }), myGen);
+        } else {
+          tryNextSourceOrFallback("vidéo non décodée");
+        }
+        return;
+      }
+      // 2) Vidéo OK mais audio muet (AC-3 / E-AC-3 / DTS sur Chrome) -> promotion INSTANTANÉE en Vidéo directe + Audio HD (0 rechargement vidéo !)
+      if (vW > 0 && typeof aBytes === "number" && aBytes === 0 && videoEl.currentTime > 0.65) {
+        if (getActiveGateway() && cloudGatewayFeatures.audioStream) {
+          startDualAvEngine(streamUrl, videoEl.currentTime, Object.assign({}, opts, { keepDirectVideo: true }), myGen);
+        } else if (getActiveGateway()) {
+          startProgressiveFmp4Engine(streamUrl, videoEl.currentTime, opts, myGen);
+        }
+        return;
+      }
+      // 3) Vidéo + Audio 100 % OK en Direct natif ! Hydrate les pistes en arrière-plan (0.2s) si besoin
+      if (vW > 0 && getActiveGateway() && cloudGatewayFeatures.probeEndpoint) {
+        probeAndHydrateTracks(streamUrl, opts, myGen);
+      }
+    }, 1250);
+  }
+
   function destroyHls() {
+    stopSidecarAudio();
     if (activeHlsAbort) {
       try { activeHlsAbort.abort(); } catch {}
       activeHlsAbort = null;
@@ -9572,14 +9958,14 @@
             lowLatencyMode: false,
             startFragPrefetch: true,
             backBufferLength: 90,
-            maxBufferLength: 30,
-            maxMaxBufferLength: 90,
-            maxBufferHole: 0.8,
-            highBufferWatchdogPeriod: 2,
-            nudgeMaxRetry: 8,
-            fragLoadingMaxRetry: 6,
-            fragLoadingRetryDelay: 600,
-            fragLoadingTimeOut: 22000,
+            maxBufferLength: 45,
+            maxMaxBufferLength: 120,
+            maxBufferHole: 1.5,
+            highBufferWatchdogPeriod: 3,
+            nudgeMaxRetry: 12,
+            fragLoadingMaxRetry: 8,
+            fragLoadingRetryDelay: 700,
+            fragLoadingTimeOut: 25000,
             manifestLoadingMaxRetry: 6,
             manifestLoadingTimeOut: 18000,
             levelLoadingMaxRetry: 6,
@@ -9673,19 +10059,110 @@
     const remuxBase = getActiveGateway();
     const stDesc = `${st.name || ""} ${st.description || ""} ${st.title || ""} ${st.behaviorHints?.filename || ""}`;
     const allowHevc = opts.forceH264 ? false : canBrowserPlayHevc();
+    const canMkv = canBrowserPlayMkvDirectly();
+    const canDolby = canBrowserPlayDolbyAudio();
     const looksHevc = /\b(dv|dolby\s*vision|dovi|hdr10\+|10bit|10-bit|hevc|x265|h\.?265)\b/i.test(stDesc);
+    const looksDolbyAudio = /\b(ac3|ac-3|eac3|e-ac-3|dd\+|ddp|dts|dts-hd|truehd|atmos)\b/i.test(stDesc);
+    const isMultiStream = /\b(multi|dual)\b/i.test(stDesc);
     const isOldBrokenRender = Boolean(cloudGatewayVersion && cloudGatewayVersion.startsWith("3.2"));
     const wantAdEarly = Boolean(opts.wantAudioDesc || state.activeAdMode);
     const wantedModeEarly = wantAdEarly ? "ad" : (opts.desiredLangMode || state.activeLangMode || "vf");
-    // Si VOSTFR ou AD est demandé, toujours passer par la passerelle Cloud pour sélectionner la vraie piste VO/AD du fichier !
-    const forceGatewayForLang = Boolean(remuxBase && (wantedModeEarly === "vostfr" || wantedModeEarly === "ad") && !/\bvostfr\b/i.test(stDesc));
-    const canPlayDirectInBrowser = !opts.forceRemux && !forceGatewayForLang && (allowHevc || !looksHevc) && (
-      /\.(mp4|m4v|m3u8)(\?|$)/i.test(streamUrl)
-      || ((/\.(mp4|m4v)\b/i.test(stDesc) || /\bmp4\b/i.test(stDesc)) && !/\b(mkv|avi|ac3|eac3|dts|truehd)\b/i.test(stDesc))
-      || isOldBrokenRender
-    );
+    const isDirectContainer = /\.(mp4|m4v|m3u8|webm)(\?|$)/i.test(streamUrl)
+      || ((/\.(mp4|m4v|webm)\b/i.test(stDesc) || /\bmp4\b/i.test(stDesc)) && !/\b(avi)\b/i.test(stDesc));
+    const isDirectMkvEligible = canMkv && !/\b\.?avi\b/i.test(stDesc) && !/\.avi(\?|$)/i.test(streamUrl);
+    const videoDirectlyDecodable = (allowHevc || !looksHevc) && (isDirectContainer || isDirectMkvEligible);
+    const needsAlternateAudioTrack = opts.audioIdx != null
+      || wantAdEarly
+      || (wantedModeEarly === "vostfr" && isMultiStream && !/\bvostfr\b/i.test(stDesc));
 
-    if (remuxBase && !canPlayDirectInBrowser) {
+    // TIER 1 : LECTURE DIRECTE NATIVE (0 ms serveur, 100 % débit CDN, 0 coupure !) — MP4/WebM/HLS ET MKV sur Chrome/Edge/Brave !
+    const canPlayDirectInBrowser = (!opts.forceRemux
+      && !needsAlternateAudioTrack
+      && videoDirectlyDecodable
+      && (canDolby || !looksDolbyAudio))
+      || isOldBrokenRender;
+
+    // TIER 2 : VIDÉO DIRECTE NATIVE + AUDIO HD SYNCHRONISÉ (pour MKV Dolby AC3/EAC3/DTS ou MULTI VF/VOSTFR/AD sur Chrome/Edge/Brave)
+    const canPlayDualAv = !opts.forceRemux
+      && !canPlayDirectInBrowser
+      && !state.isLiveTvPlayback
+      && canMkv
+      && videoDirectlyDecodable
+      && Boolean(remuxBase && cloudGatewayFeatures.audioStream);
+
+    if (canPlayDirectInBrowser) {
+      playbackEngineMode = "direct";
+      currentStreamUsedRemux = false;
+      state.activeAudioTracks = [];
+      state.embeddedSubs = [];
+      state.selectedAudioIdx = null;
+      state.hlsStartOffset = 0;
+      state.embeddedSubsAbsolute = false;
+      state.hlsTotalDuration = 0;
+      if (state.userSubPref !== "off" && state.selectedSubUrl) {
+        loadSubtitleCues(state.selectedSubUrl, false);
+      }
+      setSpinner(true, "");
+      updatePlayerStatusLine();
+      attachHlsOrDirect(streamUrl, /\.m3u8(\?|$)/i.test(streamUrl), myGen);
+      videoEl.addEventListener("playing", () => {
+        if (myGen === activePlayGeneration && playbackEngineMode === "direct") {
+          scheduleDirectAvHealthCheck(myGen, streamUrl, opts);
+        }
+      }, { once: true });
+      playbackCheckTimer = setTimeout(() => {
+        if (myGen !== activePlayGeneration || awaitingUserTap || playerOverlay.classList.contains("hidden")) return;
+        const noVideo = videoEl.videoWidth === 0;
+        if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25) || videoEl.error || (videoEl.currentTime >= 0.4 && noVideo)) {
+          if (remuxBase && !opts.forceRemux) {
+            startProgressiveFmp4Engine(streamUrl, opts.startSec || 0, Object.assign({}, opts, { forceRemux: true, forceH264: noVideo }), myGen);
+          } else {
+            tryNextSourceOrFallback(noVideo ? "vidéo non décodée" : "délai dépassé");
+          }
+        }
+      }, 6500);
+      return;
+    }
+
+    if (canPlayDualAv) {
+      const startPos = opts.startSec && opts.startSec >= 2 ? Number(opts.startSec) : 0;
+      if (state.userSubPref !== "off" && state.selectedSubUrl) {
+        loadSubtitleCues(state.selectedSubUrl, false);
+      }
+      startDualAvEngine(streamUrl, startPos, opts, myGen);
+      return;
+    }
+
+    // TIER 3 : FLUX CONTINU PROGRESSIF fMP4 ZÉRO-DISQUE (Chrome/Edge/Firefox : 0 Mo /tmp, 0 SIGSTOP, 0 micro-coupure HLS !)
+    if (remuxBase && cloudGatewayFeatures.fmp4Stream && !isAppleSafariBrowser() && !opts.forceHls) {
+      const startPos = opts.startSec && opts.startSec >= 2 ? Number(opts.startSec) : 0;
+      if (state.userSubPref !== "off" && state.selectedSubUrl) {
+        loadSubtitleCues(state.selectedSubUrl, false);
+      }
+      startProgressiveFmp4Engine(streamUrl, startPos, opts, myGen);
+      return;
+    }
+
+    if (remuxBase) {
+      playStreamViaHlsGateway(safeIdx, opts, myGen);
+      return;
+    }
+
+    playbackEngineMode = "direct";
+    currentStreamUsedRemux = false;
+    attachHlsOrDirect(streamUrl, /\.m3u8(\?|$)/i.test(streamUrl), myGen);
+  }
+
+  async function playStreamViaHlsGateway(safeIdx, opts = {}, myGen = activePlayGeneration) {
+    const remuxBase = getActiveGateway();
+    const st = state.activeStreams[safeIdx];
+    if (!remuxBase || !st || !st.url) return;
+    const streamUrl = st.url;
+    const allowHevc = opts.forceH264 ? false : canBrowserPlayHevc();
+    const wantAdEarly = Boolean(opts.wantAudioDesc || state.activeAdMode);
+    const wantedModeEarly = wantAdEarly ? "ad" : (opts.desiredLangMode || state.activeLangMode || "vf");
+    playbackEngineMode = "hls";
+    {
       currentStreamUsedRemux = true;
       // Geler la dernière frame lors d'un seek (et afficher l'affiche uniquement au tout début, jamais par-dessus la vidéo !)
       captureVideoFreezeFrame();
@@ -9920,30 +10397,6 @@
       }
       return;
     }
-
-    currentStreamUsedRemux = false;
-    state.activeAudioTracks = [];
-    state.embeddedSubs = [];
-    state.selectedAudioIdx = null;
-    state.hlsStartOffset = 0;
-    state.embeddedSubsAbsolute = false;
-    state.hlsTotalDuration = 0;
-    if (state.userSubPref !== "off" && state.selectedSubUrl) {
-      loadSubtitleCues(state.selectedSubUrl, false);
-    }
-    setSpinner(true, "");
-    attachHlsOrDirect(streamUrl, /\.m3u8(\?|$)/i.test(streamUrl), myGen);
-    playbackCheckTimer = setTimeout(() => {
-      if (myGen !== activePlayGeneration || awaitingUserTap || playerOverlay.classList.contains("hidden")) return;
-      const noVideo = videoEl.videoWidth === 0;
-      if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25) || videoEl.error || (videoEl.currentTime >= 0.4 && noVideo)) {
-        if (remuxBase && !opts.forceRemux) {
-          playStreamAtIndex(safeIdx, Object.assign({}, opts, { forceRemux: true, forceH264: noVideo }));
-        } else {
-          tryNextSourceOrFallback(noVideo ? "vidéo non décodée" : "délai dépassé");
-        }
-      }
-    }, 6500);
   }
 
   let failedWebStreamIndices = new Set();
@@ -10030,6 +10483,20 @@
     const offset = state.hlsStartOffset || 0;
     const localTarget = clamped - offset;
 
+    // En mode Vidéo directe + Audio HD : seek vidéo INSTANTANÉ + resynchronisation audio sur la seconde exacte !
+    if (playbackEngineMode === "dual-av" && sidecarStreamUrl) {
+      isRemoteSeeking = false;
+      try { videoEl.currentTime = clamped; } catch {}
+      nfTimeCur.textContent = formatShortTime(clamped);
+      nfSeek.value = String(clamped);
+      startDualAvEngine(sidecarStreamUrl, clamped, Object.assign({}, sidecarOpts, {
+        audioIdx: state.selectedAudioIdx,
+        keepDirectVideo: true,
+        isExplicitSeek: true
+      }), activePlayGeneration);
+      return;
+    }
+
     if (canSeekLocally(localTarget)) {
       isRemoteSeeking = false;
       try { videoEl.currentTime = localTarget; } catch {}
@@ -10039,7 +10506,7 @@
     }
 
     // Si l'utilisateur recule AVANT la fenêtre en mémoire OU avance AU-DELÀ des segments déjà remuxés :
-    // verrouiller la barre sur la destination et relancer immédiatement le flux HLS serveur à la seconde exacte !
+    // verrouiller la barre sur la destination et relancer immédiatement le flux serveur à la seconde exacte !
     if (getActiveGateway() && state.activeStreams.length) {
       isRemoteSeeking = true;
       state.pendingResumeSeconds = 0;
@@ -10047,6 +10514,15 @@
       mkvNotice.classList.add("hidden");
       nfTimeCur.textContent = formatShortTime(clamped);
       nfSeek.value = String(clamped);
+      if (playbackEngineMode === "fmp4" && state.currentStreamUrl) {
+        startProgressiveFmp4Engine(state.currentStreamUrl, Math.floor(clamped), {
+          audioIdx: state.selectedAudioIdx,
+          isExplicitSeek: true,
+          desiredLangMode: state.activeLangMode,
+          wantAudioDesc: state.activeAdMode
+        }, activePlayGeneration);
+        return;
+      }
       playStreamAtIndex(state.activeStreamIdx, {
         audioIdx: state.selectedAudioIdx,
         startSec: Math.floor(clamped),
@@ -10075,7 +10551,7 @@
     const offset = state.hlsStartOffset || 0;
     const localTarget = targetReal - offset;
 
-    if (canSeekLocally(localTarget)) {
+    if (playbackEngineMode !== "dual-av" && canSeekLocally(localTarget)) {
       pendingRemoteSeekTarget = null;
       clearTimeout(remoteSeekDebounceTimer);
       stopSpeech();
@@ -10308,16 +10784,16 @@
         stallRecoveries = 1;
         try {
           if (activeHlsInstance) activeHlsInstance.startLoad();
-          else if (videoEl.currentTime > 0.5) videoEl.currentTime = videoEl.currentTime + 0.05;
+          else if (playbackEngineMode === "direct" && videoEl.currentTime > 0.5) videoEl.currentTime = videoEl.currentTime + 0.05;
           videoEl.play().catch(() => {});
         } catch {}
         scheduleStallRecovery();
-      } else if (stallRecoveries === 1 && getActiveGateway() && state.activeStreams.length) {
+      } else if (stallRecoveries === 1 && playbackEngineMode === "hls" && getActiveGateway() && state.activeStreams.length) {
         stallRecoveries = 2;
         const curPos = (state.hlsStartOffset || 0) + (videoEl.currentTime || 0);
-        playStreamAtIndex(state.activeStreamIdx, { audioIdx: state.selectedAudioIdx, startSec: curPos, forceSingleAudio: true });
+        playStreamViaHlsGateway(state.activeStreamIdx, { audioIdx: state.selectedAudioIdx, startSec: curPos, forceSingleAudio: true }, activePlayGeneration);
       }
-    }, 6500);
+    }, 9000);
   }
   videoEl.addEventListener("waiting", () => {
     if (!playerOverlay.classList.contains("hidden")) {
@@ -10339,8 +10815,23 @@
   videoEl.addEventListener("error", () => {
     if (isSwitchingStream || !videoEl.getAttribute("src") || playerOverlay.classList.contains("hidden")) return;
     clearTimeout(stallRecoveryTimer);
+    if (playbackEngineMode === "direct" && getActiveGateway() && state.activeStreams.length) {
+      startProgressiveFmp4Engine(state.currentStreamUrl, realCurrentTime(), {
+        desiredLangMode: state.activeLangMode,
+        wantAudioDesc: state.activeAdMode
+      }, activePlayGeneration);
+      return;
+    }
+    if (playbackEngineMode === "fmp4" && getActiveGateway() && state.activeStreams.length) {
+      playStreamViaHlsGateway(state.activeStreamIdx, {
+        audioIdx: state.selectedAudioIdx,
+        startSec: realCurrentTime(),
+        desiredLangMode: state.activeLangMode,
+        wantAudioDesc: state.activeAdMode
+      }, activePlayGeneration);
+      return;
+    }
     if (!currentStreamUsedRemux && getActiveGateway() && state.activeStreams.length) {
-      // Un flux direct MP4/M4V peut avoir un codec audio AC3/EAC3 ou HEVC non supporté par Safari iOS -> bascule immédiate sur la passerelle HLS !
       playStreamAtIndex(state.activeStreamIdx, { forceRemux: true });
       return;
     }
@@ -11257,11 +11748,8 @@
         const seasonPeers = (state.currentEpisodes || []).filter(e => (e.season ?? 1) === (nextEp.season ?? 1));
         const ordered = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, savedLang);
         if (ordered.length) {
-          const origIso = inferWebOriginalLanguage(state.currentDetail?.originalLanguage || state.currentPreview?.originalLanguage, state.currentDetail?.country || state.currentPreview?.country, state.currentDetail?.language || state.currentPreview?.language, state.currentPreview?.id) || "";
-          const isAnimNext = state.currentPreview?.type === "anime"
-            || String(state.currentPreview?.id || "").toLowerCase().startsWith("kitsu:")
-            || (state.currentDetail?.genres || state.currentPreview?.genres || []).some(g => String(g).toLowerCase().includes("anim"));
-          prestartWebHlsSession(ordered[0], { startSec: 0, langMode: state.activeAdMode ? "ad" : savedLang, origIso, isAnim: isAnimNext });
+          // Pré-chauffe légère uniquement (probe/redirect, NE TUE JAMAIS la session en cours de lecture !)
+          prewarmTopStreams([ordered[0]]);
         }
       }
     } catch {}

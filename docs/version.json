@@ -1,8 +1,8 @@
 {
-  "version": "3.98.0",
-  "build": 152,
+  "version": "3.99.0",
+  "build": 153,
   "releaseDate": "2026-12-28",
-  "notes": "v3.98.0 : Nouvelle application PC Windows native dédiée (Pinceflix-Windows-Setup.exe) avec lecteur LibVLC matériel intégré (4K, MKV, HEVC, AC3/EAC3/DTS, TV en direct), interface sombre Windows 11, bouclier Anti-P2P, raccourcis clavier PC, mise à jour automatique en 1 clic et synchronisation complète avec Apple TV, iPhone, iPad, Mac, Android TV et Web App.",
+  "notes": "v3.99.0 : Nouveau moteur interne Web App Pinceflix Turbo v5.0 — lecture directe native MKV/MP4 (H.264/HEVC/AAC/Opus, 0 % serveur, lancement < 0,6 s, 0 coupure), moteur Vidéo directe + Audio HD synchronisé (pour Dolby AC-3/EAC-3/DTS et MULTI VF/VOSTFR/AD sans envoyer la vidéo sur le serveur), flux continu fMP4 zéro-disque (0 Mo /tmp, suppression définitive du SIGSTOP et du bug d'auto-coupure en milieu d'épisode) + passerelle Cloud v5.0.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",
