@@ -56,6 +56,7 @@ jobs:
             -p:FileVersion="$v.0" `
             -p:PublishReadyToRun=false `
             -o windows/publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem windows/publish | Select-Object -First 25 Name, Length
 
       - name: Build Windows Installer (Inno Setup)

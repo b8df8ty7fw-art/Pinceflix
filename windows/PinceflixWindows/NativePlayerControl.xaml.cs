@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LibVLCSharp.Shared;
+using LibVLCSharp.Shared.Structures;
 using PinceflixWindows.Models;
 using PinceflixWindows.Services;
 using VlcMediaPlayer = LibVLCSharp.Shared.MediaPlayer;
