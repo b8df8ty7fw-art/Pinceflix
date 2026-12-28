@@ -204,7 +204,7 @@ public sealed class NativeSubtitleVoiceEngine : IDisposable
             }
             finally
             {
-                _inFlight.TryRemove(cacheKey, out _);
+                _inFlight.TryRemove(cacheKey, out Task<string?> _);
             }
         });
     }
