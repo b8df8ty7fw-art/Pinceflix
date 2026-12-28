@@ -1,8 +1,8 @@
 {
-  "version": "4.3.0",
-  "build": 157,
+  "version": "4.4.0",
+  "build": 158,
   "releaseDate": "2026-12-28",
-  "notes": "v4.3.0 : Sous-titres de base par défaut + réglages Taille et Opacité (texte & fond), sources dans la langue audio préférée (VF/VOSTFR) affichées en premier avec badge ✓ Dernière utilisée, filtrage adaptatif automatique selon l'écran (4K / 1080p / HDR / Dolby Vision) + filtres VF/VO/Qualité, Maintenir OK pour accélérer (1,25× à 3×) et Aperçus de scène sur la barre de lecture — déployé sur Web, Windows PC, Android/Android TV et Apple TV/iOS/iPadOS/Mac.",
+  "notes": "v4.4.0 : Carrousel horizontal linéaire multi-saisons pour les épisodes de séries (Saison 1 → Saison 2 → ... sur une seule ligne juste sous la barre des saisons, passage automatique à la saison suivante en défilant de gauche à droite, saut direct en cliquant sur une saison et accès immédiat en dessous aux suggestions « Parce que vous avez regardé ») — déployé sur Android/Android TV, Apple TV/iOS/iPadOS/Mac, Web App et Windows PC.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

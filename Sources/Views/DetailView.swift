@@ -34,7 +34,8 @@ struct DetailView: View {
     @State private var detail: MetaDetail?
     @State private var resolvedTmdbId: Int?
     @State private var resolvedStreamBaseId: String?
-    @State private var frenchEpisodes: [Int: TMDBFrenchEpisode] = [:]
+    @State private var frenchEpisodesBySeason: [Int: [Int: TMDBFrenchEpisode]] = [:]
+    @State private var loadedFrenchSeasons: Set<Int> = []
     @State private var isDescExpanded = false
     @State private var showSourcesSection = false
     @State private var showSubsSection = false
@@ -44,6 +45,9 @@ struct DetailView: View {
     @State private var isLoading = true
     @State private var selectedSeason: Int = 1
     @State private var selectedEpisodeId: String?
+    @State private var didInitialEpisodeScroll = false
+    @State private var scrollToEpisodeTargetId: String? = nil
+    @State private var scrollToEpisodeNonce: Int = 0
     @State private var activePlayback: PlaybackRequest?
     @State private var errorMessage: String?
     @State private var unavailableLangMessage: String?
@@ -54,6 +58,15 @@ struct DetailView: View {
     @State private var srcLangFilter: String = "all"
     @State private var srcQualFilter: String = "all"
     @FocusState private var isPlayButtonFocused: Bool
+    #if os(tvOS)
+    @FocusState private var focusedEpisodeId: String?
+    #endif
+
+    private func frenchEpisode(for ep: VideoEpisode) -> TMDBFrenchEpisode? {
+        guard let epNum = ep.episode else { return nil }
+        let s = ep.season ?? 1
+        return frenchEpisodesBySeason[s]?[epNum]
+    }
 
     private var playableStreams: [StremioStream] {
         streams.filter { $0.playableURL != nil }
@@ -63,9 +76,16 @@ struct DetailView: View {
         (detail?.videos ?? []).sorted { lhs, rhs in
             let s1 = lhs.season ?? 1
             let s2 = rhs.season ?? 1
-            if s1 != s2 { return s1 < s2 }
+            let k1 = (s1 == 0) ? 9998 : s1
+            let k2 = (s2 == 0) ? 9998 : s2
+            if k1 != k2 { return k1 < k2 }
             return (lhs.episode ?? 0) < (rhs.episode ?? 0)
         }
+    }
+
+    private var orderedSeasons: [Int] {
+        let raw = Array(Set(sortedAllEpisodes.compactMap(\.season))).sorted()
+        return raw.filter { $0 > 0 } + raw.filter { $0 == 0 }
     }
 
     private var currentEpisodeObj: VideoEpisode? {
@@ -733,284 +753,127 @@ struct DetailView: View {
                         }
                     }
 
-                    // Series episodes selector style Netflix (miniatures 16:9 + titres & résumés FR)
+                    // Saisons & Carrousel horizontal linéaire multi-saisons (S1 → S2 → ... sur 1 seule ligne + accès direct aux suggestions dessous !)
                     if !sortedAllEpisodes.isEmpty {
-                        let rawSeasons = Array(Set(sortedAllEpisodes.compactMap(\.season))).sorted()
-                        let seasons = rawSeasons.filter { $0 > 0 } + rawSeasons.filter { $0 == 0 }
+                        let seasons = orderedSeasons
+                        let firstEpIdBySeason: [Int: String] = {
+                            var m: [Int: String] = [:]
+                            for ep in sortedAllEpisodes {
+                                let s = ep.season ?? 1
+                                if m[s] == nil { m[s] = ep.id }
+                            }
+                            return m
+                        }()
+
                         if !seasons.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 10) {
-                                    ForEach(seasons, id: \.self) { season in
-                                        Button {
-                                            selectedSeason = season
-                                            Task { await loadFrenchSeason(season) }
-                                        } label: {
-                                            let canonId = detail?.imdb_id ?? detail?.id ?? preview.id
-                                            let sEps = sortedAllEpisodes.filter { ($0.season ?? 1) == season }
-                                            let allDone = !sEps.isEmpty && sEps.allSatisfy { appState.isEpisodeWatched(item: preview, season: $0.season, episode: $0.episode, canonicalId: canonId) }
-                                            Text((season == 0 ? "Spéciaux" : "Saison \(season)") + (allDone ? " ✓" : ""))
-                                                .font(.subheadline.bold())
-                                        }
-                                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: selectedSeason == season, horizontalPadding: 18, verticalPadding: 10))
-                                        .contextMenu {
-                                            let canonId = detail?.imdb_id ?? detail?.id ?? preview.id
-                                            let sEps = sortedAllEpisodes.filter { ($0.season ?? 1) == season }
-                                            let allDone = !sEps.isEmpty && sEps.allSatisfy { appState.isEpisodeWatched(item: preview, season: $0.season, episode: $0.episode, canonicalId: canonId) }
+                            ScrollViewReader { seasonProxy in
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 10) {
+                                        ForEach(seasons, id: \.self) { season in
                                             Button {
-                                                if allDone {
-                                                    appState.unmarkSeasonWatched(item: preview, season: season, allEpisodes: sortedAllEpisodes, canonicalContentId: canonId)
-                                                } else {
-                                                    appState.markSeasonWatched(item: preview, season: season, allEpisodes: sortedAllEpisodes, canonicalContentId: canonId)
+                                                selectedSeason = season
+                                                if let firstId = firstEpIdBySeason[season] {
+                                                    scrollToEpisodeTargetId = firstId
+                                                    scrollToEpisodeNonce &+= 1
                                                 }
+                                                Task { await loadFrenchSeasonAndNext(season) }
                                             } label: {
-                                                Label(allDone ? "Retirer la saison \(season) de « Déjà vu »" : "Marquer toute la saison \(season) comme vue", systemImage: allDone ? "arrow.uturn.backward.circle" : "checkmark.seal.fill")
+                                                let canonId = detail?.imdb_id ?? detail?.id ?? preview.id
+                                                let sEps = sortedAllEpisodes.filter { ($0.season ?? 1) == season }
+                                                let allDone = !sEps.isEmpty && sEps.allSatisfy { appState.isEpisodeWatched(item: preview, season: $0.season, episode: $0.episode, canonicalId: canonId) }
+                                                Text((season == 0 ? "Spéciaux" : "Saison \(season)") + (allDone ? " ✓" : ""))
+                                                    .font(.subheadline.bold())
                                             }
-                                            if season > 1 {
+                                            .id(season)
+                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: selectedSeason == season, horizontalPadding: 18, verticalPadding: 10))
+                                            .contextMenu {
+                                                let canonId = detail?.imdb_id ?? detail?.id ?? preview.id
+                                                let sEps = sortedAllEpisodes.filter { ($0.season ?? 1) == season }
+                                                let allDone = !sEps.isEmpty && sEps.allSatisfy { appState.isEpisodeWatched(item: preview, season: $0.season, episode: $0.episode, canonicalId: canonId) }
                                                 Button {
-                                                    appState.markSeasonsThroughWatched(item: preview, targetSeason: season, allEpisodes: sortedAllEpisodes, canonicalContentId: canonId)
+                                                    if allDone {
+                                                        appState.unmarkSeasonWatched(item: preview, season: season, allEpisodes: sortedAllEpisodes, canonicalContentId: canonId)
+                                                    } else {
+                                                        appState.markSeasonWatched(item: preview, season: season, allEpisodes: sortedAllEpisodes, canonicalContentId: canonId)
+                                                    }
                                                 } label: {
-                                                    Label("Marquer cette saison et les précédentes comme vues", systemImage: "checkmark.rectangle.stack.fill")
+                                                    Label(allDone ? "Retirer la saison \(season) de « Déjà vu »" : "Marquer toute la saison \(season) comme vue", systemImage: allDone ? "arrow.uturn.backward.circle" : "checkmark.seal.fill")
                                                 }
-                                            }
-                                            Button {
-                                                appState.markSeriesWatched(item: preview, allEpisodes: sortedAllEpisodes, canonicalContentId: canonId)
-                                            } label: {
-                                                Label("Marquer toute la série comme vue", systemImage: "checkmark.circle.fill")
+                                                if season > 1 {
+                                                    Button {
+                                                        appState.markSeasonsThroughWatched(item: preview, targetSeason: season, allEpisodes: sortedAllEpisodes, canonicalContentId: canonId)
+                                                    } label: {
+                                                        Label("Marquer cette saison et les précédentes comme vues", systemImage: "checkmark.rectangle.stack.fill")
+                                                    }
+                                                }
+                                                Button {
+                                                    appState.markSeriesWatched(item: preview, allEpisodes: sortedAllEpisodes, canonicalContentId: canonId)
+                                                } label: {
+                                                    Label("Marquer toute la série comme vue", systemImage: "checkmark.circle.fill")
+                                                }
                                             }
                                         }
                                     }
+                                    .padding(.horizontal, isTV ? 42 : (isLargeScreen ? 28 : 16))
                                 }
-                                .padding(.horizontal)
+                                .onChange(of: selectedSeason) { _, newS in
+                                    withAnimation(.easeOut(duration: 0.2)) {
+                                        seasonProxy.scrollTo(newS, anchor: .center)
+                                    }
+                                    Task { await loadFrenchSeasonAndNext(newS) }
+                                }
                             }
                         }
 
-                        let seasonVideos = sortedAllEpisodes.filter { ($0.season ?? 1) == selectedSeason }
-
-                        if isTV {
-                            // Apple TV : Carrousel horizontal grand écran Netflix TV (miniatures 340x192)
+                        // Carrousel horizontal unique continu de la 1re à la dernière saison (tvOS, iPadOS, macOS & iOS)
+                        ScrollViewReader { epProxy in
                             ScrollView(.horizontal, showsIndicators: false) {
-                                LazyHStack(alignment: .top, spacing: 28) {
-                                    ForEach(seasonVideos) { ep in
-                                        tvEpisodeCard(ep)
-                                    }
-                                }
-                                .padding(.horizontal, 42)
-                                .padding(.vertical, 12)
-                            }
-                        } else if isLargeScreen {
-                            // iPad : Grille 2 colonnes façon Netflix iPad + bouton ⋯ Déjà vu à droite
-                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 20), GridItem(.flexible(), spacing: 20)], spacing: 20) {
-                                ForEach(seasonVideos) { ep in
-                                    let fr = ep.episode.flatMap { frenchEpisodes[$0] }
-                                    let epNum = ep.episode ?? 0
-                                    let epTitle = fr?.name ?? ep.title ?? ep.name ?? "Épisode \(epNum)"
-                                    let epOverview = (fr?.overview?.isEmpty == false ? fr?.overview : nil) ?? ep.overview
-                                    let thumb = fr?.stillURL ?? ep.thumbnail ?? detail?.background ?? preview.background
-                                    let canonId = detail?.imdb_id ?? detail?.id ?? preview.id
-                                    let isEpWatched = appState.isEpisodeWatched(item: preview, season: ep.season, episode: ep.episode, canonicalId: canonId)
-
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        HStack(spacing: 12) {
-                                            Button {
-                                                selectedEpisodeId = ep.id
-                                                Task {
-                                                    await loadStreamsAndSubtitles(
-                                                        for: ep.id,
-                                                        season: ep.season,
-                                                        episode: ep.episode,
-                                                        autoPlay: appState.autoPlayFirstStream
-                                                    )
-                                                }
-                                            } label: {
-                                                HStack(spacing: 14) {
-                                                    ZStack {
-                                                        CachedAsyncImage(urlString: thumb) {
-                                                            Rectangle().fill(Color.white.opacity(0.1))
-                                                        }
-                                                        .frame(width: 168, height: 95)
-                                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                                                        Image(systemName: "play.fill")
-                                                            .font(.caption.bold())
-                                                            .foregroundStyle(.white)
-                                                            .frame(width: 38, height: 38)
-                                                            .background(Color.black.opacity(0.62))
-                                                            .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 1.5))
-                                                            .clipShape(Circle())
-
-                                                        if isEpWatched {
-                                                            VStack {
-                                                                HStack {
-                                                                    Spacer()
-                                                                    Text("✓ Vu")
-                                                                        .font(.system(size: 10, weight: .bold))
-                                                                        .foregroundStyle(.white)
-                                                                        .padding(.horizontal, 6)
-                                                                        .padding(.vertical, 2)
-                                                                        .background(Color.green.opacity(0.9))
-                                                                        .clipShape(Capsule())
-                                                                        .padding(6)
-                                                                }
-                                                                Spacer()
-                                                            }
-                                                            .frame(width: 168, height: 95)
-                                                        }
-                                                    }
-
-                                                    VStack(alignment: .leading, spacing: 4) {
-                                                        Text("\(epNum). \(epTitle)")
-                                                            .font(.subheadline.bold())
-                                                            .foregroundStyle(selectedEpisodeId == ep.id ? .red : .white)
-                                                            .lineLimit(2)
-                                                        let epMetaLine = [
-                                                            StremioClient.formatFrenchDate(fr?.air_date ?? ep.released),
-                                                            (fr?.runtime ?? 0) > 0 ? "\(fr!.runtime!) min" : nil
-                                                        ].compactMap { $0 }.joined(separator: " • ")
-                                                        if !epMetaLine.isEmpty {
-                                                            Text(epMetaLine)
-                                                                .font(.caption2)
-                                                                .foregroundStyle(.secondary)
-                                                        }
-                                                    }
-                                                    Spacer()
+                                LazyHStack(alignment: .top, spacing: isTV ? 26 : (isLargeScreen ? 18 : 14)) {
+                                    ForEach(sortedAllEpisodes) { ep in
+                                        let epSeason = ep.season ?? 1
+                                        let isSeasonStart = (firstEpIdBySeason[epSeason] == ep.id) && seasons.count > 1
+                                        linearEpisodeCard(ep, isSeasonStart: isSeasonStart)
+                                            .id(ep.id)
+                                            #if os(tvOS)
+                                            .focused($focusedEpisodeId, equals: ep.id)
+                                            #else
+                                            .onAppear {
+                                                // Synchronise la saison active quand on défile au doigt / souris sur iPhone, iPad & Mac
+                                                if selectedSeason != epSeason {
+                                                    selectedSeason = epSeason
                                                 }
                                             }
-                                            .buttonStyle(.plain)
-
-                                            #if !os(tvOS)
-                                            Menu {
-                                                episodeContextMenu(ep)
-                                            } label: {
-                                                Image(systemName: "ellipsis")
-                                                    .font(.subheadline.bold())
-                                                    .foregroundStyle(.white)
-                                                    .frame(width: 36, height: 36)
-                                                    .background(Color.white.opacity(0.1))
-                                                    .clipShape(Circle())
-                                            }
-                                            .accessibilityLabel("Options Déjà vu pour l'épisode \(epNum)")
                                             #endif
-                                        }
-                                        if let overview = epOverview, !overview.isEmpty {
-                                            Text(overview)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(2)
-                                        }
                                     }
-                                    .padding(12)
-                                    .background(Color.white.opacity(0.06))
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                }
+                                .padding(.horizontal, isTV ? 42 : (isLargeScreen ? 28 : 16))
+                                .padding(.vertical, isTV ? 12 : 6)
+                            }
+                            .onChange(of: scrollToEpisodeNonce) { _, _ in
+                                if let targetId = scrollToEpisodeTargetId {
+                                    withAnimation(.easeOut(duration: 0.25)) {
+                                        epProxy.scrollTo(targetId, anchor: .leading)
+                                    }
                                 }
                             }
-                            .padding(.horizontal, 28)
-                        } else {
-                            // iPhone : Liste verticale épurée Netflix Mobile + bouton ⋯ Déjà vu à droite
-                            VStack(alignment: .leading, spacing: 14) {
-                                ForEach(seasonVideos) { ep in
-                                    let fr = ep.episode.flatMap { frenchEpisodes[$0] }
-                                    let epNum = ep.episode ?? 0
-                                    let epTitle = fr?.name ?? ep.title ?? ep.name ?? "Épisode \(epNum)"
-                                    let epOverview = (fr?.overview?.isEmpty == false ? fr?.overview : nil) ?? ep.overview
-                                    let thumb = fr?.stillURL ?? ep.thumbnail ?? detail?.background ?? preview.background
-                                    let canonId = detail?.imdb_id ?? detail?.id ?? preview.id
-                                    let isEpWatched = appState.isEpisodeWatched(item: preview, season: ep.season, episode: ep.episode, canonicalId: canonId)
-
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        HStack(spacing: 10) {
-                                            Button {
-                                                selectedEpisodeId = ep.id
-                                                Task {
-                                                    await loadStreamsAndSubtitles(
-                                                        for: ep.id,
-                                                        season: ep.season,
-                                                        episode: ep.episode,
-                                                        autoPlay: appState.autoPlayFirstStream
-                                                    )
-                                                }
-                                            } label: {
-                                                HStack(spacing: 12) {
-                                                    ZStack {
-                                                        CachedAsyncImage(urlString: thumb) {
-                                                            Rectangle().fill(Color.white.opacity(0.1))
-                                                        }
-                                                        .frame(width: epThumbWidth, height: epThumbHeight)
-                                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                                                        Image(systemName: "play.fill")
-                                                            .font(.caption.bold())
-                                                            .foregroundStyle(.white)
-                                                            .frame(width: 34, height: 34)
-                                                            .background(Color.black.opacity(0.62))
-                                                            .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 1.5))
-                                                            .clipShape(Circle())
-
-                                                        if isEpWatched {
-                                                            VStack {
-                                                                HStack {
-                                                                    Spacer()
-                                                                    Text("✓ Vu")
-                                                                        .font(.system(size: 10, weight: .bold))
-                                                                        .foregroundStyle(.white)
-                                                                        .padding(.horizontal, 6)
-                                                                        .padding(.vertical, 2)
-                                                                        .background(Color.green.opacity(0.9))
-                                                                        .clipShape(Capsule())
-                                                                        .padding(5)
-                                                                }
-                                                                Spacer()
-                                                            }
-                                                            .frame(width: epThumbWidth, height: epThumbHeight)
-                                                        }
-                                                    }
-
-                                                    VStack(alignment: .leading, spacing: 4) {
-                                                        Text("\(epNum). \(epTitle)")
-                                                            .font(.subheadline.bold())
-                                                            .foregroundStyle(selectedEpisodeId == ep.id ? .red : .white)
-                                                            .lineLimit(2)
-                                                        let epMetaLine = [
-                                                            StremioClient.formatFrenchDate(fr?.air_date ?? ep.released),
-                                                            (fr?.runtime ?? 0) > 0 ? "\(fr!.runtime!) min" : nil
-                                                        ].compactMap { $0 }.joined(separator: " • ")
-                                                        if !epMetaLine.isEmpty {
-                                                            Text(epMetaLine)
-                                                                .font(.caption2)
-                                                                .foregroundStyle(.secondary)
-                                                        }
-                                                    }
-                                                    Spacer()
-                                                }
-                                            }
-                                            .buttonStyle(.plain)
-
-                                            #if !os(tvOS)
-                                            Menu {
-                                                episodeContextMenu(ep)
-                                            } label: {
-                                                Image(systemName: "ellipsis")
-                                                    .font(.subheadline.bold())
-                                                    .foregroundStyle(.white)
-                                                    .frame(width: 36, height: 36)
-                                                    .background(Color.white.opacity(0.1))
-                                                    .clipShape(Circle())
-                                            }
-                                            .accessibilityLabel("Options Déjà vu pour l'épisode \(epNum)")
-                                            #endif
-                                        }
-
-                                        if let overview = epOverview, !overview.isEmpty {
-                                            Text(overview)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(2)
-                                        }
+                            .onChange(of: selectedEpisodeId) { _, newId in
+                                if !didInitialEpisodeScroll, let newId {
+                                    didInitialEpisodeScroll = true
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                                        epProxy.scrollTo(newId, anchor: .leading)
                                     }
-                                    .padding(.vertical, 6)
-                                    .padding(.horizontal)
-                                    Divider().background(Color.white.opacity(0.08)).padding(.horizontal)
                                 }
                             }
+                            #if os(tvOS)
+                            .onChange(of: focusedEpisodeId) { _, newFocusId in
+                                guard let newFocusId,
+                                      let ep = sortedAllEpisodes.first(where: { $0.id == newFocusId }) else { return }
+                                let s = ep.season ?? 1
+                                if selectedSeason != s {
+                                    selectedSeason = s
+                                }
+                            }
+                            #endif
                         }
                     }
 
@@ -1133,93 +996,129 @@ struct DetailView: View {
     }
 
     @ViewBuilder
-    private func tvEpisodeCard(_ ep: VideoEpisode) -> some View {
-        let fr = ep.episode.flatMap { frenchEpisodes[$0] }
+    private func linearEpisodeCard(_ ep: VideoEpisode, isSeasonStart: Bool) -> some View {
+        let fr = frenchEpisode(for: ep)
+        let epSeason = ep.season ?? 1
         let epNum = ep.episode ?? 0
         let epTitle = fr?.name ?? ep.title ?? ep.name ?? "Épisode \(epNum)"
         let epOverview = (fr?.overview?.isEmpty == false ? fr?.overview : nil) ?? ep.overview
         let thumb = fr?.stillURL ?? ep.thumbnail ?? detail?.background ?? preview.background
         let canonId = detail?.imdb_id ?? detail?.id ?? preview.id
         let isWatched = appState.isEpisodeWatched(item: preview, season: ep.season, episode: ep.episode, canonicalId: canonId)
+        let cardW: CGFloat = isTV ? 340 : (isLargeScreen ? 264 : 224)
+        let cardH: CGFloat = isTV ? 192 : (isLargeScreen ? 148 : 126)
+        let badgeTxt = isSeasonStart
+            ? (epSeason == 0 ? "▶ SPÉCIAUX" : "▶ SAISON \(epSeason)")
+            : String(format: "S%02dE%02d", epSeason, epNum)
 
-        Button {
-            selectedEpisodeId = ep.id
-            Task {
-                await loadStreamsAndSubtitles(
-                    for: ep.id,
-                    season: ep.season,
-                    episode: ep.episode,
-                    autoPlay: appState.autoPlayFirstStream
-                )
-            }
-        } label: {
-            VStack(alignment: .leading, spacing: 10) {
-                ZStack {
-                    CachedAsyncImage(urlString: thumb) {
-                        Rectangle().fill(Color.white.opacity(0.1))
-                    }
-                    .frame(width: 340, height: 192)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+        VStack(alignment: .leading, spacing: isTV ? 10 : 7) {
+            Button {
+                selectedSeason = epSeason
+                selectedEpisodeId = ep.id
+                Task {
+                    await loadStreamsAndSubtitles(
+                        for: ep.id,
+                        season: ep.season,
+                        episode: ep.episode,
+                        autoPlay: appState.autoPlayFirstStream
+                    )
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: isTV ? 10 : 7) {
+                    ZStack {
+                        CachedAsyncImage(urlString: thumb) {
+                            Rectangle().fill(Color.white.opacity(0.1))
+                        }
+                        .frame(width: cardW, height: cardH)
+                        .clipShape(RoundedRectangle(cornerRadius: isTV ? 12 : 10))
 
-                    Image(systemName: "play.fill")
-                        .font(.title3.bold())
-                        .foregroundStyle(.white)
-                        .frame(width: 52, height: 52)
-                        .background(Color.black.opacity(0.65))
-                        .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 2))
-                        .clipShape(Circle())
+                        Image(systemName: "play.fill")
+                            .font(isTV ? .title3.bold() : .caption.bold())
+                            .foregroundStyle(.white)
+                            .frame(width: isTV ? 50 : 36, height: isTV ? 50 : 36)
+                            .background(Color.black.opacity(0.65))
+                            .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: isTV ? 2 : 1.5))
+                            .clipShape(Circle())
 
-                    if isWatched {
                         VStack {
                             HStack {
-                                Spacer()
-                                Label("Vu", systemImage: "checkmark.circle.fill")
-                                    .font(.caption2.bold())
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(Color.green.opacity(0.88))
+                                Text(badgeTxt)
+                                    .font(.system(size: isTV ? 12 : 10, weight: .black))
                                     .foregroundStyle(.white)
+                                    .padding(.horizontal, isTV ? 10 : 7)
+                                    .padding(.vertical, isTV ? 4 : 2)
+                                    .background(isSeasonStart ? Color(red: 0.90, green: 0.04, blue: 0.08) : Color.black.opacity(0.74))
                                     .clipShape(Capsule())
-                                    .padding(10)
+                                Spacer()
+                                if isWatched {
+                                    Label("Vu", systemImage: "checkmark.circle.fill")
+                                        .font(.system(size: isTV ? 11 : 10, weight: .bold))
+                                        .padding(.horizontal, isTV ? 9 : 6)
+                                        .padding(.vertical, isTV ? 4 : 2)
+                                        .background(Color.green.opacity(0.88))
+                                        .foregroundStyle(.white)
+                                        .clipShape(Capsule())
+                                }
                             }
+                            .padding(isTV ? 10 : 6)
                             Spacer()
                         }
+                        .frame(width: cardW, height: cardH)
                     }
-                }
 
-                HStack {
-                    Text("\(epNum). \(epTitle)")
-                        .font(.headline)
-                        .foregroundStyle(selectedEpisodeId == ep.id ? .red : .white)
-                        .lineLimit(1)
-                    Spacer()
-                    let tvEpMeta = [
-                        StremioClient.formatFrenchDate(fr?.air_date ?? ep.released),
-                        (fr?.runtime ?? 0) > 0 ? "\(fr!.runtime!) min" : nil
-                    ].compactMap { $0 }.joined(separator: " • ")
-                    if !tvEpMeta.isEmpty {
-                        Text(tvEpMeta)
+                    HStack(spacing: 6) {
+                        Text("\(epNum). \(epTitle)")
+                            .font(isTV ? .headline : .subheadline.bold())
+                            .foregroundStyle(selectedEpisodeId == ep.id ? .red : .white)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        let tvEpMeta = [
+                            StremioClient.formatFrenchDate(fr?.air_date ?? ep.released),
+                            (fr?.runtime ?? 0) > 0 ? "\(fr!.runtime!) min" : nil
+                        ].compactMap { $0 }.joined(separator: " • ")
+                        if !tvEpMeta.isEmpty {
+                            Text(tvEpMeta)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+
+                    if let overview = epOverview, !overview.isEmpty {
+                        Text(overview)
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .lineLimit(2)
                     }
                 }
+                .frame(width: cardW, alignment: .leading)
+            }
+            #if os(tvOS)
+            .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 12))
+            #else
+            .buttonStyle(.plain)
+            #endif
+            .contextMenu {
+                episodeContextMenu(ep)
+            }
 
-                if let overview = epOverview, !overview.isEmpty {
-                    Text(overview)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+            #if !os(tvOS)
+            HStack {
+                Spacer()
+                Menu {
+                    episodeContextMenu(ep)
+                } label: {
+                    Label("Déjà vu", systemImage: "ellipsis")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.white.opacity(0.75))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.white.opacity(0.08))
+                        .clipShape(Capsule())
                 }
             }
-            .frame(width: 340, alignment: .leading)
-        }
-        #if os(tvOS)
-        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 12))
-        #else
-        .buttonStyle(.plain)
-        #endif
-        .contextMenu {
-            episodeContextMenu(ep)
+            .frame(width: cardW)
+            #endif
         }
     }
 
@@ -1259,6 +1158,8 @@ struct DetailView: View {
     }
 
     private func loadFrenchSeason(_ season: Int) async {
+        guard !loadedFrenchSeasons.contains(season) else { return }
+        loadedFrenchSeasons.insert(season)
         let imdbFallback = resolvedStreamBaseId ?? detail?.imdb_id ?? preview.id
         let baseMap = await StremioClient.shared.fetchSeasonFrench(
             tmdbId: resolvedTmdbId ?? 0,
@@ -1266,12 +1167,23 @@ struct DetailView: View {
             apiKey: appState.effectiveTmdbApiKey,
             imdbId: imdbFallback
         )
-        frenchEpisodes = baseMap
+        if !baseMap.isEmpty {
+            frenchEpisodesBySeason[season] = baseMap
+        }
         let seasonEps = sortedAllEpisodes.filter { ($0.season ?? 1) == season }
         if !seasonEps.isEmpty {
             let translated = await StremioClient.shared.translateSeasonEpisodesToFrench(episodes: seasonEps, existing: baseMap)
-            if selectedSeason == season {
-                frenchEpisodes = translated
+            frenchEpisodesBySeason[season] = translated
+        }
+    }
+
+    private func loadFrenchSeasonAndNext(_ season: Int) async {
+        await loadFrenchSeason(season)
+        let seasons = orderedSeasons
+        if let idx = seasons.firstIndex(of: season), idx + 1 < seasons.count {
+            let nextS = seasons[idx + 1]
+            if !loadedFrenchSeasons.contains(nextS) {
+                await loadFrenchSeason(nextS)
             }
         }
     }
@@ -1330,9 +1242,7 @@ struct DetailView: View {
         }
         let safeIdx = max(0, min(chosen, list.count - 1))
         let localizedAllEpisodes: [VideoEpisode] = sortedAllEpisodes.map { ep in
-            guard (ep.season ?? 1) == selectedSeason,
-                  let epNum = ep.episode,
-                  let fr = frenchEpisodes[epNum] else { return ep }
+            guard let fr = frenchEpisode(for: ep) else { return ep }
             let frTitle = (fr.name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? fr.name : ep.title
             let frOv = (fr.overview?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? fr.overview : ep.overview
             return VideoEpisode(
@@ -1460,7 +1370,7 @@ struct DetailView: View {
                 if let match {
                     selectedSeason = match.season ?? preferredSeason
                     selectedEpisodeId = match.id
-                    await loadFrenchSeason(selectedSeason)
+                    await loadFrenchSeasonAndNext(selectedSeason)
                     await loadStreamsAndSubtitles(
                         for: match.id,
                         season: match.season,
@@ -1472,7 +1382,7 @@ struct DetailView: View {
                     selectedSeason = s
                     let syntheticId = "\(streamLookupId):\(s):\(e)"
                     selectedEpisodeId = syntheticId
-                    await loadFrenchSeason(selectedSeason)
+                    await loadFrenchSeasonAndNext(selectedSeason)
                     await loadStreamsAndSubtitles(
                         for: syntheticId,
                         season: s,
@@ -1484,7 +1394,7 @@ struct DetailView: View {
             }
 
             selectedSeason = preferredSeason
-            await loadFrenchSeason(selectedSeason)
+            await loadFrenchSeasonAndNext(selectedSeason)
             let firstSeasonEp = videos
                 .filter { ($0.season ?? 1) == preferredSeason }
                 .sorted { ($0.episode ?? 0) < ($1.episode ?? 0) }
@@ -1612,7 +1522,7 @@ struct DetailView: View {
         let screenCaps = StremioClient.DisplayScreenCapabilities.detect()
         let epObjForFilter = currentEpisodeObj
         let epTitleForFilter = epObjForFilter.flatMap { ep in
-            ep.episode.flatMap { frenchEpisodes[$0]?.name } ?? ep.title ?? ep.name
+            frenchEpisode(for: ep)?.name ?? ep.title ?? ep.name
         }
         let seasonPeersForFilter = epObjForFilter.map { ep in
             sortedAllEpisodes.filter { ($0.season ?? 1) == (ep.season ?? 1) }

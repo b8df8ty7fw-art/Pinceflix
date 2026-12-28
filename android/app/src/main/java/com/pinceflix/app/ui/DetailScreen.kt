@@ -74,20 +74,37 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val detailListState = rememberLazyListState()
+    val seasonListState = rememberLazyListState()
+    val episodeRowState = rememberLazyListState()
+    val recRowState = rememberLazyListState()
     val playFocusRequester = remember { FocusRequester() }
     val activeSeasonFocus = remember { FocusRequester() }
-    val episodeRegistry = remember(preview.uniqueKey, selectedSeason) { TvFocusRegistry() }
+    val episodeRegistry = remember(preview.uniqueKey) { TvFocusRegistry() }
+    val recRegistry = remember(preview.uniqueKey) { TvFocusRegistry() }
+    var didInitialEpisodeScroll by remember(preview.uniqueKey) { mutableStateOf(false) }
 
     val allEpisodes = remember(detail) {
-        (detail?.videos ?: emptyList()).sortedWith(compareBy<VideoEpisode>({ it.season ?: 999 }, { it.episode ?: 999 }))
+        (detail?.videos ?: emptyList()).sortedWith(
+            compareBy<VideoEpisode>(
+                { val s = it.season ?: 999; if (s == 0) 9998 else s },
+                { it.episode ?: 999 }
+            )
+        )
     }
     val seasons = remember(allEpisodes) {
-        allEpisodes.mapNotNull { it.season }.distinct().sorted()
+        val raw = allEpisodes.mapNotNull { it.season }.distinct().sorted()
+        raw.filter { it > 0 } + raw.filter { it == 0 }
     }
-    val seasonEpisodes = remember(allEpisodes, selectedSeason, translatedByEpId) {
-        allEpisodes
-            .filter { (it.season ?: 1) == selectedSeason }
-            .map { translatedByEpId[it.id] ?: it }
+    val linearEpisodes = remember(allEpisodes, translatedByEpId) {
+        allEpisodes.map { translatedByEpId[it.id] ?: it }
+    }
+    val seasonFirstIndexMap = remember(linearEpisodes) {
+        val m = HashMap<Int, Int>()
+        linearEpisodes.forEachIndexed { idx, ep ->
+            val s = ep.season ?: 1
+            if (!m.containsKey(s)) m[s] = idx
+        }
+        m
     }
     val currentEpObj = remember(allEpisodes, selectedEpisodeId) {
         allEpisodes.firstOrNull { it.id == selectedEpisodeId }
@@ -253,18 +270,49 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
         }
     }
 
-    // Traduit automatiquement en français tous les titres (`title` OU `name`) et résumés d'épisodes de la saison affichée
-    LaunchedEffect(detail?.id, selectedSeason, allEpisodes.size) {
-        val rawSeason = allEpisodes.filter { (it.season ?: 1) == selectedSeason }
-        val needsTr = rawSeason.any { ep ->
-            val t = ep.title?.takeIf { it.isNotBlank() } ?: ep.name
-            StremioClient.needsFrenchTranslation(t) || StremioClient.needsFrenchTranslation(ep.overview)
+    // Positionne le carrousel horizontal directement sur l'épisode en cours (reprise) à l'ouverture de la fiche
+    LaunchedEffect(linearEpisodes.size, selectedEpisodeId) {
+        if (!didInitialEpisodeScroll && linearEpisodes.isNotEmpty() && selectedEpisodeId != null) {
+            val idx = linearEpisodes.indexOfFirst { it.id == selectedEpisodeId }
+            if (idx >= 0) {
+                didInitialEpisodeScroll = true
+                episodeRowState.scrollToItem(idx)
+            }
         }
-        if (rawSeason.isNotEmpty() && needsTr) {
-            val translated = StremioClient.translateEpisodesToFrench(rawSeason)
-            val merged = translatedByEpId.toMutableMap()
-            translated.forEach { merged[it.id] = it }
-            translatedByEpId = merged
+    }
+
+    // Synchronise la barre des saisons quand l'utilisateur défile horizontalement au doigt / tactile
+    LaunchedEffect(episodeRowState.firstVisibleItemIndex, linearEpisodes.size) {
+        if (!appState.isTV && linearEpisodes.isNotEmpty()) {
+            val visEp = linearEpisodes.getOrNull(episodeRowState.firstVisibleItemIndex)
+            val s = visEp?.season
+            if (s != null && s != selectedSeason) {
+                selectedSeason = s
+            }
+        }
+    }
+
+    // Maintient la pilule de saison active visible + traduit automatiquement la saison active ET la suivante en français
+    LaunchedEffect(detail?.id, selectedSeason, allEpisodes.size) {
+        val sIdx = seasons.indexOf(selectedSeason)
+        if (sIdx >= 0) {
+            runCatching { seasonListState.animateScrollToItem((sIdx - 1).coerceAtLeast(0)) }
+        }
+        val nextSeason = if (sIdx >= 0 && sIdx + 1 < seasons.size) seasons[sIdx + 1] else null
+        val seasonsToTranslate = listOfNotNull(selectedSeason, nextSeason)
+        for (targetS in seasonsToTranslate) {
+            val rawSeason = allEpisodes.filter { (it.season ?: 1) == targetS }
+            val needsTr = rawSeason.any { ep ->
+                val cur = translatedByEpId[ep.id] ?: ep
+                val t = cur.title?.takeIf { it.isNotBlank() } ?: cur.name
+                StremioClient.needsFrenchTranslation(t) || StremioClient.needsFrenchTranslation(cur.overview)
+            }
+            if (rawSeason.isNotEmpty() && needsTr) {
+                val translated = StremioClient.translateEpisodesToFrench(rawSeason)
+                val merged = translatedByEpId.toMutableMap()
+                translated.forEach { merged[it.id] = it }
+                translatedByEpId = merged
+            }
         }
     }
 
@@ -282,11 +330,11 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     }
 
     val hPad = if (appState.isTV) 48.dp else 16.dp
-    // Index exact dans LazyColumn où démarrent les épisodes (pour scroll déterministe fluide)
-    val episodesScrollOffset = 2 +
+    // Index exact dans LazyColumn de la rangée « Parce que vous avez regardé » (juste sous la ligne unique d'épisodes !)
+    val recSectionIndex = 2 +
         (if (credits.isNotEmpty()) 1 else 0) +
         (if (showSources && streams.isNotEmpty()) 1 else 0) +
-        (if (seasons.isNotEmpty()) 1 else 0)
+        (if (seasons.isNotEmpty()) 2 else 0)
 
     LazyColumn(
         state = detailListState,
@@ -800,32 +848,40 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
             }
         }
 
-        // Saisons & Épisodes (maintenir OK sur une saison ou un épisode -> menu Déjà vu !)
+        // Saisons & Carrousel horizontal linéaire multi-saisons (S1 → S2 → ... sur 1 seule ligne + accès direct 1 clic Bas aux suggestions !)
         if (seasons.isNotEmpty()) {
-            item {
+            item(key = "detail_seasons_bar") {
                 val canonId = detail?.id ?: preview.id
                 LazyRow(
+                    state = seasonListState,
                     contentPadding = PaddingValues(horizontal = hPad),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(seasons) { s ->
+                    items(seasons, key = { "season_pill_$it" }) { s ->
                         var showSeasonMenu by remember(s) { mutableStateOf(false) }
                         val sEps = allEpisodes.filter { (it.season ?: 1) == s }
                         val allSeasonWatched = sEps.isNotEmpty() && sEps.all { appState.isEpisodeWatched(preview, it.season, it.episode, canonId) }
                         PinceflixFocusPill(
                             text = (if (s == 0) "Spéciaux" else "Saison $s") + (if (allSeasonWatched) " ✓" else ""),
                             selected = selectedSeason == s,
-                            onClick = { selectedSeason = s },
+                            onClick = {
+                                selectedSeason = s
+                                val jumpIdx = seasonFirstIndexMap[s] ?: 0
+                                scope.launch {
+                                    episodeRowState.animateScrollToItem(jumpIdx)
+                                }
+                            },
                             onLongClick = { showSeasonMenu = true },
                             modifier = (if (selectedSeason == s) Modifier.focusRequester(activeSeasonFocus) else Modifier)
                                 .onPreviewKeyEvent { ev ->
-                                    if (appState.isTV && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && seasonEpisodes.isNotEmpty()) {
+                                    if (appState.isTV && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && linearEpisodes.isNotEmpty()) {
+                                        val curSelIdx = linearEpisodes.indexOfFirst { it.id == selectedEpisodeId && (it.season ?: 1) == selectedSeason }
+                                        val targetIdx = if (curSelIdx >= 0) curSelIdx else (seasonFirstIndexMap[selectedSeason] ?: 0)
                                         episodeRegistry.launchMove(scope) {
                                             focusListItemSafely(
-                                                targetIndex = 0,
-                                                listState = detailListState,
+                                                targetIndex = targetIdx,
+                                                listState = episodeRowState,
                                                 registry = episodeRegistry,
-                                                scrollTargetIndex = episodesScrollOffset,
                                                 animate = false
                                             )
                                         }
@@ -884,136 +940,185 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                 }
             }
 
-            itemsIndexed(seasonEpisodes, key = { _, it -> it.id }, contentType = { _, _ -> "episode_row" }) { epIdx, ep ->
-                val isSelected = ep.id == selectedEpisodeId
+            item(key = "detail_episodes_carousel") {
                 val canonId = detail?.id ?: preview.id
-                val isWatched = appState.isEpisodeWatched(preview, ep.season, ep.episode, canonId)
-                var showWatchedMenu by remember(ep.id) { mutableStateOf(false) }
-                val epThumbUrl = ep.thumbnail ?: displayMeta.background ?: displayMeta.poster
-                val epThumbReq = remember(epThumbUrl) {
-                    if (epThumbUrl.isNullOrBlank()) null
-                    else ImageRequest.Builder(context)
-                        .data(epThumbUrl)
-                        .size(320, 180)
-                        .precision(Precision.INEXACT)
-                        .allowHardware(true)
-                        .crossfade(false)
-                        .build()
-                }
+                val cardW = if (appState.isTV) 296.dp else 224.dp
+                val thumbH = if (appState.isTV) 154.dp else 116.dp
+                var epMenuTarget by remember(preview.uniqueKey) { mutableStateOf<VideoEpisode?>(null) }
 
-                PinceflixFocusRow(
-                    onClick = {
-                        selectedEpisodeId = ep.id
-                        scope.launch {
-                            loadStreamsFor(ep.id, ep.season, ep.episode, autoPlayNow = appState.autoPlayFirstStream)
+                LazyRow(
+                    state = episodeRowState,
+                    contentPadding = PaddingValues(horizontal = hPad, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 16.dp else 12.dp)
+                ) {
+                    itemsIndexed(linearEpisodes, key = { _, it -> "ep_card_${it.id}" }, contentType = { _, _ -> "episode_card" }) { epIdx, ep ->
+                        val isSelected = ep.id == selectedEpisodeId
+                        val isWatched = appState.isEpisodeWatched(preview, ep.season, ep.episode, canonId)
+                        val epSeason = ep.season ?: 1
+                        val isSeasonStart = (seasonFirstIndexMap[epSeason] == epIdx) && seasons.size > 1
+                        val epThumbUrl = ep.thumbnail ?: displayMeta.background ?: displayMeta.poster
+                        val epThumbReq = remember(epThumbUrl) {
+                            if (epThumbUrl.isNullOrBlank()) null
+                            else ImageRequest.Builder(context)
+                                .data(epThumbUrl)
+                                .size(400, 225)
+                                .precision(Precision.INEXACT)
+                                .allowHardware(true)
+                                .crossfade(false)
+                                .build()
                         }
-                    },
-                    onLongClick = { showWatchedMenu = true },
-                    selected = isSelected,
-                    unfocusedBg = Color(0xFF14141D),
-                    selectedBg = Color(0xFF261218),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = hPad)
-                        .tvVerticalListDpad(
-                            isTV = appState.isTV,
-                            index = epIdx,
-                            count = seasonEpisodes.size,
-                            listState = detailListState,
-                            registry = episodeRegistry,
-                            scope = scope,
-                            scrollIndexOffset = episodesScrollOffset,
-                            onUpFromFirst = { runCatching { activeSeasonFocus.requestFocus() } }
-                        )
-                ) { isFocused ->
-                    Box {
-                        if (epThumbReq != null) {
-                            AsyncImage(
-                                model = epThumbReq,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .width(if (appState.isTV) 180.dp else 120.dp)
-                                    .height(if (appState.isTV) 102.dp else 68.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .width(if (appState.isTV) 180.dp else 120.dp)
-                                    .height(if (appState.isTV) 102.dp else 68.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFF20202C))
-                            )
-                        }
-                        if (isWatched) {
-                            Text(
-                                "✓ Vu",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(Color(0xDD16A34A))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            ep.displayTitle,
-                            color = when {
-                                isFocused -> Color.Black
-                                isSelected -> Color(0xFFE50914)
-                                else -> Color.White
+
+                        PinceflixFocusRow(
+                            onClick = {
+                                selectedSeason = epSeason
+                                selectedEpisodeId = ep.id
+                                scope.launch {
+                                    loadStreamsFor(ep.id, ep.season, ep.episode, autoPlayNow = appState.autoPlayFirstStream)
+                                }
                             },
-                            fontWeight = FontWeight.Bold,
-                            fontSize = if (appState.isTV) 16.sp else 14.sp,
-                            maxLines = 2
-                        )
-                        val epDate = StremioClient.formatFrenchDate(ep.released)
-                        if (!epDate.isNullOrBlank()) {
-                            Text(
-                                "Sortie : $epDate",
-                                color = if (isFocused) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.58f),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
-                        if (!ep.overview.isNullOrBlank()) {
-                            Text(
-                                ep.overview,
-                                color = if (isFocused) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.7f),
-                                fontSize = 12.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    if (appState.isTV) {
-                        Icon(
-                            Icons.Default.PlayArrow,
-                            contentDescription = "Lire (maintenir OK pour Déjà vu)",
-                            tint = if (isFocused) Color.Black else Color.White
-                        )
-                    } else {
-                        IconButton(onClick = { showWatchedMenu = true }) {
-                            Icon(
-                                Icons.Default.MoreVert,
-                                contentDescription = "Options Déjà vu pour ${ep.displayTitle}",
-                                tint = Color.White
-                            )
+                            onLongClick = { epMenuTarget = ep },
+                            onFocused = {
+                                if (selectedSeason != epSeason) {
+                                    selectedSeason = epSeason
+                                }
+                            },
+                            selected = isSelected,
+                            unfocusedBg = Color(0xFF14141D),
+                            selectedBg = Color(0xFF261218),
+                            contentPadding = PaddingValues(10.dp),
+                            modifier = Modifier
+                                .width(cardW)
+                                .tvHorizontalRowItemDpad(
+                                    isTV = appState.isTV,
+                                    itemIndex = epIdx,
+                                    itemCount = linearEpisodes.size,
+                                    rowListState = episodeRowState,
+                                    itemRegistry = episodeRegistry,
+                                    scope = scope,
+                                    onUp = { runCatching { activeSeasonFocus.requestFocus() } },
+                                    onDown = if (similarRecs.isNotEmpty()) {
+                                        {
+                                            scope.launch {
+                                                runCatching { detailListState.animateScrollToItem(recSectionIndex) }
+                                                focusListItemSafely(
+                                                    targetIndex = 0,
+                                                    listState = recRowState,
+                                                    registry = recRegistry,
+                                                    animate = false
+                                                )
+                                            }
+                                        }
+                                    } else null
+                                )
+                        ) { isFocused ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(thumbH)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color(0xFF20202C))
+                                ) {
+                                    if (epThumbReq != null) {
+                                        AsyncImage(
+                                            model = epThumbReq,
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    // Pastille de saison/épisode en haut à gauche (rouge vif sur le 1er épisode de chaque saison !)
+                                    val seasonBadgeText = if (isSeasonStart) {
+                                        if (epSeason == 0) "▶ SPÉCIAUX" else "▶ SAISON $epSeason"
+                                    } else {
+                                        "S%02dE%02d".format(epSeason, ep.episode ?: 0)
+                                    }
+                                    Text(
+                                        seasonBadgeText,
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(6.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (isSeasonStart) Color(0xFFE50914) else Color.Black.copy(alpha = 0.72f))
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                    if (isWatched) {
+                                        Text(
+                                            "✓ Vu",
+                                            color = Color.White,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(6.dp)
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(Color(0xDD16A34A))
+                                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    if (!appState.isTV) {
+                                        IconButton(
+                                            onClick = { epMenuTarget = ep },
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .padding(2.dp)
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.Black.copy(alpha = 0.62f))
+                                        ) {
+                                            Icon(
+                                                Icons.Default.MoreVert,
+                                                contentDescription = "Options Déjà vu pour ${ep.displayTitle}",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    ep.displayTitle,
+                                    color = when {
+                                        isFocused -> Color.Black
+                                        isSelected -> Color(0xFFE50914)
+                                        else -> Color.White
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = if (appState.isTV) 14.sp else 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val epDate = StremioClient.formatFrenchDate(ep.released)
+                                if (!epDate.isNullOrBlank()) {
+                                    Text(
+                                        epDate,
+                                        color = if (isFocused) Color.Black.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.58f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                                Text(
+                                    ep.overview?.takeIf { it.isNotBlank() } ?: " ",
+                                    color = if (isFocused) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.68f),
+                                    fontSize = 11.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
 
-                if (showWatchedMenu) {
+                epMenuTarget?.let { ep ->
+                    val isWatched = appState.isEpisodeWatched(preview, ep.season, ep.episode, canonId)
                     AlertDialog(
-                        onDismissRequest = { if (!DpadLongPressGuard.shouldIgnoreResidualClick()) showWatchedMenu = false },
+                        onDismissRequest = { if (!DpadLongPressGuard.shouldIgnoreResidualClick()) epMenuTarget = null },
                         containerColor = Color(0xFF14141D),
                         titleContentColor = Color.White,
                         textContentColor = Color.White,
@@ -1027,7 +1132,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                     onClick = {
                                         if (isWatched) appState.unmarkEpisodeWatched(preview, ep, canonId)
                                         else appState.markEpisodeWatched(preview, ep, allEpisodes, canonId)
-                                        showWatchedMenu = false
+                                        epMenuTarget = null
                                     }
                                 )
                                 PinceflixFocusPill(
@@ -1035,7 +1140,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                     selected = false,
                                     onClick = {
                                         appState.markEpisodesThroughWatched(preview, ep, allEpisodes, canonId)
-                                        showWatchedMenu = false
+                                        epMenuTarget = null
                                     }
                                 )
                                 if (ep.season != null) {
@@ -1044,7 +1149,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                         selected = false,
                                         onClick = {
                                             appState.markSeasonWatched(preview, ep.season, allEpisodes, canonId)
-                                            showWatchedMenu = false
+                                            epMenuTarget = null
                                         }
                                     )
                                 }
@@ -1053,28 +1158,26 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                     selected = false,
                                     onClick = {
                                         appState.markSeriesWatched(preview, allEpisodes, canonId)
-                                        showWatchedMenu = false
+                                        epMenuTarget = null
                                     }
                                 )
                             }
                         },
                         confirmButton = {
-                            PinceflixFocusPill(text = "Fermer", onClick = { showWatchedMenu = false })
+                            PinceflixFocusPill(text = "Fermer", onClick = { epMenuTarget = null })
                         }
                     )
                 }
             }
         }
 
-        // Section « Parce que vous avez regardé [Nom] » (en dessous du casting et des épisodes)
+        // Section « Parce que vous avez regardé [Nom] » (accès direct 1 clic Bas juste sous le carrousel d'épisodes !)
         if (similarRecs.isNotEmpty()) {
             item(key = "detail_because_you_watched") {
                 val recTitle = detail?.name?.takeIf { it.isNotBlank() } ?: preview.name
-                val recRowState = rememberLazyListState()
-                val recRegistry = remember(preview.uniqueKey) { TvFocusRegistry() }
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(top = 12.dp)
+                    modifier = Modifier.padding(top = 8.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1112,7 +1215,20 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                     itemCount = similarRecs.size,
                                     rowListState = recRowState,
                                     itemRegistry = recRegistry,
-                                    scope = scope
+                                    scope = scope,
+                                    onUp = if (linearEpisodes.isNotEmpty()) {
+                                        {
+                                            val targetIdx = episodeRowState.firstVisibleItemIndex.coerceIn(0, linearEpisodes.lastIndex)
+                                            episodeRegistry.launchMove(scope) {
+                                                focusListItemSafely(
+                                                    targetIndex = targetIdx,
+                                                    listState = episodeRowState,
+                                                    registry = episodeRegistry,
+                                                    animate = false
+                                                )
+                                            }
+                                        }
+                                    } else null
                                 ),
                                 onClick = { appState.openDetail(rec) },
                                 onLongClick = { similarMenuTarget = rec }

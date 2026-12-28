@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.3.0";
+  const APP_VERSION = "4.4.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -6641,7 +6641,9 @@
     const videos = [...(meta.videos || [])].sort((a, b) => {
       const s1 = a.season ?? 1;
       const s2 = b.season ?? 1;
-      if (s1 !== s2) return s1 - s2;
+      const k1 = s1 === 0 ? 9998 : s1;
+      const k2 = s2 === 0 ? 9998 : s2;
+      if (k1 !== k2) return k1 - k2;
       return (a.episode || 0) - (b.episode || 0);
     });
     state.currentEpisodes = videos;
@@ -6725,7 +6727,7 @@
           <div id="sources-section" class="hidden">
             <div id="streams-list"><div class="status-text">Recherche des flux...</div></div>
           </div>
-          ${seasons.length ? `<div class="pill-row" id="season-pills"></div><div id="episode-list"></div>` : ""}
+          ${seasons.length ? `<div class="pill-row" id="season-pills"></div><div id="episode-list" class="nf-ep-carousel"></div>` : ""}
           <div id="detail-similar-section" class="hidden" style="margin:20px 0 8px">
             <h3 id="detail-similar-title" class="row-title" style="padding:0 0 10px"></h3>
             <div id="detail-similar-row" class="row-scroll" style="padding:4px 0"></div>
@@ -6897,13 +6899,14 @@
         seasons.forEach(s => {
           const b = document.createElement("button");
           b.type = "button";
+          b.dataset.season = String(s);
           b.className = "pill-btn" + (s === selectedSeason ? " active" : "");
           b.textContent = s === 0 ? "Spéciaux" : `Saison ${s}`;
           b.addEventListener("click", () => {
             selectedSeason = s;
-            renderEpisodes();
-            pills.querySelectorAll(".pill-btn").forEach(x => x.classList.remove("active"));
-            b.classList.add("active");
+            syncSeasonPillsUi(s);
+            scrollEpisodesToSeason(s, true);
+            ensureSeasonFrenchLoadedAndNext(s);
           });
           bindLongPressGesture(b, () => {
             const cid = webCanonId();
@@ -6925,7 +6928,7 @@
                   saveWebWatchedSet(ws);
                   nuvioPushProgressBatch(batch).catch(() => {});
                   if (!allSeasonSeen && sEps.length) { state.currentEpisodeId = sEps[sEps.length - 1].id; queueNextEpisodeWebIfAvailable(); }
-                  renderEpisodes();
+                  refreshEpisodeCardsWatchedUi();
                 }
               }
             ];
@@ -6943,7 +6946,7 @@
                   saveWebWatchedSet(ws);
                   nuvioPushProgressBatch(batch).catch(() => {});
                   if (toMark.length) { state.currentEpisodeId = toMark[toMark.length - 1].id; queueNextEpisodeWebIfAvailable(); }
-                  renderEpisodes();
+                  refreshEpisodeCardsWatchedUi();
                 }
               });
             }
@@ -7003,12 +7006,61 @@
       el.addEventListener("contextmenu", (ev) => { ev.preventDefault(); handler(); });
     };
 
-    async function renderEpisodes() {
+    const loadedFrenchSeasonsWeb = new Set();
+    const frMapsBySeasonWeb = new Map();
+    const cardElsByEpId = new Map();
+    const firstCardBySeason = new Map();
+    let epCarouselRendered = false;
+    let suppressEpScrollSyncUntil = 0;
+
+    function syncSeasonPillsUi(s) {
+      const pills = document.getElementById("season-pills");
+      if (!pills) return;
+      pills.querySelectorAll(".pill-btn").forEach((btn) => {
+        const active = Number(btn.dataset.season) === Number(s);
+        btn.classList.toggle("active", active);
+        if (active) {
+          try { btn.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" }); } catch {}
+        }
+      });
+    }
+
+    function scrollEpisodesToSeason(s, smooth = true) {
       const el = document.getElementById("episode-list");
-      if (!el) return;
-      const frMap = await fetchTmdbSeasonFrench(meta.tmdbId, selectedSeason, meta.streamLookupId || meta.imdb_id || preview.id);
-      const seasonList = videos.filter(v => (v.season ?? 1) === selectedSeason);
-      // Traduit TOUS les titres de la saison en français par lots de 10 (y compris saisons longues > 24 épisodes)
+      const firstCard = firstCardBySeason.get(s);
+      if (!el || !firstCard) return;
+      suppressEpScrollSyncUntil = Date.now() + 550;
+      const targetLeft = Math.max(0, firstCard.offsetLeft - 4);
+      el.scrollTo({ left: targetLeft, behavior: smooth ? "smooth" : "auto" });
+    }
+
+    function refreshEpisodeCardsWatchedUi() {
+      const ws = getWebWatchedSet();
+      const cid = webCanonId();
+      cardElsByEpId.forEach((card, epId) => {
+        const sNum = Number(card.dataset.season || 1);
+        const epNum = Number(card.dataset.ep || 0);
+        const watched = ws.has(`${cid}:${sNum}:${epNum}`);
+        card.classList.toggle("active-ep", state.currentEpisodeId === epId);
+        const thumbEl = card.querySelector(".nf-ep-thumb");
+        if (!thumbEl) return;
+        let badge = thumbEl.querySelector(".nf-ep-watched-badge");
+        if (watched && !badge) {
+          badge = document.createElement("span");
+          badge.className = "nf-ep-watched-badge";
+          badge.textContent = "✓ Vu";
+          thumbEl.appendChild(badge);
+        } else if (!watched && badge) {
+          badge.remove();
+        }
+      });
+    }
+
+    async function loadFrenchForSingleSeason(sNum) {
+      if (loadedFrenchSeasonsWeb.has(sNum)) return;
+      loadedFrenchSeasonsWeb.add(sNum);
+      const frMap = await fetchTmdbSeasonFrench(meta.tmdbId, sNum, meta.streamLookupId || meta.imdb_id || preview.id);
+      const seasonList = videos.filter(v => (v.season ?? 1) === sNum);
       const titleJobs = [];
       const ovJobs = [];
       seasonList.forEach(ep => {
@@ -7039,45 +7091,96 @@
         const trO = await translateWebToFrench(rawO);
         frMap[epNum] = Object.assign({}, frMap[epNum] || {}, { overview: trO });
       }));
-      // Injecte les titres/résumés/miniatures FR dans state.currentEpisodes pour que le lecteur et « Épisode suivant » soient 100 % FR !
+      frMapsBySeasonWeb.set(sNum, frMap);
+      if (state.currentDetail !== meta) return;
+      // Injecte les titres/résumés/miniatures FR dans state.currentEpisodes ET met à jour les cartes en place (zéro saut de scroll !)
       seasonList.forEach(ep => {
         const fr = frMap[ep.episode] || {};
         if (fr.name) { ep.title = fr.name; ep.name = fr.name; }
         if (fr.overview) ep.overview = fr.overview;
         if (fr.still && !ep.thumbnail) ep.thumbnail = fr.still;
+        const card = cardElsByEpId.get(ep.id);
+        if (!card) return;
+        const epNum = ep.episode || 0;
+        const titleEl = card.querySelector(".nf-ep-title");
+        if (titleEl && fr.name) titleEl.textContent = `${epNum}. ${fr.name}`;
+        const rtEl = card.querySelector(".nf-ep-runtime");
+        const parts = [formatFrenchDateWeb(fr.airDate || ep.released), fr.runtime].filter(Boolean);
+        if (rtEl && parts.length) rtEl.textContent = parts.join(" • ");
+        const ovEl = card.querySelector(".nf-ep-overview");
+        const frOverview = fr.overview || ep.overview || "";
+        if (ovEl && frOverview) ovEl.textContent = `${frOverview.slice(0, 145)}${frOverview.length > 145 ? "…" : ""}`;
+        const thumbEl = card.querySelector(".nf-ep-thumb");
+        if (thumbEl && fr.still) thumbEl.style.backgroundImage = `url('${fr.still}')`;
       });
+    }
+
+    function ensureSeasonFrenchLoadedAndNext(sNum) {
+      loadFrenchForSingleSeason(sNum).catch(() => {});
+      const sIdx = seasons.indexOf(sNum);
+      if (sIdx >= 0 && sIdx + 1 < seasons.length) {
+        loadFrenchForSingleSeason(seasons[sIdx + 1]).catch(() => {});
+      }
+    }
+
+    async function renderEpisodes() {
+      const el = document.getElementById("episode-list");
+      if (!el) return;
+      if (epCarouselRendered) {
+        refreshEpisodeCardsWatchedUi();
+        return;
+      }
+      epCarouselRendered = true;
       el.innerHTML = "";
-      seasonList.forEach(ep => {
-        const fr = frMap[ep.episode] || {};
+      cardElsByEpId.clear();
+      firstCardBySeason.clear();
+
+      // Carrousel horizontal linéaire unique de la 1re à la dernière saison (S1 → S2 → ... → SN → Spéciaux)
+      videos.forEach((ep) => {
         const epNum = ep.episode || 0;
         const sNum = ep.season ?? 1;
+        const fr = (frMapsBySeasonWeb.get(sNum) || {})[epNum] || {};
         const frTitle = fr.name || ep.title || ep.name || `Épisode ${epNum}`;
         const frOverview = fr.overview || ep.overview || "";
         const thumb = fr.still || ep.thumbnail || meta.background || meta.poster || "";
         const watched = isWebEpWatched(sNum, epNum);
+        const isSeasonStart = !firstCardBySeason.has(sNum) && seasons.length > 1;
+        const badgeText = isSeasonStart
+          ? (sNum === 0 ? "▶ SPÉCIAUX" : `▶ SAISON ${sNum}`)
+          : `S${String(sNum).padStart(2, "0")}E${String(epNum).padStart(2, "0")}`;
+
         const card = document.createElement("div");
         card.setAttribute("role", "button");
         card.tabIndex = 0;
+        card.dataset.season = String(sNum);
+        card.dataset.ep = String(epNum);
+        card.dataset.epId = ep.id;
         card.className = "nf-ep-card" + (state.currentEpisodeId === ep.id ? " active-ep" : "");
+        const rtParts = [formatFrenchDateWeb(fr.airDate || ep.released), fr.runtime].filter(Boolean);
         card.innerHTML = `
           <div class="nf-ep-top">
             <div class="nf-ep-thumb" style="background-image:url('${escapeHtml(thumb)}')">
+              <span class="nf-ep-season-badge ${isSeasonStart ? "is-season-start" : ""}">${escapeHtml(badgeText)}</span>
               <span class="nf-ep-play-dot" aria-hidden="true">▶</span>
-              ${watched ? `<span style="position:absolute;top:6px;right:6px;background:rgba(22,163,74,.92);color:#fff;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;">✓ Vu</span>` : ""}
+              ${watched ? `<span class="nf-ep-watched-badge">✓ Vu</span>` : ""}
             </div>
-            <div class="nf-ep-meta">
-              <span class="nf-ep-title">${epNum}. ${escapeHtml(frTitle)}</span>
-              ${(() => { const parts = [formatFrenchDateWeb(fr.airDate || ep.released), fr.runtime].filter(Boolean); return parts.length ? `<span class="nf-ep-runtime">${escapeHtml(parts.join(" • "))}</span>` : ""; })()}
+            <div class="nf-ep-header-row">
+              <div class="nf-ep-meta">
+                <span class="nf-ep-title">${epNum}. ${escapeHtml(frTitle)}</span>
+                <span class="nf-ep-runtime">${escapeHtml(rtParts.join(" • "))}</span>
+              </div>
+              <button type="button" class="nf-ep-more-btn" aria-label="Options Déjà vu pour l'épisode ${epNum}" title="Marquer comme déjà vu">⋯</button>
             </div>
-            <button type="button" class="nf-ep-more-btn" aria-label="Options Déjà vu pour l'épisode ${epNum}" title="Marquer comme déjà vu">⋯</button>
           </div>
-          ${frOverview ? `<p class="nf-ep-overview">${escapeHtml(frOverview.slice(0, 145))}${frOverview.length > 145 ? "…" : ""}</p>` : ""}
+          <p class="nf-ep-overview">${escapeHtml(frOverview ? `${frOverview.slice(0, 145)}${frOverview.length > 145 ? "…" : ""}` : "")}</p>
         `;
+
         const openEpWatched = () => {
           const cid = webCanonId();
           const canonItem = Object.assign({}, preview, { id: cid });
           const curWatched = isWebEpWatched(sNum, epNum);
-          openWebWatchedMenu(`S${String(sNum).padStart(2, "0")}E${String(epNum).padStart(2, "0")} • ${frTitle}`, [
+          const curTitle = ep.title || ep.name || frTitle;
+          openWebWatchedMenu(`S${String(sNum).padStart(2, "0")}E${String(epNum).padStart(2, "0")} • ${curTitle}`, [
             {
               label: curWatched ? "Retirer de « Déjà vu »" : "✓ Marquer comme déjà vu",
               primary: !curWatched,
@@ -7091,7 +7194,7 @@
                   state.currentEpisodeId = ep.id;
                   queueNextEpisodeWebIfAvailable();
                 }
-                renderEpisodes();
+                refreshEpisodeCardsWatchedUi();
               }
             },
             {
@@ -7112,7 +7215,7 @@
                 nuvioPushProgressBatch(batch).catch(() => {});
                 state.currentEpisodeId = ep.id;
                 queueNextEpisodeWebIfAvailable();
-                renderEpisodes();
+                refreshEpisodeCardsWatchedUi();
               }
             },
             {
@@ -7132,7 +7235,7 @@
                   state.currentEpisodeId = sEps[sEps.length - 1].id;
                   queueNextEpisodeWebIfAvailable();
                 }
-                renderEpisodes();
+                refreshEpisodeCardsWatchedUi();
               }
             },
             {
@@ -7151,7 +7254,7 @@
                 saveState();
                 saveWebWatchedSet(ws);
                 nuvioPushProgressBatch(batch).catch(() => {});
-                renderEpisodes();
+                refreshEpisodeCardsWatchedUi();
               }
             }
           ]);
@@ -7166,13 +7269,15 @@
         }
         bindContextOnly(card, openEpWatched);
         const launchEp = () => {
-          // Déverrouillage SYNCHRONE du <video> et de la voix pour Safari iOS/iPadOS dans le geste tactile
           primeVideoForIOS();
           unlockSafariSpeech();
+          selectedSeason = sNum;
+          syncSeasonPillsUi(sNum);
           targetId = ep.id;
           state.currentEpisodeId = ep.id;
-          state.currentEpisodeTitle = `S${String(ep.season ?? 1).padStart(2, "0")}E${String(epNum).padStart(2, "0")} • ${frTitle}`;
-          renderEpisodes();
+          const liveTitle = ep.title || ep.name || frTitle;
+          state.currentEpisodeTitle = `S${String(sNum).padStart(2, "0")}E${String(epNum).padStart(2, "0")} • ${liveTitle}`;
+          refreshEpisodeCardsWatchedUi();
           if (state.settings.autoPlayFirst && !["vlc", "outplayer", "infuse"].includes(state.settings.defaultPlayer)) {
             showPlayerLoadingImmediate(`${meta.name} — ${state.currentEpisodeTitle}`);
           }
@@ -7182,8 +7287,58 @@
         card.addEventListener("keydown", (ev) => {
           if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); launchEp(); }
         });
+        card.addEventListener("focus", () => {
+          if (selectedSeason !== sNum) {
+            selectedSeason = sNum;
+            syncSeasonPillsUi(sNum);
+            ensureSeasonFrenchLoadedAndNext(sNum);
+          }
+        });
+
+        if (!firstCardBySeason.has(sNum)) firstCardBySeason.set(sNum, card);
+        cardElsByEpId.set(ep.id, card);
         el.appendChild(card);
       });
+
+      // Synchronisation automatique de la pilule de saison active pendant le défilement horizontal (souris, tactile, molette, flèches)
+      let scrollRaf = 0;
+      el.addEventListener("scroll", () => {
+        if (Date.now() < suppressEpScrollSyncUntil) return;
+        if (scrollRaf) return;
+        scrollRaf = requestAnimationFrame(() => {
+          scrollRaf = 0;
+          const leftEdge = el.scrollLeft + 48;
+          let matchedSeason = selectedSeason;
+          for (const s of seasons) {
+            const fc = firstCardBySeason.get(s);
+            if (fc && fc.offsetLeft <= leftEdge) {
+              matchedSeason = s;
+            }
+          }
+          if (matchedSeason !== selectedSeason) {
+            selectedSeason = matchedSeason;
+            syncSeasonPillsUi(matchedSeason);
+            ensureSeasonFrenchLoadedAndNext(matchedSeason);
+          }
+        });
+      }, { passive: true });
+
+      // Ajoute les flèches PC ‹ / › + défilement à la molette horizontale sur le carrousel d'épisodes !
+      enhanceHorizontalScroller(el, "Épisodes");
+
+      // Positionne directement sur l'épisode actif/repris à l'ouverture
+      const activeCard = state.currentEpisodeId ? cardElsByEpId.get(state.currentEpisodeId) : firstCardBySeason.get(selectedSeason);
+      if (activeCard) {
+        suppressEpScrollSyncUntil = Date.now() + 400;
+        el.scrollLeft = Math.max(0, activeCard.offsetLeft - 4);
+      }
+
+      // Charge immédiatement les titres & miniatures FR de la saison active + la saison suivante
+      await loadFrenchForSingleSeason(selectedSeason);
+      const sIdx = seasons.indexOf(selectedSeason);
+      if (sIdx >= 0 && sIdx + 1 < seasons.length) {
+        loadFrenchForSingleSeason(seasons[sIdx + 1]).catch(() => {});
+      }
     }
 
     async function loadStreamsAndSubs(id, shouldAutoPlay = false) {
