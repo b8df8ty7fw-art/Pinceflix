@@ -1,8 +1,8 @@
 {
-  "version": "4.1.0",
-  "build": 155,
+  "version": "4.2.0",
+  "build": 156,
   "releaseDate": "2026-12-28",
-  "notes": "v4.1.0 : Lecture directe AllDebrid CDN (style Nuvio) & accélération globale déployés sur TOUTES les plateformes (Apple TV 4K, iPhone, iPad, Mac, Android TV/Chromecast/Thomson/Mobile, PC Windows natif & Web App) — pré-résolution silencieuse des redirections AllDebrid CDN avant le clic Lecture, buffers réduits (250 ms ExoPlayer / 500 ms LibVLC / 550 ms VLCKit), 0 connexion concurrente à t=0, et conservation à 100 % de la lecture vocale HD FR des sous-titres partout !",
+  "notes": "v4.2.0 : Correction définitive du bouton Lecture/Reprendre sur la Web App (variable resumeSec manquante qui bloquait le clic Lecture sur toutes les fiches) et uniformisation de la reprise sur les films/épisodes déjà terminés (>= 90 % ou 20 dernières secondes -> redémarrage propre à 0:00 sans bloquer en fin de fichier) sur Web, Windows PC, Android/Android TV et Apple TV/iOS/iPadOS/Mac.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

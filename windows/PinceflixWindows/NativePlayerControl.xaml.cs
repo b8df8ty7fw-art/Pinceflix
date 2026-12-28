@@ -113,7 +113,7 @@ public partial class NativePlayerControl : UserControl, IDisposable
             {
                 var seekMs = (long)(_pendingStartSeconds * 1000);
                 _pendingStartSeconds = 0;
-                if (_mediaPlayer.Length <= 0 || seekMs < _mediaPlayer.Length - 4000)
+                if (_mediaPlayer.Length <= 0 || seekMs < _mediaPlayer.Length - 15000)
                 {
                     _mediaPlayer.Time = seekMs;
                 }

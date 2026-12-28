@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.1.0";
+  const APP_VERSION = "4.2.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -1140,9 +1140,11 @@
           const m = baseIds.has(canonicalBaseMediaId(h.item?.id)) || (normTitle && h.item?.type === item.type && normalizeTitleKey(h.item?.name) === normTitle);
           return m && !h.episodeId;
         });
-    if (!hit || !hit.duration) return 0;
+    if (!hit || !hit.duration || hit.isUpNext) return 0;
     const frac = hit.position / hit.duration;
-    return (hit.position >= 5 && frac < 0.95) ? hit.position : 0;
+    // Un film/épisode déjà terminé (>= 90 % ou dans les 20 dernières secondes) repart proprement du début (0:00) !
+    if (hit.position < 5 || frac >= 0.90 || (hit.duration > 30 && hit.position >= hit.duration - 20)) return 0;
+    return hit.position;
   }
 
   function formatShortTime(secs) {
@@ -7224,6 +7226,7 @@
 
       // Pré-chauffe légère (preconnect TLS CDN + pré-résolution AllDebrid Windows natif + probe 0.2s, sans jamais tuer de session !)
       const getLiveResumeSec = () => getSavedResume(preview, state.currentEpisodeId);
+      const resumeSec = getLiveResumeSec();
       const bestLangIdx = langSel.unavailableMessage ? 0 : langSel.streamIndex;
       if (!shouldAutoPlay && streams[bestLangIdx]?.url) {
         const topUrl = streams[bestLangIdx].url;
@@ -10791,10 +10794,12 @@
   });
 
   function applyPendingDirectResumeIfNeeded() {
-    if (state.hlsStartOffset === 0 && state.pendingResumeSeconds >= 5 && Number.isFinite(videoEl.duration) && state.pendingResumeSeconds < videoEl.duration - 5) {
+    if (state.hlsStartOffset === 0 && state.pendingResumeSeconds >= 5 && Number.isFinite(videoEl.duration) && videoEl.duration > 20) {
       const target = state.pendingResumeSeconds;
       state.pendingResumeSeconds = 0;
-      try { videoEl.currentTime = target; } catch {}
+      if (target < videoEl.duration - 15) {
+        try { videoEl.currentTime = target; } catch {}
+      }
     }
   }
 

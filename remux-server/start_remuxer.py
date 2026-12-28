@@ -948,6 +948,8 @@ def start_hls_session(url: str, audio_idx: int | None = None, start_sec: float =
     if audio_idx is not None and 0 <= audio_idx < max(len(tracks), 1):
         chosen_audio = audio_idx
     start_sec = max(0.0, float(start_sec or 0.0))
+    if info["duration"] > 30.0 and start_sec >= info["duration"] - 15.0:
+        start_sec = 0.0
 
     use_multi = info["has_audio"] and len(tracks) > 1 and not single_audio
     hevc_tag = "hevc1" if allow_hevc else "hevc0"
@@ -1456,6 +1458,8 @@ class HLSHandler(BaseHTTPRequestHandler):
                 direct_url = resolve_direct_url(target_url)
                 _assert_safe_media_url(direct_url)
                 info = probe_media(direct_url)
+                if info["duration"] > 30.0 and start_sec >= info["duration"] - 15.0:
+                    start_sec = 0.0
                 tracks = info["audio_tracks"]
                 rec_idx = pick_audio_index_for_mode(tracks, info["default_audio_idx"], lang_mode=lang_mode, orig_lang=orig_lang, is_anim=is_anim)
                 self.send_json({
@@ -1493,6 +1497,8 @@ class HLSHandler(BaseHTTPRequestHandler):
                 direct_url = resolve_direct_url(target_url)
                 _assert_safe_media_url(direct_url)
                 info = probe_media(direct_url)
+                if info["duration"] > 30.0 and start_sec >= info["duration"] - 15.0:
+                    start_sec = 0.0
                 tracks = info["audio_tracks"]
                 chosen = pick_audio_index_for_mode(tracks, info["default_audio_idx"], lang_mode=lang_mode, orig_lang=orig_lang, is_anim=is_anim)
                 if audio_idx is not None and 0 <= audio_idx < max(len(tracks), 1):
@@ -1578,6 +1584,8 @@ class HLSHandler(BaseHTTPRequestHandler):
                 direct_url = resolve_direct_url(target_url)
                 _assert_safe_media_url(direct_url)
                 info = probe_media(direct_url)
+                if info["duration"] > 30.0 and start_sec >= info["duration"] - 15.0:
+                    start_sec = 0.0
                 tracks = info["audio_tracks"]
                 chosen = pick_audio_index_for_mode(tracks, info["default_audio_idx"], lang_mode=lang_mode, orig_lang=orig_lang, is_anim=is_anim)
                 if audio_idx is not None and 0 <= audio_idx < max(len(tracks), 1):

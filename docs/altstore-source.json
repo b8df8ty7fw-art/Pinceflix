@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "4.2.0",
+          "date": "2026-12-28",
+          "localizedDescription": "v4.2.0 : Correction du bouton Lecture/Reprendre sur la Web App et reprise propre à 0:00 pour les films/épisodes déjà terminés (>= 90 %) sur toutes les plateformes.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "4.1.0",
           "date": "2026-12-28",
           "localizedDescription": "v4.1.0 : Lecture directe AllDebrid CDN (pré-résolution silencieuse avant Lecture, buffers réduits VLCKit/ExoPlayer/LibVLC, 0 connexion concurrente à t=0) + lecture vocale HD FR des sous-titres conservée sur toutes les plateformes.",

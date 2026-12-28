@@ -1509,19 +1509,25 @@ class AppState(application: Application) : AndroidViewModel(application) {
             candidateKeys.contains(w.item.uniqueKey) ||
                 (normHint.isNotBlank() && w.item.type == itemType && normalizeTitle(w.item.name) == normHint)
 
+        fun isResumable(w: WatchProgress): Boolean =
+            !w.isUpNext &&
+                w.positionSeconds > 20.0 &&
+                w.progressFraction < 0.90 &&
+                (w.durationSeconds <= 30.0 || w.positionSeconds < w.durationSeconds - 20.0)
+
         val targetSE = parseSE(episodeId)
         if (episodeId != null) {
-            watchHistory.firstOrNull { it.episodeId == episodeId && it.progressFraction < 0.95 }?.let {
-                return if (it.isUpNext || it.positionSeconds <= 20.0) 0.0 else it.positionSeconds
+            watchHistory.firstOrNull { it.episodeId == episodeId }?.let {
+                return if (isResumable(it)) it.positionSeconds else 0.0
             }
             if (targetSE != null) {
                 watchHistory.firstOrNull {
-                    matchesItem(it) && it.progressFraction < 0.95 && parseSE(it.episodeId) == targetSE
-                }?.let { return if (it.isUpNext || it.positionSeconds <= 20.0) 0.0 else it.positionSeconds }
+                    matchesItem(it) && parseSE(it.episodeId) == targetSE
+                }?.let { return if (isResumable(it)) it.positionSeconds else 0.0 }
             }
         }
-        val m = watchHistory.firstOrNull { matchesItem(it) && it.episodeId == episodeId && it.progressFraction < 0.95 }
-        return if (m == null || m.isUpNext || m.positionSeconds <= 20.0) 0.0 else m.positionSeconds
+        val m = watchHistory.firstOrNull { matchesItem(it) && it.episodeId == episodeId }
+        return if (m != null && isResumable(m)) m.positionSeconds else 0.0
     }
 
     private fun watchedKeysFor(item: MetaPreview, season: Int, episode: Int, canonicalId: String? = null): List<String> {

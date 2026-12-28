@@ -1651,30 +1651,33 @@ final class AppState: ObservableObject {
             return false
         }
 
+        func isResumable(_ prog: WatchProgress) -> Bool {
+            if prog.isUpNext == true || prog.positionSeconds <= 20 { return false }
+            if prog.progressFraction >= 0.90 { return false }
+            if prog.durationSeconds > 30 && prog.positionSeconds >= prog.durationSeconds - 20 { return false }
+            return true
+        }
+
         let targetSE = Self.extractSeasonEpisode(from: episodeId)
         if let ep = episodeId, !ep.isEmpty {
-            if let match = watchHistory.first(where: { $0.episodeId == ep && $0.progressFraction < 0.95 }) {
-                if match.isUpNext == true || match.positionSeconds <= 20 { return 0 }
-                return match.positionSeconds
+            if let match = watchHistory.first(where: { $0.episodeId == ep }) {
+                return isResumable(match) ? match.positionSeconds : 0
             }
             // Correspondance calibrée par (saison, épisode) même si l'ID diffère entre tmdb:..., tt..., Pinceflix ou Nuvio !
             if let (s, e) = targetSE,
                let match = watchHistory.first(where: {
-                   guard matchesItem($0), $0.progressFraction < 0.95,
+                   guard matchesItem($0),
                          let se = Self.extractSeasonEpisode(from: $0.episodeId) else { return false }
                    return se.0 == s && se.1 == e
                }) {
-                if match.isUpNext == true || match.positionSeconds <= 20 { return 0 }
-                return match.positionSeconds
+                return isResumable(match) ? match.positionSeconds : 0
             }
         }
-        if let match = watchHistory.first(where: { matchesItem($0) && $0.episodeId == episodeId && $0.progressFraction < 0.95 }) {
-            if match.isUpNext == true || match.positionSeconds <= 20 { return 0 }
-            return match.positionSeconds
+        if let match = watchHistory.first(where: { matchesItem($0) && $0.episodeId == episodeId }) {
+            return isResumable(match) ? match.positionSeconds : 0
         }
-        if episodeId == nil, let match = watchHistory.first(where: { matchesItem($0) && $0.episodeId == nil && $0.progressFraction < 0.95 }) {
-            if match.isUpNext == true || match.positionSeconds <= 20 { return 0 }
-            return match.positionSeconds
+        if episodeId == nil, let match = watchHistory.first(where: { matchesItem($0) && $0.episodeId == nil }) {
+            return isResumable(match) ? match.positionSeconds : 0
         }
         return 0
     }
