@@ -287,25 +287,28 @@ public partial class NativePlayerControl : UserControl, IDisposable
             .ToList();
         if (audioTracks.Count > 1)
         {
+            TrackDescription? FindAudio(Func<TrackDescription, bool> pred) =>
+                audioTracks.Cast<TrackDescription?>().FirstOrDefault(t => t.HasValue && pred(t.Value));
+
             TrackDescription? target = null;
             if (_wantAudioDesc)
             {
-                target = audioTracks.FirstOrDefault(t => IsFrenchTrack(t.Name) && IsAudioDescTrack(t.Name))
-                         ?? audioTracks.FirstOrDefault(t => IsFrenchTrack(t.Name));
+                target = FindAudio(t => IsFrenchTrack(t.Name) && IsAudioDescTrack(t.Name))
+                         ?? FindAudio(t => IsFrenchTrack(t.Name));
             }
             else if (_activeLangMode == "vf")
             {
-                target = audioTracks.FirstOrDefault(t => IsFrenchTrack(t.Name) && !IsAudioDescTrack(t.Name))
-                         ?? audioTracks.FirstOrDefault(t => IsFrenchTrack(t.Name));
+                target = FindAudio(t => IsFrenchTrack(t.Name) && !IsAudioDescTrack(t.Name))
+                         ?? FindAudio(t => IsFrenchTrack(t.Name));
             }
             else
             {
                 var orig = (_payload.OrigLang ?? "").ToLowerInvariant();
                 if (!string.IsNullOrEmpty(orig))
                 {
-                    target = audioTracks.FirstOrDefault(t => MatchesOrigLang(t.Name, orig) && !IsAudioDescTrack(t.Name));
+                    target = FindAudio(t => MatchesOrigLang(t.Name, orig) && !IsAudioDescTrack(t.Name));
                 }
-                target ??= audioTracks.FirstOrDefault(t => !IsFrenchTrack(t.Name) && !IsAudioDescTrack(t.Name));
+                target ??= FindAudio(t => !IsFrenchTrack(t.Name) && !IsAudioDescTrack(t.Name));
             }
             if (target.HasValue && _mediaPlayer.AudioTrack != target.Value.Id)
             {
