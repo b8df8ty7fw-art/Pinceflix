@@ -1,5 +1,7 @@
 /**
- * Pinceflix Cloud Gateway — Cloudflare Worker (100 % Gratuit, Bande passante ILLIMITÉE, 100 000 req/jour, 0 cold start)
+ * Pinceflix Cloud Edge Gateway — Cloudflare Worker
+ * 100 % Gratuit • Bande passante ILLIMITÉE • 100 000 req/jour • 0 ms cold start 24h/24
+ *
  * Routes :
  *  - GET  /health
  *  - GET  /tts?text=...&voice=fr-FR-HenriNeural&rate=1.05   (Microsoft Edge Neural TTS v2 direct via WebSocket)
@@ -156,6 +158,130 @@ const CORS = {
   "Access-Control-Allow-Headers": "*"
 };
 
+const AD_RE = /(?:\baudiodesc\w*|\baudio[\s._-]*desc\w*|\bdescription[\s._-]*audio|\bvisual[\s._-]*impair\w*|\bmalvoyant\w*|\bnon[\s._-]*voyant\w*|\bdvs\b|\bvf[\s._-]*ad\b|\bfrench[\s._-]*ad\b|\bfr[\s._-]*ad\b|\bad[\s._-]*(?:fr|vf|vff|fre|fra)\b|\(ad\)|\[ad\]|\b-\s*ad\b|\bad\s*-)/i;
+const FR_RE = /(?:\bfr\b|\bfre\b|\bfra\b|\bfrench\b|\bfran[cç]ais\b|\bvf\b|\bvff\b|\bvfi\b|\bvfb\b|\btruefrench\b|\bquebec\b|\bvq\b)/i;
+
+function readEbmlId(u8, st, end) {
+  if (st.p >= end) return -1;
+  const first = u8[st.p];
+  let len = 0, mask = 0x80;
+  while (mask > 0 && len < 4) { len++; if ((first & mask) !== 0) break; mask >>= 1; }
+  if (!len || st.p + len > end) return -1;
+  let v = 0;
+  for (let i = 0; i < len; i++) v = (v * 256) + u8[st.p + i];
+  st.p += len;
+  return v;
+}
+
+function readEbmlSize(u8, st, end) {
+  if (st.p >= end) return -1;
+  const first = u8[st.p];
+  let len = 0, mask = 0x80;
+  while (mask > 0 && len < 8) { len++; if ((first & mask) !== 0) break; mask >>= 1; }
+  if (!len || st.p + len > end) return -1;
+  let v = first & (mask - 1);
+  for (let i = 1; i < len; i++) v = (v * 256) + u8[st.p + i];
+  st.p += len;
+  return v;
+}
+
+function scanEbmlFrenchAd(u8) {
+  let tracksPos = -1;
+  for (let i = 0; i + 4 < u8.length; i++) {
+    if (u8[i] === 0x16 && u8[i + 1] === 0x54 && u8[i + 2] === 0xAE && u8[i + 3] === 0x6B) {
+      tracksPos = i + 4;
+      break;
+    }
+  }
+  if (tracksPos < 0) return null;
+  const st = { p: tracksPos };
+  const tracksSize = readEbmlSize(u8, st, u8.length);
+  if (tracksSize < 0) return null;
+  const tracksEnd = Math.min(u8.length, st.p + tracksSize);
+  const dec = new TextDecoder("utf-8", { fatal: false });
+  let audioIdx = 0;
+  while (st.p < tracksEnd) {
+    const id = readEbmlId(u8, st, tracksEnd);
+    if (id < 0) break;
+    const sz = readEbmlSize(u8, st, tracksEnd);
+    if (sz < 0) break;
+    const childEnd = Math.min(tracksEnd, st.p + sz);
+    if (id === 0xAE) {
+      let trackType = 0, lang = "", name = "", visualImpaired = false;
+      const tc = { p: st.p };
+      while (tc.p < childEnd) {
+        const cid = readEbmlId(u8, tc, childEnd);
+        if (cid < 0) break;
+        const csz = readEbmlSize(u8, tc, childEnd);
+        if (csz < 0) break;
+        const valEnd = Math.min(childEnd, tc.p + csz);
+        const valLen = valEnd - tc.p;
+        if (cid === 0x83 && valLen >= 1 && valLen <= 4) {
+          let v = 0;
+          for (let k = tc.p; k < valEnd; k++) v = (v << 8) | u8[k];
+          trackType = v;
+        } else if ((cid === 0x22B59C || cid === 0x22B59D) && valLen > 0 && valLen < 64) {
+          const s = dec.decode(u8.subarray(tc.p, valEnd)).replace(/[\0\s]+/g, " ").trim();
+          if (s) lang = s;
+        } else if (cid === 0x536E && valLen > 0 && valLen < 256) {
+          name = dec.decode(u8.subarray(tc.p, valEnd)).replace(/\0+/g, "").trim();
+        } else if (cid === 0x55AD) {
+          for (let k = tc.p; k < valEnd; k++) if (u8[k] !== 0) visualImpaired = true;
+        }
+        tc.p = valEnd;
+      }
+      if (trackType === 2) {
+        if (FR_RE.test(`${lang} ${name}`) && (visualImpaired || AD_RE.test(name))) {
+          return { audioIndex: audioIdx, label: name || "Français (AD)" };
+        }
+        audioIdx++;
+      }
+    }
+    st.p = childEnd;
+  }
+  return null;
+}
+
+function scanMp4FrenchAd(u8) {
+  let ascii = "";
+  for (let i = 0; i < u8.length; i += 16384) {
+    ascii += String.fromCharCode.apply(null, u8.subarray(i, Math.min(u8.length, i + 16384)));
+  }
+  let idx = ascii.indexOf("trak");
+  let audioIdx = 0;
+  while (idx >= 0) {
+    const next = ascii.indexOf("trak", idx + 4);
+    const end = next > 0 ? Math.min(next, idx + 8192) : Math.min(ascii.length, idx + 8192);
+    const chunk = ascii.slice(idx, end);
+    if (chunk.includes("soun")) {
+      if ((AD_RE.test(chunk) || /describes-video/i.test(chunk)) && FR_RE.test(chunk)) {
+        return { audioIndex: audioIdx, label: "Français (AD)" };
+      }
+      audioIdx++;
+    }
+    idx = ascii.indexOf("trak", idx + 4);
+  }
+  return null;
+}
+
+async function probeUrlForFrenchAd(targetUrl) {
+  if (!/^https?:\/\//i.test(targetUrl || "")) return null;
+  try {
+    const r = await fetch(targetUrl, {
+      headers: { "User-Agent": "Mozilla/5.0", Range: "bytes=0-262143" },
+      redirect: "follow"
+    });
+    if (!r.ok) return null;
+    const u8 = new Uint8Array(await r.arrayBuffer());
+    if (u8.length < 64) return null;
+    return (u8[0] === 0x1A && u8[1] === 0x45 && u8[2] === 0xDF && u8[3] === 0xA3)
+      ? scanEbmlFrenchAd(u8)
+      : scanMp4FrenchAd(u8);
+  } catch {
+    return null;
+  }
+}
+
 function escapeXml(s) {
   return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
@@ -250,6 +376,23 @@ export default {
         status: 200,
         headers: { ...CORS, "Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=86400" }
       });
+    }
+
+    if (request.method === "POST" && (url.pathname === "/hls/find-ad" || url.pathname === "/hls/prewarm-ad")) {
+      const payload = await request.json().catch(() => ({}));
+      const urls = Array.isArray(payload.urls) ? payload.urls.slice(0, 6) : [];
+      if (url.pathname === "/hls/prewarm-ad") {
+        return Response.json({ ok: true, queued: true }, { headers: CORS });
+      }
+      const results = await Promise.all(urls.map(async (u, idx) => {
+        const hit = await probeUrlForFrenchAd(u);
+        return hit ? { streamIndex: idx, audioIndex: hit.audioIndex, label: hit.label } : null;
+      }));
+      const win = results.find(Boolean);
+      if (win) {
+        return Response.json({ ok: true, found: true, ...win }, { headers: CORS });
+      }
+      return Response.json({ ok: true, found: false }, { headers: CORS });
     }
 
     if (url.pathname === "/proxy/sub") {
