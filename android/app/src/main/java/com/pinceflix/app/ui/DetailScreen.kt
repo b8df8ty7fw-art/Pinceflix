@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -73,14 +75,18 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val detailListState = rememberLazyListState()
+    val detailScrollState = rememberScrollState()
     val seasonListState = rememberLazyListState()
     val episodeRowState = rememberLazyListState()
+    val castRowState = rememberLazyListState()
     val recRowState = rememberLazyListState()
     val playFocusRequester = remember { FocusRequester() }
     val activeSeasonFocus = remember { FocusRequester() }
+    val castRegistry = remember(preview.uniqueKey) { TvFocusRegistry() }
     val episodeRegistry = remember(preview.uniqueKey) { TvFocusRegistry() }
     val recRegistry = remember(preview.uniqueKey) { TvFocusRegistry() }
+    var lastFocusedEpisodeIdx by remember(preview.uniqueKey) { mutableIntStateOf(0) }
+    var lastFocusedRecIdx by remember(preview.uniqueKey) { mutableIntStateOf(0) }
     var didInitialEpisodeScroll by remember(preview.uniqueKey) { mutableStateOf(false) }
 
     val allEpisodes = remember(detail) {
@@ -330,22 +336,45 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     }
 
     val hPad = if (appState.isTV) 48.dp else 16.dp
-    // Index exact dans LazyColumn de la rangée « Parce que vous avez regardé » (juste sous la ligne unique d'épisodes !)
-    val recSectionIndex = 2 +
-        (if (credits.isNotEmpty()) 1 else 0) +
-        (if (showSources && streams.isNotEmpty()) 1 else 0) +
-        (if (seasons.isNotEmpty()) 2 else 0)
+    val latestSimilarRecs by rememberUpdatedState(similarRecs)
+    val latestLinearEpisodes by rememberUpdatedState(linearEpisodes)
+    val latestCredits by rememberUpdatedState(credits)
 
-    LazyColumn(
-        state = detailListState,
+    fun jumpToRecommendations() {
+        val recs = latestSimilarRecs
+        if (recs.isEmpty()) return
+        val targetIdx = lastFocusedRecIdx.coerceIn(0, recs.lastIndex)
+        recRegistry.launchMove(scope) {
+            TvFocusCoordinator.markTransition(450L)
+            // Défile jusqu'en bas pour que toute la ligne « Parce que vous avez regardé » soit pleinement visible
+            runCatching { detailScrollState.animateScrollTo(detailScrollState.maxValue) }
+            val focused = focusListItemSafely(
+                targetIndex = targetIdx,
+                listState = recRowState,
+                registry = recRegistry,
+                scrollTargetIndex = targetIdx,
+                animate = false
+            )
+            if (!focused) {
+                runCatching { detailScrollState.scrollTo(detailScrollState.maxValue) }
+                repeat(12) { attempt ->
+                    if (attempt > 0) withFrameNanos {}
+                    if (runCatching { recRegistry.requester(targetIdx).requestFocus() }.isSuccess) return@launchMove
+                }
+            }
+        }
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0B10)),
-        contentPadding = PaddingValues(bottom = 48.dp),
+            .background(Color(0xFF0B0B10))
+            .verticalScroll(detailScrollState)
+            .padding(bottom = 84.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         // Billboard supérieur
-        item {
+        run {
             val billboardUrl = displayMeta.background ?: displayMeta.poster
             val billboardReq = remember(billboardUrl) {
                 if (billboardUrl.isNullOrBlank()) null
@@ -515,7 +544,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
         }
 
         // Boutons d'action (Lecture blanc focalisé en 1er + Ma liste + J'aime + Pas aimé + Sources)
-        item {
+        run {
             Column(
                 modifier = Modifier.padding(horizontal = hPad),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -712,26 +741,40 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
 
         // Distribution & Équipe (Acteurs, Doubleurs, Réalisateurs...) — cliquable vers la filmographie complète FR
         if (credits.isNotEmpty()) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Distribution & Équipe",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = if (appState.isTV) 20.sp else 16.sp,
-                        modifier = Modifier.padding(horizontal = hPad)
-                    )
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = hPad),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        items(credits, key = { it.id }) { member ->
-                            CastAvatarChip(
-                                member = member,
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Distribution & Équipe",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (appState.isTV) 20.sp else 16.sp,
+                    modifier = Modifier.padding(horizontal = hPad)
+                )
+                LazyRow(
+                    state = castRowState,
+                    contentPadding = PaddingValues(horizontal = hPad),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    itemsIndexed(credits, key = { _, m -> m.id }) { cIdx, member ->
+                        CastAvatarChip(
+                            member = member,
+                            isTV = appState.isTV,
+                            modifier = Modifier.tvHorizontalRowItemDpad(
                                 isTV = appState.isTV,
-                                onClick = { appState.openPerson(member) }
-                            )
-                        }
+                                itemIndex = cIdx,
+                                itemCount = credits.size,
+                                rowListState = castRowState,
+                                itemRegistry = castRegistry,
+                                scope = scope,
+                                onUp = { runCatching { playFocusRequester.requestFocus() } },
+                                onDown = {
+                                    when {
+                                        seasons.isNotEmpty() -> runCatching { activeSeasonFocus.requestFocus() }
+                                        latestSimilarRecs.isNotEmpty() -> jumpToRecommendations()
+                                    }
+                                }
+                            ),
+                            onClick = { appState.openPerson(member) }
+                        )
                     }
                 }
             }
@@ -739,7 +782,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
 
         // Liste manuelle des sources si ouverte (filtres VF/VO/Qualité + badge Dernière utilisée + badge écran)
         if (showSources && streams.isNotEmpty()) {
-            item {
+            run {
                 val screenCaps = remember { StremioClient.detectScreenCapabilities(context) }
                 var srcLangFilter by remember { mutableStateOf("all") } // all, vf, vostfr
                 var srcQualFilter by remember { mutableStateOf("all") } // all, 2160, 1080, 720
@@ -850,7 +893,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
 
         // Saisons & Carrousel horizontal linéaire multi-saisons (S1 → S2 → ... sur 1 seule ligne + accès direct 1 clic Bas aux suggestions !)
         if (seasons.isNotEmpty()) {
-            item(key = "detail_seasons_bar") {
+            run {
                 val canonId = detail?.id ?: preview.id
                 LazyRow(
                     state = seasonListState,
@@ -940,7 +983,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                 }
             }
 
-            item(key = "detail_episodes_carousel") {
+            run {
                 val canonId = detail?.id ?: preview.id
                 val cardW = if (appState.isTV) 296.dp else 224.dp
                 val thumbH = if (appState.isTV) 154.dp else 116.dp
@@ -978,6 +1021,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                             },
                             onLongClick = { epMenuTarget = ep },
                             onFocused = {
+                                lastFocusedEpisodeIdx = epIdx
                                 if (selectedSeason != epSeason) {
                                     selectedSeason = epSeason
                                 }
@@ -996,19 +1040,11 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                     itemRegistry = episodeRegistry,
                                     scope = scope,
                                     onUp = { runCatching { activeSeasonFocus.requestFocus() } },
-                                    onDown = if (similarRecs.isNotEmpty()) {
-                                        {
-                                            scope.launch {
-                                                runCatching { detailListState.animateScrollToItem(recSectionIndex) }
-                                                focusListItemSafely(
-                                                    targetIndex = 0,
-                                                    listState = recRowState,
-                                                    registry = recRegistry,
-                                                    animate = false
-                                                )
-                                            }
+                                    onDown = {
+                                        if (latestSimilarRecs.isNotEmpty()) {
+                                            jumpToRecommendations()
                                         }
-                                    } else null
+                                    }
                                 )
                         ) { isFocused ->
                             Column(
@@ -1171,69 +1207,85 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
             }
         }
 
-        // Section « Parce que vous avez regardé [Nom] » (accès direct 1 clic Bas juste sous le carrousel d'épisodes !)
+        // Section « Parce que vous avez regardé [Nom] » (toujours montée dans l'arbre focus -> accès instantané en 1 clic Bas !)
         if (similarRecs.isNotEmpty()) {
-            item(key = "detail_because_you_watched") {
-                val recTitle = detail?.name?.takeIf { it.isNotBlank() } ?: preview.name
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(top = 8.dp)
+            val recTitle = detail?.name?.takeIf { it.isNotBlank() } ?: preview.name
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(top = 8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(horizontal = hPad)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = hPad)
-                    ) {
-                        Icon(
-                            Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = Color(0xFFE50914),
-                            modifier = Modifier.size(if (appState.isTV) 22.dp else 18.dp)
-                        )
-                        Text(
-                            "Parce que vous avez regardé « $recTitle »",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = if (appState.isTV) 20.sp else 16.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    LazyRow(
-                        state = recRowState,
-                        contentPadding = PaddingValues(horizontal = hPad),
-                        horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
-                    ) {
-                        itemsIndexed(similarRecs, key = { _, m -> "sim_${m.uniqueKey}" }) { idx, rec ->
-                            PosterCard(
-                                item = rec,
-                                isTV = appState.isTV,
-                                posterSize = appState.posterCardSize,
-                                modifier = Modifier.tvHorizontalRowItemDpad(
+                    Icon(
+                        Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = Color(0xFFE50914),
+                        modifier = Modifier.size(if (appState.isTV) 22.dp else 18.dp)
+                    )
+                    Text(
+                        "Parce que vous avez regardé « $recTitle »",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = if (appState.isTV) 20.sp else 16.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                LazyRow(
+                    state = recRowState,
+                    contentPadding = PaddingValues(horizontal = hPad),
+                    horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
+                ) {
+                    itemsIndexed(similarRecs, key = { _, m -> "sim_${m.uniqueKey}" }) { idx, rec ->
+                        PosterCard(
+                            item = rec,
+                            isTV = appState.isTV,
+                            posterSize = appState.posterCardSize,
+                            modifier = Modifier
+                                .onFocusChanged { if (it.isFocused || it.hasFocus) lastFocusedRecIdx = idx }
+                                .tvHorizontalRowItemDpad(
                                     isTV = appState.isTV,
                                     itemIndex = idx,
                                     itemCount = similarRecs.size,
                                     rowListState = recRowState,
                                     itemRegistry = recRegistry,
                                     scope = scope,
-                                    onUp = if (linearEpisodes.isNotEmpty()) {
-                                        {
-                                            val targetIdx = episodeRowState.firstVisibleItemIndex.coerceIn(0, linearEpisodes.lastIndex)
-                                            episodeRegistry.launchMove(scope) {
-                                                focusListItemSafely(
-                                                    targetIndex = targetIdx,
-                                                    listState = episodeRowState,
-                                                    registry = episodeRegistry,
-                                                    animate = false
-                                                )
+                                    onUp = {
+                                        val eps = latestLinearEpisodes
+                                        when {
+                                            eps.isNotEmpty() -> {
+                                                val targetIdx = lastFocusedEpisodeIdx.coerceIn(0, eps.lastIndex)
+                                                episodeRegistry.launchMove(scope) {
+                                                    focusListItemSafely(
+                                                        targetIndex = targetIdx,
+                                                        listState = episodeRowState,
+                                                        registry = episodeRegistry,
+                                                        scrollTargetIndex = targetIdx,
+                                                        animate = false
+                                                    )
+                                                }
                                             }
+                                            latestCredits.isNotEmpty() -> {
+                                                castRegistry.launchMove(scope) {
+                                                    focusListItemSafely(
+                                                        targetIndex = 0,
+                                                        listState = castRowState,
+                                                        registry = castRegistry,
+                                                        scrollTargetIndex = 0,
+                                                        animate = false
+                                                    )
+                                                }
+                                            }
+                                            else -> runCatching { playFocusRequester.requestFocus() }
                                         }
-                                    } else null
+                                    }
                                 ),
-                                onClick = { appState.openDetail(rec) },
-                                onLongClick = { similarMenuTarget = rec }
-                            )
-                        }
+                            onClick = { appState.openDetail(rec) },
+                            onLongClick = { similarMenuTarget = rec }
+                        )
                     }
                 }
             }

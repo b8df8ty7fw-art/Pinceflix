@@ -1535,6 +1535,7 @@ fun PosterCardActionDialog(
 fun CastAvatarChip(
     member: CastMember,
     isTV: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -1547,7 +1548,7 @@ fun CastAvatarChip(
     val imgSize = if (isTV) 96.dp else 74.dp
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        modifier = modifier
             .zIndex(if (focused) 10f else 0f)
             .graphicsLayer {
                 scaleX = scale

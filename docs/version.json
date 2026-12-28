@@ -1,8 +1,8 @@
 {
-  "version": "4.4.0",
-  "build": 158,
+  "version": "4.4.1",
+  "build": 159,
   "releaseDate": "2026-12-28",
-  "notes": "v4.4.0 : Carrousel horizontal linéaire multi-saisons pour les épisodes de séries (Saison 1 → Saison 2 → ... sur une seule ligne juste sous la barre des saisons, passage automatique à la saison suivante en défilant de gauche à droite, saut direct en cliquant sur une saison et accès immédiat en dessous aux suggestions « Parce que vous avez regardé ») — déployé sur Android/Android TV, Apple TV/iOS/iPadOS/Mac, Web App et Windows PC.",
+  "notes": "v4.4.1 : Correction de l'accès D-Pad / télécommande vers la ligne « Parce que vous avez regardé » tout en bas des fiches films & séries (focus immédiat en 1 appui Flèche Bas depuis le carrousel d'épisodes ou la distribution, sans jamais bloquer en bas) sur Android TV, Apple TV, Web App et Windows PC.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "cloudUrl": "https://pinceflix-hls-v3.onrender.com",
   "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",

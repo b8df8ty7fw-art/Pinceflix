@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.4.0";
+  const APP_VERSION = "4.4.1";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -7292,6 +7292,13 @@
         card.addEventListener("click", launchEp);
         card.addEventListener("keydown", (ev) => {
           if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); launchEp(); }
+          else if (ev.key === "ArrowDown") {
+            const firstSim = document.querySelector("#detail-similar-row .poster-card, #detail-similar-row button");
+            if (firstSim) { ev.preventDefault(); firstSim.focus(); firstSim.scrollIntoView({ behavior: "smooth", block: "center" }); }
+          } else if (ev.key === "ArrowUp") {
+            const activePill = document.querySelector("#season-pills .pill-btn.active") || document.querySelector("#season-pills .pill-btn");
+            if (activePill) { ev.preventDefault(); activePill.focus(); }
+          }
         });
         card.addEventListener("focus", () => {
           if (selectedSeason !== sNum) {

@@ -822,6 +822,9 @@ struct DetailView: View {
                                     }
                                     Task { await loadFrenchSeasonAndNext(newS) }
                                 }
+                                #if os(tvOS)
+                                .focusSection()
+                                #endif
                             }
                         }
 
@@ -849,6 +852,9 @@ struct DetailView: View {
                                 .padding(.horizontal, isTV ? 42 : (isLargeScreen ? 28 : 16))
                                 .padding(.vertical, isTV ? 12 : 6)
                             }
+                            #if os(tvOS)
+                            .focusSection()
+                            #endif
                             .onChange(of: scrollToEpisodeNonce) { _, _ in
                                 if let targetId = scrollToEpisodeTargetId {
                                     withAnimation(.easeOut(duration: 0.25)) {
