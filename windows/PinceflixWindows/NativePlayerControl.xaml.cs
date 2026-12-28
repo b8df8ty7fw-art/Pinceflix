@@ -1,0 +1,818 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using LibVLCSharp.Shared;
+using PinceflixWindows.Models;
+using PinceflixWindows.Services;
+using VlcMediaPlayer = LibVLCSharp.Shared.MediaPlayer;
+
+namespace PinceflixWindows;
+
+public partial class NativePlayerControl : UserControl, IDisposable
+{
+    private LibVLC? _libVlc;
+    private VlcMediaPlayer? _mediaPlayer;
+    private Media? _currentMedia;
+
+    private NativePlayPayload? _payload;
+    private int _currentStreamIdx;
+    private readonly HashSet<int> _failedIndices = new();
+    private string _activeLangMode = "vf";
+    private bool _wantAudioDesc;
+    private double _pendingStartSeconds;
+    private bool _appliedInitialTrackSelection;
+    private bool _isDraggingSeek;
+    private bool _isClosing;
+    private bool _isMuted;
+    private int _lastVolume = 100;
+    private DateTime _lastClickAt = DateTime.MinValue;
+    private DateTime _lastProgressPushAt = DateTime.MinValue;
+
+    private readonly DispatcherTimer _uiTimer;
+    private readonly DispatcherTimer _hudHideTimer;
+    private readonly DispatcherTimer _toastTimer;
+    private readonly DispatcherTimer _failoverTimer;
+
+    public event Action<string, object>? BridgeEvent;
+    public event Action? RequestClose;
+    public event Action? RequestToggleFullscreen;
+
+    public NativePlayerControl()
+    {
+        InitializeComponent();
+
+        _uiTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+        _uiTimer.Tick += UiTimer_Tick;
+
+        _hudHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.6) };
+        _hudHideTimer.Tick += (_, _) =>
+        {
+            _hudHideTimer.Stop();
+            if (_mediaPlayer?.IsPlaying == true && AvDrawer.Visibility != Visibility.Visible && SourcesDrawer.Visibility != Visibility.Visible)
+            {
+                HudLayer.Visibility = Visibility.Collapsed;
+                OverlayRoot.Cursor = Cursors.None;
+            }
+        };
+
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.8) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            ToastBadge.Visibility = Visibility.Collapsed;
+        };
+
+        _failoverTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(13) };
+        _failoverTimer.Tick += (_, _) =>
+        {
+            _failoverTimer.Stop();
+            if (_isClosing || _mediaPlayer == null) return;
+            if (!_mediaPlayer.IsPlaying && _mediaPlayer.Time < 500)
+            {
+                TryNextSourceOrNotify("délai dépassé");
+            }
+        };
+    }
+
+    private void EnsureVlcInitialized()
+    {
+        if (_libVlc != null && _mediaPlayer != null) return;
+
+        _libVlc = new LibVLC(
+            "--no-video-title-show",
+            "--avcodec-hw=any",
+            "--network-caching=1200",
+            "--live-caching=1000",
+            "--file-caching=600",
+            "--http-reconnect",
+            "--sub-text-scale=105",
+            "--quiet"
+        );
+        _mediaPlayer = new VlcMediaPlayer(_libVlc);
+        _mediaPlayer.Volume = _lastVolume;
+        _mediaPlayer.EnableMouseInput = false;
+        _mediaPlayer.EnableKeyInput = false;
+
+        _mediaPlayer.Playing += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            _failoverTimer.Stop();
+            LoadingBadge.Visibility = Visibility.Collapsed;
+            BtnPlayPause.Content = "⏸";
+            if (_pendingStartSeconds >= 5 && _payload?.IsLiveTv != true && _mediaPlayer != null)
+            {
+                var seekMs = (long)(_pendingStartSeconds * 1000);
+                _pendingStartSeconds = 0;
+                if (_mediaPlayer.Length <= 0 || seekMs < _mediaPlayer.Length - 4000)
+                {
+                    _mediaPlayer.Time = seekMs;
+                }
+            }
+            if (!_appliedInitialTrackSelection)
+            {
+                _appliedInitialTrackSelection = true;
+                var delayed = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+                delayed.Tick += (_, _) =>
+                {
+                    delayed.Stop();
+                    ApplyPreferredAudioAndSubtitleTracks();
+                };
+                delayed.Start();
+            }
+            ResetHudHideTimer();
+        });
+
+        _mediaPlayer.Paused += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            BtnPlayPause.Content = "▶";
+            ShowHud(autoHide: false);
+            EmitProgressNow(force: true);
+        });
+
+        _mediaPlayer.Buffering += (_, args) => Dispatcher.BeginInvoke(() =>
+        {
+            if (args.Cache < 99.5f)
+            {
+                LoadingText.Text = $"Mise en mémoire tampon ({Math.Round(args.Cache)} %)...";
+                LoadingBadge.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                LoadingBadge.Visibility = Visibility.Collapsed;
+            }
+        });
+
+        _mediaPlayer.EndReached += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            _failoverTimer.Stop();
+            _uiTimer.Stop();
+            EmitProgressNow(force: true);
+            BridgeEvent?.Invoke("ended", new { });
+            if (!string.IsNullOrWhiteSpace(_payload?.NextEpisodeTitle))
+            {
+                BridgeEvent?.Invoke("nextEpisode", new { });
+            }
+            else
+            {
+                ClosePlayerInternal();
+            }
+        });
+
+        _mediaPlayer.EncounteredError += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            _failoverTimer.Stop();
+            if (!_isClosing)
+            {
+                TryNextSourceOrNotify("erreur de lecture");
+            }
+        });
+
+        VlcVideoView.MediaPlayer = _mediaPlayer;
+    }
+
+    public void StartPlayback(NativePlayPayload payload)
+    {
+        EnsureVlcInitialized();
+        _isClosing = false;
+        _payload = payload;
+        _failedIndices.Clear();
+        _activeLangMode = string.Equals(payload.LangMode, "vostfr", StringComparison.OrdinalIgnoreCase) ? "vostfr" : "vf";
+        _wantAudioDesc = payload.WantAudioDesc;
+        _pendingStartSeconds = payload.StartSeconds;
+
+        TxtTitle.Text = string.IsNullOrWhiteSpace(payload.Title) ? "Pinceflix" : payload.Title;
+        TimelineRow.Visibility = payload.IsLiveTv ? Visibility.Collapsed : Visibility.Visible;
+        BtnSeekBack.Visibility = payload.IsLiveTv ? Visibility.Collapsed : Visibility.Visible;
+        BtnSeekFwd.Visibility = payload.IsLiveTv ? Visibility.Collapsed : Visibility.Visible;
+        BtnLangToggle.Visibility = payload.IsLiveTv ? Visibility.Collapsed : Visibility.Visible;
+        BtnNextEpisode.Visibility = (!payload.IsLiveTv && !string.IsNullOrWhiteSpace(payload.NextEpisodeTitle))
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        BtnNextEpisode.ToolTip = payload.NextEpisodeTitle ?? "Épisode suivant";
+
+        UpdateLangButtonLabel();
+        AvDrawer.Visibility = Visibility.Collapsed;
+        SourcesDrawer.Visibility = Visibility.Collapsed;
+        ShowHud(autoHide: false);
+
+        var startIdx = payload.Streams.Count > 0 ? Math.Clamp(payload.StartIndex, 0, payload.Streams.Count - 1) : 0;
+        PlayStreamIndex(startIdx);
+        _uiTimer.Start();
+        Focus();
+    }
+
+    private void PlayStreamIndex(int idx)
+    {
+        if (_payload == null || _mediaPlayer == null || _libVlc == null) return;
+        if (idx < 0 || idx >= _payload.Streams.Count)
+        {
+            ShowToast("Aucune source valide disponible");
+            return;
+        }
+
+        var st = _payload.Streams[idx];
+        if (!StreamSecurityShield.IsSafeStreamMeta(st.Url, st.Name, st.Description, _payload.IsLiveTv))
+        {
+            _failedIndices.Add(idx);
+            TryNextSourceOrNotify("bloqué par le Bouclier Anti-P2P");
+            return;
+        }
+
+        _currentStreamIdx = idx;
+        _appliedInitialTrackSelection = false;
+        _failoverTimer.Stop();
+
+        LoadingText.Text = $"Lancement source #{idx + 1} (LibVLC matériel)...";
+        LoadingBadge.Visibility = Visibility.Visible;
+        TxtSubline.Text = $"Source #{idx + 1}/{_payload.Streams.Count} • {st.Name} • {(_wantAudioDesc ? "AD" : _activeLangMode.ToUpperInvariant())}";
+
+        try
+        {
+            _currentMedia?.Dispose();
+            _currentMedia = new Media(_libVlc, new Uri(st.Url));
+            _currentMedia.AddOption(":http-user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) Pinceflix/" + App.AppVersion);
+            if (_pendingStartSeconds >= 5 && !_payload.IsLiveTv)
+            {
+                _currentMedia.AddOption($":start-time={(int)_pendingStartSeconds}");
+            }
+            _mediaPlayer.Play(_currentMedia);
+            _failoverTimer.Start();
+        }
+        catch (Exception ex)
+        {
+            App.LogCrash(ex);
+            _failedIndices.Add(idx);
+            TryNextSourceOrNotify("flux invalide");
+        }
+    }
+
+    private void TryNextSourceOrNotify(string reason)
+    {
+        if (_payload == null || _isClosing) return;
+        _failedIndices.Add(_currentStreamIdx);
+        var nextIdx = -1;
+        for (var i = 0; i < _payload.Streams.Count; i++)
+        {
+            if (_failedIndices.Contains(i)) continue;
+            var cand = _payload.Streams[i];
+            if (StreamSecurityShield.IsSafeStreamMeta(cand.Url, cand.Name, cand.Description, _payload.IsLiveTv))
+            {
+                nextIdx = i;
+                break;
+            }
+        }
+        if (nextIdx >= 0 && _failedIndices.Count < 8)
+        {
+            ShowToast($"Source #{_currentStreamIdx + 1} ({reason}) → source #{nextIdx + 1}");
+            PlayStreamIndex(nextIdx);
+        }
+        else
+        {
+            LoadingBadge.Visibility = Visibility.Collapsed;
+            ShowHud(autoHide: false);
+            ShowToast("Impossible de lire ce flux — essayez une autre source");
+        }
+    }
+
+    private void ApplyPreferredAudioAndSubtitleTracks()
+    {
+        if (_mediaPlayer == null || _payload == null || _payload.IsLiveTv) return;
+        var audioTracks = (_mediaPlayer.AudioTrackDescription ?? Array.Empty<TrackDescription>())
+            .Where(t => t.Id >= 0)
+            .ToList();
+        if (audioTracks.Count > 1)
+        {
+            TrackDescription? target = null;
+            if (_wantAudioDesc)
+            {
+                target = audioTracks.FirstOrDefault(t => IsFrenchTrack(t.Name) && IsAudioDescTrack(t.Name))
+                         ?? audioTracks.FirstOrDefault(t => IsFrenchTrack(t.Name));
+            }
+            else if (_activeLangMode == "vf")
+            {
+                target = audioTracks.FirstOrDefault(t => IsFrenchTrack(t.Name) && !IsAudioDescTrack(t.Name))
+                         ?? audioTracks.FirstOrDefault(t => IsFrenchTrack(t.Name));
+            }
+            else
+            {
+                var orig = (_payload.OrigLang ?? "").ToLowerInvariant();
+                if (!string.IsNullOrEmpty(orig))
+                {
+                    target = audioTracks.FirstOrDefault(t => MatchesOrigLang(t.Name, orig) && !IsAudioDescTrack(t.Name));
+                }
+                target ??= audioTracks.FirstOrDefault(t => !IsFrenchTrack(t.Name) && !IsAudioDescTrack(t.Name));
+            }
+            if (target.HasValue && _mediaPlayer.AudioTrack != target.Value.Id)
+            {
+                _mediaPlayer.SetAudioTrack(target.Value.Id);
+            }
+        }
+
+        // Sous-titres : coupés en VF, activés en français en VOSTFR !
+        if (_activeLangMode == "vf")
+        {
+            _mediaPlayer.SetSpu(-1);
+        }
+        else
+        {
+            var spuTracks = (_mediaPlayer.SpuDescription ?? Array.Empty<TrackDescription>())
+                .Where(t => t.Id >= 0)
+                .ToList();
+            var frSub = spuTracks.FirstOrDefault(t => IsFrenchTrack(t.Name) && !IsForcedTrack(t.Name));
+            if (frSub.Id > 0)
+            {
+                _mediaPlayer.SetSpu(frSub.Id);
+            }
+            else
+            {
+                var anyFr = spuTracks.FirstOrDefault(t => IsFrenchTrack(t.Name));
+                if (anyFr.Id > 0)
+                {
+                    _mediaPlayer.SetSpu(anyFr.Id);
+                }
+                else
+                {
+                    var extFr = _payload.Subtitles.FirstOrDefault(s => s.IsFrench && StreamSecurityShield.IsSafeStreamUrl(s.Url, true))
+                                ?? _payload.Subtitles.FirstOrDefault(s => StreamSecurityShield.IsSafeStreamUrl(s.Url, true));
+                    if (extFr != null)
+                    {
+                        try { _mediaPlayer.AddSlave(MediaSlaveType.Subtitle, extFr.Url, true); } catch { }
+                    }
+                }
+            }
+        }
+        UpdateSublineSummary();
+    }
+
+    private void UpdateSublineSummary()
+    {
+        if (_payload == null || _mediaPlayer == null) return;
+        var st = _payload.Streams.ElementAtOrDefault(_currentStreamIdx);
+        var curAud = (_mediaPlayer.AudioTrackDescription ?? Array.Empty<TrackDescription>())
+            .FirstOrDefault(t => t.Id == _mediaPlayer.AudioTrack).Name;
+        var parts = new List<string> { $"Source #{_currentStreamIdx + 1}/{_payload.Streams.Count}" };
+        if (!string.IsNullOrWhiteSpace(curAud)) parts.Add(curAud);
+        if (!string.IsNullOrWhiteSpace(st?.Name)) parts.Add(st.Name);
+        TxtSubline.Text = string.Join(" • ", parts);
+    }
+
+    private static bool IsFrenchTrack(string? name)
+    {
+        var s = (name ?? "").ToLowerInvariant();
+        return s.Contains("français") || s.Contains("francais") || s.Contains("french") ||
+               s.Contains("[fr]") || s.Contains("(fr)") || s.Contains("vf") || s.Contains("fre") || s.Contains("fra");
+    }
+
+    private static bool IsAudioDescTrack(string? name)
+    {
+        var s = (name ?? "").ToLowerInvariant();
+        return s.Contains("audiodesc") || s.Contains("audio desc") || s.Contains("visually") ||
+               s.Contains("malvoyant") || s.Contains("[ad]") || s.Contains("(ad)") || s.Contains(" v.i.");
+    }
+
+    private static bool IsForcedTrack(string? name)
+    {
+        var s = (name ?? "").ToLowerInvariant();
+        return s.Contains("forced") || s.Contains("forcé") || s.Contains("force");
+    }
+
+    private static bool MatchesOrigLang(string? name, string origIso)
+    {
+        var s = (name ?? "").ToLowerInvariant();
+        return origIso switch
+        {
+            "ja" or "jpn" => s.Contains("japan") || s.Contains("japon") || s.Contains("jpn") || s.Contains("[ja]"),
+            "ko" or "kor" => s.Contains("korean") || s.Contains("coréen") || s.Contains("coreen") || s.Contains("kor") || s.Contains("[ko]"),
+            "en" or "eng" => s.Contains("english") || s.Contains("anglais") || s.Contains("eng") || s.Contains("[en]"),
+            "es" or "spa" => s.Contains("spanish") || s.Contains("espagnol") || s.Contains("spa"),
+            "de" or "deu" => s.Contains("german") || s.Contains("allemand") || s.Contains("ger") || s.Contains("deu"),
+            "it" or "ita" => s.Contains("italian") || s.Contains("italien") || s.Contains("ita"),
+            _ => s.Contains(origIso)
+        };
+    }
+
+    private void UiTimer_Tick(object? sender, EventArgs e)
+    {
+        if (_mediaPlayer == null || _payload == null || _isClosing) return;
+        var curSec = Math.Max(0, _mediaPlayer.Time / 1000.0);
+        var durSec = Math.Max(0, _mediaPlayer.Length / 1000.0);
+        if (!_isDraggingSeek && durSec > 1 && !_payload.IsLiveTv)
+        {
+            SeekSlider.Maximum = durSec;
+            SeekSlider.Value = Math.Min(curSec, durSec);
+            TxtCurTime.Text = FormatTime(curSec);
+            TxtTotalTime.Text = FormatTime(durSec);
+        }
+        if ((DateTime.UtcNow - _lastProgressPushAt).TotalSeconds >= 5 && curSec >= 2 && !_payload.IsLiveTv)
+        {
+            EmitProgressNow(force: false);
+        }
+    }
+
+    private void EmitProgressNow(bool force)
+    {
+        if (_mediaPlayer == null || _payload == null || _payload.IsLiveTv) return;
+        var curSec = Math.Max(0, _mediaPlayer.Time / 1000.0);
+        var durSec = Math.Max(0, _mediaPlayer.Length / 1000.0);
+        if (curSec < 2 && !force) return;
+        _lastProgressPushAt = DateTime.UtcNow;
+        BridgeEvent?.Invoke("progress", new { position = curSec, duration = durSec, finalSave = force });
+    }
+
+    public void StopPlayback(bool notifyWeb = false)
+    {
+        if (_isClosing) return;
+        _isClosing = true;
+        _uiTimer.Stop();
+        _hudHideTimer.Stop();
+        _failoverTimer.Stop();
+        if (notifyWeb) EmitProgressNow(force: true);
+        try { _mediaPlayer?.Stop(); } catch { }
+        try { _currentMedia?.Dispose(); _currentMedia = null; } catch { }
+        OverlayRoot.Cursor = Cursors.Arrow;
+        if (notifyWeb) BridgeEvent?.Invoke("closed", new { });
+    }
+
+    private void ClosePlayerInternal()
+    {
+        StopPlayback(notifyWeb: true);
+        RequestClose?.Invoke();
+    }
+
+    public void HandleShortcutKey(KeyEventArgs e)
+    {
+        if (_mediaPlayer == null) return;
+        switch (e.Key)
+        {
+            case Key.Space:
+                e.Handled = true;
+                TogglePlayPause();
+                break;
+            case Key.Left:
+                e.Handled = true;
+                SeekRelative(-10);
+                break;
+            case Key.Right:
+                e.Handled = true;
+                SeekRelative(10);
+                break;
+            case Key.Up:
+                e.Handled = true;
+                AdjustVolume(5);
+                break;
+            case Key.Down:
+                e.Handled = true;
+                AdjustVolume(-5);
+                break;
+            case Key.F:
+            case Key.F11:
+                e.Handled = true;
+                RequestToggleFullscreen?.Invoke();
+                break;
+            case Key.M:
+                e.Handled = true;
+                ToggleMute();
+                break;
+            case Key.Escape:
+                e.Handled = true;
+                if (AvDrawer.Visibility == Visibility.Visible || SourcesDrawer.Visibility == Visibility.Visible)
+                {
+                    AvDrawer.Visibility = Visibility.Collapsed;
+                    SourcesDrawer.Visibility = Visibility.Collapsed;
+                    ResetHudHideTimer();
+                }
+                else
+                {
+                    ClosePlayerInternal();
+                }
+                break;
+        }
+    }
+
+    private void TogglePlayPause()
+    {
+        if (_mediaPlayer == null) return;
+        if (_mediaPlayer.IsPlaying)
+        {
+            _mediaPlayer.Pause();
+            ShowToast("⏸ Pause");
+        }
+        else
+        {
+            _mediaPlayer.Play();
+            ShowToast("▶ Lecture");
+        }
+        ShowHud(autoHide: true);
+    }
+
+    private void SeekRelative(double deltaSec)
+    {
+        if (_mediaPlayer == null || _payload?.IsLiveTv == true) return;
+        var nextMs = Math.Max(0, _mediaPlayer.Time + (long)(deltaSec * 1000));
+        if (_mediaPlayer.Length > 0) nextMs = Math.Min(nextMs, _mediaPlayer.Length - 500);
+        _mediaPlayer.Time = nextMs;
+        ShowToast(deltaSec > 0 ? $"+{(int)deltaSec}s" : $"{(int)deltaSec}s");
+        ShowHud(autoHide: true);
+    }
+
+    private void AdjustVolume(int delta)
+    {
+        if (_mediaPlayer == null) return;
+        _isMuted = false;
+        _lastVolume = Math.Clamp(_lastVolume + delta, 0, 100);
+        _mediaPlayer.Mute = false;
+        _mediaPlayer.Volume = _lastVolume;
+        VolumeSlider.Value = _lastVolume;
+        BtnMute.Content = _lastVolume == 0 ? "🔇" : "🔊";
+        ShowToast($"🔊 Volume {_lastVolume} %");
+        ShowHud(autoHide: true);
+    }
+
+    private void ToggleMute()
+    {
+        if (_mediaPlayer == null) return;
+        _isMuted = !_isMuted;
+        _mediaPlayer.Mute = _isMuted;
+        BtnMute.Content = _isMuted ? "🔇" : "🔊";
+        ShowToast(_isMuted ? "🔇 Son coupé" : $"🔊 Volume {_lastVolume} %");
+        ShowHud(autoHide: true);
+    }
+
+    private void UpdateLangButtonLabel()
+    {
+        BtnLangToggle.Content = _activeLangMode == "vostfr" ? "VOSTFR" : "VF";
+    }
+
+    private void ShowHud(bool autoHide)
+    {
+        HudLayer.Visibility = Visibility.Visible;
+        OverlayRoot.Cursor = Cursors.Arrow;
+        if (autoHide) ResetHudHideTimer();
+        else _hudHideTimer.Stop();
+    }
+
+    private void ResetHudHideTimer()
+    {
+        _hudHideTimer.Stop();
+        _hudHideTimer.Start();
+    }
+
+    private void ShowToast(string text)
+    {
+        ToastText.Text = text;
+        ToastBadge.Visibility = Visibility.Visible;
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
+    private void RebuildAvDrawer()
+    {
+        AudioTracksPanel.Children.Clear();
+        SubtitleTracksPanel.Children.Clear();
+        if (_mediaPlayer == null) return;
+
+        var audioTracks = (_mediaPlayer.AudioTrackDescription ?? Array.Empty<TrackDescription>()).Where(t => t.Id >= 0).ToList();
+        foreach (var tr in audioTracks)
+        {
+            var active = tr.Id == _mediaPlayer.AudioTrack;
+            var btn = CreateDrawerOptionButton(tr.Name ?? $"Piste #{tr.Id}", active, () =>
+            {
+                _mediaPlayer.SetAudioTrack(tr.Id);
+                UpdateSublineSummary();
+                RebuildAvDrawer();
+                ShowToast($"Audio : {tr.Name}");
+            });
+            AudioTracksPanel.Children.Add(btn);
+        }
+
+        // Sous-titres : Désactivés + pistes intégrées + pistes externes
+        SubtitleTracksPanel.Children.Add(CreateDrawerOptionButton("Désactivés", _mediaPlayer.Spu < 0, () =>
+        {
+            _mediaPlayer.SetSpu(-1);
+            RebuildAvDrawer();
+            ShowToast("Sous-titres désactivés");
+        }));
+
+        var spuTracks = (_mediaPlayer.SpuDescription ?? Array.Empty<TrackDescription>()).Where(t => t.Id >= 0).ToList();
+        foreach (var sp in spuTracks)
+        {
+            var active = sp.Id == _mediaPlayer.Spu;
+            SubtitleTracksPanel.Children.Add(CreateDrawerOptionButton(sp.Name ?? $"ST #{sp.Id}", active, () =>
+            {
+                _mediaPlayer.SetSpu(sp.Id);
+                RebuildAvDrawer();
+                ShowToast($"Sous-titres : {sp.Name}");
+            }));
+        }
+
+        if (_payload?.Subtitles?.Count > 0)
+        {
+            foreach (var ext in _payload.Subtitles.Take(6))
+            {
+                if (!StreamSecurityShield.IsSafeStreamUrl(ext.Url, true)) continue;
+                var lbl = string.IsNullOrWhiteSpace(ext.Label) ? (ext.IsFrench ? "Français (externe)" : ext.Lang) : ext.Label;
+                SubtitleTracksPanel.Children.Add(CreateDrawerOptionButton($"🌐 {lbl}", false, () =>
+                {
+                    try { _mediaPlayer.AddSlave(MediaSlaveType.Subtitle, ext.Url, true); } catch { }
+                    ShowToast($"Sous-titres chargés : {lbl}");
+                    AvDrawer.Visibility = Visibility.Collapsed;
+                }));
+            }
+        }
+    }
+
+    private void RebuildSourcesDrawer()
+    {
+        SourcesListPanel.Children.Clear();
+        if (_payload == null) return;
+        for (var i = 0; i < _payload.Streams.Count; i++)
+        {
+            var idx = i;
+            var st = _payload.Streams[i];
+            var title = $"#{i + 1} — {st.Name}";
+            if (!string.IsNullOrWhiteSpace(st.Description))
+            {
+                var firstLine = st.Description.Replace("\r", "").Split('\n').FirstOrDefault()?.Trim() ?? "";
+                if (firstLine.Length > 58) firstLine = firstLine[..58] + "…";
+                if (!string.IsNullOrEmpty(firstLine)) title += $"\n{firstLine}";
+            }
+            SourcesListPanel.Children.Add(CreateDrawerOptionButton(title, i == _currentStreamIdx, () =>
+            {
+                SourcesDrawer.Visibility = Visibility.Collapsed;
+                _pendingStartSeconds = Math.Max(0, (_mediaPlayer?.Time ?? 0) / 1000.0);
+                PlayStreamIndex(idx);
+            }));
+        }
+    }
+
+    private Button CreateDrawerOptionButton(string text, bool isSelected, Action onClick)
+    {
+        var btn = new Button
+        {
+            Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap },
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 6),
+            Padding = new Thickness(12, 8, 12, 8),
+            Foreground = Brushes.White,
+            Background = new SolidColorBrush(isSelected ? Color.FromRgb(229, 9, 20) : Color.FromArgb(40, 255, 255, 255)),
+            BorderBrush = new SolidColorBrush(isSelected ? Colors.White : Color.FromArgb(55, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Cursor = Cursors.Hand
+        };
+        btn.Click += (_, _) => onClick();
+        return btn;
+    }
+
+    private static string FormatTime(double sec)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, sec));
+        return ts.TotalHours >= 1
+            ? $"{(int)ts.TotalHours}:{ts.Minutes:D2}:{ts.Seconds:D2}"
+            : $"{ts.Minutes}:{ts.Seconds:D2}";
+    }
+
+    private void OverlayRoot_MouseMove(object sender, MouseEventArgs e)
+    {
+        ShowHud(autoHide: true);
+    }
+
+    private void OverlayRoot_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject dep && FindParent<Button>(dep) != null) return;
+        if (e.OriginalSource is DependencyObject depS && FindParent<Slider>(depS) != null) return;
+        if (AvDrawer.Visibility == Visibility.Visible || SourcesDrawer.Visibility == Visibility.Visible)
+        {
+            AvDrawer.Visibility = Visibility.Collapsed;
+            SourcesDrawer.Visibility = Visibility.Collapsed;
+            ResetHudHideTimer();
+            return;
+        }
+        var now = DateTime.UtcNow;
+        if ((now - _lastClickAt).TotalMilliseconds < 320)
+        {
+            _lastClickAt = DateTime.MinValue;
+            RequestToggleFullscreen?.Invoke();
+            return;
+        }
+        _lastClickAt = now;
+        TogglePlayPause();
+    }
+
+    private static T? FindParent<T>(DependencyObject child) where T : DependencyObject
+    {
+        var p = VisualTreeHelper.GetParent(child);
+        while (p != null)
+        {
+            if (p is T match) return match;
+            p = VisualTreeHelper.GetParent(p);
+        }
+        return null;
+    }
+
+    private void BtnBack_Click(object sender, RoutedEventArgs e) => ClosePlayerInternal();
+    private void BtnFullscreen_Click(object sender, RoutedEventArgs e) => RequestToggleFullscreen?.Invoke();
+    private void BtnPlayPause_Click(object sender, RoutedEventArgs e) => TogglePlayPause();
+    private void BtnSeekBack_Click(object sender, RoutedEventArgs e) => SeekRelative(-10);
+    private void BtnSeekFwd_Click(object sender, RoutedEventArgs e) => SeekRelative(10);
+    private void BtnMute_Click(object sender, RoutedEventArgs e) => ToggleMute();
+
+    private void BtnLangToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _activeLangMode = _activeLangMode == "vf" ? "vostfr" : "vf";
+        _wantAudioDesc = false;
+        UpdateLangButtonLabel();
+        ApplyPreferredAudioAndSubtitleTracks();
+        BridgeEvent?.Invoke("langChanged", new { langMode = _activeLangMode });
+        ShowToast(_activeLangMode == "vostfr" ? "Mode VOSTFR activé" : "Mode VF activé");
+    }
+
+    private void BtnNextEpisode_Click(object sender, RoutedEventArgs e)
+    {
+        EmitProgressNow(force: true);
+        BridgeEvent?.Invoke("nextEpisode", new { });
+    }
+
+    private void BtnAvDrawer_Click(object sender, RoutedEventArgs e)
+    {
+        SourcesDrawer.Visibility = Visibility.Collapsed;
+        if (AvDrawer.Visibility == Visibility.Visible)
+        {
+            AvDrawer.Visibility = Visibility.Collapsed;
+            ResetHudHideTimer();
+        }
+        else
+        {
+            RebuildAvDrawer();
+            AvDrawer.Visibility = Visibility.Visible;
+            ShowHud(autoHide: false);
+        }
+    }
+
+    private void BtnSourcesDrawer_Click(object sender, RoutedEventArgs e)
+    {
+        AvDrawer.Visibility = Visibility.Collapsed;
+        if (SourcesDrawer.Visibility == Visibility.Visible)
+        {
+            SourcesDrawer.Visibility = Visibility.Collapsed;
+            ResetHudHideTimer();
+        }
+        else
+        {
+            RebuildSourcesDrawer();
+            SourcesDrawer.Visibility = Visibility.Visible;
+            ShowHud(autoHide: false);
+        }
+    }
+
+    private void BtnCloseDrawers_Click(object sender, RoutedEventArgs e)
+    {
+        AvDrawer.Visibility = Visibility.Collapsed;
+        SourcesDrawer.Visibility = Visibility.Collapsed;
+        ResetHudHideTimer();
+    }
+
+    private void SeekSlider_DragStart(object sender, MouseButtonEventArgs e)
+    {
+        _isDraggingSeek = true;
+        _hudHideTimer.Stop();
+    }
+
+    private void SeekSlider_DragEnd(object sender, MouseButtonEventArgs e)
+    {
+        _isDraggingSeek = false;
+        if (_mediaPlayer != null && _payload?.IsLiveTv != true)
+        {
+            _mediaPlayer.Time = (long)(SeekSlider.Value * 1000);
+        }
+        ResetHudHideTimer();
+    }
+
+    private void SeekSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_isDraggingSeek)
+        {
+            TxtCurTime.Text = FormatTime(SeekSlider.Value);
+        }
+    }
+
+    private void VolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (_mediaPlayer == null) return;
+        _lastVolume = (int)Math.Round(VolumeSlider.Value);
+        _isMuted = _lastVolume == 0;
+        _mediaPlayer.Mute = _isMuted;
+        _mediaPlayer.Volume = _lastVolume;
+        BtnMute.Content = _isMuted ? "🔇" : "🔊";
+    }
+
+    public void Dispose()
+    {
+        StopPlayback(notifyWeb: false);
+        try { _mediaPlayer?.Dispose(); } catch { }
+        try { _libVlc?.Dispose(); } catch { }
+    }
+}

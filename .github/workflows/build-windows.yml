@@ -1,0 +1,101 @@
+name: Build Windows PC App
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'windows/**'
+      - 'docs/**'
+      - 'project.yml'
+      - '.github/workflows/build-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Read Version from project.yml
+        id: ver
+        shell: pwsh
+        run: |
+          $line = Select-String -Path 'project.yml' -Pattern 'MARKETING_VERSION:\s*"([^"]+)"' | Select-Object -First 1
+          $v = $line.Matches[0].Groups[1].Value
+          echo "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Host "Building Pinceflix Windows v$v"
+
+      - name: Bundle Web UI into wwwroot
+        shell: pwsh
+        run: |
+          $dest = "windows/PinceflixWindows/wwwroot"
+          if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          Copy-Item -Path "docs/*" -Destination $dest -Recurse -Force
+          Get-ChildItem $dest | Select-Object Name, Length
+
+      - name: Publish Self-Contained Windows x64 App
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          dotnet publish windows/PinceflixWindows/PinceflixWindows.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -p:Version=$v `
+            -p:AssemblyVersion="$v.0" `
+            -p:FileVersion="$v.0" `
+            -p:PublishReadyToRun=false `
+            -o windows/publish
+          Get-ChildItem windows/publish | Select-Object -First 25 Name, Length
+
+      - name: Build Windows Installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd) { $iscc = $cmd.Source }
+          }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          New-Item -ItemType Directory -Force -Path "windows/dist" | Out-Null
+          & $iscc "/DAppVersion=$v" "windows/installer.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item "windows/dist/Pinceflix-Windows-Setup.exe" | Select-Object Name, Length
+
+      - name: Upload Windows Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Pinceflix-Windows-Setup
+          path: windows/dist/Pinceflix-Windows-Setup.exe
+
+      - name: Attach Windows Installer to Latest GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $tag = "v$v"
+          $exe = "windows/dist/Pinceflix-Windows-Setup.exe"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $exe --clobber
+          } else {
+            gh release create $tag $exe `
+              --title "Pinceflix $tag" `
+              --notes "Mise à jour Pinceflix $tag (Windows PC, Apple TV, iPhone, iPad, Mac, Android & Android TV)." `
+              --latest
+          }

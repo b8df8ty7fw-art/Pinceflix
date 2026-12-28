@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "3.97.0";
+  const APP_VERSION = "3.98.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -272,6 +272,7 @@
   let webHasQueuedNextEpisode = false;
   let isRollingRandom = false;
   let pendingUpdateVersion = null;
+  let pendingWindowsExeUrl = "";
   let updateDismissedForSession = false;
 
   async function fetchWebOfficialLogo(item) {
@@ -9226,6 +9227,52 @@
     if (state.settings.defaultPlayer === "outplayer") { window.location.href = links.outplayer; return; }
     if (state.settings.defaultPlayer === "infuse") { window.location.href = links.infuse; return; }
 
+    // Application Windows PC native : lecture directe via LibVLC matériel (4K/MKV/HEVC/AC3/DTS/TV en direct)
+    if (window.PINCEFLIX_DESKTOP?.hasNativeVlc && window.chrome?.webview && state.settings.defaultPlayer === "auto") {
+      const safeNativeStreams = (streams || []).filter(s => isSafeDirectStream(s, state.isLiveTvPlayback));
+      if (safeNativeStreams.length) {
+        const mappedStreams = safeNativeStreams.map(s => ({
+          url: String(s.url || ""),
+          name: String(s.name || "Source"),
+          description: String(s.title || s.description || "")
+        }));
+        const chosenUrl = streams[startIdx]?.url || "";
+        let mappedIdx = chosenUrl ? mappedStreams.findIndex(s => s.url === chosenUrl) : 0;
+        if (mappedIdx < 0) mappedIdx = 0;
+        const mappedSubs = (state.currentSubtitles || [])
+          .filter(sub => sub && sub.url)
+          .map(sub => ({
+            url: String(sub.url),
+            lang: String(sub.lang || ""),
+            label: String(sub.label || sub.lang || "Sous-titres"),
+            isFrench: Boolean(isFrenchLang(sub.lang))
+          }));
+        const origIso = inferWebOriginalLanguage(
+          state.currentDetail?.originalLanguage || state.currentPreview?.originalLanguage,
+          state.currentDetail?.country || state.currentPreview?.country,
+          state.currentDetail?.language || state.currentPreview?.language,
+          state.currentPreview?.id
+        ) || "";
+        const nextEpObj = state.isLiveTvPlayback ? null : getNextEpisodeObj();
+        window.chrome.webview.postMessage({
+          type: "nativePlay",
+          payload: {
+            title: String(title || "Pinceflix"),
+            startIndex: mappedIdx,
+            startSeconds: resumeSeconds >= 5 ? Number(resumeSeconds) : 0,
+            langMode: state.activeLangMode || "vf",
+            wantAudioDesc: Boolean(state.activeAdMode),
+            origLang: origIso,
+            isLiveTv: Boolean(state.isLiveTvPlayback),
+            nextEpisodeTitle: nextEpObj ? formatEpLabel(nextEpObj) : null,
+            streams: mappedStreams,
+            subtitles: mappedSubs
+          }
+        });
+        return;
+      }
+    }
+
     state.voiceStActive = loadProfileVoicePref();
     state.cues = [];
     state.lastSpokenIdx = -1;
@@ -11767,9 +11814,105 @@
     } catch {}
   }
 
+  // ==================== PONT NATIF WINDOWS PC (WebView2 <-> LibVLC) ====================
+  if (window.PINCEFLIX_DESKTOP && window.chrome?.webview && !window.__pinceflixWinBridgeWired) {
+    window.__pinceflixWinBridgeWired = true;
+    async function launchNextEpisodeForWindowsNative() {
+      const nextEp = getNextEpisodeObj();
+      const prof = activeProfile();
+      if (!nextEp || !prof || !state.currentDetail) {
+        window.chrome.webview.postMessage({ type: "closeNativePlayer" });
+        return;
+      }
+      const base = baseUrl(prof.manifestUrl);
+      const stType = state.currentDetail.type || "series";
+      const ck = `${stType}:${nextEp.id}`;
+      const cached = webStreamsCache.get(ck);
+      const [stRes, subRes] = await Promise.allSettled([
+        (cached && (Date.now() - cached.ts) < 300000 && cached.streams.length)
+          ? Promise.resolve({ streams: cached.streams })
+          : fetchJson(`${base}/stream/${stType}/${encodeURIComponent(nextEp.id)}.json`),
+        fetchJson(`${base}/subtitles/${stType}/${encodeURIComponent(nextEp.id)}.json`)
+      ]);
+      const raw = (stRes.status === "fulfilled" ? (stRes.value.streams || []) : []).filter(s => isSafeDirectStream(s, false));
+      if (raw.length) webStreamsCache.set(ck, { ts: Date.now(), streams: raw });
+      const savedNextLang = getSavedTitleLangPref(state.currentPreview);
+      const savedNextAd = getSavedTitleAdPref(state.currentPreview);
+      const nextMode = savedNextAd ? "ad" : (savedNextLang || state.activeLangMode || state.settings.langMode || "vf");
+      const seasonPeers = (state.currentEpisodes || []).filter(e => (e.season ?? 1) === (nextEp.season ?? 1));
+      const streams = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, nextMode);
+      if (!streams.length) {
+        window.chrome.webview.postMessage({ type: "closeNativePlayer" });
+        showToast(`Aucun flux disponible pour ${formatEpLabel(nextEp)}`);
+        return;
+      }
+      const subs = (subRes.status === "fulfilled" ? (subRes.value.subtitles || []) : [])
+        .sort((a, b) => (isFrenchLang(b.lang) ? 1 : 0) - (isFrenchLang(a.lang) ? 1 : 0));
+      const origLangIso = inferWebOriginalLanguage(
+        state.currentDetail?.originalLanguage || state.currentPreview?.originalLanguage,
+        state.currentDetail?.country || state.currentPreview?.country,
+        state.currentDetail?.language || state.currentPreview?.language,
+        state.currentPreview?.id
+      );
+      const langSel = selectWebStreamForLanguage(streams, subs, nextMode === "ad" ? "vf" : nextMode, origLangIso);
+      const bestNextIdx = langSel.unavailableMessage ? 0 : langSel.streamIndex;
+      state.currentEpisodeId = nextEp.id;
+      state.currentEpisodeTitle = formatEpLabel(nextEp);
+      state.currentSubtitles = subs;
+      await openPlayerWithList(streams, bestNextIdx, `${state.currentDetail.name} — ${state.currentEpisodeTitle}`, 0, { isLiveTv: false });
+    }
+
+    window.chrome.webview.addEventListener("message", (event) => {
+      const msg = event?.data;
+      if (!msg || typeof msg !== "object") return;
+      const evType = msg.type;
+      const data = msg.data || {};
+      if (evType === "progress") {
+        const pos = Number(data.position || 0);
+        const dur = Number(data.duration || 0);
+        if (dur > 30 && pos / dur >= 0.90) {
+          saveWatchProgress(dur, dur, Boolean(data.finalSave));
+          if (!webHasQueuedNextEpisode) {
+            webHasQueuedNextEpisode = true;
+            queueNextEpisodeWebIfAvailable();
+          }
+        } else if (pos >= 5) {
+          saveWatchProgress(pos, dur, Boolean(data.finalSave));
+        }
+      } else if (evType === "ended") {
+        if (!webHasQueuedNextEpisode) {
+          webHasQueuedNextEpisode = true;
+          queueNextEpisodeWebIfAvailable();
+        }
+        refreshOpenDetailResumeButton();
+        refreshAllPosterBadges();
+      } else if (evType === "nextEpisode") {
+        launchNextEpisodeForWindowsNative().catch(() => {
+          window.chrome.webview.postMessage({ type: "closeNativePlayer" });
+        });
+      } else if (evType === "langChanged") {
+        const lm = data.langMode === "vostfr" ? "vostfr" : "vf";
+        state.activeLangMode = lm;
+        saveTitleLangPref(state.currentPreview, lm);
+      } else if (evType === "closed") {
+        refreshOpenDetailResumeButton();
+        refreshAllPosterBadges();
+      }
+    });
+  }
+
   // ==================== VÉRIFICATION & MISE À JOUR DIRECTE DÈS L'ACCUEIL ====================
   async function applyAppUpdateNow(version) {
     const targetVer = version || pendingUpdateVersion || APP_VERSION;
+    if (window.PINCEFLIX_DESKTOP && window.chrome?.webview) {
+      const exeUrl = pendingWindowsExeUrl || "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-Windows-Setup.exe";
+      window.chrome.webview.postMessage({
+        type: "installWindowsUpdate",
+        url: exeUrl,
+        version: targetVer
+      });
+      return;
+    }
     try {
       if ("caches" in window) {
         const keys = await caches.keys();
@@ -11803,13 +11946,18 @@
   async function checkForAppUpdate(applyImmediately = false) {
     const statusEl = document.getElementById("update-status");
     const checkBtn = document.getElementById("btn-check-update");
-    if (statusEl) statusEl.textContent = `Version actuelle : v${APP_VERSION} — Vérification en cours...`;
+    const installedVer = (window.PINCEFLIX_DESKTOP && window.PINCEFLIX_DESKTOP.version) ? window.PINCEFLIX_DESKTOP.version : APP_VERSION;
+    if (statusEl) statusEl.textContent = `Version actuelle : v${installedVer} — Vérification en cours...`;
     if (checkBtn) checkBtn.textContent = "Vérification en cours...";
     try {
-      const resp = await fetch(`./version.json?ts=${Date.now()}`, { cache: "no-store" });
+      const versionUrl = window.PINCEFLIX_DESKTOP
+        ? `https://b8df8ty7fw-art.github.io/Pinceflix/version.json?ts=${Date.now()}`
+        : `./version.json?ts=${Date.now()}`;
+      const resp = await fetch(versionUrl, { cache: "no-store" });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const remote = await resp.json();
-      if (remote.version && isRemoteVersionNewer(remote.version, APP_VERSION)) {
+      if (remote.windowsExeUrl) pendingWindowsExeUrl = remote.windowsExeUrl;
+      if (remote.version && isRemoteVersionNewer(remote.version, installedVer)) {
         pendingUpdateVersion = remote.version;
         if (statusEl) statusEl.textContent = `Nouvelle version v${remote.version} disponible ! ${remote.notes || ""}`;
         renderHomeUpdateBanner(remote.version, remote.notes || "");
@@ -11820,10 +11968,10 @@
       } else {
         pendingUpdateVersion = null;
         renderHomeUpdateBanner(null, "");
-        if (statusEl) statusEl.textContent = `Vous utilisez déjà la dernière version (v${APP_VERSION}).`;
+        if (statusEl) statusEl.textContent = `Vous utilisez déjà la dernière version (v${installedVer}).`;
       }
     } catch {
-      if (statusEl) statusEl.textContent = `Version actuelle : v${APP_VERSION} (vérification hors-ligne impossible).`;
+      if (statusEl) statusEl.textContent = `Version actuelle : v${installedVer} (vérification hors-ligne impossible).`;
     } finally {
       if (checkBtn) checkBtn.textContent = "Vérifier / Mettre à jour maintenant";
     }
