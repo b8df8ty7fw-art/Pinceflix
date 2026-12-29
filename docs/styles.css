@@ -1681,10 +1681,17 @@ a:focus-visible,
   outline: 3px solid #ffffff !important;
   outline-offset: 2px;
   box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.92), 0 8px 26px rgba(255, 255, 255, 0.42) !important;
-  transform: scale(1.05);
+  transform: scale(1.045);
+  will-change: transform;
+  scroll-margin-top: 110px;
+  scroll-margin-bottom: 56px;
   position: relative;
   z-index: 20;
-  transition: transform 0.1s ease, background 0.1s ease, box-shadow 0.1s ease;
+  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1), background-color 110ms ease, box-shadow 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-carousel button:focus-visible {
+  scroll-margin-top: 260px;
 }
 
 button:focus-visible *,
@@ -1720,9 +1727,12 @@ input.input:focus-visible {
   outline-offset: 3px;
   box-shadow: 0 0 0 4px #ffffff, 0 10px 30px rgba(255, 255, 255, 0.48) !important;
   transform: scale(1.04);
+  will-change: transform;
+  scroll-margin-top: 100px;
+  scroll-margin-bottom: 56px;
   position: relative;
   z-index: 20;
-  transition: transform 0.1s ease, box-shadow 0.1s ease;
+  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 130ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* L'onglet/filtre/catégorie actif (non focalisé) passe en rouge Pinceflix pour que le BLANC appartienne uniquement au curseur */

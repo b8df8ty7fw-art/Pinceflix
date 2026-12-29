@@ -3,6 +3,7 @@ package com.pinceflix.app.ui
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -173,8 +174,8 @@ fun PosterCard(
     val interactionSource = remember { MutableInteractionSource() }
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (focused) 1.05f else 1.0f,
-        animationSpec = tween(durationMillis = 45),
+        targetValue = if (focused) 1.045f else 1.0f,
+        animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing),
         label = "posterFocusScale"
     )
     val baseW = if (isTV) posterSize.tvWidthDp else posterSize.mobileWidthDp
@@ -531,20 +532,17 @@ fun HomeScreen(appState: AppState) {
             }
 
             if (vis != null) {
-                // La ligne cible est déjà montée : donner la bulle blanche IMMÉDIATEMENT puis ajuster le scroll si besoin !
-                if (isTopAnchor && (listState.firstVisibleItemIndex != targetOrderIdx || listState.firstVisibleItemScrollOffset != 0)) {
-                    runCatching {
-                        if (useAnim) listState.animateScrollToItem(targetOrderIdx, 0)
-                        else listState.scrollToItem(targetOrderIdx, 0)
-                    }
-                }
+                // La ligne cible est déjà montée : avec TvNoBringIntoView, ZERO saut involontaire de Compose !
+                // On donne la bulle blanche directement à l'objectif puis on ajuste le scroll une seule fois si nécessaire.
                 val focusedNow = tryFocusTarget()
                 val margin = (vpHeight * 0.08f).toInt().coerceIn(12, 72)
                 val comfortablyVis = vis.offset >= (vpStart + margin / 2) && (vis.offset + vis.size) <= (vpEnd - margin / 2)
                 if (isTopAnchor) {
-                    // Garantit que l'en-tête Hero reste 100 % plein cadre (scrollOffset = 0) même après BringIntoView
                     if (listState.firstVisibleItemIndex != targetOrderIdx || listState.firstVisibleItemScrollOffset != 0) {
-                        runCatching { listState.scrollToItem(targetOrderIdx, 0) }
+                        runCatching {
+                            if (useAnim) listState.animateScrollToItem(targetOrderIdx, 0)
+                            else listState.scrollToItem(targetOrderIdx, 0)
+                        }
                     }
                 } else if (!comfortablyVis) {
                     runCatching {
@@ -572,24 +570,14 @@ fun HomeScreen(appState: AppState) {
         if (idx >= 0) moveToHomeRow(idx + delta, animate = animate)
     }
 
-    LaunchedEffect(heroHasFocus, heroIdx, hasBanner) {
+    LaunchedEffect(heroHasFocus, hasBanner) {
         if (!appState.isTV || !heroHasFocus) return@LaunchedEffect
         val heroOrderIdx = latestOrderedKeys.indexOf("hero")
         if (heroOrderIdx < 0) return@LaunchedEffect
-        // Verrouille l'affiche Hero en plein cadre (scrollOffset = 0) pour empêcher Compose BringIntoView
-        // de tasser ou couper le haut de l'affiche lors du focus Lecture / Ma liste ou du zapping Gauche/Droite.
+        // Grâce à TvNoBringIntoView, Compose ne décale jamais le Hero : un seul recentrage doux suffit si on vient du bas.
         if (listState.firstVisibleItemIndex != heroOrderIdx || listState.firstVisibleItemScrollOffset != 0) {
-            runCatching { listState.scrollToItem(heroOrderIdx, 0) }
+            runCatching { listState.animateScrollToItem(heroOrderIdx, 0) }
         }
-        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { (idx, off) ->
-                if (heroPlayFocused || heroFavFocused) {
-                    val targetIdx = latestOrderedKeys.indexOf("hero")
-                    if (targetIdx >= 0 && (idx != targetIdx || off != 0)) {
-                        runCatching { listState.scrollToItem(targetIdx, 0) }
-                    }
-                }
-            }
     }
 
     LaunchedEffect(appState.homeScrollToTopNonce) {
@@ -626,6 +614,7 @@ fun HomeScreen(appState: AppState) {
             }
         }
     }
+    TvNoBringIntoView(enabled = appState.isTV) {
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -717,7 +706,7 @@ fun HomeScreen(appState: AppState) {
                         .fillMaxWidth()
                         .padding(horizontal = if (appState.isTV) 24.dp else hPad)
                         .then(
-                            if (appState.isTV) Modifier.fillParentMaxHeight(0.95f).heightIn(min = 380.dp)
+                            if (appState.isTV) Modifier.fillParentMaxHeight(0.84f).heightIn(min = 360.dp, max = 560.dp)
                             else Modifier.height(260.dp)
                         )
                         .clip(RoundedCornerShape(18.dp))
@@ -1279,8 +1268,8 @@ fun HomeScreen(appState: AppState) {
                         var moreFocused by remember { mutableStateOf(false) }
                         var moreFocusedAtMs by remember { mutableLongStateOf(0L) }
                         val moreScale by animateFloatAsState(
-                            targetValue = if (moreFocused) 1.05f else 1.0f,
-                            animationSpec = tween(durationMillis = 50),
+                            targetValue = if (moreFocused) 1.045f else 1.0f,
+                            animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing),
                             label = "moreCardScale"
                         )
                         Box(
@@ -1350,6 +1339,7 @@ fun HomeScreen(appState: AppState) {
                 }
             }
         }
+    }
     }
     posterMenuTarget?.let { origin ->
         PosterCardActionDialog(

@@ -1,5 +1,7 @@
 package com.pinceflix.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -8,8 +10,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -56,6 +59,26 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 val PinceflixRed = Color(0xFFE50914)
+
+/**
+ * Supprime le BringIntoView automatique de Compose sur les listes TV déjà pilotées de façon déterministe :
+ * - Empêche 100 % le saut/glitch d'une frame où la fiche Hero bondit au milieu de l'écran en descendant d'Accueil vers Lecture.
+ * - Supprime les double-scrolls saccadés entre Compose et notre moteur de navigation D-Pad !
+ */
+@OptIn(ExperimentalFoundationApi::class)
+val NoOpTvBringIntoViewSpec: BringIntoViewSpec = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = 0f
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun TvNoBringIntoView(enabled: Boolean, content: @Composable () -> Unit) {
+    if (enabled) {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides NoOpTvBringIntoViewSpec, content = content)
+    } else {
+        content()
+    }
+}
 
 /**
  * Coordinateur global de fluidité D-Pad TV :
@@ -340,27 +363,30 @@ fun PinceflixFocusPill(
     onFocused: (() -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val interactionFocused by interactionSource.collectIsFocusedAsState()
-    var rawFocused by remember { mutableStateOf(false) }
-    val isFocused = rawFocused || interactionFocused
+    var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.05f else 1.0f,
-        animationSpec = tween(durationMillis = 55),
+        targetValue = if (isFocused) 1.045f else 1.0f,
+        animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing),
         label = "pillFocusScale"
     )
 
-    val bg = when {
+    val targetBg = when {
         isFocused -> Color.White
         selected -> accentColor
         else -> unfocusedBg
     }
+    val bg by animateColorAsState(
+        targetValue = targetBg,
+        animationSpec = tween(durationMillis = 95, easing = FastOutSlowInEasing),
+        label = "pillFocusBg"
+    )
     val fg = when {
         isFocused -> Color.Black
         selected -> Color.White
         else -> unfocusedText
     }
     val borderStroke = when {
-        isFocused -> BorderStroke(3.5.dp, Color.White)
+        isFocused -> BorderStroke(3.dp, Color.White)
         selected -> BorderStroke(1.5.dp, Color.White.copy(alpha = 0.45f))
         else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.20f))
     }
@@ -379,8 +405,8 @@ fun PinceflixFocusPill(
             .border(borderStroke, shape)
             .onFocusChanged {
                 val f = it.isFocused || it.hasFocus
-                if (f && !rawFocused) onFocused?.invoke()
-                rawFocused = f
+                if (f && !isFocused) onFocused?.invoke()
+                isFocused = f
             }
             .onDpadLongPress(onLongClick)
             .combinedClickable(
@@ -465,19 +491,21 @@ fun PinceflixFocusIconButton(
     onFocused: (() -> Unit)? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val interactionFocused by interactionSource.collectIsFocusedAsState()
-    var rawFocused by remember { mutableStateOf(false) }
-    val isFocused = rawFocused || interactionFocused
+    var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.12f else 1.0f,
-        animationSpec = tween(durationMillis = 55),
+        targetValue = if (isFocused) 1.08f else 1.0f,
+        animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing),
         label = "iconFocusScale"
     )
-    val bg = when {
-        isFocused -> Color.White
-        activeColor != null -> activeColor
-        else -> unfocusedBg
-    }
+    val bg by animateColorAsState(
+        targetValue = when {
+            isFocused -> Color.White
+            activeColor != null -> activeColor
+            else -> unfocusedBg
+        },
+        animationSpec = tween(durationMillis = 95, easing = FastOutSlowInEasing),
+        label = "iconFocusBg"
+    )
     val tint = if (isFocused) Color.Black else Color.White
 
     Box(
@@ -492,14 +520,14 @@ fun PinceflixFocusIconButton(
             .clip(CircleShape)
             .background(bg)
             .border(
-                width = if (isFocused) 4.dp else 1.dp,
+                width = if (isFocused) 3.5.dp else 1.dp,
                 color = if (isFocused) Color.White else Color.White.copy(alpha = 0.24f),
                 shape = CircleShape
             )
             .onFocusChanged {
                 val f = it.isFocused || it.hasFocus
-                if (f && !rawFocused) onFocused?.invoke()
-                rawFocused = f
+                if (f && !isFocused) onFocused?.invoke()
+                isFocused = f
             }
             .clickable(
                 interactionSource = interactionSource,
@@ -535,19 +563,21 @@ fun PinceflixFocusRow(
     content: @Composable RowScope.(isFocused: Boolean) -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    val interactionFocused by interactionSource.collectIsFocusedAsState()
-    var rawFocused by remember { mutableStateOf(false) }
-    val isFocused = rawFocused || interactionFocused
+    var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
         targetValue = if (isFocused) 1.02f else 1.0f,
-        animationSpec = tween(durationMillis = 65),
+        animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing),
         label = "rowFocusScale"
     )
-    val bg = when {
-        isFocused -> Color.White
-        selected -> selectedBg
-        else -> unfocusedBg
-    }
+    val bg by animateColorAsState(
+        targetValue = when {
+            isFocused -> Color.White
+            selected -> selectedBg
+            else -> unfocusedBg
+        },
+        animationSpec = tween(durationMillis = 95, easing = FastOutSlowInEasing),
+        label = "rowFocusBg"
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -559,14 +589,14 @@ fun PinceflixFocusRow(
             .clip(shape)
             .background(bg)
             .border(
-                width = if (isFocused) 3.5.dp else if (selected) 1.5.dp else 1.dp,
+                width = if (isFocused) 3.dp else if (selected) 1.5.dp else 1.dp,
                 color = if (isFocused) Color.White else if (selected) PinceflixRed else Color.White.copy(alpha = 0.14f),
                 shape = shape
             )
             .onFocusChanged {
                 val f = it.isFocused || it.hasFocus
-                if (f && !rawFocused) onFocused?.invoke()
-                rawFocused = f
+                if (f && !isFocused) onFocused?.invoke()
+                isFocused = f
             }
             .onDpadLongPress(onLongClick)
             .combinedClickable(

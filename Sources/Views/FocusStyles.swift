@@ -52,10 +52,10 @@ struct PinceflixFocusPillButtonStyle: ButtonStyle {
                             lineWidth: active ? 3.5 : 1
                         )
                 )
-                .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.06 : 1.0))
+                .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.045 : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.easeOut(duration: 0.06), value: isFocused)
-                .animation(.easeOut(duration: 0.05), value: configuration.isPressed)
+                .animation(.interactiveSpring(response: 0.20, dampingFraction: 0.88, blendDuration: 0.04), value: isFocused)
+                .animation(.easeOut(duration: 0.06), value: configuration.isPressed)
         }
     }
 }
@@ -63,7 +63,7 @@ struct PinceflixFocusPillButtonStyle: ButtonStyle {
 /// Cadre de focus BLANC PUR haute-visibilité pour les affiches, vignettes d'épisodes et cartes profils.
 struct PinceflixFocusCardButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 12
-    var scaleOnFocus: CGFloat = 1.07
+    var scaleOnFocus: CGFloat = 1.045
 
     func makeBody(configuration: Configuration) -> some View {
         CardBody(configuration: configuration, cornerRadius: cornerRadius, scaleOnFocus: scaleOnFocus)
@@ -88,7 +88,7 @@ struct PinceflixFocusCardButtonStyle: ButtonStyle {
                 )
                 .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? scaleOnFocus : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.easeOut(duration: 0.055), value: isFocused)
+                .animation(.interactiveSpring(response: 0.20, dampingFraction: 0.88, blendDuration: 0.04), value: isFocused)
         }
     }
 }
@@ -125,9 +125,9 @@ struct PinceflixFocusRowButtonStyle: ButtonStyle {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .stroke(active ? Color.white : (isSelected ? Color.white.opacity(0.45) : Color.white.opacity(0.12)), lineWidth: active ? 3.5 : 1)
                 )
-                .scaleEffect(configuration.isPressed ? 0.98 : (isFocused ? 1.035 : 1.0))
+                .scaleEffect(configuration.isPressed ? 0.98 : (isFocused ? 1.025 : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.easeOut(duration: 0.06), value: isFocused)
+                .animation(.interactiveSpring(response: 0.20, dampingFraction: 0.88, blendDuration: 0.04), value: isFocused)
         }
     }
 }
@@ -154,9 +154,9 @@ struct PinceflixFocusProfileChipStyle: ButtonStyle {
                     Capsule()
                         .stroke(active ? Color.white : Color.white.opacity(0.24), lineWidth: active ? 3.5 : 1)
                 )
-                .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.06 : 1.0))
+                .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.045 : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.easeOut(duration: 0.06), value: isFocused)
+                .animation(.interactiveSpring(response: 0.20, dampingFraction: 0.88, blendDuration: 0.04), value: isFocused)
         }
     }
 }

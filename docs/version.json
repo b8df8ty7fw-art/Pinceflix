@@ -1,8 +1,8 @@
 {
-  "version": "4.7.1",
-  "build": 166,
+  "version": "4.7.2",
+  "build": 167,
   "releaseDate": "2026-12-29",
-  "notes": "v4.7.1 : Interface épurée 100 % Nuvio sur toutes les plateformes : suppression complète de la connexion manuelle par lien manifest.json AIOStreams (accueil et réglages) au profit de la connexion directe Nuvio (QR Code prioritaire + e-mail/mot de passe), tout en conservant la création illimitée de profils et le choix des catalogues synchronisés.",
+  "notes": "v4.7.2 : Finition fluidité de la bulle de sélection blanche sur toutes les plateformes : suppression totale du glitch 1-frame / saut au milieu de l'écran en descendant d'Accueil vers Lecture (TvNoBringIntoView déterministe, zéro conflit de scroll), suppression des doubles recompositions focus et animations GPU fluides (FastOutSlowIn / interactiveSpring / cubic-bezier).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://lexington-foster-directive-owned.trycloudflare.com",
