@@ -208,14 +208,6 @@ struct ProfilePickerView: View {
                     HStack(spacing: 20) {
                         if !appState.profiles.isEmpty {
                             Button {
-                                openCreateProfileEditor()
-                            } label: {
-                                Label("Ajouter un profil", systemImage: "plus.circle.fill")
-                                    .font(.headline.bold())
-                            }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 22, verticalPadding: 13))
-
-                            Button {
                                 isManaging.toggle()
                                 #if os(tvOS)
                                 if let targetId = appState.activeProfileId ?? appState.profiles.first?.id {

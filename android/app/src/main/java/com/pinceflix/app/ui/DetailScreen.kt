@@ -607,6 +607,11 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                         val canonId = detail?.streamId ?: preview.id
                         val isMovie = preview.type == "movie"
                         val alreadySeen = appState.isMediaWatched(preview, canonId)
+                        val firstOptionFocus = remember { FocusRequester() }
+                        LaunchedEffect(Unit) {
+                            kotlinx.coroutines.delay(50)
+                            runCatching { firstOptionFocus.requestFocus() }
+                        }
                         AlertDialog(
                             onDismissRequest = { showMediaWatchedDialog = false },
                             containerColor = Color(0xFF14141D),
@@ -615,11 +620,22 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                             title = { Text(displayMeta.name, fontWeight = FontWeight.Bold) },
                             text = {
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    PinceflixFocusPill(
+                                        text = if (streams.isNotEmpty()) "🎬 Choisir un flux (${streams.size} sources)" else "🎬 Voir les flux disponibles",
+                                        selected = true,
+                                        accentColor = PinceflixRed,
+                                        modifier = Modifier.fillMaxWidth().focusRequester(firstOptionFocus),
+                                        onClick = {
+                                            showMediaWatchedDialog = false
+                                            showSources = true
+                                        }
+                                    )
                                     if (isMovie) {
                                         PinceflixFocusPill(
                                             text = if (alreadySeen) "Retirer ce film de « Déjà vu »" else "✓ Marquer ce film comme déjà vu",
-                                            selected = !alreadySeen,
+                                            selected = false,
                                             accentColor = Color(0xFF15803D),
+                                            modifier = Modifier.fillMaxWidth(),
                                             onClick = {
                                                 if (alreadySeen) appState.unmarkMovieWatched(preview, canonId)
                                                 else appState.markMovieWatched(preview, canonId)
@@ -629,8 +645,9 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                     } else {
                                         PinceflixFocusPill(
                                             text = "✓ Marquer toute la série comme vue",
-                                            selected = true,
+                                            selected = false,
                                             accentColor = Color(0xFF15803D),
+                                            modifier = Modifier.fillMaxWidth(),
                                             onClick = {
                                                 appState.markSeriesWatched(preview, allEpisodes, canonId)
                                                 showMediaWatchedDialog = false
@@ -666,7 +683,8 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
 
                     PinceflixFocusButton(
                         text = "Sources (${streams.size})",
-                        onClick = { showSources = !showSources }
+                        primary = showSources,
+                        onClick = { showSources = true }
                     )
 
                     if (!appState.isTV) {
@@ -790,115 +808,168 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
             }
         }
 
-        // Liste manuelle des sources si ouverte (filtres VF/VO/Qualité + badge Dernière utilisée + badge écran)
-        if (showSources && streams.isNotEmpty()) {
-            run {
-                val screenCaps = remember { StremioClient.detectScreenCapabilities(context) }
-                var srcLangFilter by remember { mutableStateOf("all") } // all, vf, vostfr
-                var srcQualFilter by remember { mutableStateOf("all") } // all, 2160, 1080, 720
-                val resolvedOrigLang = detail?.originalLanguage ?: preview.originalLanguage
-                val hasExtFr = subtitles.any { it.isFrench }
-                val filteredIndexed = remember(streams, srcLangFilter, srcQualFilter, resolvedOrigLang, hasExtFr, screenCaps, appState.adaptToScreen, appState.maxQualityPref) {
-                    streams.mapIndexed { idx, st -> idx to st }.filter { (_, st) ->
-                        val langOk = when (srcLangFilter) {
-                            "vf" -> StremioClient.streamMatchesPreferredLanguage(st, PlaybackLanguageMode.VF, resolvedOrigLang, hasExtFr)
-                            "vostfr" -> StremioClient.streamMatchesPreferredLanguage(st, PlaybackLanguageMode.VOSTFR, resolvedOrigLang, hasExtFr)
-                            else -> true
-                        }
-                        val qa = StremioClient.analyzeStreamQuality(st, screenCaps, appState.adaptToScreen, appState.maxQualityPref)
-                        val qualOk = when (srcQualFilter) {
-                            "2160" -> qa.height >= 2160
-                            "1080" -> qa.height == 1080
-                            "720" -> qa.height == 720
-                            else -> true
-                        }
-                        langOk && qualOk
+        // Modale dédiée « Choisir un flux » (accessible par appui long OK sur Regarder/Reprendre OU bouton Sources (N) — 100 % focus immédiat TV/mobile !)
+        if (showSources) {
+            val screenCaps = remember { StremioClient.detectScreenCapabilities(context) }
+            var srcLangFilter by remember { mutableStateOf("all") }
+            var srcQualFilter by remember { mutableStateOf("all") }
+            val resolvedOrigLang = detail?.originalLanguage ?: preview.originalLanguage
+            val hasExtFr = subtitles.any { it.isFrench }
+            val firstSourceFocus = remember { FocusRequester() }
+            val filteredIndexed = remember(streams, srcLangFilter, srcQualFilter, resolvedOrigLang, hasExtFr, screenCaps, appState.adaptToScreen, appState.maxQualityPref) {
+                streams.mapIndexed { idx, st -> idx to st }.filter { (_, st) ->
+                    val langOk = when (srcLangFilter) {
+                        "vf" -> StremioClient.streamMatchesPreferredLanguage(st, PlaybackLanguageMode.VF, resolvedOrigLang, hasExtFr)
+                        "vostfr" -> StremioClient.streamMatchesPreferredLanguage(st, PlaybackLanguageMode.VOSTFR, resolvedOrigLang, hasExtFr)
+                        else -> true
                     }
-                }
-                Column(
-                    modifier = Modifier.padding(horizontal = hPad),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        "Sources disponibles (${filteredIndexed.size}/${streams.size}) • Écran : ${screenCaps.summaryLabel}",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                    ) {
-                        listOf("all" to "Toutes langues", "vf" to "VF", "vostfr" to "VOSTFR").forEach { (id, lbl) ->
-                            PinceflixFocusPill(
-                                text = lbl,
-                                selected = srcLangFilter == id,
-                                onClick = { srcLangFilter = id },
-                                fontSize = 12.sp,
-                                horizontalPadding = 12.dp,
-                                verticalPadding = 6.dp
-                            )
-                        }
-                        listOf("all" to "Toutes qualités", "2160" to "4K", "1080" to "1080p", "720" to "720p").forEach { (id, lbl) ->
-                            PinceflixFocusPill(
-                                text = lbl,
-                                selected = srcQualFilter == id,
-                                onClick = { srcQualFilter = id },
-                                fontSize = 12.sp,
-                                horizontalPadding = 12.dp,
-                                verticalPadding = 6.dp
-                            )
-                        }
+                    val qa = StremioClient.analyzeStreamQuality(st, screenCaps, appState.adaptToScreen, appState.maxQualityPref)
+                    val qualOk = when (srcQualFilter) {
+                        "2160" -> qa.height >= 2160
+                        "1080" -> qa.height == 1080
+                        "720" -> qa.height == 720
+                        else -> true
                     }
-                    filteredIndexed.take(16).forEach { (origIdx, st) ->
-                        val isLast = appState.isLastUsedStream(preview, st, detail?.streamId)
-                        val qa = StremioClient.analyzeStreamQuality(st, screenCaps, appState.adaptToScreen, appState.maxQualityPref)
-                        PinceflixFocusRow(
-                            onClick = { launchPlayer(origIdx, resume = resumeSeconds >= 5.0) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { isFocused ->
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        "#${origIdx + 1} • ${st.displayName}",
-                                        color = if (isFocused) Color.Black else Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
-                                    )
-                                    if (isLast) {
-                                        Text(
-                                            "✓ Dernière utilisée",
-                                            color = if (isFocused) Color(0xFF065F46) else Color(0xFF4ADE80),
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp
-                                        )
-                                    }
-                                    qa.incompatibleReason?.let { r ->
-                                        Text(
-                                            "⚠ $r",
-                                            color = if (isFocused) Color(0xFF92400E) else Color(0xFFFBBF24),
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 11.sp
-                                        )
-                                    }
-                                }
-                                if (st.displayDetails.isNotBlank()) {
-                                    Text(
-                                        st.displayDetails,
-                                        color = if (isFocused) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.68f),
-                                        fontSize = 12.sp,
-                                        maxLines = 2
-                                    )
-                                }
-                            }
-                            Icon(
-                                Icons.Default.PlayCircle,
-                                contentDescription = null,
-                                tint = if (isFocused) Color.Black else Color(0xFFE50914)
-                            )
-                        }
-                    }
+                    langOk && qualOk
                 }
             }
+            LaunchedEffect(streams.size) {
+                kotlinx.coroutines.delay(60)
+                runCatching { firstSourceFocus.requestFocus() }
+            }
+            AlertDialog(
+                onDismissRequest = {
+                    showSources = false
+                    runCatching { playFocusRequester.requestFocus() }
+                },
+                containerColor = Color(0xFF12121B),
+                titleContentColor = Color.White,
+                textContentColor = Color.White,
+                title = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            "Choisir un flux (${filteredIndexed.size}/${streams.size})",
+                            fontWeight = FontWeight.Black,
+                            fontSize = if (appState.isTV) 20.sp else 17.sp
+                        )
+                        Text(
+                            "Écran : ${screenCaps.summaryLabel}",
+                            color = Color.White.copy(alpha = 0.68f),
+                            fontSize = 12.sp
+                        )
+                    }
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = if (appState.isTV) 430.dp else 460.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.horizontalScroll(rememberScrollState())
+                        ) {
+                            listOf("all" to "Toutes langues", "vf" to "VF", "vostfr" to "VOSTFR").forEach { (id, lbl) ->
+                                PinceflixFocusPill(
+                                    text = lbl,
+                                    selected = srcLangFilter == id,
+                                    onClick = { srcLangFilter = id },
+                                    fontSize = 12.sp,
+                                    horizontalPadding = 12.dp,
+                                    verticalPadding = 6.dp
+                                )
+                            }
+                            listOf("all" to "Toutes qualités", "2160" to "4K", "1080" to "1080p", "720" to "720p").forEach { (id, lbl) ->
+                                PinceflixFocusPill(
+                                    text = lbl,
+                                    selected = srcQualFilter == id,
+                                    onClick = { srcQualFilter = id },
+                                    fontSize = 12.sp,
+                                    horizontalPadding = 12.dp,
+                                    verticalPadding = 6.dp
+                                )
+                            }
+                        }
+                        if (filteredIndexed.isEmpty()) {
+                            Text(
+                                if (isLoading) "Recherche des flux en cours…" else "Aucun flux ne correspond à ce filtre.",
+                                color = Color.White.copy(alpha = 0.72f),
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            )
+                        } else {
+                            LazyColumn(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f, fill = false)
+                            ) {
+                                itemsIndexed(filteredIndexed.take(24), key = { _, pair -> "${pair.first}_${pair.second.url}" }) { listPos, (origIdx, st) ->
+                                    val isLast = appState.isLastUsedStream(preview, st, detail?.streamId)
+                                    val qa = StremioClient.analyzeStreamQuality(st, screenCaps, appState.adaptToScreen, appState.maxQualityPref)
+                                    PinceflixFocusRow(
+                                        onClick = {
+                                            showSources = false
+                                            launchPlayer(origIdx, resume = resumeSeconds >= 5.0)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .then(if (listPos == 0) Modifier.focusRequester(firstSourceFocus) else Modifier)
+                                    ) { isFocused ->
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    "#${origIdx + 1} • ${st.displayName}",
+                                                    color = if (isFocused) Color.Black else Color.White,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 14.sp
+                                                )
+                                                if (isLast) {
+                                                    Text(
+                                                        "✓ Dernière utilisée",
+                                                        color = if (isFocused) Color(0xFF065F46) else Color(0xFF4ADE80),
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+                                                qa.incompatibleReason?.let { r ->
+                                                    Text(
+                                                        "⚠ $r",
+                                                        color = if (isFocused) Color(0xFF92400E) else Color(0xFFFBBF24),
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 11.sp
+                                                    )
+                                                }
+                                            }
+                                            if (st.displayDetails.isNotBlank()) {
+                                                Text(
+                                                    st.displayDetails,
+                                                    color = if (isFocused) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.68f),
+                                                    fontSize = 12.sp,
+                                                    maxLines = 2
+                                                )
+                                            }
+                                        }
+                                        Icon(
+                                            Icons.Default.PlayCircle,
+                                            contentDescription = null,
+                                            tint = if (isFocused) Color.Black else Color(0xFFE50914)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    PinceflixFocusPill(
+                        text = "Fermer",
+                        onClick = {
+                            showSources = false
+                            runCatching { playFocusRequester.requestFocus() }
+                        }
+                    )
+                }
+            )
         }
 
         // Saisons & Carrousel horizontal linéaire multi-saisons (S1 → S2 → ... sur 1 seule ligne + accès direct 1 clic Bas aux suggestions !)

@@ -799,17 +799,6 @@ fun ProfilePickerScreen(appState: AppState) {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (appState.profiles.isNotEmpty() || catalogSources.isNotEmpty()) {
-                PinceflixFocusButton(
-                    text = "Ajouter un profil",
-                    icon = Icons.Default.Add,
-                    primary = showAddForm && editingProfile == null,
-                    onClick = {
-                        if (showAddForm && editingProfile == null) showAddForm = false
-                        else openCreateProfileForm()
-                    }
-                )
-            }
             if (appState.profiles.isNotEmpty()) {
                 PinceflixFocusButton(
                     text = if (isManaging) "Terminer" else "Gérer les profils",

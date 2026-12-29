@@ -302,6 +302,11 @@ struct DetailView: View {
                                     .focused($isPlayButtonFocused)
                                     .accessibilityLabel(playButtonTitle)
                                     .contextMenu {
+                                        Button {
+                                            showSourcesSection = true
+                                        } label: {
+                                            Label("Choisir un flux (\(playableStreams.count) sources)", systemImage: "slider.horizontal.3")
+                                        }
                                         let canonId = detail?.imdb_id ?? detail?.id ?? preview.id
                                         if preview.type == "movie" {
                                             let seen = appState.isMediaWatched(item: preview, canonicalId: canonId)
@@ -433,7 +438,30 @@ struct DetailView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                             }
                             .buttonStyle(.plain)
-                            .accessibilityHint("Lance immédiatement la meilleure source avec lecture MKV native et sous-titres vocaux.")
+                            .accessibilityHint("Lance immédiatement la meilleure source. Maintenez appuyé pour choisir un flux.")
+                            .contextMenu {
+                                Button {
+                                    showSourcesSection = true
+                                } label: {
+                                    Label("Choisir un flux (\(playableStreams.count) sources)", systemImage: "slider.horizontal.3")
+                                }
+                                let canonId = detail?.imdb_id ?? detail?.id ?? preview.id
+                                if preview.type == "movie" {
+                                    let seen = appState.isMediaWatched(item: preview, canonicalId: canonId)
+                                    Button {
+                                        if seen { appState.unmarkMovieWatched(item: preview, canonicalContentId: canonId) }
+                                        else { appState.markMovieWatched(item: preview, canonicalContentId: canonId) }
+                                    } label: {
+                                        Label(seen ? "Retirer ce film de « Déjà vu »" : "Marquer ce film comme déjà vu", systemImage: seen ? "arrow.uturn.backward.circle" : "checkmark.circle.fill")
+                                    }
+                                } else {
+                                    Button {
+                                        appState.markSeriesWatched(item: preview, allEpisodes: sortedAllEpisodes, canonicalContentId: canonId)
+                                    } label: {
+                                        Label("Marquer toute la série comme vue", systemImage: "checkmark.circle.fill")
+                                    }
+                                }
+                            }
 
                             HStack(spacing: 10) {
                                 Button {
@@ -648,111 +676,7 @@ struct DetailView: View {
                         }
                     }
 
-                    // Sources selector (filtres VF/VO/Qualité + badge Dernière utilisée + badge écran)
-                    if showSourcesSection {
-                        let screenCaps = StremioClient.DisplayScreenCapabilities.detect()
-                        let resolvedOrig = StremioClient.inferOriginalLanguage(
-                            raw: detail?.original_language,
-                            country: detail?.country,
-                            language: detail?.language,
-                            id: preview.id
-                        )
-                        let hasExtFr = subtitles.contains(where: \.isFrench)
-                        let canonId = (resolvedStreamBaseId?.hasPrefix("tt") == true ? resolvedStreamBaseId : detail?.imdb_id)
-                        let filteredStreams: [(Int, StremioStream)] = playableStreams.enumerated().filter { (_, st) in
-                            let langOk: Bool
-                            switch srcLangFilter {
-                            case "vf": langOk = StremioClient.streamMatchesPreferredLanguage(st, mode: .vf, originalLanguage: resolvedOrig, hasExternalFrenchSubs: hasExtFr)
-                            case "vostfr": langOk = StremioClient.streamMatchesPreferredLanguage(st, mode: .vostfr, originalLanguage: resolvedOrig, hasExternalFrenchSubs: hasExtFr)
-                            default: langOk = true
-                            }
-                            let qa = StremioClient.analyzeStreamQuality(st, caps: screenCaps, adaptToScreen: appState.adaptToScreen, maxQualityPref: appState.maxQualityPref)
-                            let qualOk: Bool
-                            switch srcQualFilter {
-                            case "2160": qualOk = qa.height >= 2160
-                            case "1080": qualOk = qa.height == 1080
-                            case "720": qualOk = qa.height == 720
-                            default: qualOk = true
-                            }
-                            return langOk && qualOk
-                        }
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Sources (\(filteredStreams.count)/\(playableStreams.count)) • Écran : \(screenCaps.summaryLabel)")
-                                .font(.caption.bold())
-                                .foregroundStyle(.white.opacity(0.75))
-                                .padding(.horizontal)
-
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach([("all", "Toutes langues"), ("vf", "VF"), ("vostfr", "VOSTFR")], id: \.0) { id, lbl in
-                                        Button(lbl) { srcLangFilter = id }
-                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: srcLangFilter == id, horizontalPadding: 12, verticalPadding: 6))
-                                    }
-                                    ForEach([("all", "Toutes qualités"), ("2160", "4K"), ("1080", "1080p"), ("720", "720p")], id: \.0) { id, lbl in
-                                        Button(lbl) { srcQualFilter = id }
-                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: srcQualFilter == id, horizontalPadding: 12, verticalPadding: 6))
-                                    }
-                                }
-                                .padding(.horizontal)
-                            }
-
-                            if let errorMessage {
-                                Text(errorMessage)
-                                    .foregroundStyle(.red)
-                                    .padding(.horizontal)
-                            } else if filteredStreams.isEmpty {
-                                Text("Aucun flux correspondant aux filtres sélectionnés.")
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal)
-                            } else {
-                                ForEach(filteredStreams, id: \.1.id) { idx, stream in
-                                    let isLast = appState.isLastUsedStream(stream, for: enrichedPreview, canonicalId: canonId)
-                                    let qa = StremioClient.analyzeStreamQuality(stream, caps: screenCaps, adaptToScreen: appState.adaptToScreen, maxQualityPref: appState.maxQualityPref)
-                                    Button {
-                                        launchPlayer(startIndex: idx, resume: savedResumeSeconds >= 5, autoPickLanguageStream: false)
-                                    } label: {
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            HStack(spacing: 8) {
-                                                Text("#\(idx + 1) • \(stream.displayName)")
-                                                    .font(.subheadline.bold())
-                                                    .foregroundStyle(.white)
-                                                if isLast {
-                                                    Text("✓ Dernière utilisée")
-                                                        .font(.caption2.bold())
-                                                        .padding(.horizontal, 8)
-                                                        .padding(.vertical, 2)
-                                                        .background(Color.green.opacity(0.24))
-                                                        .foregroundStyle(Color(red: 0.53, green: 0.94, blue: 0.67))
-                                                        .clipShape(Capsule())
-                                                }
-                                                if let reason = qa.incompatibleReason {
-                                                    Text("⚠ \(reason)")
-                                                        .font(.caption2.bold())
-                                                        .padding(.horizontal, 8)
-                                                        .padding(.vertical, 2)
-                                                        .background(Color.orange.opacity(0.24))
-                                                        .foregroundStyle(.orange)
-                                                        .clipShape(Capsule())
-                                                }
-                                            }
-                                            if !stream.displayDetails.isEmpty {
-                                                Text(stream.displayDetails)
-                                                    .font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                                    .lineLimit(3)
-                                            }
-                                        }
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding()
-                                        .background(Color.white.opacity(0.08))
-                                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .padding(.horizontal)
-                                }
-                            }
-                        }
-                    }
+                    // (Les sources sont affichées dans une feuille modale plein focus ci-dessous via .sheet(isPresented: $showSourcesSection))
 
                     // Saisons & Carrousel horizontal linéaire multi-saisons (S1 → S2 → ... sur 1 seule ligne + accès direct aux suggestions dessous !)
                     if !sortedAllEpisodes.isEmpty {
@@ -942,6 +866,133 @@ struct DetailView: View {
             syncContinueWatchingReturnAnchor()
             activePlayback = nil
             dismissDetail()
+        }
+        .sheet(isPresented: $showSourcesSection) {
+            let screenCaps = StremioClient.DisplayScreenCapabilities.detect()
+            let resolvedOrig = StremioClient.inferOriginalLanguage(
+                raw: detail?.original_language,
+                country: detail?.country,
+                language: detail?.language,
+                id: preview.id
+            )
+            let hasExtFr = subtitles.contains(where: \.isFrench)
+            let canonId = (resolvedStreamBaseId?.hasPrefix("tt") == true ? resolvedStreamBaseId : detail?.imdb_id)
+            let filteredStreams: [(Int, StremioStream)] = playableStreams.enumerated().filter { (_, st) in
+                let langOk: Bool
+                switch srcLangFilter {
+                case "vf": langOk = StremioClient.streamMatchesPreferredLanguage(st, mode: .vf, originalLanguage: resolvedOrig, hasExternalFrenchSubs: hasExtFr)
+                case "vostfr": langOk = StremioClient.streamMatchesPreferredLanguage(st, mode: .vostfr, originalLanguage: resolvedOrig, hasExternalFrenchSubs: hasExtFr)
+                default: langOk = true
+                }
+                let qa = StremioClient.analyzeStreamQuality(st, caps: screenCaps, adaptToScreen: appState.adaptToScreen, maxQualityPref: appState.maxQualityPref)
+                let qualOk: Bool
+                switch srcQualFilter {
+                case "2160": qualOk = qa.height >= 2160
+                case "1080": qualOk = qa.height == 1080
+                case "720": qualOk = qa.height == 720
+                default: qualOk = true
+                }
+                return langOk && qualOk
+            }
+            NavigationStack {
+                ZStack {
+                    Color(red: 0.05, green: 0.05, blue: 0.08).ignoresSafeArea()
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Écran : \(screenCaps.summaryLabel) • \(filteredStreams.count)/\(playableStreams.count) flux")
+                                .font(.caption.bold())
+                                .foregroundStyle(.white.opacity(0.72))
+                                .padding(.horizontal)
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 10) {
+                                    ForEach([("all", "Toutes langues"), ("vf", "VF"), ("vostfr", "VOSTFR")], id: \.0) { id, lbl in
+                                        Button(lbl) { srcLangFilter = id }
+                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: srcLangFilter == id, horizontalPadding: 14, verticalPadding: 8))
+                                    }
+                                    ForEach([("all", "Toutes qualités"), ("2160", "4K"), ("1080", "1080p"), ("720", "720p")], id: \.0) { id, lbl in
+                                        Button(lbl) { srcQualFilter = id }
+                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: srcQualFilter == id, horizontalPadding: 14, verticalPadding: 8))
+                                    }
+                                }
+                                .padding(.horizontal)
+                                .padding(.vertical, 4)
+                            }
+                            #if os(tvOS)
+                            .focusSection()
+                            #endif
+
+                            if let errorMessage {
+                                Text(errorMessage)
+                                    .foregroundStyle(.red)
+                                    .padding(.horizontal)
+                            } else if filteredStreams.isEmpty {
+                                Text(isLoading ? "Recherche des flux en cours…" : "Aucun flux correspondant aux filtres sélectionnés.")
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal)
+                            } else {
+                                LazyVStack(spacing: 10) {
+                                    ForEach(filteredStreams, id: \.1.id) { idx, stream in
+                                        let isLast = appState.isLastUsedStream(stream, for: enrichedPreview, canonicalId: canonId)
+                                        let qa = StremioClient.analyzeStreamQuality(stream, caps: screenCaps, adaptToScreen: appState.adaptToScreen, maxQualityPref: appState.maxQualityPref)
+                                        Button {
+                                            showSourcesSection = false
+                                            launchPlayer(startIndex: idx, resume: savedResumeSeconds >= 5, autoPickLanguageStream: false)
+                                        } label: {
+                                            HStack(spacing: 12) {
+                                                VStack(alignment: .leading, spacing: 4) {
+                                                    HStack(spacing: 8) {
+                                                        Text("#\(idx + 1) • \(stream.displayName)")
+                                                            .font(.subheadline.bold())
+                                                        if isLast {
+                                                            Text("✓ Dernière utilisée")
+                                                                .font(.caption2.bold())
+                                                                .padding(.horizontal, 8)
+                                                                .padding(.vertical, 2)
+                                                                .background(Color.green.opacity(0.24))
+                                                                .clipShape(Capsule())
+                                                        }
+                                                        if let reason = qa.incompatibleReason {
+                                                            Text("⚠ \(reason)")
+                                                                .font(.caption2.bold())
+                                                                .padding(.horizontal, 8)
+                                                                .padding(.vertical, 2)
+                                                                .background(Color.orange.opacity(0.24))
+                                                                .clipShape(Capsule())
+                                                        }
+                                                    }
+                                                    if !stream.displayDetails.isEmpty {
+                                                        Text(stream.displayDetails)
+                                                            .font(.caption)
+                                                            .opacity(0.76)
+                                                            .lineLimit(2)
+                                                    }
+                                                }
+                                                Spacer()
+                                                Image(systemName: "play.circle.fill")
+                                                    .font(.title3)
+                                            }
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        }
+                                        .buttonStyle(PinceflixFocusRowButtonStyle(isSelected: isLast))
+                                        .padding(.horizontal)
+                                    }
+                                }
+                                #if os(tvOS)
+                                .focusSection()
+                                #endif
+                            }
+                        }
+                        .padding(.vertical, 14)
+                    }
+                }
+                .navigationTitle("Choisir un flux (\(playableStreams.count))")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Fermer") { showSourcesSection = false }
+                    }
+                }
+            }
         }
         .alert("VF et VOSTFR indisponibles", isPresented: $showUnavailableAlert) {
             if !playableStreams.isEmpty {

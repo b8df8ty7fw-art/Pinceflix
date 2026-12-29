@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.7.2";
+  const APP_VERSION = "4.8.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -6842,9 +6842,104 @@
         document.getElementById("btn-detail-like").classList.toggle("btn-rate-like", r === "liked");
         document.getElementById("btn-detail-dislike").classList.toggle("btn-rate-dislike", r === "disliked");
       });
+      function openDetailSourcesPanel(forceOpen = false) {
+        const sec = document.getElementById("sources-section");
+        if (!sec) return;
+        const shouldOpen = forceOpen ? true : sec.classList.contains("hidden");
+        sec.classList.toggle("hidden", !shouldOpen);
+        if (shouldOpen) {
+          sec.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          setTimeout(() => {
+            const firstStreamBtn = sec.querySelector(".stream-card, button");
+            if (firstStreamBtn) firstStreamBtn.focus({ preventScroll: false });
+          }, 80);
+        }
+      }
       document.getElementById("btn-detail-toggle-sources").addEventListener("click", () => {
-        document.getElementById("sources-section").classList.toggle("hidden");
+        openDetailSourcesPanel(false);
       });
+      // Appui long (télécommande OK / tactile) ou clic droit sur Lecture/Reprendre -> accès direct à la liste des flux sans changer le clic normal !
+      const quickPlayEl = document.getElementById("btn-quick-play");
+      if (quickPlayEl) {
+        let qpLongTimer = null;
+        let qpLongFired = false;
+        const triggerQuickPlaySourcesMenu = (ev) => {
+          ev?.preventDefault?.();
+          ev?.stopPropagation?.();
+          const cid = webCanonId();
+          const ws = getWebWatchedSet();
+          const isMovie = meta.type === "movie";
+          const canonItem = Object.assign({}, preview, { id: cid });
+          const allMediaKeys = [...new Set([...webWatchedKeysForMedia(preview), ...webWatchedKeysForMedia(canonItem), `${cid}:0:0`])];
+          const seen = allMediaKeys.some(k => ws.has(k));
+          const srcLabel = document.getElementById("detail-sources-count")?.textContent || "Sources";
+          const actions = [
+            { label: `🎬 Choisir un flux (${srcLabel})`, primary: true, onClick: () => openDetailSourcesPanel(true) }
+          ];
+          if (isMovie) {
+            actions.push({
+              label: seen ? "Retirer ce film de « Déjà vu »" : "✓ Marquer ce film comme déjà vu",
+              primary: false,
+              onClick: () => {
+                if (seen) {
+                  allMediaKeys.forEach(k => ws.delete(k));
+                  nuvioPushProgressBatch([{ item: canonItem, episodeId: null, position: 0, duration: 6600, updatedAt: Date.now() }]).catch(() => {});
+                } else {
+                  allMediaKeys.forEach(k => ws.add(k));
+                  state.history = state.history.filter(h => canonicalBaseMediaId(h.item?.id) !== canonicalBaseMediaId(cid));
+                  saveState();
+                  upsertContinueWatchingRow();
+                  nuvioPushProgressBatch([{ item: canonItem, episodeId: null, position: 6500, duration: 6600, updatedAt: Date.now() }]).catch(() => {});
+                }
+                saveWebWatchedSet(ws);
+                refreshAllPosterBadges();
+              }
+            });
+          } else {
+            actions.push({
+              label: "✓ Marquer toute la série comme vue",
+              primary: false,
+              onClick: () => {
+                allMediaKeys.forEach(k => ws.add(k));
+                const baseTs = Date.now() - (videos.length + 4) * 1000;
+                const batch = videos.map((v, idx) => {
+                  const vs = v.season ?? 1, ve = v.episode ?? 1;
+                  ws.add(`${cid}:${vs}:${ve}`);
+                  return { item: canonItem, episodeId: `${cid}:${vs}:${ve}`, position: 1790, duration: 1800, updatedAt: baseTs + idx * 1000 };
+                });
+                batch.push({ item: canonItem, episodeId: null, position: 6500, duration: 6600, updatedAt: Date.now() });
+                state.history = state.history.filter(h => canonicalBaseMediaId(h.item?.id) !== canonicalBaseMediaId(cid));
+                saveState();
+                upsertContinueWatchingRow();
+                saveWebWatchedSet(ws);
+                refreshAllPosterBadges();
+                nuvioPushProgressBatch(batch).catch(() => {});
+                renderEpisodes();
+              }
+            });
+          }
+          openWebWatchedMenu(meta.name || preview.name, actions);
+        };
+        quickPlayEl.addEventListener("contextmenu", triggerQuickPlaySourcesMenu);
+        quickPlayEl.addEventListener("pointerdown", () => {
+          qpLongFired = false;
+          clearTimeout(qpLongTimer);
+          qpLongTimer = setTimeout(() => { qpLongFired = true; triggerQuickPlaySourcesMenu(); }, 550);
+        });
+        quickPlayEl.addEventListener("pointerup", () => clearTimeout(qpLongTimer));
+        quickPlayEl.addEventListener("pointerleave", () => clearTimeout(qpLongTimer));
+        quickPlayEl.addEventListener("pointercancel", () => clearTimeout(qpLongTimer));
+        quickPlayEl.addEventListener("keydown", (ev) => {
+          if ((ev.key === "Enter" || ev.key === " ") && ev.repeat && !qpLongFired) {
+            qpLongFired = true;
+            triggerQuickPlaySourcesMenu(ev);
+          }
+        });
+        quickPlayEl.addEventListener("keyup", () => { setTimeout(() => { qpLongFired = false; }, 60); });
+        quickPlayEl.addEventListener("click", (ev) => {
+          if (qpLongFired) { ev.preventDefault(); ev.stopImmediatePropagation(); qpLongFired = false; }
+        }, true);
+      }
       document.getElementById("btn-detail-toggle-subs").addEventListener("click", () => {
         document.getElementById("sub-section").classList.toggle("hidden");
       });

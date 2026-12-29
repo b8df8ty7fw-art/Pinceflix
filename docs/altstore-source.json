@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "4.8.0",
+          "date": "2026-12-29",
+          "localizedDescription": "v4.8.0 : Écran profils épuré (fin du doublon « + Ajouter un profil ») + accès direct à la liste des flux par appui long sur Lecture/Reprendre ou clic sur Sources (modale plein focus VF/VOSTFR/Qualité).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "4.7.2",
           "date": "2026-12-29",
           "localizedDescription": "v4.7.2 : Fluidité maximale de la bulle blanche (zéro saccade, zéro glitch/saut de l'affiche Hero en passant d'Accueil vers Lecture, transitions GPU ultra-douces).",
