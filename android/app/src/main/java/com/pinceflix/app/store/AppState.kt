@@ -126,7 +126,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var focusTopBarNonce by mutableIntStateOf(0)
     var posterCardSize by mutableStateOf(PosterCardSize.STANDARD)
     @Volatile
-    var lastUserActivityMs: Long = System.currentTimeMillis()
+    var lastUserActivityMs: Long = android.os.SystemClock.elapsedRealtime()
+    @Volatile
+    var isAppInForeground: Boolean = true
     var watchedEpisodeKeys by mutableStateOf<Set<String>>(emptySet())
     var globalTmdbApiKey by mutableStateOf("")
 
@@ -477,7 +479,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         ).filterNot { it.item.needsMetadataRepair && it.item.poster.isNullOrBlank() }
 
     fun recordUserActivity() {
-        lastUserActivityMs = System.currentTimeMillis()
+        lastUserActivityMs = android.os.SystemClock.elapsedRealtime()
     }
 
     init {
@@ -629,6 +631,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 holdSpeedRate = obj.optDouble("hold_speed_rate", 2.0).toFloat().coerceIn(1.0f, 3.0f)
                 seekPreviewEnabled = obj.optBoolean("seek_preview_enabled", true)
                 screensaverDelaySeconds = obj.optInt("screensaver_delay_sec", 300)
+                if (screensaverDelaySeconds <= 0) showScreensaverNow = false
+                recordUserActivity()
                 posterCardSize = PosterCardSize.fromId(obj.optString("poster_card_size", PosterCardSize.STANDARD.id))
                 return
             } catch (_: Exception) {}
@@ -905,6 +909,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
     /** 1er Retour depuis le lecteur vidéo -> revient TOUJOURS sur la fiche détail du titre exact regardé (jamais un autre titre ni l'accueil). */
     fun exitPlaybackToDetail(preview: MetaPreview, episodeId: String?, isLiveTv: Boolean) {
         activePlayback = null
+        recordUserActivity()
         if (!isLiveTv) {
             activeDetailPreview = preview
             activeDetailResumeEpId = episodeId
@@ -1253,6 +1258,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
         val switched = activeProfileId != profile.id
         activeProfileId = profile.id
         loadProfileScopedData(profile.id)
+        recordUserActivity()
+        if (screensaverDelaySeconds <= 0) showScreensaverNow = false
         showProfilePicker = false
         selectedTab = 0
         if (switched) {

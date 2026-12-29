@@ -63,7 +63,23 @@ class MainActivity : ComponentActivity() {
     private val appState: AppState by viewModels()
     private var lastDpadRepeatAcceptedMs: Long = 0L
 
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        appState.recordUserActivity()
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        appState.recordUserActivity()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun dispatchGenericMotionEvent(ev: android.view.MotionEvent): Boolean {
+        appState.recordUserActivity()
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        appState.recordUserActivity()
         // Cadencement fluide de l'appui maintenu D-Pad (haut/bas/gauche/droite) sur Android TV / Chromecast :
         // - Appui simple (repeatCount == 0) : 0 ms de latence, immédiat.
         // - Appui maintenu (repeatCount > 0) : rythme régulier (115 ms vertical / 80 ms horizontal) pour
@@ -131,6 +147,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        appState.isAppInForeground = true
+        appState.recordUserActivity()
         if (appState.autoReadSubtitles) {
             com.pinceflix.app.data.TalkBackSubtitleEngine.warmUpNeuralServer()
         }
@@ -146,6 +164,11 @@ class MainActivity : ComponentActivity() {
                 appState.downloadAndInstallUpdate(this)
             }
         }
+    }
+
+    override fun onPause() {
+        appState.isAppInForeground = false
+        super.onPause()
     }
 }
 
@@ -341,10 +364,10 @@ private fun PinceflixRoot(appState: AppState) {
         }
         LaunchedEffect(Unit) {
             while (true) {
-                kotlinx.coroutines.delay(10_000L)
+                kotlinx.coroutines.delay(2_000L)
                 val d = appState.screensaverDelaySeconds
-                if (d > 0 && !appState.showScreensaverNow && !appState.activeProfileIsTvMode && appState.activePlayback == null && !appState.showIntroNow && !appState.showProfilePicker && appState.activeProfile != null) {
-                    if (System.currentTimeMillis() - appState.lastUserActivityMs >= d * 1000L) {
+                if (d > 0 && appState.isAppInForeground && !appState.showScreensaverNow && !appState.activeProfileIsTvMode && appState.activePlayback == null && !appState.showIntroNow && !appState.showProfilePicker && appState.activeProfile != null) {
+                    if (android.os.SystemClock.elapsedRealtime() - appState.lastUserActivityMs >= d * 1000L) {
                         appState.showScreensaverNow = true
                     }
                 }

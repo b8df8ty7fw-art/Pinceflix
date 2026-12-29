@@ -873,7 +873,9 @@ struct SettingsView: View {
                 Text("15 minutes").tag(900)
                 Text("30 minutes").tag(1800)
             }
-            .onChange(of: appState.screensaverDelaySeconds) { _, _ in
+            .onChange(of: appState.screensaverDelaySeconds) { _, newDelay in
+                if newDelay <= 0 { appState.showScreensaverNow = false }
+                appState.recordUserActivity()
                 appState.saveAccessibilitySettings()
             }
 

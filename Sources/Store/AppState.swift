@@ -206,7 +206,8 @@ final class AppState: ObservableObject {
     private var calendarLoadedProfileId: UUID? = nil
 
     @Published var watchedEpisodeKeys: Set<String> = []
-    var lastUserActivityAt: Date = Date()
+    var lastUserActivityUptime: TimeInterval = ProcessInfo.processInfo.systemUptime
+    var isAppInForeground: Bool = true
     @Published var audioDelayMs: Int = 0
     @Published var headphoneAudioMode: HeadphoneAudioMode = .auto
     @Published var showProfilePicker: Bool = true
@@ -818,7 +819,7 @@ final class AppState: ObservableObject {
     }
 
     func recordUserActivity() {
-        lastUserActivityAt = Date()
+        lastUserActivityUptime = ProcessInfo.processInfo.systemUptime
     }
 
     private func loadProfileScopedData(for profileId: UUID?) {
@@ -1147,6 +1148,8 @@ final class AppState: ObservableObject {
             holdSpeedRate = min(max((d["holdSpeedRate"] as? NSNumber)?.doubleValue ?? 2.0, 1.0), 3.0)
             seekPreviewEnabled = (d["seekPreviewEnabled"] as? Bool) ?? true
             screensaverDelaySeconds = (d["screensaverDelaySeconds"] as? NSNumber)?.intValue ?? 300
+            if screensaverDelaySeconds <= 0 { showScreensaverNow = false }
+            recordUserActivity()
             posterCardSize = (d["posterCardSize"] as? String).flatMap(PosterCardSize.init(rawValue:)) ?? .standard
             audioDelayMs = (d["audioDelayMs"] as? NSNumber)?.intValue ?? 0
             headphoneAudioMode = (d["headphoneAudioMode"] as? String).flatMap(HeadphoneAudioMode.init(rawValue:)) ?? .auto
@@ -2796,6 +2799,8 @@ final class AppState: ObservableObject {
         activeProfileId = profile.id
         loadProfileScopedData(for: profile.id)
         loadTvScopedData(for: profile)
+        recordUserActivity()
+        if screensaverDelaySeconds <= 0 { showScreensaverNow = false }
         showProfilePicker = false
         if switched {
             homeRows = []

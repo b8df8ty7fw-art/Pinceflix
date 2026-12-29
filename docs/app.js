@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.8.0";
+  const APP_VERSION = "4.8.1";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -2472,6 +2472,8 @@
       lastWebSavedSettingsSig = JSON.stringify([targetProf.id, state.settings, state.titleLangPrefs, state.titleAdPrefs, targetProf.tmdbKey || "", targetProf.avatarImage || ""]);
     }
     saveState(false);
+    resetWebActivity();
+    if (Number(state.settings.screensaverDelaySeconds ?? 300) <= 0) closeWebScreensaver();
     profileScreen.classList.add("hidden");
     appShell.classList.remove("hidden");
     updateActiveAvatarBtn();
@@ -10090,6 +10092,8 @@
         const curEpStill = (state.currentEpisodes || []).find(e => e.id === state.currentEpisodeId)?.thumbnail || "";
         const winBackdrop = curEpStill || state.currentDetail?.background || state.currentPreview?.background || state.currentDetail?.poster || state.currentPreview?.poster || "";
         if (streams[startIdx]) saveLastUsedStreamForItem(state.currentPreview, streams[startIdx]);
+        isWindowsNativePlayerOpen = true;
+        closeWebScreensaver();
         window.chrome.webview.postMessage({
           type: "nativePlay",
           payload: {
@@ -13003,6 +13007,7 @@
     destroyHls();
     clearVideoFreezeFrame(true);
     playerOverlay.classList.add("hidden");
+    resetWebActivity();
     setBackgroundInertForPlayer(false);
     state.activeStreams = [];
     state.isSearchingAd = false;
@@ -13449,6 +13454,8 @@
       const nextEp = getNextEpisodeObj();
       const prof = activeProfile();
       if (!nextEp || !prof || !state.currentDetail || nextEp.id === state.currentEpisodeId) {
+        isWindowsNativePlayerOpen = false;
+        resetWebActivity();
         window.chrome.webview.postMessage({ type: "closeNativePlayer" });
         return;
       }
@@ -13484,6 +13491,8 @@
         });
         const streams = nonDupStreams.length ? nonDupStreams : sortedStreams;
         if (!streams.length) {
+          isWindowsNativePlayerOpen = false;
+          resetWebActivity();
           window.chrome.webview.postMessage({ type: "closeNativePlayer" });
           showToast(`Aucun flux disponible pour ${formatEpLabel(nextEp)}`);
           return;
@@ -13508,6 +13517,7 @@
       const evType = msg.type;
       const data = msg.data || {};
       if (evType === "progress") {
+        resetWebActivity();
         const pos = Number(data.position || 0);
         const dur = Number(data.duration || 0);
         if (dur > 30 && pos / dur >= 0.90) {
@@ -13528,6 +13538,8 @@
         refreshAllPosterBadges();
       } else if (evType === "nextEpisode") {
         launchNextEpisodeForWindowsNative().catch(() => {
+          isWindowsNativePlayerOpen = false;
+          resetWebActivity();
           window.chrome.webview.postMessage({ type: "closeNativePlayer" });
         });
       } else if (evType === "langChanged") {
@@ -13538,6 +13550,8 @@
         state.voiceStActive = Boolean(data.enabled);
         saveProfileVoicePref(state.voiceStActive);
       } else if (evType === "closed") {
+        isWindowsNativePlayerOpen = false;
+        resetWebActivity();
         refreshOpenDetailResumeButton();
         refreshAllPosterBadges();
       }
@@ -13709,9 +13723,15 @@
 
   setIntro.addEventListener("change", () => { state.settings.playIntro = setIntro.checked; saveState(); });
   setIntroSound.addEventListener("change", () => { state.settings.introSound = setIntroSound.value; saveState(); });
-  if (setScreensaverDelay) setScreensaverDelay.addEventListener("change", () => { state.settings.screensaverDelaySeconds = Number(setScreensaverDelay.value); saveState(); resetWebActivity(); });
+  if (setScreensaverDelay) setScreensaverDelay.addEventListener("change", () => {
+    const val = Number(setScreensaverDelay.value);
+    state.settings.screensaverDelaySeconds = Number.isFinite(val) ? val : 300;
+    if (state.settings.screensaverDelaySeconds <= 0) closeWebScreensaver();
+    saveState();
+    resetWebActivity();
+  });
   if (setPosterSize) setPosterSize.addEventListener("change", () => { state.settings.posterCardSize = setPosterSize.value; saveState(); applyPosterCardSize(); });
-  document.getElementById("btn-launch-screensaver")?.addEventListener("click", () => openWebScreensaver());
+  document.getElementById("btn-launch-screensaver")?.addEventListener("click", () => openWebScreensaver(true));
   setAutoPlay.addEventListener("change", () => { state.settings.autoPlayFirst = setAutoPlay.checked; saveState(); });
   if (setAutoNextEp) setAutoNextEp.addEventListener("change", () => { state.settings.autoPlayNextEpisode = setAutoNextEp.checked; saveState(); });
   if (setAutoShortEp) setAutoShortEp.addEventListener("change", () => { state.settings.autoPlayShortEpisodes = setAutoShortEp.checked; saveState(); });
@@ -16409,12 +16429,17 @@
   });
 
   // Écran de veille Cinéma pur style Netflix : UNIQUEMENT affiche HD + logo officiel (zéro bouton), sortie sur n'importe quelle touche ou toucher
-  let lastWebActivity = Date.now();
-  let webScreensaverEl = null;
-  let webScreensaverTimer = null;
-  let webScreensaverDismissHandler = null;
-  const resetWebActivity = () => { lastWebActivity = Date.now(); };
-  ["mousemove", "keydown", "touchstart", "click", "scroll"].forEach(ev => window.addEventListener(ev, resetWebActivity, { passive: true }));
+  var lastWebActivity = performance.now();
+  var isWindowsNativePlayerOpen = false;
+  var webScreensaverEl = null;
+  var webScreensaverTimer = null;
+  var webScreensaverDismissHandler = null;
+  function resetWebActivity() { lastWebActivity = performance.now(); }
+  ["mousemove", "pointerdown", "keydown", "touchstart", "click", "wheel", "scroll", "focusin"].forEach(ev =>
+    window.addEventListener(ev, resetWebActivity, { passive: true, capture: true })
+  );
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) resetWebActivity(); });
+  window.addEventListener("focus", resetWebActivity);
 
   function closeWebScreensaver() {
     clearInterval(webScreensaverTimer);
@@ -16427,8 +16452,12 @@
     resetWebActivity();
   }
 
-  function openWebScreensaver() {
-    if (webScreensaverEl || isProfileTvMode() || !playerOverlay.classList.contains("hidden")) return;
+  function openWebScreensaver(manual = false) {
+    if (webScreensaverEl || isProfileTvMode() || isWindowsNativePlayerOpen || !playerOverlay.classList.contains("hidden")) return;
+    if (!manual) {
+      const introOv = document.getElementById("intro-overlay");
+      if (document.hidden || !profileScreen.classList.contains("hidden") || (introOv && !introOv.classList.contains("hidden"))) return;
+    }
     const sourceItems = [...(state.heroSlides || []), ...(state.allCatalogItems || [])];
     if (!sourceItems.length) return;
     const pool = [];
@@ -16494,10 +16523,21 @@
   }
   setInterval(() => {
     const delaySec = Number(state.settings.screensaverDelaySeconds ?? 300);
-    if (delaySec > 0 && !webScreensaverEl && !isProfileTvMode() && playerOverlay.classList.contains("hidden") && !document.getElementById("app-shell")?.classList.contains("hidden")) {
-      if (Date.now() - lastWebActivity >= delaySec * 1000) openWebScreensaver();
+    const introOv = document.getElementById("intro-overlay");
+    if (
+      delaySec > 0 &&
+      !document.hidden &&
+      !webScreensaverEl &&
+      !isProfileTvMode() &&
+      !isWindowsNativePlayerOpen &&
+      playerOverlay.classList.contains("hidden") &&
+      !appShell.classList.contains("hidden") &&
+      profileScreen.classList.contains("hidden") &&
+      (!introOv || introOv.classList.contains("hidden"))
+    ) {
+      if (performance.now() - lastWebActivity >= delaySec * 1000) openWebScreensaver(false);
     }
-  }, 15000);
+  }, 2000);
 
   applySubtitleBannerSize();
   updateVoiceOverSeekButtons();

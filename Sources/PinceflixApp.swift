@@ -1,4 +1,106 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+import UIKit.UIGestureRecognizerSubclass
+
+/// Détecteur global d'activité (tactile, molette/trackpad, clavier et télécommande Siri Remote)
+/// attaché à la fenêtre UIWindow pour réinitialiser le minuteur d'écran de veille à chaque interaction
+/// sans jamais bloquer ni retarder aucun geste SwiftUI/UIKit.
+private final class ScreensaverActivityRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
+    var onActivity: (() -> Void)?
+
+    override init(target: Any?, action: Selector?) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+        #if os(iOS)
+        requiresExclusiveTouchType = false
+        #endif
+        #if os(tvOS)
+        allowedPressTypes = [
+            NSNumber(value: UIPress.PressType.upArrow.rawValue),
+            NSNumber(value: UIPress.PressType.downArrow.rawValue),
+            NSNumber(value: UIPress.PressType.leftArrow.rawValue),
+            NSNumber(value: UIPress.PressType.rightArrow.rawValue),
+            NSNumber(value: UIPress.PressType.select.rawValue),
+            NSNumber(value: UIPress.PressType.menu.rawValue),
+            NSNumber(value: UIPress.PressType.playPause.rawValue)
+        ]
+        #endif
+        delegate = self
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        onActivity?()
+        state = .failed
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        onActivity?()
+        state = .failed
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
+        onActivity?()
+        state = .failed
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+}
+
+private struct ScreensaverActivityMonitor: UIViewRepresentable {
+    let onActivity: () -> Void
+
+    final class HostView: UIView {
+        var onActivity: (() -> Void)?
+        private weak var attachedWindow: UIWindow?
+        private var recognizer: ScreensaverActivityRecognizer?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            attachIfNeeded()
+        }
+
+        func attachIfNeeded() {
+            guard let win = window else { return }
+            if attachedWindow === win, let rec = recognizer {
+                rec.onActivity = onActivity
+                return
+            }
+            if let oldWin = attachedWindow, let oldRec = recognizer {
+                oldWin.removeGestureRecognizer(oldRec)
+            }
+            let rec = ScreensaverActivityRecognizer(target: nil, action: nil)
+            rec.onActivity = onActivity
+            win.addGestureRecognizer(rec)
+            attachedWindow = win
+            recognizer = rec
+        }
+
+        deinit {
+            if let oldWin = attachedWindow, let oldRec = recognizer {
+                oldWin.removeGestureRecognizer(oldRec)
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> HostView {
+        let v = HostView()
+        v.backgroundColor = .clear
+        v.isUserInteractionEnabled = false
+        v.onActivity = onActivity
+        return v
+    }
+
+    func updateUIView(_ uiView: HostView, context: Context) {
+        uiView.onActivity = onActivity
+        uiView.attachIfNeeded()
+    }
+}
+#endif
 
 #if os(tvOS)
 private enum TVMainTab: String, CaseIterable, Identifiable {
@@ -340,23 +442,26 @@ struct PinceflixApp: App {
                     .zIndex(20)
                 }
             }
+            #if canImport(UIKit)
+            .background(ScreensaverActivityMonitor { appState.recordUserActivity() })
+            #endif
             .animation(.easeInOut(duration: 0.2), value: appState.showProfilePicker)
             .animation(.easeInOut(duration: 0.35), value: appState.showScreensaverNow)
             .task {
-                // Vérification d'inactivité toutes les 10 s pour lancer l'écran de veille Netflix hors lecture vidéo
+                // Vérification d'inactivité précise (horloge monotone toutes les 2 s) hors lecture vidéo et au premier plan uniquement
                 while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 10_000_000_000)
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
                     guard !Task.isCancelled else { break }
                     let delay = appState.screensaverDelaySeconds
                     guard delay > 0,
+                          appState.isAppInForeground,
                           !appState.showScreensaverNow,
                           !appState.activeProfileIsTvMode,
                           !appState.isVideoPlayerActive,
                           !appState.showIntroNow,
                           !appState.showProfilePicker,
-                          appState.activeProfile != nil,
-                          scenePhase == .active else { continue }
-                    if Date().timeIntervalSince(appState.lastUserActivityAt) >= Double(delay) {
+                          appState.activeProfile != nil else { continue }
+                    if ProcessInfo.processInfo.systemUptime - appState.lastUserActivityUptime >= Double(delay) {
                         await MainActor.run {
                             withAnimation(.easeInOut(duration: 0.4)) {
                                 appState.showScreensaverNow = true
@@ -364,6 +469,20 @@ struct PinceflixApp: App {
                         }
                     }
                 }
+            }
+            .onChange(of: appState.isVideoPlayerActive) { _, active in
+                if active {
+                    appState.showScreensaverNow = false
+                } else {
+                    appState.recordUserActivity()
+                }
+            }
+            .onChange(of: appState.showProfilePicker) { _, showing in
+                if !showing { appState.recordUserActivity() }
+            }
+            .onChange(of: appState.screensaverDelaySeconds) { _, newDelay in
+                if newDelay <= 0 { appState.showScreensaverNow = false }
+                appState.recordUserActivity()
             }
             .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
             .preferredColorScheme(.dark)
@@ -380,6 +499,10 @@ struct PinceflixApp: App {
                 }
             }
             .onChange(of: scenePhase) { _, phase in
+                appState.isAppInForeground = (phase == .active)
+                if phase == .active {
+                    appState.recordUserActivity()
+                }
                 if phase == .active && !appState.showIntroNow {
                     if appState.autoReadSubtitles {
                         SubtitleVoiceController.warmUpNeuralServer()

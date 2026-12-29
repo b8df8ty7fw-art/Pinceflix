@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "4.8.1",
+          "date": "2026-12-29",
+          "localizedDescription": "v4.8.1 : Correctif complet de l'écran de veille (capture globale des interactions tactile/télécommande, horloge monotone, respect strict du délai défini et reset en sortie de lecteur/reprise).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 72000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "4.8.0",
           "date": "2026-12-29",
           "localizedDescription": "v4.8.0 : Écran profils épuré (fin du doublon « + Ajouter un profil ») + accès direct à la liste des flux par appui long sur Lecture/Reprendre ou clic sur Sources (modale plein focus VF/VOSTFR/Qualité).",

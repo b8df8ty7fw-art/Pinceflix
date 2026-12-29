@@ -511,6 +511,8 @@ private fun CategoryDetailContent(
                                 selected = appState.screensaverDelaySeconds == secs,
                                 onClick = {
                                     appState.screensaverDelaySeconds = secs
+                                    if (secs <= 0) appState.showScreensaverNow = false
+                                    appState.recordUserActivity()
                                     appState.saveSettings()
                                 },
                                 fontSize = 13.sp,
