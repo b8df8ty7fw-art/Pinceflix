@@ -191,12 +191,14 @@ public partial class NativePlayerControl : UserControl, IDisposable
 
         _mediaPlayer.EndReached += (_, _) => Dispatcher.BeginInvoke(() =>
         {
+            if (_isAdvancingEpisode) return;
             _failoverTimer.Stop();
             _uiTimer.Stop();
             EmitProgressNow(force: true);
             BridgeEvent?.Invoke("ended", new { });
             if (!string.IsNullOrWhiteSpace(_payload?.NextEpisodeTitle))
             {
+                _isAdvancingEpisode = true;
                 BridgeEvent?.Invoke("nextEpisode", new { });
             }
             else
@@ -217,19 +219,31 @@ public partial class NativePlayerControl : UserControl, IDisposable
         VlcVideoView.MediaPlayer = _mediaPlayer;
     }
 
+    private bool _isAdvancingEpisode;
+
+    private static bool IsFrenchOriginalIso(string? iso)
+    {
+        var c = (iso ?? "").Trim().ToLowerInvariant();
+        return c == "fr" || c == "fre" || c == "fra" || c.StartsWith("fr-");
+    }
+
     public void StartPlayback(NativePlayPayload payload)
     {
         EnsureVlcInitialized();
         _isClosing = false;
+        _isAdvancingEpisode = false;
         _payload = payload;
         _failedIndices.Clear();
-        _activeLangMode = string.Equals(payload.LangMode, "vostfr", StringComparison.OrdinalIgnoreCase) ? "vostfr" : "vf";
+        var isFrenchOriginal = !payload.IsLiveTv && IsFrenchOriginalIso(payload.OrigLang);
+        _activeLangMode = (isFrenchOriginal || payload.WantAudioDesc)
+            ? "vf"
+            : (string.Equals(payload.LangMode, "vostfr", StringComparison.OrdinalIgnoreCase) ? "vostfr" : "vf");
         _wantAudioDesc = payload.WantAudioDesc;
         _pendingStartSeconds = payload.StartSeconds;
         _activeExternalSubUrl = "";
 
         _voiceEngine.Clear();
-        _voiceEngine.VoiceEnabled = payload.VoiceStActive;
+        _voiceEngine.VoiceEnabled = isFrenchOriginal ? false : payload.VoiceStActive;
         _voiceEngine.VoiceName = string.IsNullOrWhiteSpace(payload.TtsVoice) ? "fr-FR-HenriNeural" : payload.TtsVoice;
         _voiceEngine.VoiceVolume = payload.TtsVolume > 0 ? payload.TtsVolume : 0.72;
         _voiceEngine.VoiceRate = payload.TtsRate > 0 ? payload.TtsRate : 1.05;
@@ -399,10 +413,12 @@ public partial class NativePlayerControl : UserControl, IDisposable
             }
         }
 
-        // Sous-titres : coupés en VF, activés en français en VOSTFR !
-        if (_activeLangMode == "vf")
+        // Sous-titres : coupés en VF ou œuvre d'origine française (ex. Kaamelott) ou piste audio 100 % française, activés en français en VOSTFR !
+        var allAudioFrenchOnly = audioTracks.Count > 0 && audioTracks.All(t => IsFrenchTrack(t.Name)) && string.IsNullOrWhiteSpace(_payload.OrigLang);
+        if (_activeLangMode == "vf" || IsFrenchOriginalIso(_payload.OrigLang) || allAudioFrenchOnly)
         {
             _mediaPlayer.SetSpu(-1);
+            _voiceEngine.VoiceEnabled = false;
         }
         else
         {

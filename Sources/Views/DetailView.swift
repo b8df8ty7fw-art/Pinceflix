@@ -1663,6 +1663,13 @@ struct PlayerScreen: View {
     @State private var dismissedSkipIds: Set<String> = []
     @State private var skipLoadTask: Task<Void, Never>?
     @State private var showNextEpisodeCard: Bool = false
+    @State private var isLoadingNextEpisode: Bool = false
+    @State private var nextEpisodeTransitionGuardUntil: Date = .distantPast
+    @State private var playedEpisodeUrls: [String: String] = [:]
+
+    private var isFrenchOriginalContent: Bool {
+        StremioClient.isFrenchOriginalIso(request.originalLanguage ?? request.preview.originalLanguage)
+    }
     @State private var isEpisodeEndedScreen: Bool = false
     @State private var hasQueuedNextEpisode: Bool = false
     @State private var nextEpisodeCountdown: Int = 10
@@ -3555,13 +3562,13 @@ struct PlayerScreen: View {
                 if appState.tvEpgMap.isEmpty { appState.refreshTvEpg(forceFull: true) }
             }
             activeAudioDescMode = appState.preferredAudioDesc(for: request.preview, canonicalId: request.canonicalContentId)
-            activeLanguageMode = activeAudioDescMode
+            activeLanguageMode = (activeAudioDescMode || isFrenchOriginalContent)
                 ? .vf
                 : appState.preferredLanguageMode(for: request.preview, canonicalId: request.canonicalContentId)
             triedAutoStreamSwitchModes = []
 
             subtitleController.configure(
-                enabled: appState.autoReadSubtitles && (activeLanguageMode == .vostfr) && !activeAudioDescMode,
+                enabled: appState.autoReadSubtitles && (activeLanguageMode == .vostfr) && !activeAudioDescMode && !isFrenchOriginalContent,
                 mode: appState.subtitleReadMode,
                 rate: appState.subtitleSpeechRate,
                 neuralVoice: appState.neuralTtsVoice,
@@ -3634,7 +3641,7 @@ struct PlayerScreen: View {
             scheduleAutoHideControls()
         }
         .task {
-            if activeLanguageMode == .vostfr {
+            if activeLanguageMode == .vostfr && !isFrenchOriginalContent {
                 var subToLoad = request.selectedSubtitle?.isFrench == true ? request.selectedSubtitle : activeSubtitles.first(where: \.isFrench)
                 if subToLoad == nil, let base = appState.activeBaseURL {
                     let targetSubId = activeEpisodeId ?? request.canonicalContentId ?? request.preview.id
@@ -3715,7 +3722,7 @@ struct PlayerScreen: View {
             }
         }
         .onChange(of: subtitleController.nativeMKVTracks.count) { _, count in
-            if count > 0, activeLanguageMode == .vostfr,
+            if count > 0, activeLanguageMode == .vostfr, !isFrenchOriginalContent,
                !userManuallyPickedSubtitle,
                subtitleController.selectedNativeMKVTrackNumber == nil {
                 // Dès que les sous-titres FR complets du MKV sont découverts, les privilégier (synchro parfaite 100 % pour VoiceOver)
@@ -3894,7 +3901,19 @@ struct PlayerScreen: View {
 
     private func loadNextEpisode(_ ep: VideoEpisode) async {
         guard let base = appState.activeBaseURL else { return }
+        guard !isLoadingNextEpisode, ep.id != activeEpisodeId else { return }
+        isLoadingNextEpisode = true
+        nextEpisodeTransitionGuardUntil = Date().addingTimeInterval(10.0)
+        defer { isLoadingNextEpisode = false }
+
         persistProgressNow()
+        // Masquer IMMEDIATEMENT tout encart fin d'épisode AVANT le fetch réseau + arrêter l'ancien flux VLC !
+        cancelNextEpisodeCountdown()
+        showNextEpisodeCard = false
+        isEpisodeEndedScreen = false
+        showEndSuggestions = false
+        dismissedEndCard = false
+        hasQueuedNextEpisode = false
         statusMessage = "Chargement de \(ep.displayTitle)..."
         subExtractTask?.cancel()
         vlc.stop()
@@ -3904,15 +3923,31 @@ struct PlayerScreen: View {
         async let fetchedSubs = try? StremioClient.shared.fetchSubtitles(base: base, type: request.preview.type, id: ep.id)
 
         let rawNewStreams = (await fetchedStreams ?? []).filter { $0.playableURL != nil }
+        let newSubs = await fetchedSubs ?? []
         let seasonPeers = request.allEpisodes.filter { ($0.season ?? 1) == (ep.season ?? 1) }
-        let newStreams = StremioClient.filterAndSortStreamsForEpisode(
+        let screenCaps = StremioClient.DisplayScreenCapabilities.detect()
+        let effectivePrefLang: PlaybackLanguageMode = (isFrenchOriginalContent || activeAudioDescMode) ? .vf : activeLanguageMode
+        let sortedStreams = StremioClient.filterAndSortStreamsForEpisode(
             rawNewStreams,
             targetSeason: ep.season,
             targetEpisode: ep.episode,
             targetTitle: ep.title ?? ep.name,
-            seasonPeers: seasonPeers
+            seasonPeers: seasonPeers,
+            preferredMode: effectivePrefLang,
+            originalLanguage: request.originalLanguage ?? request.preview.originalLanguage,
+            subtitles: newSubs,
+            screenCaps: screenCaps,
+            adaptToScreen: appState.adaptToScreen,
+            hideIncompatibleQuality: appState.hideIncompatibleQuality,
+            maxQualityPref: appState.maxQualityPref
         )
-        let newSubs = await fetchedSubs ?? []
+        // Garde anti-doublon stricte : ne JAMAIS rejouer une URL vidéo déjà jouée pour un épisode précédent !
+        let filteredNonDup = sortedStreams.filter { st in
+            guard let u = st.playableURL?.absoluteString else { return false }
+            guard let prevEp = playedEpisodeUrls[u] else { return true }
+            return prevEp == ep.id
+        }
+        let newStreams = filteredNonDup.isEmpty ? sortedStreams : filteredNonDup
 
         guard !newStreams.isEmpty else {
             statusMessage = "Aucun flux trouvé pour \(ep.displayTitle)."
@@ -3936,17 +3971,20 @@ struct PlayerScreen: View {
         isEpisodeEndedScreen = false
         showEndSuggestions = false
         cancelNextEpisodeCountdown()
+        if isFrenchOriginalContent {
+            activeLanguageMode = .vf
+        }
 
         let bestNextIdx = StremioClient.pickPreferredStreamIndex(
             newStreams,
             mode: activeLanguageMode,
-            originalLanguage: request.originalLanguage,
+            originalLanguage: request.originalLanguage ?? request.preview.originalLanguage,
             hasExternalFrenchSubs: newSubs.contains(where: \.isFrench)
         )
-        subtitleController.isReadingEnabled = (activeLanguageMode == .vostfr) && appState.autoReadSubtitles
+        subtitleController.isReadingEnabled = (activeLanguageMode == .vostfr) && !isFrenchOriginalContent && appState.autoReadSubtitles
         playSource(at: bestNextIdx, resetAttempts: true, startAt: 0)
         loadSkipSegmentsForCurrentMedia()
-        if activeLanguageMode == .vostfr, let sub = activeSelectedSub, sub.isFrench {
+        if activeLanguageMode == .vostfr && !isFrenchOriginalContent, let sub = activeSelectedSub, sub.isFrench {
             await subtitleController.load(from: sub.url)
         }
     }
@@ -5026,6 +5064,7 @@ struct PlayerScreen: View {
 
     private func evaluateEndOfPlaybackOverlays(seconds: Double, duration: Double, forceEnd: Bool = false) {
         if request.isLiveTv { return }
+        if isLoadingNextEpisode || Date() < nextEpisodeTransitionGuardUntil { return }
         let realDur = vlc.durationSeconds > 15 ? vlc.durationSeconds : duration
         let shortEp = nextEpisode != nil && realDur > 15 && realDur < 600
         let autoAdvance = appState.autoPlayNextEpisode || (appState.autoPlayShortEpisodes && shortEp)
@@ -5304,9 +5343,10 @@ struct PlayerScreen: View {
     }
 
     private func applySubtitleStateForMode(_ mode: PlaybackLanguageMode) {
-        activeLanguageMode = mode
+        let effectiveMode: PlaybackLanguageMode = isFrenchOriginalContent ? .vf : mode
+        activeLanguageMode = effectiveMode
         userManuallyPickedSubtitle = false
-        if mode == .vf {
+        if effectiveMode == .vf {
             activeSelectedSub = nil
             vlc.disableEmbeddedSubtitles()
             subtitleController.isReadingEnabled = false
@@ -5345,6 +5385,16 @@ struct PlayerScreen: View {
         if resetAttempts {
             failedSourceIndices = []
         }
+        // Toujours masquer l'encart fin d'épisode dès le lancement d'une nouvelle source + garde anti-réapparition 6,5 s !
+        cancelNextEpisodeCountdown()
+        showNextEpisodeCard = false
+        isEpisodeEndedScreen = false
+        showEndSuggestions = false
+        dismissedEndCard = false
+        nextEpisodeTransitionGuardUntil = Date().addingTimeInterval(6.5)
+        if let epId = activeEpisodeId {
+            playedEpisodeUrls[url.absoluteString] = epId
+        }
         lastRequestedStartSec = max(0, startAt)
         currentIndex = idx
         triedCount = resetAttempts ? 1 : (triedCount + 1)
@@ -5355,23 +5405,23 @@ struct PlayerScreen: View {
         }
         statusMessage = "Source \(idx + 1)/\(activeStreams.count) • \(stream.displayName)"
 
-        let wantVOSTFR = (activeLanguageMode == .vostfr)
+        let wantVOSTFR = (activeLanguageMode == .vostfr) && !isFrenchOriginalContent
         // Direct Play AllDebrid CDN (URL déjà pré-résolue sans sauts 302 !) — 100 % bande passante pour VLCKit à t=0
         let directUrl = request.isLiveTv ? url : StremioClient.shared.cachedDirectURL(for: url)
         vlc.play(
             url: directUrl,
             startAtSeconds: startAt,
-            languageMode: activeLanguageMode,
+            languageMode: wantVOSTFR ? .vostfr : .vf,
             hasExternalSubtitles: true,
             audioDelayMs: appState.audioDelayMs,
             headphoneMode: appState.headphoneAudioMode,
-            originalLanguage: request.originalLanguage,
+            originalLanguage: request.originalLanguage ?? request.preview.originalLanguage,
             isAnimation: request.isAnimation
         )
 
         // Décaler l'ouverture du flux MKV sous-titres de 450 ms (jamais en Live TV) pour laisser 100 % du débit au 1er frame vidéo,
         // tout en conservant l'extraction complète MKV + Voix HD FR / VoiceOver !
-        if !request.isLiveTv {
+        if !request.isLiveTv && !isFrenchOriginalContent {
             let expectedIdx = idx
             let rawUrlForSubs = url
             Task {

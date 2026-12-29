@@ -219,7 +219,8 @@ data class StremioStream(
     val name: String?,
     val title: String?,
     val description: String?,
-    val url: String?
+    val url: String?,
+    val filename: String? = null
 ) {
     val displayName: String get() = name?.trim()?.takeIf { it.isNotEmpty() } ?: "Flux"
     val displayDetails: String get() = (description ?: title ?: "").trim()

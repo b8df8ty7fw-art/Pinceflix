@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.6.1";
+  const APP_VERSION = "4.7.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -7495,21 +7495,22 @@
       const subCountEl = document.getElementById("detail-subs-count");
       if (subCountEl) subCountEl.textContent = subs.length ? `ST (${subs.filter(s => isFrenchLang(s.lang)).length} FR)` : "ST (MKV auto)";
 
+      const origLangIso = inferWebOriginalLanguage(meta.originalLanguage || preview.originalLanguage, meta.country || preview.country, meta.language || preview.language, meta.id || preview.id);
+      const isFrOrigDetail = isFrenchOriginalWeb(origLangIso);
       const titlePrefAd = getSavedTitleAdPref(preview);
-      const titlePrefLang = titlePrefAd ? "ad" : (getSavedTitleLangPref(preview) || state.settings.langMode || "vf");
+      const titlePrefLang = titlePrefAd ? "ad" : (isFrOrigDetail ? "vf" : (getSavedTitleLangPref(preview) || state.settings.langMode || "vf"));
       const isWebFriendly = (s) => /\.(mp4|m4v|m3u8|webm)(\?|$)/i.test(s.url || "") || /\bmp4\b/i.test(s.description || s.title || "");
       const targetEpObj = se ? videos.find(v => (v.season ?? 1) === se.s && (v.episode ?? 0) === se.e) : null;
       const targetEpTitle = targetEpObj ? (targetEpObj.title || targetEpObj.name || "") : "";
       const seasonPeers = se ? videos.filter(v => (v.season ?? 1) === se.s) : [];
       const hasRemux = Boolean(getActiveGateway());
       // 1) Vérification stricte de correspondance Épisode <-> Source (élimine mauvais Livre/Saison, mauvais numéro, Bonus, Tomes compilés sur Kaamelott et toutes les séries !)
-      // 2) Tri réactivité Web (privilégie H.264/AAC copie directe sans transcodage CPU lent sur Render)
+      // 2) Tri réactivité Web (privilégie H.264/AAC copie directe sans transcodage CPU lent)
       const streams = prepareWebStreamsForEpisode(rawStreams, se?.s ?? null, se?.e ?? null, targetEpTitle, seasonPeers, titlePrefLang);
       const srcCountEl = document.getElementById("detail-sources-count");
       if (srcCountEl) srcCountEl.textContent = `Sources (${streams.length})`;
 
       const langErrEl = document.getElementById("detail-lang-error");
-      const origLangIso = inferWebOriginalLanguage(meta.originalLanguage || preview.originalLanguage, meta.country || preview.country, meta.language || preview.language, meta.id || preview.id);
       const langSel = selectWebStreamForLanguage(streams, subs, titlePrefLang === "ad" ? "vf" : titlePrefLang, origLangIso);
 
       listEl.innerHTML = "";
@@ -8725,20 +8726,46 @@
       .trim();
   }
 
+  function isFrenchOriginalWeb(iso) {
+    const c = String(iso || "").trim().toLowerCase();
+    return c === "fr" || c === "fre" || c === "fra" || c.startsWith("fr-");
+  }
+
+  function isCurrentContentFrenchOriginal() {
+    const iso = inferWebOriginalLanguage(
+      state.currentDetail?.originalLanguage || state.currentPreview?.originalLanguage,
+      state.currentDetail?.country || state.currentPreview?.country,
+      state.currentDetail?.language || state.currentPreview?.language,
+      state.currentDetail?.id || state.currentPreview?.id
+    );
+    return isFrenchOriginalWeb(iso);
+  }
+
   function extractStreamFileLine(s) {
     const bh = String(s?.behaviorHints?.filename || "").trim();
     if (bh) return bh;
     const raw = String(s?.description || s?.title || "").trim();
-    if (!raw) return String(s?.name || "");
-    const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    const mediaLine = lines.find(l => /\.(mkv|mp4|avi|m4v|mov|ts|webm)\b/i.test(l) || /livre\s+[ivx1-9]|s\d{1,2}e\d{1,3}/i.test(l));
-    if (mediaLine) return mediaLine;
-    return lines.length >= 2 ? lines[1] : lines[0];
+    if (raw) {
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const mediaLine = lines.find(l => /\.(mkv|mp4|avi|m4v|mov|ts|webm)\b/i.test(l) || l.includes("📁") || /livre\s+[ivx1-9]|s\d{1,2}e\d{1,3}/i.test(l));
+      if (mediaLine) return mediaLine;
+      const fb = lines.length >= 2 ? lines[1] : lines[0];
+      if (fb) return fb;
+    }
+    try {
+      const u = String(s?.url || "").split("?")[0];
+      const tail = u.split("/").pop() || "";
+      if (tail) return decodeURIComponent(tail);
+    } catch {}
+    return String(s?.name || "");
   }
 
   function parseRomanOrArabicLivre(text) {
-    // Cherche "Livre I..VI" ou "Livre 1..6" ou "Saison 1..6" dans le chemin fichier (en excluant les en-têtes "Livres I a VI")
-    const cleaned = String(text || "").replace(/livres?\s+[ivx1-9]+\s*(?:[àa]|-)\s*[ivx1-9]+/gi, " ");
+    // Cherche "Livre I..VI" ou "Livre 1..6" ou "Saison 1..6" dans le chemin fichier (en excluant les plages "Livres I a VI")
+    const cleaned = String(text || "")
+      .replace(/livres?\s+[ivx1-9]+\s*(?:[àa]|-|–)\s*[ivx1-9]+/gi, " ")
+      .replace(/saisons?\s+\d+\s*(?:[àa]|-|–)\s*\d+/gi, " ")
+      .replace(/seasons?\s+\d+\s*(?:to|-|–)\s*\d+/gi, " ");
     const mRom = cleaned.match(/\b(?:livre|book|saison|season)[\s._-]*(vi|iv|iii|ii|v|i|10|\d)\b/i);
     if (!mRom) return null;
     const tok = mRom[1].toUpperCase();
@@ -8751,71 +8778,81 @@
   function scoreStreamEpisodeMatchWeb(s, targetSeason, targetEpisode, targetTitle = "", seasonPeers = []) {
     if (targetSeason == null || targetEpisode == null) return 0;
     const fileLine = extractStreamFileLine(s);
-    const fullTxt = `${fileLine} ${s?.behaviorHints?.filename || ""}`;
-    const lowFile = fileLine.toLowerCase();
+    const leafParts = fileLine.split(/[\\/,]/).map(p => p.trim()).filter(Boolean);
+    const leafName = leafParts.length ? leafParts[leafParts.length - 1] : fileLine;
+    const lowFile = leafName.toLowerCase();
     let score = 0;
 
-    // 1) Rejet fort des Bonus / Making-of / Bêtisiers / Compilations « Tome » / Multi-épisodes
-    if (/\b(bonus|aux\s+sources|making[\s._-]*of|b[eê]tisier|featurette|interview|trailer|teaser|bande[\s._-]*annonce|extras?|addendum)\b/i.test(fullTxt)) {
-      score -= 700;
+    // 1) Bonus / Making-of / Extras : vérifiés sur le fichier final (jamais sur le dossier intégrale "(Livres I a VI + Bonus)")
+    if (/\b(bonus|aux\s+sources|making[\s._-]*of|b[eê]tisier|featurette|interview|trailer|teaser|bande[\s._-]*annonce|extras?|addendum)\b/i.test(leafName)) {
+      score -= 1400;
     }
-    if (/\btome[\s._-]*\d+\b/i.test(fullTxt)) {
-      score -= 600;
+    // Compilations « Tome » (y compris collé : "S01tome2", "Tome 1", "tome_3") et multi-épisodes
+    if (/(?:^|[^a-z])tome[\s._-]*\d+\b/i.test(fileLine)) {
+      score -= 1600;
     }
-    if (/s0*\d{1,2}e0*\d{1,3}\s*[-–]\s*e?0*\d{1,3}\b/i.test(fullTxt)) {
-      score -= 400;
+    if (/s0*\d{1,2}e0*\d{1,3}\s*[-–]\s*e?0*\d{1,3}\b/i.test(leafName)) {
+      score -= 1400;
     }
 
-    // 2) Vérification explicite SxxEyyy / 1x01 sur le nom de fichier
-    const seMatch = fileLine.match(/(?:^|[^a-z0-9])s0*(\d{1,2})[\s._-]*e0*(\d{1,3})(?:[^0-9]|$)/i)
+    // 2) Vérification explicite Livre / Saison (ex. Kaamelott Livre III / Livre 5 / Livre 6 -> rejet STRICT pour Saison 1 !)
+    const livreNum = parseRomanOrArabicLivre(leafName) ?? parseRomanOrArabicLivre(fileLine);
+    if (livreNum != null && livreNum !== targetSeason) {
+      score -= 2000;
+    }
+
+    // 3) Vérification explicite SxxEyyy / 1x01 sur le fichier final puis sur la ligne complète
+    const seMatch = leafName.match(/(?:^|[^a-z0-9])s0*(\d{1,2})[\s._-]*e0*(\d{1,3})(?:[^0-9]|$)/i)
+      || leafName.match(/(?:^|[^a-z0-9])(\d{1,2})x0*(\d{1,3})(?:[^0-9]|$)/i)
+      || fileLine.match(/(?:^|[^a-z0-9])s0*(\d{1,2})[\s._-]*e0*(\d{1,3})(?:[^0-9]|$)/i)
       || fileLine.match(/(?:^|[^a-z0-9])(\d{1,2})x0*(\d{1,3})(?:[^0-9]|$)/i);
     if (seMatch) {
       const fS = parseInt(seMatch[1], 10);
       const fE = parseInt(seMatch[2], 10);
       if (fS === targetSeason && fE === targetEpisode) {
-        score += 480;
+        score += 520;
       } else {
-        score -= 950;
+        score -= 2000;
       }
     } else {
-      // 3) Vérification du dossier / nom de saison « Livre I..VI » / « Saison 1..6 »
-      const livreNum = parseRomanOrArabicLivre(fileLine);
-      if (livreNum != null) {
-        if (livreNum === targetSeason) score += 260;
-        else score -= 950;
+      if (livreNum != null && livreNum === targetSeason) {
+        score += 260;
+      } else if (livreNum == null) {
+        const strippedRanges = fileLine.replace(/s0*\d{1,2}\s*[-–àa]\s*s?0*\d{1,2}/gi, " ");
+        const soloSeason = strippedRanges.match(/(?:^|[^a-z0-9])s0*(\d{1,2})(?:[^a-z0-9]|$)/i);
+        if (soloSeason && parseInt(soloSeason[1], 10) !== targetSeason) {
+          score -= 2000;
+        }
       }
-      // 4) Vérification du numéro d'épisode seul dans le nom de fichier (ex. "001    Heat.mkv", "05 - Le Fléau.avi", "Ep 3")
-      const baseName = fileLine.split(/[\\/]/).pop() || fileLine;
-      const baseNoExt = baseName.replace(/\.[a-z0-9]{2,4}$/i, "");
+      // 4) Numéro d'épisode seul dans le nom de fichier (ex. "001 Heat.mkv", "Ep 3", "LIVRE 6 E01")
+      const baseNoExt = leafName.replace(/\.[a-z0-9]{2,4}$/i, "");
       const epOnly = baseNoExt.match(/^(?:ep(?:isode)?[\s._-]*)?0*(\d{1,3})(?:[\s._-]+|$)/i)
-        || baseNoExt.match(/(?:^|[\s._-])ep(?:isode)?[\s._-]*0*(\d{1,3})(?:[^0-9]|$)/i);
+        || baseNoExt.match(/(?:^|[\s._-])(?:ep(?:isode)?|e)[\s._-]*0*(\d{1,3})(?:[^0-9]|$)/i);
       if (epOnly) {
         const fE = parseInt(epOnly[1], 10);
-        if (fE === targetEpisode) score += 220;
-        else score -= 850;
+        if (fE === targetEpisode) score += 240;
+        else score -= 1800;
       }
     }
 
-    // 5) Vérification par titre exact de l'épisode (ex. « Heat », « Les Tartes aux Myrtilles », « Les Repentants »)
-    const normFile = normalizeTitleForEpMatch(fileLine);
+    // 5) Vérification par titre exact de l'épisode vs titres des autres épisodes de la même saison
+    const normFile = normalizeTitleForEpMatch(leafName);
     const normTarget = normalizeTitleForEpMatch(targetTitle);
     if (normTarget && normTarget.length >= 3 && !/^episode \d+$/.test(normTarget)) {
       if (normFile.includes(normTarget)) {
         score += 360;
       } else if (Array.isArray(seasonPeers) && seasonPeers.length > 1) {
-        // Si le fichier porte le titre d'un AUTRE épisode de la même saison -> rejet strict !
         for (const peer of seasonPeers) {
           if (Number(peer?.episode) === Number(targetEpisode)) continue;
           const pNorm = normalizeTitleForEpMatch(peer?.title || peer?.name || "");
           if (pNorm && pNorm.length >= 6 && pNorm !== normTarget && normFile.includes(pNorm)) {
-            score -= 850;
+            score -= 2000;
             break;
           }
         }
       }
     }
 
-    // Bonus léger pour un fichier individuel cohérent sur les épisodes courts (< 250 Mo vs compilations 600+ Mo)
     if (lowFile.includes("director") && lowFile.includes("cut") && /tome/i.test(lowFile)) score -= 300;
     return score;
   }
@@ -8884,11 +8921,14 @@
     });
     const hasVerifiedMatch = annotated.some(x => x.epScore >= 100);
     const hasCleanMatch = annotated.some(x => x.epScore >= 0);
+    const nonMismatch = annotated.filter(x => x.epScore > -500);
     let pool = annotated;
     if (hasVerifiedMatch) {
       pool = annotated.filter(x => x.epScore > -300);
     } else if (hasCleanMatch) {
-      pool = annotated.filter(x => x.epScore > -500);
+      pool = nonMismatch;
+    } else if (nonMismatch.length > 0) {
+      pool = nonMismatch;
     }
     if (!pool.length) pool = annotated;
     // Si l'écran est bridé (ex. 1080p SDR) et l'option de masquage est active : écarter 4K/HDR/DV s'il existe au moins 1 source compatible !
@@ -9896,11 +9936,12 @@
     state.embeddedSubs = [];
     state.selectedSubIsEmbedded = false;
     state.selectedSubLabel = "";
+    const isFrOrigNow = !state.isLiveTvPlayback && isCurrentContentFrenchOriginal();
     const savedTitleLang = getSavedTitleLangPref(state.currentPreview);
     const savedTitleAd = getSavedTitleAdPref(state.currentPreview);
     state.activeAdMode = Boolean(savedTitleAd);
     state.isSearchingAd = false;
-    state.activeLangMode = state.activeAdMode ? "vf" : (savedTitleLang || state.settings.langMode || "vf");
+    state.activeLangMode = (state.activeAdMode || isFrOrigNow) ? "vf" : (savedTitleLang || state.settings.langMode || "vf");
     state.userSubPref = (state.activeLangMode === "vf") ? "off" : "auto";
     state.multiAudioMuxed = false;
     state.muxedAudioIndices = [];
@@ -9959,7 +10000,7 @@
             origLang: origIso,
             isLiveTv: Boolean(state.isLiveTvPlayback),
             nextEpisodeTitle: nextEpObj ? formatEpLabel(nextEpObj) : null,
-            voiceStActive: Boolean(loadProfileVoicePref()),
+            voiceStActive: isFrOrigNow ? false : Boolean(loadProfileVoicePref()),
             ttsVoice: String(state.settings.ttsVoice || "fr-FR-HenriNeural"),
             ttsVolume: Number(getEffectiveTtsVolume()),
             ttsRate: Number(getEffectiveTtsRate()),
@@ -10807,6 +10848,17 @@
       failedWebStreamIndices.add(safeIdx);
       tryNextSourceOrFallback("Flux bloqué par le Bouclier Anti-P2P & HTTPS");
       return;
+    }
+    // Masquer immédiatement tout encart fin d'épisode dès le lancement d'une nouvelle source + garde anti-réapparition 6,5 s !
+    webNextEpTransitionGuardUntil = Date.now() + 6500;
+    cancelWebNextEpCountdown();
+    endBackdropEl?.classList.add("hidden");
+    nextEpCard?.classList.remove("is-ended");
+    nextEpCard?.classList.add("hidden");
+    endSugOverlay?.classList.add("hidden");
+    btnSkipSeg?.classList.add("hidden");
+    if (state.currentEpisodeId && streamUrl) {
+      webPlayedEpisodeUrls.set(streamUrl, state.currentEpisodeId);
     }
     state.currentStreamUrl = streamUrl;
     if (!state.isLiveTvPlayback && state.currentPreview) {
@@ -12687,75 +12739,102 @@
     } catch {}
   }
 
+  let isLoadingNextEpisodeWeb = false;
+  let webNextEpTransitionGuardUntil = 0;
+  const webPlayedEpisodeUrls = new Map();
+
   btnNextEpisode.addEventListener("click", async () => {
+    if (isLoadingNextEpisodeWeb) return;
     const nextEp = getNextEpisodeObj();
     const prof = activeProfile();
-    if (!nextEp || !prof || !state.currentDetail) return;
+    if (!nextEp || !prof || !state.currentDetail || nextEp.id === state.currentEpisodeId) return;
+    isLoadingNextEpisodeWeb = true;
+    webNextEpTransitionGuardUntil = Date.now() + 10000;
     saveWatchProgress(realCurrentTime(), realDuration());
+    // Masquer IMMEDIATEMENT l'encart fin d'épisode et couper l'ancienne vidéo AVANT le fetch réseau !
+    resetPlayerNetflixOverlays();
     const base = baseUrl(prof.manifestUrl);
     const stType = state.currentDetail.type || "series";
     setSpinner(true, `Chargement de ${formatEpLabel(nextEp)}...`);
     videoEl.pause();
     stopSpeech();
+    try { videoEl.removeAttribute("src"); videoEl.load(); } catch {}
 
-    const ck = `${stType}:${nextEp.id}`;
-    const cachedStreams = webStreamsCache.get(ck);
-    const [stRes, subRes] = await Promise.allSettled([
-      (cachedStreams && (Date.now() - cachedStreams.ts) < 300000 && cachedStreams.streams.length)
-        ? Promise.resolve({ streams: cachedStreams.streams })
-        : fetchJson(`${base}/stream/${stType}/${encodeURIComponent(nextEp.id)}.json`),
-      fetchJson(`${base}/subtitles/${stType}/${encodeURIComponent(nextEp.id)}.json`)
-    ]);
-    const raw = (stRes.status === "fulfilled" ? (stRes.value.streams || []) : []).filter(s => isSafeDirectStream(s, stType === "tv"));
-    if (raw.length) webStreamsCache.set(ck, { ts: Date.now(), streams: raw });
+    try {
+      const ck = `${stType}:${nextEp.id}`;
+      const cachedStreams = webStreamsCache.get(ck);
+      const [stRes, subRes] = await Promise.allSettled([
+        (cachedStreams && (Date.now() - cachedStreams.ts) < 300000 && cachedStreams.streams.length)
+          ? Promise.resolve({ streams: cachedStreams.streams })
+          : fetchJson(`${base}/stream/${stType}/${encodeURIComponent(nextEp.id)}.json`),
+        fetchJson(`${base}/subtitles/${stType}/${encodeURIComponent(nextEp.id)}.json`)
+      ]);
+      const raw = (stRes.status === "fulfilled" ? (stRes.value.streams || []) : []).filter(s => isSafeDirectStream(s, stType === "tv"));
+      if (raw.length) webStreamsCache.set(ck, { ts: Date.now(), streams: raw });
 
-    const savedNextLang = getSavedTitleLangPref(state.currentPreview);
-    const savedNextAd = getSavedTitleAdPref(state.currentPreview);
-    const nextMode = savedNextAd ? "ad" : (savedNextLang || state.activeLangMode || state.settings.langMode || "vf");
-    const seasonPeers = (state.currentEpisodes || []).filter(e => (e.season ?? 1) === (nextEp.season ?? 1));
-    const streams = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, nextMode);
-    if (!streams.length) {
-      setSpinner(false, "");
-      nfSubline.textContent = `Aucun flux pour ${formatEpLabel(nextEp)}.`;
-      return;
+      const origLangIso = inferWebOriginalLanguage(state.currentDetail?.originalLanguage || state.currentPreview?.originalLanguage, state.currentDetail?.country || state.currentPreview?.country, state.currentDetail?.language || state.currentPreview?.language, state.currentPreview?.id);
+      const isFrOrigNext = isFrenchOriginalWeb(origLangIso);
+      const savedNextLang = getSavedTitleLangPref(state.currentPreview);
+      const savedNextAd = getSavedTitleAdPref(state.currentPreview);
+      const nextMode = savedNextAd ? "ad" : (isFrOrigNext ? "vf" : (savedNextLang || state.activeLangMode || state.settings.langMode || "vf"));
+      const seasonPeers = (state.currentEpisodes || []).filter(e => (e.season ?? 1) === (nextEp.season ?? 1));
+      const sortedStreams = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, nextMode);
+      // Garde anti-doublon stricte : ne JAMAIS rejouer une URL vidéo déjà jouée pour un épisode précédent !
+      const nonDupStreams = sortedStreams.filter(st => {
+        const prevEp = webPlayedEpisodeUrls.get(st.url);
+        return !prevEp || prevEp === nextEp.id;
+      });
+      const streams = nonDupStreams.length ? nonDupStreams : sortedStreams;
+      if (!streams.length) {
+        setSpinner(false, "");
+        nfSubline.textContent = `Aucun flux pour ${formatEpLabel(nextEp)}.`;
+        return;
+      }
+      const subs = (subRes.status === "fulfilled" ? (subRes.value.subtitles || []) : [])
+        .sort((a, b) => (isFrenchLang(b.lang) ? 1 : 0) - (isFrenchLang(a.lang) ? 1 : 0));
+      const langSel = selectWebStreamForLanguage(streams, subs, nextMode === "ad" ? "vf" : nextMode, origLangIso);
+      const bestNextIdx = langSel.unavailableMessage ? 0 : langSel.streamIndex;
+
+      state.currentEpisodeId = nextEp.id;
+      webHasQueuedNextEpisode = false;
+      prefetchedNextEpId = "";
+      state.currentEpisodeTitle = formatEpLabel(nextEp);
+      state.currentSubtitles = subs;
+      state.selectedSubUrl = isFrOrigNext ? null : ((subs.find(s => isFrenchLang(s.lang)) || subs[0])?.url || null);
+      state.selectedSubLabel = "";
+      state.activeAdMode = Boolean(savedNextAd);
+      state.activeLangMode = (state.activeAdMode || isFrOrigNext) ? "vf" : (savedNextLang || state.activeLangMode || state.settings.langMode || "vf");
+      state.userSubPref = (state.activeLangMode === "vf") ? "off" : "auto";
+      updateLangToggleButton();
+      updateAdToggleButton();
+      state.multiAudioMuxed = false;
+      state.muxedAudioIndices = [];
+      state.activeStreams = streams;
+      state.activeMediaTitle = `${state.currentDetail.name} — ${state.currentEpisodeTitle}`;
+      state.pendingResumeSeconds = 0;
+      state.hlsStartOffset = 0;
+      state.hlsTotalDuration = 0;
+      state.selectedAudioIdx = null;
+      state.lastSpokenIdx = -1;
+      lastSpokenCueKey = "";
+      lastSpokenVoText = "";
+      triedCount = 0;
+      failedWebStreamIndices = new Set();
+      document.getElementById("player-title").textContent = state.activeMediaTitle;
+      btnNextEpisode.classList.toggle("hidden", !getNextEpisodeObj());
+      resetPlayerNetflixOverlays();
+      loadWebSkipSegments();
+      playStreamAtIndex(bestNextIdx, { desiredLangMode: state.activeLangMode, wantAudioDesc: state.activeAdMode });
+      if (state.activeLangMode === "vostfr" && !isFrOrigNext && state.selectedSubUrl) {
+        await loadSubtitleCues(state.selectedSubUrl);
+      } else {
+        state.cues = [];
+        subBanner.classList.add("hidden");
+        subBanner.textContent = "";
+      }
+    } finally {
+      isLoadingNextEpisodeWeb = false;
     }
-    const subs = (subRes.status === "fulfilled" ? (subRes.value.subtitles || []) : [])
-      .sort((a, b) => (isFrenchLang(b.lang) ? 1 : 0) - (isFrenchLang(a.lang) ? 1 : 0));
-    const origLangIso = inferWebOriginalLanguage(state.currentDetail?.originalLanguage || state.currentPreview?.originalLanguage, state.currentDetail?.country || state.currentPreview?.country, state.currentDetail?.language || state.currentPreview?.language, state.currentPreview?.id);
-    const langSel = selectWebStreamForLanguage(streams, subs, nextMode === "ad" ? "vf" : nextMode, origLangIso);
-    const bestNextIdx = langSel.unavailableMessage ? 0 : langSel.streamIndex;
-
-    state.currentEpisodeId = nextEp.id;
-    webHasQueuedNextEpisode = false;
-    prefetchedNextEpId = "";
-    state.currentEpisodeTitle = formatEpLabel(nextEp);
-    state.currentSubtitles = subs;
-    state.selectedSubUrl = (subs.find(s => isFrenchLang(s.lang)) || subs[0])?.url || null;
-    state.selectedSubLabel = "";
-    state.activeAdMode = Boolean(savedNextAd);
-    state.activeLangMode = state.activeAdMode ? "vf" : (savedNextLang || state.activeLangMode || state.settings.langMode || "vf");
-    state.userSubPref = (state.activeLangMode === "vf") ? "off" : "auto";
-    updateLangToggleButton();
-    updateAdToggleButton();
-    state.multiAudioMuxed = false;
-    state.muxedAudioIndices = [];
-    state.activeStreams = streams;
-    state.activeMediaTitle = `${state.currentDetail.name} — ${state.currentEpisodeTitle}`;
-    state.pendingResumeSeconds = 0;
-    state.hlsStartOffset = 0;
-    state.hlsTotalDuration = 0;
-    state.selectedAudioIdx = null;
-    state.lastSpokenIdx = -1;
-    lastSpokenCueKey = "";
-    lastSpokenVoText = "";
-    triedCount = 0;
-    failedWebStreamIndices = new Set();
-    document.getElementById("player-title").textContent = state.activeMediaTitle;
-    btnNextEpisode.classList.toggle("hidden", !getNextEpisodeObj());
-    resetPlayerNetflixOverlays();
-    loadWebSkipSegments();
-    playStreamAtIndex(bestNextIdx, { desiredLangMode: state.activeLangMode, wantAudioDesc: state.activeAdMode });
-    await loadSubtitleCues(state.selectedSubUrl);
   });
 
   function refreshOpenDetailResumeButton() {
@@ -13263,49 +13342,63 @@
   // ==================== PONT NATIF WINDOWS PC (WebView2 <-> LibVLC) ====================
   if (window.PINCEFLIX_DESKTOP && window.chrome?.webview && !window.__pinceflixWinBridgeWired) {
     window.__pinceflixWinBridgeWired = true;
+    let isAdvancingWinNative = false;
     async function launchNextEpisodeForWindowsNative() {
+      if (isAdvancingWinNative) return;
       const nextEp = getNextEpisodeObj();
       const prof = activeProfile();
-      if (!nextEp || !prof || !state.currentDetail) {
+      if (!nextEp || !prof || !state.currentDetail || nextEp.id === state.currentEpisodeId) {
         window.chrome.webview.postMessage({ type: "closeNativePlayer" });
         return;
       }
-      const base = baseUrl(prof.manifestUrl);
-      const stType = state.currentDetail.type || "series";
-      const ck = `${stType}:${nextEp.id}`;
-      const cached = webStreamsCache.get(ck);
-      const [stRes, subRes] = await Promise.allSettled([
-        (cached && (Date.now() - cached.ts) < 300000 && cached.streams.length)
-          ? Promise.resolve({ streams: cached.streams })
-          : fetchJson(`${base}/stream/${stType}/${encodeURIComponent(nextEp.id)}.json`),
-        fetchJson(`${base}/subtitles/${stType}/${encodeURIComponent(nextEp.id)}.json`)
-      ]);
-      const raw = (stRes.status === "fulfilled" ? (stRes.value.streams || []) : []).filter(s => isSafeDirectStream(s, false));
-      if (raw.length) webStreamsCache.set(ck, { ts: Date.now(), streams: raw });
-      const savedNextLang = getSavedTitleLangPref(state.currentPreview);
-      const savedNextAd = getSavedTitleAdPref(state.currentPreview);
-      const nextMode = savedNextAd ? "ad" : (savedNextLang || state.activeLangMode || state.settings.langMode || "vf");
-      const seasonPeers = (state.currentEpisodes || []).filter(e => (e.season ?? 1) === (nextEp.season ?? 1));
-      const streams = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, nextMode);
-      if (!streams.length) {
-        window.chrome.webview.postMessage({ type: "closeNativePlayer" });
-        showToast(`Aucun flux disponible pour ${formatEpLabel(nextEp)}`);
-        return;
+      isAdvancingWinNative = true;
+      try {
+        const base = baseUrl(prof.manifestUrl);
+        const stType = state.currentDetail.type || "series";
+        const ck = `${stType}:${nextEp.id}`;
+        const cached = webStreamsCache.get(ck);
+        const [stRes, subRes] = await Promise.allSettled([
+          (cached && (Date.now() - cached.ts) < 300000 && cached.streams.length)
+            ? Promise.resolve({ streams: cached.streams })
+            : fetchJson(`${base}/stream/${stType}/${encodeURIComponent(nextEp.id)}.json`),
+          fetchJson(`${base}/subtitles/${stType}/${encodeURIComponent(nextEp.id)}.json`)
+        ]);
+        const raw = (stRes.status === "fulfilled" ? (stRes.value.streams || []) : []).filter(s => isSafeDirectStream(s, false));
+        if (raw.length) webStreamsCache.set(ck, { ts: Date.now(), streams: raw });
+        const origLangIso = inferWebOriginalLanguage(
+          state.currentDetail?.originalLanguage || state.currentPreview?.originalLanguage,
+          state.currentDetail?.country || state.currentPreview?.country,
+          state.currentDetail?.language || state.currentPreview?.language,
+          state.currentPreview?.id
+        );
+        const isFrOrigWin = isFrenchOriginalWeb(origLangIso);
+        const savedNextLang = getSavedTitleLangPref(state.currentPreview);
+        const savedNextAd = getSavedTitleAdPref(state.currentPreview);
+        const nextMode = savedNextAd ? "ad" : (isFrOrigWin ? "vf" : (savedNextLang || state.activeLangMode || state.settings.langMode || "vf"));
+        const seasonPeers = (state.currentEpisodes || []).filter(e => (e.season ?? 1) === (nextEp.season ?? 1));
+        const sortedStreams = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, nextMode);
+        const nonDupStreams = sortedStreams.filter(st => {
+          const prevEp = webPlayedEpisodeUrls.get(st.url);
+          return !prevEp || prevEp === nextEp.id;
+        });
+        const streams = nonDupStreams.length ? nonDupStreams : sortedStreams;
+        if (!streams.length) {
+          window.chrome.webview.postMessage({ type: "closeNativePlayer" });
+          showToast(`Aucun flux disponible pour ${formatEpLabel(nextEp)}`);
+          return;
+        }
+        const subs = (subRes.status === "fulfilled" ? (subRes.value.subtitles || []) : [])
+          .sort((a, b) => (isFrenchLang(b.lang) ? 1 : 0) - (isFrenchLang(a.lang) ? 1 : 0));
+        const langSel = selectWebStreamForLanguage(streams, subs, nextMode === "ad" ? "vf" : nextMode, origLangIso);
+        const bestNextIdx = langSel.unavailableMessage ? 0 : langSel.streamIndex;
+        state.currentEpisodeId = nextEp.id;
+        state.currentEpisodeTitle = formatEpLabel(nextEp);
+        state.currentSubtitles = subs;
+        if (streams[bestNextIdx]?.url) webPlayedEpisodeUrls.set(streams[bestNextIdx].url, nextEp.id);
+        await openPlayerWithList(streams, bestNextIdx, `${state.currentDetail.name} — ${state.currentEpisodeTitle}`, 0, { isLiveTv: false });
+      } finally {
+        isAdvancingWinNative = false;
       }
-      const subs = (subRes.status === "fulfilled" ? (subRes.value.subtitles || []) : [])
-        .sort((a, b) => (isFrenchLang(b.lang) ? 1 : 0) - (isFrenchLang(a.lang) ? 1 : 0));
-      const origLangIso = inferWebOriginalLanguage(
-        state.currentDetail?.originalLanguage || state.currentPreview?.originalLanguage,
-        state.currentDetail?.country || state.currentPreview?.country,
-        state.currentDetail?.language || state.currentPreview?.language,
-        state.currentPreview?.id
-      );
-      const langSel = selectWebStreamForLanguage(streams, subs, nextMode === "ad" ? "vf" : nextMode, origLangIso);
-      const bestNextIdx = langSel.unavailableMessage ? 0 : langSel.streamIndex;
-      state.currentEpisodeId = nextEp.id;
-      state.currentEpisodeTitle = formatEpLabel(nextEp);
-      state.currentSubtitles = subs;
-      await openPlayerWithList(streams, bestNextIdx, `${state.currentDetail.name} — ${state.currentEpisodeTitle}`, 0, { isLiveTv: false });
     }
 
     window.chrome.webview.addEventListener("message", (event) => {
@@ -16023,6 +16116,7 @@
     endSugOverlay.classList.remove("hidden");
   }
   function evaluateWebSkipAndEndOverlays(cur, dur, forceEnd) {
+    if (isLoadingNextEpisodeWeb || Date.now() < webNextEpTransitionGuardUntil) return;
     const nextEp = getNextEpisodeObj();
     const cardOpen = !nextEpCard?.classList.contains("hidden") || !endSugOverlay?.classList.contains("hidden");
     // 1. Bouton CLIQUABLE Passer Intro / Récap / Outro (JAMAIS de saut auto !)

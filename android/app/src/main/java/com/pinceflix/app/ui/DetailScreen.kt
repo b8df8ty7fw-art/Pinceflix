@@ -123,7 +123,13 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     fun launchPlayer(startIdx: Int, resume: Boolean) {
         if (streams.isEmpty()) return
         val safeIdx = startIdx.coerceIn(0, streams.lastIndex)
-        val enriched = detail?.toPreview() ?: preview
+        val enrichedRaw = detail?.toPreview() ?: preview
+        val resolvedOrig = detail?.originalLanguage ?: preview.originalLanguage
+        val enriched = if (enrichedRaw.originalLanguage.isNullOrBlank() && !resolvedOrig.isNullOrBlank()) {
+            enrichedRaw.copy(originalLanguage = resolvedOrig)
+        } else {
+            enrichedRaw
+        }
         val localizedEpisodes = allEpisodes.map { translatedByEpId[it.id] ?: it }
         val localizedCurrent = selectedEpisodeId?.let { id -> localizedEpisodes.firstOrNull { it.id == id } } ?: currentEpObj
         val title = if (localizedCurrent != null) "${enriched.name} — ${localizedCurrent.displayTitle}" else enriched.name
@@ -189,7 +195,11 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
         } else null
         val matchedEpTitle = matchedEpObj?.let { translatedByEpId[it.id]?.title ?: it.title ?: it.name }
         val resolvedOrigLang = detail?.originalLanguage ?: preview.originalLanguage
-        val prefLang = appState.preferredLanguageMode(preview, detail?.streamId)
+        val prefLang = if (StremioClient.isFrenchOriginalIso(resolvedOrigLang)) {
+            PlaybackLanguageMode.VF
+        } else {
+            appState.preferredLanguageMode(preview, detail?.streamId)
+        }
         val screenCaps = StremioClient.detectScreenCapabilities(context)
         val verifiedStreams = StremioClient.filterAndSortStreamsForEpisode(
             streams = foundStreams,

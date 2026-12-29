@@ -1790,7 +1790,7 @@ final class StremioClient {
     }
 
     private static func streamBlob(_ s: StremioStream) -> String {
-        "\(s.name ?? "") \(s.title ?? "") \(s.description ?? "")".lowercased()
+        "\(s.name ?? "") \(s.title ?? "") \(s.description ?? "") \(s.behaviorHints?.filename ?? "")".lowercased()
     }
 
     private static func hasRegexWord(_ b: String, _ pattern: String) -> Bool {
@@ -1847,17 +1847,32 @@ final class StremioClient {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    static func isFrenchOriginalIso(_ iso: String?) -> Bool {
+        guard let c = iso?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !c.isEmpty else { return false }
+        return c == "fr" || c == "fre" || c == "fra" || c.hasPrefix("fr-")
+    }
+
     private static func extractStreamFileLine(_ s: StremioStream) -> String {
-        let raw = (s.description ?? s.title ?? s.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if raw.isEmpty { return "" }
-        let lines = raw.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        if let mediaLine = lines.first(where: {
-            $0.range(of: "\\.(mkv|mp4|avi|m4v|mov|ts|webm)\\b", options: [.regularExpression, .caseInsensitive]) != nil ||
-            $0.range(of: "livre\\s+[ivx1-9]|s\\d{1,2}e\\d{1,3}", options: [.regularExpression, .caseInsensitive]) != nil
-        }) {
-            return mediaLine
+        if let bh = s.behaviorHints?.filename?.trimmingCharacters(in: .whitespacesAndNewlines), !bh.isEmpty {
+            return bh
         }
-        return lines.count >= 2 ? lines[1] : (lines.first ?? "")
+        let raw = (s.description ?? s.title ?? s.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !raw.isEmpty {
+            let lines = raw.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            if let mediaLine = lines.first(where: {
+                $0.range(of: "\\.(mkv|mp4|avi|m4v|mov|ts|webm)\\b", options: [.regularExpression, .caseInsensitive]) != nil ||
+                $0.contains("📁") ||
+                $0.range(of: "livre\\s+[ivx1-9]|s\\d{1,2}e\\d{1,3}", options: [.regularExpression, .caseInsensitive]) != nil
+            }) {
+                return mediaLine
+            }
+            let fallback = lines.count >= 2 ? lines[1] : (lines.first ?? "")
+            if !fallback.isEmpty { return fallback }
+        }
+        if let u = s.url, let parsed = URL(string: u) {
+            return parsed.lastPathComponent.removingPercentEncoding ?? parsed.lastPathComponent
+        }
+        return ""
     }
 
     private static func firstRegexCaptures(_ pattern: String, in text: String) -> [String]? {
@@ -1874,7 +1889,10 @@ final class StremioClient {
     }
 
     private static func parseRomanOrArabicLivre(_ text: String) -> Int? {
-        let cleaned = text.replacingOccurrences(of: "livres?\\s+[ivx1-9]+\\s*(?:[àa]|-)\\s*[ivx1-9]+", with: " ", options: [.regularExpression, .caseInsensitive])
+        let cleaned = text
+            .replacingOccurrences(of: "livres?\\s+[ivx1-9]+\\s*(?:[àa]|-|–)\\s*[ivx1-9]+", with: " ", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "saisons?\\s+\\d+\\s*(?:[àa]|-|–)\\s*\\d+", with: " ", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: "seasons?\\s+\\d+\\s*(?:to|-|–)\\s*\\d+", with: " ", options: [.regularExpression, .caseInsensitive])
         guard let caps = firstRegexCaptures("\\b(?:livre|book|saison|season)[\\s._-]*(vi|iv|iii|ii|v|i|10|\\d)\\b", in: cleaned),
               let tok = caps.first?.uppercased() else { return nil }
         switch tok {
@@ -1897,39 +1915,57 @@ final class StremioClient {
     ) -> Int {
         guard let targetSeason, let targetEpisode else { return 0 }
         let fileLine = extractStreamFileLine(s)
+        let leafRaw = fileLine.components(separatedBy: CharacterSet(charactersIn: "/\\,")).last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let leafName = leafRaw.isEmpty ? fileLine : leafRaw
         var score = 0
 
-        if fileLine.range(of: "\\b(bonus|aux\\s+sources|making[\\s._-]*of|b[eê]tisier|featurette|interview|trailer|teaser|bande[\\s._-]*annonce|extras?|addendum)\\b", options: [.regularExpression, .caseInsensitive]) != nil {
-            score -= 700
+        // 1) Bonus / Making-of / Extras : vérifiés sur le fichier final (jamais sur le dossier intégrale "(Livres I a VI + Bonus)")
+        if leafName.range(of: "\\b(bonus|aux\\s+sources|making[\\s._-]*of|b[eê]tisier|featurette|interview|trailer|teaser|bande[\\s._-]*annonce|extras?|addendum)\\b", options: [.regularExpression, .caseInsensitive]) != nil {
+            score -= 1400
         }
-        if fileLine.range(of: "\\btome[\\s._-]*\\d+\\b", options: [.regularExpression, .caseInsensitive]) != nil {
-            score -= 600
+        // Compilations « Tome » (y compris collé : "S01tome2", "Tome 1", "tome_3") et multi-épisodes
+        if fileLine.range(of: "(?:^|[^a-z])tome[\\s._-]*\\d+\\b", options: [.regularExpression, .caseInsensitive]) != nil {
+            score -= 1600
         }
-        if fileLine.range(of: "s0*\\d{1,2}e0*\\d{1,3}\\s*[-–]\\s*e?0*\\d{1,3}\\b", options: [.regularExpression, .caseInsensitive]) != nil {
-            score -= 400
+        if leafName.range(of: "s0*\\d{1,2}e0*\\d{1,3}\\s*[-–]\\s*e?0*\\d{1,3}\\b", options: [.regularExpression, .caseInsensitive]) != nil {
+            score -= 1400
         }
 
-        let seCaps = firstRegexCaptures("(?:^|[^a-z0-9])s0*(\\d{1,2})[\\s._-]*e0*(\\d{1,3})(?:[^0-9]|$)", in: fileLine)
+        // 2) Vérification explicite Livre / Saison (ex. Kaamelott Livre III / Livre 5 / Livre 6 -> rejet STRICT pour Saison 1 !)
+        let livreNum = parseRomanOrArabicLivre(leafName) ?? parseRomanOrArabicLivre(fileLine)
+        if let livreNum, livreNum != targetSeason {
+            score -= 2000
+        }
+
+        // 3) Vérification explicite SxxEyyy / 1x01 sur le fichier final puis sur la ligne complète
+        let seCaps = firstRegexCaptures("(?:^|[^a-z0-9])s0*(\\d{1,2})[\\s._-]*e0*(\\d{1,3})(?:[^0-9]|$)", in: leafName)
+            ?? firstRegexCaptures("(?:^|[^a-z0-9])(\\d{1,2})x0*(\\d{1,3})(?:[^0-9]|$)", in: leafName)
+            ?? firstRegexCaptures("(?:^|[^a-z0-9])s0*(\\d{1,2})[\\s._-]*e0*(\\d{1,3})(?:[^0-9]|$)", in: fileLine)
             ?? firstRegexCaptures("(?:^|[^a-z0-9])(\\d{1,2})x0*(\\d{1,3})(?:[^0-9]|$)", in: fileLine)
         if let caps = seCaps, caps.count >= 2, let fS = Int(caps[0]), let fE = Int(caps[1]) {
-            if fS == targetSeason && fE == targetEpisode { score += 480 }
-            else { score -= 950 }
+            if fS == targetSeason && fE == targetEpisode { score += 520 }
+            else { score -= 2000 }
         } else {
-            if let livreNum = parseRomanOrArabicLivre(fileLine) {
-                if livreNum == targetSeason { score += 260 }
-                else { score -= 950 }
+            if let livreNum, livreNum == targetSeason {
+                score += 260
+            } else if livreNum == nil {
+                let strippedRanges = fileLine.replacingOccurrences(of: "s0*\\d{1,2}\\s*[-–àa]\\s*s?0*\\d{1,2}", with: " ", options: [.regularExpression, .caseInsensitive])
+                if let soloCaps = firstRegexCaptures("(?:^|[^a-z0-9])s0*(\\d{1,2})(?:[^a-z0-9]|$)", in: strippedRanges),
+                   let fS = Int(soloCaps[0]), fS != targetSeason {
+                    score -= 2000
+                }
             }
-            let baseName = fileLine.components(separatedBy: CharacterSet(charactersIn: "/\\")).last ?? fileLine
-            let baseNoExt = baseName.replacingOccurrences(of: "\\.[a-z0-9]{2,4}$", with: "", options: [.regularExpression, .caseInsensitive])
+            let baseNoExt = leafName.replacingOccurrences(of: "\\.[a-z0-9]{2,4}$", with: "", options: [.regularExpression, .caseInsensitive])
             let epCaps = firstRegexCaptures("^(?:ep(?:isode)?[\\s._-]*)?0*(\\d{1,3})(?:[\\s._-]+|$)", in: baseNoExt)
-                ?? firstRegexCaptures("(?:^|[\\s._-])ep(?:isode)?[\\s._-]*0*(\\d{1,3})(?:[^0-9]|$)", in: baseNoExt)
+                ?? firstRegexCaptures("(?:^|[\\s._-])(?:ep(?:isode)?|e)[\\s._-]*0*(\\d{1,3})(?:[^0-9]|$)", in: baseNoExt)
             if let caps = epCaps, let rawE = caps.first, let fE = Int(rawE) {
-                if fE == targetEpisode { score += 220 }
-                else { score -= 850 }
+                if fE == targetEpisode { score += 240 }
+                else { score -= 1800 }
             }
         }
 
-        let normFile = normalizeTitleForEpMatch(fileLine)
+        // 4) Vérification par titre exact de l'épisode vs titres des autres épisodes de la même saison
+        let normFile = normalizeTitleForEpMatch(leafName)
         let normTarget = normalizeTitleForEpMatch(targetTitle)
         if normTarget.count >= 3 && normTarget.range(of: "^episode \\d+$", options: .regularExpression) == nil {
             if normFile.contains(normTarget) {
@@ -1939,7 +1975,7 @@ final class StremioClient {
                     if peer.episode == targetEpisode { continue }
                     let pNorm = normalizeTitleForEpMatch(peer.title ?? peer.name)
                     if pNorm.count >= 6 && pNorm != normTarget && normFile.contains(pNorm) {
-                        score -= 850
+                        score -= 2000
                         break
                     }
                 }
@@ -2072,17 +2108,19 @@ final class StremioClient {
     ) -> [StremioStream] {
         guard !streams.isEmpty else { return streams }
 
-        // 1) Filtrage strict par épisode (séries)
+        // 1) Filtrage STRICT par épisode (séries) — élimine 100 % des mauvais Livres/Saisons, mauvais numéros et compilations Tome
         let epAnnotated: [(st: StremioStream, epSc: Int)]
-        if streams.count > 1, let targetSeason, let targetEpisode {
+        if let targetSeason, let targetEpisode {
             let scored = streams.map { st in
                 (st: st, epSc: scoreStreamEpisodeMatch(st, targetSeason: targetSeason, targetEpisode: targetEpisode, targetTitle: targetTitle, seasonPeers: seasonPeers))
             }
             let hasVerified = scored.contains(where: { $0.epSc >= 100 })
             let hasClean = scored.contains(where: { $0.epSc >= 0 })
+            let nonMismatch = scored.filter { $0.epSc > -500 }
             var kept = scored
             if hasVerified { kept = scored.filter { $0.epSc > -300 } }
-            else if hasClean { kept = scored.filter { $0.epSc > -500 } }
+            else if hasClean { kept = nonMismatch }
+            else if !nonMismatch.isEmpty { kept = nonMismatch }
             epAnnotated = kept.isEmpty ? scored : kept
         } else {
             epAnnotated = streams.map { (st: $0, epSc: 0) }
@@ -2090,12 +2128,13 @@ final class StremioClient {
 
         // 2) Adaptation écran (4K / HDR / Dolby Vision) + langue préférée en premier (filet de sécurité anti-liste vide)
         let hasExtFr = subtitles.contains(where: \.isFrench)
+        let effectivePrefMode: PlaybackLanguageMode? = isFrenchOriginalIso(originalLanguage) ? .vf : preferredMode
         let shouldFilter = (adaptToScreen && screenCaps != nil) || (maxQualityPref != "auto" && Int(maxQualityPref) != nil)
         let analyzed = epAnnotated.enumerated().map { (idx, entry) in
             let qa = shouldFilter
                 ? analyzeStreamQuality(entry.st, caps: screenCaps, adaptToScreen: adaptToScreen, maxQualityPref: maxQualityPref)
                 : StreamQualityAnalysis(height: 0, isHdr: false, isDolbyVision: false, incompatibleReason: nil)
-            let langMatch = preferredMode.map {
+            let langMatch = effectivePrefMode.map {
                 streamMatchesPreferredLanguage(entry.st, mode: $0, originalLanguage: originalLanguage, hasExternalFrenchSubs: hasExtFr)
             } ?? false
             return (st: entry.st, idx: idx, epSc: entry.epSc, qa: qa, langMatch: langMatch)
@@ -2105,12 +2144,12 @@ final class StremioClient {
         let working = (hideIncompatibleQuality && shouldFilter && !compatible.isEmpty) ? compatible : analyzed
 
         return working.sorted { a, b in
-            let cA = a.qa.incompatibleReason == nil ? 1 : 0
-            let cB = b.qa.incompatibleReason == nil ? 1 : 0
-            if cA != cB { return cA > cB }
             let bA = a.epSc >= 100 ? 2 : (a.epSc >= 0 ? 1 : 0)
             let bB = b.epSc >= 100 ? 2 : (b.epSc >= 0 ? 1 : 0)
             if bA != bB { return bA > bB }
+            let cA = a.qa.incompatibleReason == nil ? 1 : 0
+            let cB = b.qa.incompatibleReason == nil ? 1 : 0
+            if cA != cB { return cA > cB }
             let lA = a.langMatch ? 1 : 0
             let lB = b.langMatch ? 1 : 0
             if lA != lB { return lA > lB }

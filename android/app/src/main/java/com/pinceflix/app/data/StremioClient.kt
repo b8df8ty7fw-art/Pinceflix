@@ -610,7 +610,8 @@ object StremioClient {
                         name = rawName,
                         title = rawTitle,
                         description = mergedDesc,
-                        url = url
+                        url = url,
+                        filename = bhFile
                     )
                 )
             }
@@ -1561,7 +1562,7 @@ object StremioClient {
     )
 
     private fun streamBlob(s: StremioStream): String =
-        "${s.name.orEmpty()} ${s.title.orEmpty()} ${s.description.orEmpty()}".lowercase()
+        "${s.name.orEmpty()} ${s.title.orEmpty()} ${s.description.orEmpty()} ${s.filename.orEmpty()}".lowercase()
 
     private fun streamMatchesCountryTag(b: String, iso: String?): Boolean {
         val c = iso?.trim()?.lowercase() ?: return false
@@ -1665,24 +1666,42 @@ object StremioClient {
     }
 
     private fun extractStreamFileLine(s: StremioStream): String {
+        val bh = s.filename?.trim().orEmpty()
+        if (bh.isNotEmpty()) return bh
         val raw = (s.description ?: s.title ?: s.name ?: "").trim()
-        if (raw.isEmpty()) return ""
-        val lines = raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        val mediaLine = lines.firstOrNull {
-            Regex("\\.(mkv|mp4|avi|m4v|mov|ts|webm)\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) ||
-                Regex("livre\\s+[ivx1-9]|s\\d{1,2}e\\d{1,3}", RegexOption.IGNORE_CASE).containsMatchIn(it)
+        if (raw.isNotEmpty()) {
+            val lines = raw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            val mediaLine = lines.firstOrNull {
+                Regex("\\.(mkv|mp4|avi|m4v|mov|ts|webm)\\b", RegexOption.IGNORE_CASE).containsMatchIn(it) ||
+                    it.contains("📁") ||
+                    Regex("livre\\s+[ivx1-9]|s\\d{1,2}e\\d{1,3}", RegexOption.IGNORE_CASE).containsMatchIn(it)
+            }
+            if (mediaLine != null) return mediaLine
+            val fallbackLine = if (lines.size >= 2) lines[1] else lines[0]
+            if (fallbackLine.isNotEmpty()) return fallbackLine
         }
-        return mediaLine ?: if (lines.size >= 2) lines[1] else lines[0]
+        val urlTail = s.url?.substringBefore('?')?.substringAfterLast('/')?.let {
+            try { java.net.URLDecoder.decode(it, "UTF-8") } catch (_: Exception) { it }
+        }.orEmpty()
+        return urlTail
     }
 
     private fun parseRomanOrArabicLivre(text: String): Int? {
-        val cleaned = text.replace(Regex("livres?\\s+[ivx1-9]+\\s*(?:[àa]|-)\\s*[ivx1-9]+", RegexOption.IGNORE_CASE), " ")
+        val cleaned = text
+            .replace(Regex("livres?\\s+[ivx1-9]+\\s*(?:[àa]|-|–)\\s*[ivx1-9]+", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("saisons?\\s+\\d+\\s*(?:[àa]|-|–)\\s*\\d+", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("seasons?\\s+\\d+\\s*(?:to|-|–)\\s*\\d+", RegexOption.IGNORE_CASE), " ")
         val m = Regex("\\b(?:livre|book|saison|season)[\\s._-]*(vi|iv|iii|ii|v|i|10|\\d)\\b", RegexOption.IGNORE_CASE).find(cleaned)
             ?: return null
         return when (m.groupValues[1].uppercase()) {
             "I" -> 1; "II" -> 2; "III" -> 3; "IV" -> 4; "V" -> 5; "VI" -> 6
             else -> m.groupValues[1].toIntOrNull()
         }
+    }
+
+    fun isFrenchOriginalIso(iso: String?): Boolean {
+        val c = iso?.trim()?.lowercase() ?: return false
+        return c == "fr" || c == "fre" || c == "fra" || c.startsWith("fr-")
     }
 
     fun scoreStreamEpisodeMatch(
@@ -1694,40 +1713,63 @@ object StremioClient {
     ): Int {
         if (targetSeason == null || targetEpisode == null) return 0
         val fileLine = extractStreamFileLine(s)
+        val leafName = fileLine
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .substringAfterLast(',')
+            .trim()
+            .ifEmpty { fileLine }
         var score = 0
 
-        if (Regex("\\b(bonus|aux\\s+sources|making[\\s._-]*of|b[eê]tisier|featurette|interview|trailer|teaser|bande[\\s._-]*annonce|extras?|addendum)\\b", RegexOption.IGNORE_CASE).containsMatchIn(fileLine)) {
-            score -= 700
+        // 1) Bonus / Making-of / Extras : vérifiés sur le fichier final (jamais sur le nom de dossier intégrale "(Livres I a VI + Bonus)")
+        if (Regex("\\b(bonus|aux\\s+sources|making[\\s._-]*of|b[eê]tisier|featurette|interview|trailer|teaser|bande[\\s._-]*annonce|extras?|addendum)\\b", RegexOption.IGNORE_CASE).containsMatchIn(leafName)) {
+            score -= 1400
         }
-        if (Regex("\\btome[\\s._-]*\\d+\\b", RegexOption.IGNORE_CASE).containsMatchIn(fileLine)) {
-            score -= 600
+        // Compilations « Tome » (y compris collé : "S01tome2", "Tome 1", "tome_3") et multi-épisodes
+        if (Regex("(?:^|[^a-z])tome[\\s._-]*\\d+\\b", RegexOption.IGNORE_CASE).containsMatchIn(fileLine)) {
+            score -= 1600
         }
-        if (Regex("s0*\\d{1,2}e0*\\d{1,3}\\s*[-–]\\s*e?0*\\d{1,3}\\b", RegexOption.IGNORE_CASE).containsMatchIn(fileLine)) {
-            score -= 400
+        if (Regex("s0*\\d{1,2}e0*\\d{1,3}\\s*[-–]\\s*e?0*\\d{1,3}\\b", RegexOption.IGNORE_CASE).containsMatchIn(leafName)) {
+            score -= 1400
         }
 
-        val seMatch = Regex("(?:^|[^a-z0-9])s0*(\\d{1,2})[\\s._-]*e0*(\\d{1,3})(?:[^0-9]|$)", RegexOption.IGNORE_CASE).find(fileLine)
+        // 2) Vérification explicite Livre / Saison (ex. Kaamelott Livre III / Livre 5 / Livre 6 -> rejet STRICT pour Saison 1 !)
+        val livreNum = parseRomanOrArabicLivre(leafName) ?: parseRomanOrArabicLivre(fileLine)
+        if (livreNum != null && livreNum != targetSeason) {
+            score -= 2000
+        }
+
+        // 3) Vérification explicite SxxEyyy / 1x01 sur le fichier final puis sur la ligne complète
+        val seMatch = Regex("(?:^|[^a-z0-9])s0*(\\d{1,2})[\\s._-]*e0*(\\d{1,3})(?:[^0-9]|$)", RegexOption.IGNORE_CASE).find(leafName)
+            ?: Regex("(?:^|[^a-z0-9])(\\d{1,2})x0*(\\d{1,3})(?:[^0-9]|$)", RegexOption.IGNORE_CASE).find(leafName)
+            ?: Regex("(?:^|[^a-z0-9])s0*(\\d{1,2})[\\s._-]*e0*(\\d{1,3})(?:[^0-9]|$)", RegexOption.IGNORE_CASE).find(fileLine)
             ?: Regex("(?:^|[^a-z0-9])(\\d{1,2})x0*(\\d{1,3})(?:[^0-9]|$)", RegexOption.IGNORE_CASE).find(fileLine)
+
         if (seMatch != null) {
             val fS = seMatch.groupValues[1].toIntOrNull()
             val fE = seMatch.groupValues[2].toIntOrNull()
-            if (fS == targetSeason && fE == targetEpisode) score += 480 else score -= 950
+            if (fS == targetSeason && fE == targetEpisode) score += 520 else score -= 2000
         } else {
-            val livreNum = parseRomanOrArabicLivre(fileLine)
-            if (livreNum != null) {
-                if (livreNum == targetSeason) score += 260 else score -= 950
+            if (livreNum != null && livreNum == targetSeason) {
+                score += 260
+            } else if (livreNum == null) {
+                // Rejet d'une saison isolée explicite (ex. "S03" hors plage "S01-S06")
+                val strippedRanges = fileLine.replace(Regex("s0*\\d{1,2}\\s*[-–àa]\\s*s?0*\\d{1,2}", RegexOption.IGNORE_CASE), " ")
+                val soloSeason = Regex("(?:^|[^a-z0-9])s0*(\\d{1,2})(?:[^a-z0-9]|$)", RegexOption.IGNORE_CASE).find(strippedRanges)
+                val fS = soloSeason?.groupValues?.get(1)?.toIntOrNull()
+                if (fS != null && fS != targetSeason) score -= 2000
             }
-            val baseName = fileLine.substringAfterLast('/').substringAfterLast('\\')
-            val baseNoExt = baseName.replace(Regex("\\.[a-z0-9]{2,4}$", RegexOption.IGNORE_CASE), "")
+            val baseNoExt = leafName.replace(Regex("\\.[a-z0-9]{2,4}$", RegexOption.IGNORE_CASE), "")
             val epOnly = Regex("^(?:ep(?:isode)?[\\s._-]*)?0*(\\d{1,3})(?:[\\s._-]+|$)", RegexOption.IGNORE_CASE).find(baseNoExt)
-                ?: Regex("(?:^|[\\s._-])ep(?:isode)?[\\s._-]*0*(\\d{1,3})(?:[^0-9]|$)", RegexOption.IGNORE_CASE).find(baseNoExt)
+                ?: Regex("(?:^|[\\s._-])(?:ep(?:isode)?|e)[\\s._-]*0*(\\d{1,3})(?:[^0-9]|$)", RegexOption.IGNORE_CASE).find(baseNoExt)
             if (epOnly != null) {
                 val fE = epOnly.groupValues[1].toIntOrNull()
-                if (fE == targetEpisode) score += 220 else score -= 850
+                if (fE == targetEpisode) score += 240 else score -= 1800
             }
         }
 
-        val normFile = normalizeTitleForEpMatch(fileLine)
+        // 4) Vérification par titre exact de l'épisode vs titres des autres épisodes de la même saison
+        val normFile = normalizeTitleForEpMatch(leafName)
         val normTarget = normalizeTitleForEpMatch(targetTitle)
         if (normTarget.length >= 3 && !Regex("^episode \\d+$").matches(normTarget)) {
             if (normFile.contains(normTarget)) {
@@ -1737,7 +1779,7 @@ object StremioClient {
                     if (peer.episode == targetEpisode) continue
                     val pNorm = normalizeTitleForEpMatch(peer.title ?: peer.name)
                     if (pNorm.length >= 6 && pNorm != normTarget && normFile.contains(pNorm)) {
-                        score -= 850
+                        score -= 2000
                         break
                     }
                 }
@@ -1897,16 +1939,18 @@ object StremioClient {
     ): List<StremioStream> {
         if (streams.isEmpty()) return streams
 
-        // Étape 1 : filtrage exact par épisode (séries)
-        val epFiltered: List<Pair<StremioStream, Int>> = if (streams.size > 1 && targetSeason != null && targetEpisode != null) {
+        // Étape 1 : filtrage STRICT par épisode (séries) — élimine 100 % des mauvais Livres/Saisons, mauvais numéros et compilations Tome
+        val epFiltered: List<Pair<StremioStream, Int>> = if (targetSeason != null && targetEpisode != null) {
             val annotated = streams.mapIndexed { idx, st ->
                 Triple(st, idx, scoreStreamEpisodeMatch(st, targetSeason, targetEpisode, targetTitle, seasonPeers))
             }
             val hasVerified = annotated.any { it.third >= 100 }
             val hasClean = annotated.any { it.third >= 0 }
+            val nonMismatch = annotated.filter { it.third > -500 }
             val kept = when {
                 hasVerified -> annotated.filter { it.third > -300 }
-                hasClean -> annotated.filter { it.third > -500 }
+                hasClean -> nonMismatch
+                nonMismatch.isNotEmpty() -> nonMismatch
                 else -> annotated
             }.ifEmpty { annotated }
             kept.map { it.first to it.third }
@@ -1916,28 +1960,29 @@ object StremioClient {
 
         // Étape 2 : filtrage adaptatif écran (4K / HDR / Dolby Vision / qualité max) avec filet de sécurité anti-liste vide
         val hasExtFr = subtitles.any { it.isFrench }
+        val effectivePrefMode = if (isFrenchOriginalIso(originalLanguage)) PlaybackLanguageMode.VF else preferredMode
         val shouldFilter = (adaptToScreen && screenCaps != null) || (maxQualityPref != "auto" && maxQualityPref.toIntOrNull() != null)
         val analyzed = epFiltered.mapIndexed { idx, (st, epScore) ->
             val q = if (shouldFilter) analyzeStreamQuality(st, screenCaps, adaptToScreen, maxQualityPref)
             else StreamQualityAnalysis(0, false, false, null)
-            val langMatch = preferredMode?.let { streamMatchesPreferredLanguage(st, it, originalLanguage, hasExtFr) } ?: false
+            val langMatch = effectivePrefMode?.let { streamMatchesPreferredLanguage(st, it, originalLanguage, hasExtFr) } ?: false
             Triple(st, idx, Triple(epScore, q, langMatch))
         }
 
         val compatible = analyzed.filter { it.third.second.incompatibleReason == null }
         val working = if (hideIncompatibleQuality && shouldFilter && compatible.isNotEmpty()) compatible else analyzed
 
-        // Étape 3 : tri final (compatibilité écran d'abord -> match épisode -> langue préférée en premier -> ordre d'origine)
+        // Étape 3 : tri final (correspondance exacte épisode EN PRIORITÉ ABSOLUE -> compatibilité écran -> langue préférée -> score épisode -> ordre d'origine)
         return working
             .sortedWith(
                 compareByDescending<Triple<StremioStream, Int, Triple<Int, StreamQualityAnalysis, Boolean>>> {
-                    if (it.third.second.incompatibleReason == null) 1 else 0
-                }.thenByDescending {
                     when {
                         it.third.first >= 100 -> 2
                         it.third.first >= 0 -> 1
                         else -> 0
                     }
+                }.thenByDescending {
+                    if (it.third.second.incompatibleReason == null) 1 else 0
                 }.thenByDescending {
                     if (it.third.third) 1 else 0
                 }.thenByDescending {

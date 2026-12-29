@@ -224,6 +224,15 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
             return (.vostfr, false, "VO")
 
         case .vostfr:
+            // Si le contenu est d'origine française (ex. Kaamelott, Lupin...) ou ne contient QUE du français :
+            // forcer la VF sans sous-titres automatiques !
+            let isFrOrig = preferredOriginalLanguage == "fr" || preferredOriginalLanguage == "fre" || preferredOriginalLanguage == "fra"
+            if isFrOrig, let frTrack = findFrenchAudioTrack() ?? audioTracks.first {
+                selectAudioTrack(frTrack.id)
+                disableEmbeddedSubtitles()
+                lastLanguageMatchSucceeded = true
+                return (.vf, true, frTrack.name)
+            }
             if let voTrack = findOriginalAudioTrackStrict() {
                 // Si la langue originale est connue (japonais, coréen, espagnol, allemand, italien, chinois, etc.)
                 // mais que la piste trouvée ne correspond PAS à cette langue (ex. doublage anglais EN) -> signaler matchedRequested = false
@@ -238,6 +247,13 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
                 selectAudioTrack(voTrack.id)
                 lastLanguageMatchSucceeded = exactOk
                 return (.vostfr, exactOk, voTrack.name)
+            }
+            // Si aucune langue originale n'est déclarée mais le fichier ne contient QUE du français : rester en VF sans ST !
+            if preferredOriginalLanguage == nil, let frOnly = findFrenchAudioTrack() {
+                selectAudioTrack(frOnly.id)
+                disableEmbeddedSubtitles()
+                lastLanguageMatchSucceeded = true
+                return (.vf, true, frOnly.name)
             }
             // Aucune vraie piste VO (fichier 100 % VF) -> fallback sur 1re piste et signaler matchedRequested = false
             lastLanguageMatchSucceeded = audioTracks.isEmpty

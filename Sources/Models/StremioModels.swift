@@ -238,6 +238,10 @@ struct StreamsResponse: Codable {
     let streams: [StremioStream]?
 }
 
+struct StreamBehaviorHints: Codable {
+    let filename: String?
+}
+
 struct StremioStream: Codable, Identifiable {
     var id: String { (url ?? "") + (name ?? "") + (title ?? "") + (description ?? "") }
     let name: String?
@@ -246,14 +250,24 @@ struct StremioStream: Codable, Identifiable {
     let url: String?
     let infoHash: String?
     let sources: [String]?
+    let behaviorHints: StreamBehaviorHints?
 
-    init(name: String?, title: String?, description: String?, url: String?, infoHash: String? = nil, sources: [String]? = nil) {
+    init(
+        name: String?,
+        title: String?,
+        description: String?,
+        url: String?,
+        infoHash: String? = nil,
+        sources: [String]? = nil,
+        behaviorHints: StreamBehaviorHints? = nil
+    ) {
         self.name = name
         self.title = title
         self.description = description
         self.url = url
         self.infoHash = infoHash
         self.sources = sources
+        self.behaviorHints = behaviorHints
     }
 
     var displayName: String {

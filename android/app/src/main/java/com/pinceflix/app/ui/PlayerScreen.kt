@@ -103,16 +103,19 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     var activeAdMode by remember { mutableStateOf(appState.preferredAudioDesc(request.preview, request.canonicalContentId)) }
     var isSearchingAd by remember { mutableStateOf(false) }
     var pendingAdAudioIndex by remember { mutableStateOf<Int?>(null) }
+    val isFrenchOriginalContent = remember(request.preview.originalLanguage) {
+        StremioClient.isFrenchOriginalIso(request.preview.originalLanguage)
+    }
     var activeLangMode by remember {
         mutableStateOf(
-            if (activeAdMode) PlaybackLanguageMode.VF
+            if (activeAdMode || isFrenchOriginalContent) PlaybackLanguageMode.VF
             else appState.preferredLanguageMode(request.preview, request.canonicalContentId)
         )
     }
 
     val subEngine = remember {
         TalkBackSubtitleEngine(context).apply {
-            isReadingEnabled = appState.autoReadSubtitles && (activeLangMode == PlaybackLanguageMode.VOSTFR) && !activeAdMode
+            isReadingEnabled = appState.autoReadSubtitles && (activeLangMode == PlaybackLanguageMode.VOSTFR) && !activeAdMode && !isFrenchOriginalContent
             readMode = appState.subtitleReadMode
             speechRate = appState.subtitleSpeechRate
             neuralVoiceId = appState.neuralTtsVoice
@@ -184,12 +187,18 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     var nextEpCountdown by remember { mutableIntStateOf(10) }
     var showEndSuggestions by remember { mutableStateOf(false) }
     var endSuggestions by remember { mutableStateOf<List<MetaPreview>>(emptyList()) }
+    var isLoadingNextEpisode by remember { mutableStateOf(false) }
+    var nextEpTransitionGuardUntilMs by remember { mutableLongStateOf(0L) }
+    val playedEpisodeUrls = remember { mutableStateMapOf<String, String>() }
 
-    val nextEpisode = remember(activeEpId, request.allEpisodes) {
-        val id = activeEpId ?: return@remember null
+    // CRITIQUE : fonction dynamique (jamais une val locale capturée une seule fois par DisposableEffect(exoPlayer) !)
+    // Empêche 100 % la boucle où S01E02 rejouait 3 fois de suite au lieu d'avancer vers S01E03, S01E04...
+    fun currentNextEpisode(): VideoEpisode? {
+        val id = activeEpId ?: return null
         val i = request.allEpisodes.indexOfFirst { it.id == id }
-        if (i >= 0 && i + 1 < request.allEpisodes.size) request.allEpisodes[i + 1] else null
+        return if (i >= 0 && i + 1 < request.allEpisodes.size) request.allEpisodes[i + 1] else null
     }
+    val nextEpisode = currentNextEpisode()
 
     val isHeadphones = remember { AudioOutputHelper.isHeadphoneConnected(context) }
     val backBtnFocus = remember { FocusRequester() }
@@ -355,7 +364,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         val pos = exoPlayer.currentPosition / 1000.0
         val dur = exoPlayer.duration / 1000.0
         if (dur > 30.0) {
-            val nextEp = nextEpisode
+            val nextEp = currentNextEpisode()
             val reachedEnd = (pos / dur >= 0.90) || isEpisodeEndedFullScreen || showNextEpOverlay
             if (nextEp != null && reachedEnd) {
                 hasQueuedNextEpisode = true
@@ -592,13 +601,20 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         pb.clearOverridesOfType(C.TRACK_TYPE_TEXT)
         exoPlayer.volume = 1.0f
 
-        val effectiveMode = if (mode == PlaybackLanguageMode.VF && frAudio != null) PlaybackLanguageMode.VF else PlaybackLanguageMode.VOSTFR
+        val allTracksFrenchOnly = cleanAudio.isNotEmpty() && frAudio != null && voAudio == null && rawOrigLang == null
+        val forceFrenchNoSubs = isFrenchOriginal || allTracksFrenchOnly
+        val effectiveMode = if ((mode == PlaybackLanguageMode.VF || forceFrenchNoSubs) && frAudio != null) {
+            PlaybackLanguageMode.VF
+        } else {
+            PlaybackLanguageMode.VOSTFR
+        }
         var openManualFallback = false
 
         if (effectiveMode == PlaybackLanguageMode.VF && frAudio != null) {
             pb.setOverrideForType(TrackSelectionOverride(frAudio.group.mediaTrackGroup, frAudio.idx))
             selectedAudioKey = "${frAudio.groupIdx}:${frAudio.idx}"
             pb.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            useExternalSubs = false
             selectedSubKey = "off"
             subEngine.isReadingEnabled = false
             subEngine.stopSpeaking()
@@ -875,6 +891,16 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         }
         currentIdx = idx
         lastRequestedStartSec = startSec
+        // Toujours masquer l'encart fin d'épisode / générique dès qu'une nouvelle source ou épisode démarre + garde anti-réapparition 6,5 s !
+        showNextEpOverlay = false
+        isEpisodeEndedFullScreen = false
+        showEndSuggestions = false
+        dismissedEndCard = false
+        activeSkipSegment = null
+        currentPosMs = 0L
+        durationMs = 0L
+        nextEpTransitionGuardUntilMs = System.currentTimeMillis() + 6_500L
+        activeEpId?.let { epKey -> playedEpisodeUrls[url] = epKey }
         if (!isLiveTv) {
             appState.saveLastUsedStream(request.preview, stream, request.canonicalContentId)
         }
@@ -885,7 +911,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         subEngine.stopSpeaking()
         subEngine.resetSpokenTracking()
         val startMs = (startSec * 1000.0).toLong().coerceAtLeast(0L)
-        if (isVoiceReadingOn && !isLiveTv) {
+        if (isVoiceReadingOn && !isLiveTv && !isFrenchOriginalContent) {
             TalkBackSubtitleEngine.warmUpNeuralServer()
         }
         // Direct Play AllDebrid CDN (URL déjà pré-résolue sans sauts 302 !) — 100 % bande passante pour ExoPlayer
@@ -894,12 +920,12 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
         // Décaler le lookahead MKV de 450 ms et utiliser l'URL directe AllDebrid CDN (Voix HD FR intacte, 0 latence au démarrage !)
-        if (!isLiveTv) {
+        if (!isLiveTv && (!isFrenchOriginalContent || selectedSubKey != "off")) {
             scope.launch {
                 val resolvedForSubs = StremioClient.resolveDirectAllDebridUrl(url, allowHttpLiveTv = false)
                 delay(450L)
                 if (activeStreams.getOrNull(currentIdx)?.url == url &&
-                    (activeLangMode == PlaybackLanguageMode.VOSTFR || isVoiceReadingOn || selectedSubKey != "off")
+                    (activeLangMode == PlaybackLanguageMode.VOSTFR || (selectedSubKey != "off" && selectedSubKey != "auto"))
                 ) {
                     subEngine.startNativeMkvLookahead(resolvedForSubs, startMs)
                 }
@@ -953,59 +979,98 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
 
     fun loadNextEpisodeNow(ep: VideoEpisode) {
         val base = appState.activeBaseURL ?: return
+        if (isLoadingNextEpisode || ep.id == activeEpId) return
+        isLoadingNextEpisode = true
+        nextEpTransitionGuardUntilMs = System.currentTimeMillis() + 10_000L
         persistProgressNow()
+        // Fermer immédiatement l'encart fin d'épisode et arrêter l'ancien flux AVANT le fetch réseau
+        // (sinon ExoPlayer reste bloqué en fin d'épisode et la boucle 250ms ré-affiche l'encart par-dessus l'épisode suivant !)
         showNextEpOverlay = false
         isEpisodeEndedFullScreen = false
+        showEndSuggestions = false
         hasQueuedNextEpisode = false
         dismissedEndCard = false
         dismissedSkipIds = emptySet()
+        activeSkipSegment = null
         skipSegments = emptyList()
+        currentPosMs = 0L
+        durationMs = 0L
+        try {
+            exoPlayer.stop()
+            exoPlayer.clearMediaItems()
+        } catch (_: Exception) {}
         subEngine.clearExternalSubtitles()
+        subEngine.stopSpeaking()
         currentSubtitleText = ""
         isBuffering = true
         scope.launch {
-            val rawStreams = StremioClient.fetchStreams(base, request.preview.type, ep.id)
-            val newSubs = StremioClient.fetchSubtitles(base, request.preview.type, ep.id)
-            val seasonPeers = request.allEpisodes.filter { (it.season ?: 1) == (ep.season ?: 1) }
-            val newStreams = StremioClient.filterAndSortStreamsForEpisode(
-                streams = rawStreams,
-                targetSeason = ep.season,
-                targetEpisode = ep.episode,
-                targetTitle = ep.title ?: ep.name,
-                seasonPeers = seasonPeers
-            )
-            if (newStreams.isEmpty()) {
-                showToast("Aucun flux disponible pour ${ep.displayTitle}")
-                isBuffering = false
-                return@launch
-            }
-            activeEpId = ep.id
-            activeEpTitle = ep.displayTitle
-            activeTitle = "${request.preview.name} — ${ep.displayTitle}"
-            activeStreams = newStreams
-            activeSubtitles = newSubs
-            failedSourceIndices.clear()
-            triedAutoStreamSwitchModes = emptySet()
-            subEngine.isReadingEnabled = (activeLangMode == PlaybackLanguageMode.VOSTFR) && isVoiceReadingOn
-            val bestNextIdx = StremioClient.pickPreferredStreamIndex(
-            newStreams,
-            activeLangMode,
-            request.preview.originalLanguage,
-            newSubs.any { it.isFrench }
-        )
-            playSourceAt(bestNextIdx, 0.0)
-            if (activeLangMode == PlaybackLanguageMode.VOSTFR) {
-                launch {
-                    newSubs.firstOrNull { it.isFrench }?.let { sub ->
-                        val loaded = subEngine.loadExternalSubtitles(sub.url)
-                        if (loaded > 0 && selectedSubKey == "off") {
-                            useExternalSubs = true
-                            selectedSubKey = "ext:0"
+            try {
+                val rawStreams = StremioClient.fetchStreams(base, request.preview.type, ep.id)
+                val newSubs = StremioClient.fetchSubtitles(base, request.preview.type, ep.id)
+                val seasonPeers = request.allEpisodes.filter { (it.season ?: 1) == (ep.season ?: 1) }
+                val effectivePrefLang = if (isFrenchOriginalContent || activeAdMode) PlaybackLanguageMode.VF else activeLangMode
+                val sortedStreams = StremioClient.filterAndSortStreamsForEpisode(
+                    streams = rawStreams,
+                    targetSeason = ep.season,
+                    targetEpisode = ep.episode,
+                    targetTitle = ep.title ?: ep.name,
+                    seasonPeers = seasonPeers,
+                    preferredMode = effectivePrefLang,
+                    originalLanguage = request.preview.originalLanguage,
+                    subtitles = newSubs,
+                    screenCaps = screenCaps,
+                    adaptToScreen = appState.adaptToScreen,
+                    hideIncompatibleQuality = appState.hideIncompatibleQuality,
+                    maxQualityPref = appState.maxQualityPref
+                )
+                // Garde anti-doublon stricte : ne JAMAIS rejouer une URL vidéo déjà jouée pour un épisode précédent !
+                val nonDuplicateStreams = sortedStreams.filter { st ->
+                    val u = st.url ?: return@filter false
+                    val prevEp = playedEpisodeUrls[u]
+                    prevEp == null || prevEp == ep.id
+                }.ifEmpty { sortedStreams }
+                if (nonDuplicateStreams.isEmpty()) {
+                    showToast("Aucun flux disponible pour ${ep.displayTitle}")
+                    isBuffering = false
+                    return@launch
+                }
+                activeEpId = ep.id
+                activeEpTitle = ep.displayTitle
+                activeTitle = "${request.preview.name} — ${ep.displayTitle}"
+                activeStreams = nonDuplicateStreams
+                activeSubtitles = newSubs
+                failedSourceIndices.clear()
+                triedAutoStreamSwitchModes = emptySet()
+                if (isFrenchOriginalContent) {
+                    activeLangMode = PlaybackLanguageMode.VF
+                    useExternalSubs = false
+                    selectedSubKey = "off"
+                    subEngine.isReadingEnabled = false
+                } else {
+                    subEngine.isReadingEnabled = (activeLangMode == PlaybackLanguageMode.VOSTFR) && isVoiceReadingOn
+                }
+                val bestNextIdx = StremioClient.pickPreferredStreamIndex(
+                    nonDuplicateStreams,
+                    activeLangMode,
+                    request.preview.originalLanguage,
+                    newSubs.any { it.isFrench }
+                )
+                playSourceAt(bestNextIdx, 0.0)
+                if (activeLangMode == PlaybackLanguageMode.VOSTFR && !isFrenchOriginalContent) {
+                    launch {
+                        newSubs.firstOrNull { it.isFrench }?.let { sub ->
+                            val loaded = subEngine.loadExternalSubtitles(sub.url)
+                            if (loaded > 0 && selectedSubKey == "off") {
+                                useExternalSubs = true
+                                selectedSubKey = "ext:0"
+                            }
                         }
                     }
                 }
+                loadSkipSegmentsNow()
+            } finally {
+                isLoadingNextEpisode = false
             }
-            loadSkipSegmentsNow()
         }
     }
 
@@ -1031,8 +1096,9 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                     hasRenderedFirstFrameForSource = true
                 }
                 if (playbackState == Player.STATE_ENDED) {
+                    if (isLoadingNextEpisode || System.currentTimeMillis() < nextEpTransitionGuardUntilMs) return
                     persistProgressNow()
-                    val epNext = nextEpisode
+                    val epNext = currentNextEpisode()
                     val realDurSec = (if (durationMs > 0L) durationMs else exoPlayer.duration.coerceAtLeast(0L)) / 1000.0
                     val isShortNow = !isLiveTv && epNext != null && realDurSec > 15.0 && realDurSec < 600.0
                     val autoNextNow = appState.autoPlayNextEpisode || (appState.autoPlayShortEpisodes && isShortNow)
@@ -1138,7 +1204,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 }
             }
             val chosenSub = request.selectedSubtitle?.takeIf { it.isFrench } ?: subsList.firstOrNull { it.isFrench }
-            if (chosenSub != null) {
+            if (chosenSub != null && activeLangMode == PlaybackLanguageMode.VOSTFR && !isFrenchOriginalContent) {
                 val targetStartMs = maxOf(
                     exoPlayer.currentPosition.coerceAtLeast(0L),
                     (request.startAtSeconds * 1000.0).toLong().coerceAtLeast(0L)
@@ -1218,21 +1284,22 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             }
 
             // Détection fin d'épisode / fin de film pendant le générique (y compris épisodes courts < 10 min ex. Kaamelott)
-            if (!dismissedEndCard && !showNextEpOverlay && !showEndSuggestions && dur > 15_000L) {
+            if (!isLoadingNextEpisode && now >= nextEpTransitionGuardUntilMs && !dismissedEndCard && !showNextEpOverlay && !showEndSuggestions && dur > 15_000L) {
+                val liveNextEp = currentNextEpisode()
                 val durSec = dur / 1000.0
-                val isShortEp = nextEpisode != null && durSec in 15.0..599.9
+                val isShortEp = liveNextEp != null && durSec in 15.0..599.9
                 val rem = durSec - sec
                 val outro = skipSegments.firstOrNull { it.kind == SkipSegmentKind.OUTRO }
                 val trigger = when {
                     isShortEp -> if (outro != null) (sec >= outro.startSeconds || rem <= 6.0) else (rem <= 6.0 && sec > 10.0)
                     durSec <= 120.0 -> false
                     outro != null -> if (outro.endSeconds < durSec - 12.0) (sec >= outro.endSeconds || rem <= 20.0) else (sec >= outro.startSeconds)
-                    nextEpisode != null -> rem <= 45.0 && sec > 60.0
+                    liveNextEp != null -> rem <= 45.0 && sec > 60.0
                     else -> rem <= (if (request.preview.type == "movie") 75.0 else 40.0) && sec > 60.0
                 }
                 if (trigger) {
                     showControls = false
-                    if (nextEpisode != null) {
+                    if (liveNextEp != null) {
                         isEpisodeEndedFullScreen = false
                         showNextEpOverlay = true
                     } else {
@@ -1735,7 +1802,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         }
 
         // Sous-titres visuels uniques haute lisibilité (strictement exclus de TalkBack via clearAndSetSemantics -> zéro double lecture !)
-        if (currentSubtitleText.isNotEmpty() && activeLangMode == PlaybackLanguageMode.VOSTFR) {
+        if (currentSubtitleText.isNotEmpty() && selectedSubKey != "off") {
             val bgOp = appState.subtitleBgOpacity.coerceIn(0f, 1f)
             val txtOp = appState.subtitleTextOpacity.coerceIn(0.3f, 1f)
             Text(
