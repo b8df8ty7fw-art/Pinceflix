@@ -551,7 +551,7 @@ private fun CategoryDetailContent(
             }
 
             AndroidSettingsCat.ACCOUNTS -> {
-                SettingsCard("Compte Nuvio (Profils, AIOStreams & Historique)") {
+                SettingsCard("Compte Nuvio (Profils, Catalogues & Historique)") {
                     if (appState.nuvioEmail != null) {
                         Text("✅ Connecté : ${appState.nuvioEmail}", color = Color(0xFF4ADE80), fontWeight = FontWeight.Bold)
                         if (appState.nuvioStatus.isNotBlank()) Text(appState.nuvioStatus, color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
@@ -983,31 +983,6 @@ private fun CategoryDetailContent(
                         }
                     }
                 }
-
-                SettingsCard("Options avancées (source manuelle)") {
-                    Text("Tous vos profils et addons sont déjà synchronisés automatiquement via Nuvio. N'utilisez cette option qu'en secours.", color = Color.White.copy(alpha = 0.68f), fontSize = 12.sp)
-                    PinceflixFocusButton(
-                        text = if (showAdvancedManual) "Masquer la source manuelle" else "Ajouter une source manifest.json (avancé)",
-                        onClick = { showAdvancedManual = !showAdvancedManual }
-                    )
-                    if (showAdvancedManual) {
-                        PinceflixTvTextField(value = newProfName, onValueChange = onNewProfName, label = "Nom du profil", isTV = appState.isTV, modifier = Modifier.fillMaxWidth())
-                        PinceflixTvTextField(value = newProfUrl, onValueChange = onNewProfUrl, label = "URL manifest.json", isTV = appState.isTV, modifier = Modifier.fillMaxWidth())
-                        PinceflixFocusButton(
-                            text = "Ajouter et activer",
-                            primary = true,
-                            modifier = leftBackMod,
-                            onClick = {
-                                if (newProfUrl.isNotBlank()) {
-                                    appState.addProfile(newProfName, newProfUrl)
-                                    onNewProfName("")
-                                    onNewProfUrl("")
-                                    showAdvancedManual = false
-                                }
-                            }
-                        )
-                    }
-                }
             }
 
             AndroidSettingsCat.METADATA -> {
@@ -1086,7 +1061,7 @@ private fun CategoryDetailContent(
                 }
 
                 SettingsCard("Guide rapide Pinceflix Android & Android TV") {
-                    Text("1. Synchronisation : Scannez le QR Code Nuvio dans « Comptes & Synchro » pour retrouver vos profils AIOStreams et votre historique. Liez Trakt et/ou Simkl par QR Code.", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+                    Text("1. Synchronisation Nuvio : Scannez le QR Code Nuvio dans « Comptes & Synchro » pour retrouver instantanément tous vos profils, catalogues et votre historique. Liez Trakt et/ou Simkl par QR Code.", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
                     Text("2. TalkBack FR : En mode VOSTFR, TalkBack lit instantanément chaque sous-titre français (MKV intégré ou externe) sans jamais couper l'audio du film ou de l'anime.", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
                     Text("3. Intro / Outro & Fin d'épisode : Boutons « Passer l'intro / l'outro » 100 % cliquables (zéro saut auto). À la fin d'un épisode, choisissez « Lancer l'épisode suivant » ou « Revenir à l'accueil ».", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
                     Text("4. Télécommande Android TV : Play/Pause instantané, Gauche/Droite (-10s/+10s), OK/Haut/Bas pour afficher le HUD (masqué seul après 4,5 s).", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)

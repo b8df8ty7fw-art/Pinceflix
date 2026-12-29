@@ -15,13 +15,13 @@
   <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="manifest" href="manifest.webmanifest?v=4.7.0" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=4.7.0" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=4.7.0" />
-  <link rel="stylesheet" href="styles.css?v=4.7.0" />
+  <link rel="manifest" href="manifest.webmanifest?v=4.7.1" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=4.7.1" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=4.7.1" />
+  <link rel="stylesheet" href="styles.css?v=4.7.1" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=4.7.0" preload="none"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=4.7.1" preload="none"></audio>
   <!-- Ancre de focus silencieuse hors-écran -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-label=" "></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -82,13 +82,9 @@
         </label>
       </div>
 
-      <details id="modal-custom-url-details" class="advanced-details">
-        <summary>Lien manifest.json personnalisé (optionnel)</summary>
-        <div style="margin-top:8px">
-          <label class="field-label" for="input-prof-url">Lien manifest.json AIOStreams</label>
-          <input id="input-prof-url" class="input" type="url" placeholder="https://aiostreams.noplay.fr/stremio/.../manifest.json" autocomplete="off" autocapitalize="none" spellcheck="false" />
-        </div>
-      </details>
+      <div id="modal-nuvio-needed" class="status-text hidden" style="padding:8px 0;color:#fbbf24">
+        Connectez d'abord votre compte Nuvio (QR Code ou e-mail) pour activer automatiquement vos catalogues.
+      </div>
 
       <label class="field-label" for="input-prof-tmdb">Clé API TMDB (isolée uniquement à ce profil)</label>
       <input id="input-prof-tmdb" class="input" type="text" placeholder="Optionnel : clé API TMDB dédiée à ce profil (non partagée)" autocomplete="off" autocapitalize="none" spellcheck="false" />
@@ -358,7 +354,7 @@
 
         <!-- CATÉGORIE 2 : COMPTES & SYNCHRO -->
         <div class="settings-cat-panel hidden" data-spanel="accounts">
-          <h2 class="section-heading">Compte Nuvio (Profils, AIOStreams &amp; Historique)</h2>
+          <h2 class="section-heading">Compte Nuvio (Profils, Catalogues &amp; Historique)</h2>
           <div class="settings-card">
             <div id="nuvio-sync-status" class="status-text">Non connecté — connectez votre compte Nuvio par QR Code (recommandé) ou par e-mail et mot de passe pour synchroniser tous vos profils, réglages, Mode TV et votre historique.</div>
             <div id="nuvio-auth-mode-tabs" class="pill-row" role="tablist" aria-label="Méthode de connexion Nuvio" style="margin:6px 0 8px">
@@ -581,13 +577,6 @@
               <button id="btn-open-profiles" class="btn-secondary" type="button">Changer de profil</button>
               <button id="btn-clear-history" class="btn-ghost" type="button">Effacer l'historique</button>
             </div>
-            <details class="advanced-details">
-              <summary>Options avancées : ajouter une source manuelle (manifest.json)</summary>
-              <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
-                <div class="status-text" style="padding:0">Inutile si votre compte Nuvio est connecté (tous vos profils et addons se synchronisent automatiquement).</div>
-                <button id="btn-add-manual-profile" class="btn-secondary" type="button" style="align-self:flex-start">+ Ajouter une source manuelle</button>
-              </div>
-            </details>
           </div>
         </div>
 
@@ -618,7 +607,7 @@
 
           <h2 class="section-heading">Guide rapide de configuration Pinceflix</h2>
           <div class="settings-card">
-            <div class="settings-guide-item"><strong>1. Comptes &amp; Synchro :</strong> Scannez le QR Code Nuvio pour importer vos profils AIOStreams. Liez Trakt et/ou Simkl par QR Code pour un suivi multi-appareils complet.</div>
+            <div class="settings-guide-item"><strong>1. Comptes &amp; Synchro :</strong> Scannez le QR Code Nuvio pour importer automatiquement vos profils, catalogues et historique. Liez Trakt et/ou Simkl par QR Code pour un suivi multi-appareils complet.</div>
             <div class="settings-guide-item"><strong>2. VF / VOSTFR &amp; Voix HD :</strong> Basculez en 1 clic entre VF, VOSTFR et Audiodescription FR (AD), avec voix française HD réglable (13 voix, volume, vitesse).</div>
             <div class="settings-guide-item"><strong>3. Intro / Outro &amp; Fin d'épisode :</strong> Les boutons « Passer l'intro / l'outro » sont 100 % cliquables. À la fin d'un épisode, choisissez librement « Lancer l'épisode suivant » ou « Revenir à l'accueil ».</div>
             <div class="settings-guide-item"><strong>4. Algorithme J'aime 👍 / Pas aimé 👎 :</strong> Notez vos films et séries pour enrichir « Sélectionné pour vous », les suggestions de fin et « Au hasard ».</div>
@@ -1034,6 +1023,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=4.7.0" defer></script>
+  <script src="app.js?v=4.7.1" defer></script>
 </body>
 </html>

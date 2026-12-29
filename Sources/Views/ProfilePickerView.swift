@@ -206,35 +206,37 @@ struct ProfilePickerView: View {
                     }
 
                     HStack(spacing: 20) {
-                        Button {
-                            openCreateProfileEditor()
-                        } label: {
-                            Label("Ajouter un profil", systemImage: "plus.circle.fill")
-                                .font(.headline.bold())
-                        }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 22, verticalPadding: 13))
-
-                        Button {
-                            isManaging.toggle()
-                            #if os(tvOS)
-                            if let targetId = appState.activeProfileId ?? appState.profiles.first?.id {
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                                    focusedProfileId = targetId
-                                }
+                        if !appState.profiles.isEmpty {
+                            Button {
+                                openCreateProfileEditor()
+                            } label: {
+                                Label("Ajouter un profil", systemImage: "plus.circle.fill")
+                                    .font(.headline.bold())
                             }
-                            #endif
-                        } label: {
-                            Text(isManaging ? "Terminé" : "Gérer les profils")
-                                .font(.headline.bold())
+                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 22, verticalPadding: 13))
+
+                            Button {
+                                isManaging.toggle()
+                                #if os(tvOS)
+                                if let targetId = appState.activeProfileId ?? appState.profiles.first?.id {
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                                        focusedProfileId = targetId
+                                    }
+                                }
+                                #endif
+                            } label: {
+                                Text(isManaging ? "Terminé" : "Gérer les profils")
+                                    .font(.headline.bold())
+                            }
+                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: isManaging, horizontalPadding: 24, verticalPadding: 13))
                         }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: isManaging, horizontalPadding: 24, verticalPadding: 13))
 
                         Button {
                             showNuvioLogin = true
                         } label: {
                             Label(
-                                appState.nuvioEmail != nil ? "Synchro Nuvio active" : "Connecter compte Nuvio",
-                                systemImage: appState.nuvioEmail != nil ? "checkmark.icloud.fill" : "icloud.and.arrow.down"
+                                appState.nuvioEmail != nil ? "Synchro Nuvio active" : "Connexion Nuvio (QR Code)",
+                                systemImage: appState.nuvioEmail != nil ? "checkmark.icloud.fill" : "qrcode"
                             )
                             .font(.headline.bold())
                         }
@@ -250,9 +252,9 @@ struct ProfilePickerView: View {
             .sheet(isPresented: $showEditor) {
                 let sources = appState.availableCatalogSources()
                 let chosenSources = sources.filter { draftSelectedSourceIds.contains($0.id) }
-                let hasStreamingSelected = chosenSources.contains { !$0.isTvSource } || !draftURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                let hasTvOnlySelected = !chosenSources.isEmpty && chosenSources.allSatisfy(\.isTvSource) && draftURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                let canSave = !chosenSources.isEmpty || !draftURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || (editingProfile != nil)
+                let hasStreamingSelected = chosenSources.contains { !$0.isTvSource }
+                let hasTvOnlySelected = !chosenSources.isEmpty && chosenSources.allSatisfy(\.isTvSource)
+                let canSave = !chosenSources.isEmpty || (editingProfile != nil)
 
                 NavigationStack {
                     Form {
@@ -295,17 +297,14 @@ struct ProfilePickerView: View {
                             }
                         }
 
-                        Section("Lien manifest.json personnalisé (optionnel)") {
-                            if draftShowCustomUrl || sources.isEmpty {
-                                TextField("URL manifest.json AIOStreams", text: $draftURL)
-                                    #if os(iOS)
-                                    .keyboardType(.URL)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                                    #endif
-                            } else {
-                                Button("Utiliser un autre lien manifest.json personnalisé") {
-                                    draftShowCustomUrl = true
+                        if sources.isEmpty {
+                            Section("Connexion Nuvio requise") {
+                                Text("Connectez votre compte Nuvio par QR Code ou e-mail pour activer automatiquement vos catalogues.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Button("Connecter mon compte Nuvio") {
+                                    showEditor = false
+                                    showNuvioLogin = true
                                 }
                             }
                         }
@@ -375,14 +374,12 @@ struct ProfilePickerView: View {
                         Section {
                             Button(editingProfile == nil ? "Créer le profil" : "Enregistrer") {
                                 let primarySrc = chosenSources.first(where: { !$0.isTvSource }) ?? chosenSources.first
-                                let customClean = draftURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                                let finalUrl = !customClean.isEmpty ? customClean : (primarySrc?.manifestURL ?? editingProfile?.manifestURL ?? "")
+                                let finalUrl = primarySrc?.manifestURL ?? editingProfile?.manifestURL ?? ""
                                 var extras: [String] = []
                                 for s in chosenSources {
                                     if !extras.contains(s.manifestURL) { extras.append(s.manifestURL) }
                                     for ex in s.extraURLs where !extras.contains(ex) { extras.append(ex) }
                                 }
-                                if !customClean.isEmpty && !extras.contains(customClean) { extras.append(customClean) }
                                 extras.removeAll { $0 == finalUrl }
                                 let tvFlag = hasTvOnlySelected
                                 let kidsFlag = tvFlag ? false : draftKidsMode

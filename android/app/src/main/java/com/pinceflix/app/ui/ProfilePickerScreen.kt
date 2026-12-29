@@ -158,14 +158,12 @@ fun ProfilePickerScreen(appState: AppState) {
     var isManaging by remember { mutableStateOf(false) }
     var editingProfileId by remember { mutableStateOf<String?>(null) }
     var draftName by remember { mutableStateOf("") }
-    var draftCustomUrl by remember { mutableStateOf("") }
     var draftTmdbKey by remember { mutableStateOf("") }
     var draftColor by remember { mutableStateOf("#1D4ED8") }
     var draftAvatarB64 by remember { mutableStateOf<String?>(null) }
     var draftAvatarUrl by remember { mutableStateOf("") }
     var draftSelectedSourceIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var draftKidsMode by remember { mutableStateOf(false) }
-    var draftShowCustomUrl by remember { mutableStateOf(false) }
     var photoStatusMsg by remember { mutableStateOf("") }
     val scroll = rememberScrollState()
     val rowListState = rememberLazyListState()
@@ -179,7 +177,6 @@ fun ProfilePickerScreen(appState: AppState) {
     fun openCreateProfileForm() {
         editingProfileId = null
         draftName = ""
-        draftCustomUrl = ""
         draftTmdbKey = ""
         draftColor = palette[appState.profiles.size % palette.size]
         draftAvatarB64 = null
@@ -188,7 +185,6 @@ fun ProfilePickerScreen(appState: AppState) {
         photoStatusMsg = ""
         val defaultSrc = catalogSources.firstOrNull { !it.isTvSource } ?: catalogSources.firstOrNull()
         draftSelectedSourceIds = if (defaultSrc != null) setOf(defaultSrc.id) else emptySet()
-        draftShowCustomUrl = catalogSources.isEmpty()
         showNuvioEmailForm = false
         appState.cancelNuvioQR()
         showAddForm = true
@@ -197,7 +193,6 @@ fun ProfilePickerScreen(appState: AppState) {
     fun openEditProfileForm(profile: AddonProfile) {
         editingProfileId = profile.id
         draftName = profile.name
-        draftCustomUrl = ""
         draftTmdbKey = profile.tmdbApiKey ?: ""
         draftColor = profile.colorHex
         draftAvatarB64 = profile.avatarImageBase64
@@ -213,7 +208,6 @@ fun ProfilePickerScreen(appState: AppState) {
             val fb = catalogSources.firstOrNull { it.isTvSource == appState.isProfileTvMode(profile) }
             if (fb != null) setOf(fb.id) else emptySet()
         }
-        draftShowCustomUrl = catalogSources.isEmpty()
         showAddForm = true
     }
 
@@ -580,9 +574,9 @@ fun ProfilePickerScreen(appState: AppState) {
                 avatarImageUrl = draftAvatarUrl.trim().takeIf { it.isNotEmpty() }
             )
             val chosenSources = catalogSources.filter { draftSelectedSourceIds.contains(it.id) }
-            val hasStreamingSelected = chosenSources.any { !it.isTvSource } || draftCustomUrl.trim().isNotEmpty()
-            val hasTvOnlySelected = chosenSources.isNotEmpty() && chosenSources.all { it.isTvSource } && draftCustomUrl.trim().isEmpty()
-            val canSave = chosenSources.isNotEmpty() || draftCustomUrl.trim().isNotEmpty() || (editingProfile?.manifestURL?.isNotBlank() == true)
+            val hasStreamingSelected = chosenSources.any { !it.isTvSource }
+            val hasTvOnlySelected = chosenSources.isNotEmpty() && chosenSources.all { it.isTvSource }
+            val canSave = chosenSources.isNotEmpty() || (editingProfile?.manifestURL?.isNotBlank() == true)
 
             Column(
                 modifier = Modifier
@@ -701,18 +695,20 @@ fun ProfilePickerScreen(appState: AppState) {
                     }
                 }
 
-                if (draftShowCustomUrl || catalogSources.isEmpty()) {
-                    PinceflixTvTextField(
-                        value = draftCustomUrl,
-                        onValueChange = { draftCustomUrl = it },
-                        label = "Lien manifest.json personnalisé (optionnel)",
-                        isTV = appState.isTV,
-                        modifier = Modifier.fillMaxWidth()
+                if (catalogSources.isEmpty()) {
+                    Text(
+                        "Connectez d'abord votre compte Nuvio (QR Code ou e-mail) pour activer automatiquement vos catalogues.",
+                        color = Color(0xFFFBBF24),
+                        fontSize = 13.sp
                     )
-                } else {
                     PinceflixFocusButton(
-                        text = "Ajouter un lien manifest.json personnalisé",
-                        onClick = { draftShowCustomUrl = true }
+                        text = "Connexion Nuvio (QR Code)",
+                        icon = Icons.Default.QrCode2,
+                        primary = true,
+                        onClick = {
+                            showAddForm = false
+                            appState.startNuvioQRLogin()
+                        }
                     )
                 }
 
@@ -735,13 +731,12 @@ fun ProfilePickerScreen(appState: AppState) {
                         enabled = canSave,
                         onClick = {
                             val primarySrc = chosenSources.firstOrNull { !it.isTvSource } ?: chosenSources.firstOrNull()
-                            val finalUrl = draftCustomUrl.trim().ifEmpty { primarySrc?.manifestUrl ?: editingProfile?.manifestURL ?: "" }
+                            val finalUrl = primarySrc?.manifestUrl ?: editingProfile?.manifestURL ?: ""
                             val finalExtras = buildList {
                                 chosenSources.forEach { s ->
                                     add(s.manifestUrl)
                                     addAll(s.extraUrls)
                                 }
-                                if (draftCustomUrl.trim().isNotEmpty()) add(draftCustomUrl.trim())
                             }.distinct().filter { it != finalUrl }
                             val tvFlag = hasTvOnlySelected
                             val kidsFlag = if (tvFlag) false else draftKidsMode
@@ -804,15 +799,17 @@ fun ProfilePickerScreen(appState: AppState) {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            PinceflixFocusButton(
-                text = "Ajouter un profil",
-                icon = Icons.Default.Add,
-                primary = showAddForm && editingProfile == null,
-                onClick = {
-                    if (showAddForm && editingProfile == null) showAddForm = false
-                    else openCreateProfileForm()
-                }
-            )
+            if (appState.profiles.isNotEmpty() || catalogSources.isNotEmpty()) {
+                PinceflixFocusButton(
+                    text = "Ajouter un profil",
+                    icon = Icons.Default.Add,
+                    primary = showAddForm && editingProfile == null,
+                    onClick = {
+                        if (showAddForm && editingProfile == null) showAddForm = false
+                        else openCreateProfileForm()
+                    }
+                )
+            }
             if (appState.profiles.isNotEmpty()) {
                 PinceflixFocusButton(
                     text = if (isManaging) "Terminer" else "Gérer les profils",

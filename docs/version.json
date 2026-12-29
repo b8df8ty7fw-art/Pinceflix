@@ -1,8 +1,8 @@
 {
-  "version": "4.7.0",
-  "build": 165,
+  "version": "4.7.1",
+  "build": 166,
   "releaseDate": "2026-12-29",
-  "notes": "v4.7.0 : Correction définitive de la boucle d'enchaînement d'épisode (ne rejoue plus jamais le même épisode en boucle, verrou anti-doublon URL), disparition immédiate et garantie du cadre « Générique / Épisode suivant / Accueil » dès le démarrage de l'épisode suivant, correspondance stricte Épisode <-> Flux (élimination à 100 % des mauvais Livres/Saisons/Tomes sur Kaamelott et toutes les séries) et détection automatique des œuvres françaises en VF sans sous-titres ni Voix HD automatiques.",
+  "notes": "v4.7.1 : Interface épurée 100 % Nuvio sur toutes les plateformes : suppression complète de la connexion manuelle par lien manifest.json AIOStreams (accueil et réglages) au profit de la connexion directe Nuvio (QR Code prioritaire + e-mail/mot de passe), tout en conservant la création illimitée de profils et le choix des catalogues synchronisés.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://lexington-foster-directive-owned.trycloudflare.com",

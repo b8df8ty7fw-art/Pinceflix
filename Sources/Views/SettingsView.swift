@@ -498,7 +498,7 @@ struct SettingsView: View {
     // 1) COMPTES & SYNCHRO (Nuvio + Trakt QR + Simkl QR)
     @ViewBuilder
     private var accountsSections: some View {
-        Section("Compte Nuvio (Profils, Addons AIOStreams & Historique)") {
+        Section("Compte Nuvio (Profils, Catalogues & Historique)") {
             if let email = appState.nuvioEmail {
                 HStack {
                     Label(email, systemImage: "checkmark.icloud.fill")
@@ -1160,34 +1160,6 @@ struct SettingsView: View {
                 }
             }
         }
-
-        Section("Options avancées (source manuelle)") {
-            Text("Inutile si votre compte Nuvio est connecté (tous vos profils et addons se synchronisent automatiquement).")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Button(showManualSourceForm ? "Masquer la source manuelle" : "Ajouter une source manifest.json (avancé)") {
-                showManualSourceForm.toggle()
-            }
-            if showManualSourceForm {
-                TextField("Nom du profil", text: $newName)
-                TextField("URL manifest.json (https://.../manifest.json)", text: $newURL)
-                    #if os(iOS)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    #endif
-
-                Button("Ajouter et activer") {
-                    let n = newName
-                    let u = newURL
-                    newName = ""
-                    newURL = ""
-                    showManualSourceForm = false
-                    Task { await appState.addProfile(name: n, manifestURL: u) }
-                }
-                .disabled(newURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
     }
 
     // 5) AFFICHES, MA LISTE & ALGORITHME DE GOÛTS
@@ -1274,7 +1246,7 @@ struct SettingsView: View {
         Section("Guide rapide de configuration Pinceflix") {
             guideRow(
                 title: "1. Synchronisation multi-appareils",
-                detail: "Ouvrez « Comptes & Synchro » : scannez le QR Code Nuvio pour importer vos profils AIOStreams et votre historique. Liez Trakt et/ou Simkl par QR Code pour retrouver votre suivi sur tous vos appareils."
+                detail: "Ouvrez « Comptes & Synchro » : scannez le QR Code Nuvio pour importer automatiquement vos profils, vos catalogues et votre historique. Liez Trakt et/ou Simkl par QR Code pour retrouver votre suivi sur tous vos appareils."
             )
             guideRow(
                 title: "2. Lecture VF / VOSTFR & VoiceOver",

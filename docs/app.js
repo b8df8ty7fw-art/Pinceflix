@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.7.0";
+  const APP_VERSION = "4.7.1";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -2120,10 +2120,14 @@
   }
 
   function renderProfileScreen(force = false) {
-    profileTitle.textContent = state.manageMode ? "Gérer les profils" : "Qui est-ce ?";
+    const hasProfiles = state.profiles.length > 0;
+    profileTitle.textContent = !hasProfiles ? "Bienvenue sur Pinceflix" : (state.manageMode ? "Gérer les profils" : "Qui est-ce ?");
     btnToggleManage.textContent = state.manageMode ? "Terminé" : "Modifier";
     btnToggleManage.setAttribute("aria-pressed", String(state.manageMode));
+    btnToggleManage.classList.toggle("hidden", !hasProfiles);
     btnManageBottom.textContent = state.manageMode ? "Terminé" : "Gérer les profils";
+    btnManageBottom.classList.toggle("hidden", !hasProfiles);
+    document.getElementById("btn-add-profile-bottom")?.classList.toggle("hidden", !hasProfiles);
 
     // Diff léger : évite de détruire et recréer le DOM pendant que l'utilisateur clique un profil (synchro Nuvio en arrière-plan)
     const renderSig = JSON.stringify([
@@ -2170,17 +2174,25 @@
       frag.appendChild(btn);
     });
 
-    // Tuile « + Ajouter » toujours accessible à droite des profils (création illimitée avec choix des catalogues)
-    const addBtn = document.createElement("button");
-    addBtn.type = "button";
-    addBtn.className = "profile-tile";
-    addBtn.setAttribute("aria-label", "Ajouter un nouveau profil");
-    addBtn.innerHTML = `
-      <div class="avatar-box avatar-add" aria-hidden="true">+</div>
-      <span class="profile-name">Ajouter</span>
-    `;
-    addBtn.addEventListener("click", () => openProfileModal(null));
-    frag.appendChild(addBtn);
+    // Tuile « + Ajouter » accessible à droite des profils une fois le compte Nuvio connecté (création illimitée avec choix des catalogues)
+    if (hasProfiles) {
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "profile-tile";
+      addBtn.setAttribute("aria-label", "Ajouter un nouveau profil");
+      addBtn.innerHTML = `
+        <div class="avatar-box avatar-add" aria-hidden="true">+</div>
+        <span class="profile-name">Ajouter</span>
+      `;
+      addBtn.addEventListener("click", () => openProfileModal(null));
+      frag.appendChild(addBtn);
+    } else {
+      const welcomeNote = document.createElement("div");
+      welcomeNote.className = "status-text";
+      welcomeNote.style.cssText = "max-width:460px;text-align:center;font-size:0.95rem;line-height:1.5;color:rgba(255,255,255,0.78);padding:8px 16px;";
+      welcomeNote.textContent = "Connectez votre compte Nuvio par QR Code (recommandé) ou par e-mail et mot de passe pour retrouver instantanément tous vos profils, catalogues, réglages et votre historique.";
+      frag.appendChild(welcomeNote);
+    }
 
     profileGrid.innerHTML = "";
     profileGrid.appendChild(frag);
@@ -2202,7 +2214,6 @@
   const profileModal = document.getElementById("profile-modal");
   const modalTitle = document.getElementById("modal-title");
   const inputProfName = document.getElementById("input-prof-name");
-  const inputProfUrl = document.getElementById("input-prof-url");
   const inputProfTmdb = document.getElementById("input-prof-tmdb");
   const colorPicker = document.getElementById("color-picker");
   const btnDeleteProfile = document.getElementById("btn-delete-profile");
@@ -2269,23 +2280,21 @@
   const modalSourcesList = document.getElementById("modal-sources-list");
   const modalKidsWrap = document.getElementById("modal-kids-wrap");
   const inputProfKids = document.getElementById("input-prof-kids");
-  const modalCustomUrlDetails = document.getElementById("modal-custom-url-details");
+  const modalNuvioNeeded = document.getElementById("modal-nuvio-needed");
   let modalCurrentSources = [];
 
   function syncModalKidsVisibility() {
     if (!modalKidsWrap) return;
     const checkedIds = new Set(Array.from(modalSourcesList?.querySelectorAll("input[type='checkbox']:checked") || []).map(el => el.dataset.srcId));
     const chosen = modalCurrentSources.filter(s => checkedIds.has(s.id));
-    const customUrl = (inputProfUrl?.value || "").trim();
-    const tvOnly = chosen.length > 0 && chosen.every(s => s.isTvSource) && !customUrl;
-    modalKidsWrap.classList.toggle("hidden", tvOnly);
+    const tvOnly = chosen.length > 0 && chosen.every(s => s.isTvSource);
+    modalKidsWrap.classList.toggle("hidden", tvOnly || !modalCurrentSources.length);
   }
 
   function openProfileModal(prof) {
     state.editingProfileId = prof ? prof.id : null;
     modalTitle.textContent = prof ? "Modifier le profil" : "Ajouter un profil";
     inputProfName.value = prof ? prof.name : "";
-    inputProfUrl.value = "";
     inputProfTmdb.value = prof ? (prof.tmdbKey || "") : "";
     state.selectedColor = prof ? (prof.color || AVATAR_COLORS[0].bg) : AVATAR_COLORS[state.profiles.length % AVATAR_COLORS.length].bg;
     const existingImg = prof ? getProfileAvatarSrc(prof) : "";
@@ -2298,6 +2307,7 @@
       modalSourcesList.innerHTML = "";
       if (modalCurrentSources.length) {
         modalSourcesWrap.classList.remove("hidden");
+        modalNuvioNeeded?.classList.add("hidden");
         const profIsTv = prof ? isProfileTvMode(prof) : false;
         const profUrls = new Set(prof ? [prof.manifestUrl, ...(prof.extraManifestUrls || [])].map(u => String(u || "").trim().toLowerCase()) : []);
         let prechecked = new Set();
@@ -2322,11 +2332,9 @@
           lbl.querySelector("input")?.addEventListener("change", syncModalKidsVisibility);
           modalSourcesList.appendChild(lbl);
         });
-        if (modalCustomUrlDetails) modalCustomUrlDetails.open = false;
       } else {
         modalSourcesWrap.classList.add("hidden");
-        if (modalCustomUrlDetails) modalCustomUrlDetails.open = true;
-        if (prof) inputProfUrl.value = prof.manifestUrl || "";
+        modalNuvioNeeded?.classList.remove("hidden");
       }
     }
     syncModalKidsVisibility();
@@ -2343,14 +2351,13 @@
   });
 
   document.getElementById("btn-save-profile").addEventListener("click", () => {
-    const customUrl = inputProfUrl.value.trim();
     const checkedIds = new Set(Array.from(modalSourcesList?.querySelectorAll("input[type='checkbox']:checked") || []).map(el => el.dataset.srcId));
     const chosen = modalCurrentSources.filter(s => checkedIds.has(s.id));
     const primarySrc = chosen.find(s => !s.isTvSource) || chosen[0] || null;
     const editingExisting = state.editingProfileId ? state.profiles.find(x => x.id === state.editingProfileId) : null;
-    const finalUrl = customUrl || primarySrc?.manifestUrl || editingExisting?.manifestUrl || "";
+    const finalUrl = primarySrc?.manifestUrl || editingExisting?.manifestUrl || "";
     if (!finalUrl) {
-      alert("Veuillez cocher au moins un catalogue ou coller un lien manifest.json.");
+      alert("Connectez d'abord votre compte Nuvio (QR Code ou e-mail) pour activer vos catalogues.");
       return;
     }
     const extraSet = new Set();
@@ -2358,11 +2365,10 @@
       if (s.manifestUrl) extraSet.add(s.manifestUrl);
       (s.extraUrls || []).forEach(u => { if (u) extraSet.add(u); });
     });
-    if (customUrl) extraSet.add(customUrl);
     extraSet.delete(finalUrl);
     const extraManifestUrls = Array.from(extraSet);
 
-    const tvOnly = chosen.length > 0 && chosen.every(s => s.isTvSource) && !customUrl;
+    const tvOnly = chosen.length > 0 && chosen.every(s => s.isTvSource);
     const kidsFlag = tvOnly ? false : Boolean(inputProfKids?.checked);
     const fallbackName = tvOnly ? "TV" : (kidsFlag ? "Enfant" : `Profil ${state.profiles.length + 1}`);
     const name = inputProfName.value.trim() || fallbackName;
@@ -13737,7 +13743,6 @@
     speakLine("Bonjour, la lecture vocale des sous-titres en français est prête.", true);
   });
   document.getElementById("btn-refresh-catalogs").addEventListener("click", () => { switchTab("home"); loadHome(); });
-  document.getElementById("btn-add-manual-profile")?.addEventListener("click", () => openProfileModal(null));
   document.getElementById("set-profile-tv-mode")?.addEventListener("change", (e) => {
     const p = activeProfile();
     if (!p) return;
