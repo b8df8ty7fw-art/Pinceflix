@@ -1668,7 +1668,7 @@ struct PlayerScreen: View {
     @State private var playedEpisodeUrls: [String: String] = [:]
 
     private var isFrenchOriginalContent: Bool {
-        StremioClient.isFrenchOriginalIso(request.originalLanguage ?? request.preview.originalLanguage)
+        StremioClient.isFrenchOriginalIso(request.originalLanguage)
     }
     @State private var isEpisodeEndedScreen: Bool = false
     @State private var hasQueuedNextEpisode: Bool = false
@@ -3934,7 +3934,7 @@ struct PlayerScreen: View {
             targetTitle: ep.title ?? ep.name,
             seasonPeers: seasonPeers,
             preferredMode: effectivePrefLang,
-            originalLanguage: request.originalLanguage ?? request.preview.originalLanguage,
+            originalLanguage: request.originalLanguage,
             subtitles: newSubs,
             screenCaps: screenCaps,
             adaptToScreen: appState.adaptToScreen,
@@ -3978,7 +3978,7 @@ struct PlayerScreen: View {
         let bestNextIdx = StremioClient.pickPreferredStreamIndex(
             newStreams,
             mode: activeLanguageMode,
-            originalLanguage: request.originalLanguage ?? request.preview.originalLanguage,
+            originalLanguage: request.originalLanguage,
             hasExternalFrenchSubs: newSubs.contains(where: \.isFrench)
         )
         subtitleController.isReadingEnabled = (activeLanguageMode == .vostfr) && !isFrenchOriginalContent && appState.autoReadSubtitles
@@ -5415,7 +5415,7 @@ struct PlayerScreen: View {
             hasExternalSubtitles: true,
             audioDelayMs: appState.audioDelayMs,
             headphoneMode: appState.headphoneAudioMode,
-            originalLanguage: request.originalLanguage ?? request.preview.originalLanguage,
+            originalLanguage: request.originalLanguage,
             isAnimation: request.isAnimation
         )
 
