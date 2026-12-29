@@ -790,13 +790,11 @@ fun CalendarScreen(appState: AppState) {
     LaunchedEffect(filter) {
         runCatching { calListState.scrollToItem(0) }
     }
-    LaunchedEffect(appState.homeScrollToTopNonce) {
-        if (appState.homeScrollToTopNonce > 0) {
-            runCatching { calListState.animateScrollToItem(0) }
-        }
+    OnNonceChange(appState.homeScrollToTopNonce) {
+        runCatching { calListState.animateScrollToItem(0) }
     }
-    LaunchedEffect(appState.enterTabContentNonce) {
-        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 5) {
+    OnNonceChange(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.selectedTab == 5) {
             runCatching { filterRequesters[filter]?.requestFocus() }
         }
     }

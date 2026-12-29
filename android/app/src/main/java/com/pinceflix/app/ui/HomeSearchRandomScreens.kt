@@ -14,6 +14,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
@@ -397,12 +399,14 @@ fun HomeScreen(appState: AppState) {
         }
     }
 
-    // Pause la rotation automatique du Hero quand TalkBack est actif, et repart à zéro après un changement manuel !
+    // Pause la rotation automatique du Hero quand TalkBack est actif, ou quand un overlay/lecteur est ouvert (zéro micro-saccade !)
     LaunchedEffect(appState.heroSlides.size, isTalkBackActive, heroManualResetNonce) {
         if (appState.heroSlides.size > 1 && !isTalkBackActive) {
             while (true) {
                 delay(6500)
-                heroIdx = (heroIdx + 1) % appState.heroSlides.size
+                if (appState.activeDetailPreview == null && appState.activePlayback == null && !appState.showProfilePicker && !appState.showIntroNow) {
+                    heroIdx = (heroIdx + 1) % appState.heroSlides.size
+                }
             }
         }
     }
@@ -459,6 +463,16 @@ fun HomeScreen(appState: AppState) {
     val top10S = remember(appState.top10FranceSeries, appState.contentRatings) {
         appState.top10FranceSeries.filterNot { appState.isDisliked(it) }.take(10)
     }
+    val recMovies = remember(appState.recommendedMoviesForYou, appState.contentRatings) {
+        appState.recommendedMoviesForYou.filterNot { appState.isDisliked(it) }
+    }
+    val recSeries = remember(appState.recommendedSeriesForYou, appState.contentRatings) {
+        appState.recommendedSeriesForYou.filterNot { appState.isDisliked(it) }
+    }
+    val bwList = remember(appState.becauseYouWatchedItems, appState.becauseYouWatchedTitle, appState.contentRatings) {
+        if (appState.becauseYouWatchedTitle.isNullOrBlank()) emptyList()
+        else appState.becauseYouWatchedItems.filterNot { appState.isDisliked(it) }
+    }
     val visibleHomeRows = remember(appState.homeRows, appState.contentRatings) {
         appState.homeRows.mapNotNull { r ->
             val v = r.items.filterNot { appState.isDisliked(it) }
@@ -467,8 +481,7 @@ fun HomeScreen(appState: AppState) {
     }
     val orderedRowKeys = remember(
         hasBanner, hasHero, cw.size, top10M.size, top10S.size,
-        appState.recommendedMoviesForYou.size, appState.recommendedSeriesForYou.size,
-        appState.becauseYouWatchedItems.size, visibleHomeRows
+        recMovies.size, recSeries.size, bwList.size, visibleHomeRows
     ) {
         buildList {
             if (hasBanner) add("banner")
@@ -476,9 +489,9 @@ fun HomeScreen(appState: AppState) {
             if (cw.isNotEmpty()) add("cw")
             if (top10M.isNotEmpty()) add("top10_m")
             if (top10S.isNotEmpty()) add("top10_s")
-            if (appState.recommendedMoviesForYou.isNotEmpty()) add("rec_m")
-            if (appState.recommendedSeriesForYou.isNotEmpty()) add("rec_s")
-            if (appState.becauseYouWatchedItems.isNotEmpty() && !appState.becauseYouWatchedTitle.isNullOrBlank()) add("because_watched")
+            if (recMovies.isNotEmpty()) add("rec_m")
+            if (recSeries.isNotEmpty()) add("rec_s")
+            if (bwList.isNotEmpty()) add("because_watched")
             visibleHomeRows.forEach { (r, _) -> add("row_${r.id}") }
         }
     }
@@ -521,10 +534,13 @@ fun HomeScreen(appState: AppState) {
                     val rReg = rowRegistryFor(targetKey)
                     val rVis = rState.layoutInfo.visibleItemsInfo.any { it.index == savedIdx }
                     if (!rVis) {
-                        val fallbackVis = rState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
-                        runCatching { rState.scrollToItem(savedIdx) }
+                        runCatching { rState.scrollToItem(savedIdx, if (savedIdx == 0) 0 else -48) }
+                        withFrameNanos {}
                         val immediate = runCatching { rReg.requester(savedIdx).requestFocus() }.isSuccess
-                        if (immediate) true else runCatching { rReg.requester(fallbackVis).requestFocus() }.isSuccess
+                        if (immediate) true else {
+                            val fallbackVis = rState.layoutInfo.visibleItemsInfo.firstOrNull()?.index ?: 0
+                            runCatching { rReg.requester(fallbackVis).requestFocus() }.isSuccess
+                        }
                     } else {
                         runCatching { rReg.requester(savedIdx).requestFocus() }.isSuccess
                     }
@@ -533,10 +549,9 @@ fun HomeScreen(appState: AppState) {
 
             if (vis != null) {
                 // La ligne cible est déjà montée : avec TvNoBringIntoView, ZERO saut involontaire de Compose !
-                // On donne la bulle blanche directement à l'objectif puis on ajuste le scroll une seule fois si nécessaire.
+                // On donne la bulle blanche directement à l'objectif puis on ajuste uniquement du delta minimal nécessaire.
                 val focusedNow = tryFocusTarget()
-                val margin = (vpHeight * 0.08f).toInt().coerceIn(12, 72)
-                val comfortablyVis = vis.offset >= (vpStart + margin / 2) && (vis.offset + vis.size) <= (vpEnd - margin / 2)
+                val margin = (vpHeight * 0.08f).toInt().coerceIn(18, 72)
                 if (isTopAnchor) {
                     if (listState.firstVisibleItemIndex != targetOrderIdx || listState.firstVisibleItemScrollOffset != 0) {
                         runCatching {
@@ -544,10 +559,17 @@ fun HomeScreen(appState: AppState) {
                             else listState.scrollToItem(targetOrderIdx, 0)
                         }
                     }
-                } else if (!comfortablyVis) {
+                } else if (vis.offset + vis.size > vpEnd - margin) {
+                    val delta = (vis.offset + vis.size - (vpEnd - margin)).toFloat()
                     runCatching {
-                        if (useAnim) listState.animateScrollToItem(targetOrderIdx, comfortOffset)
-                        else listState.scrollToItem(targetOrderIdx, comfortOffset)
+                        if (useAnim) listState.animateScrollBy(delta)
+                        else listState.scrollBy(delta)
+                    }
+                } else if (vis.offset < vpStart + margin) {
+                    val delta = (vis.offset - (vpStart + margin)).toFloat()
+                    runCatching {
+                        if (useAnim) listState.animateScrollBy(delta)
+                        else listState.scrollBy(delta)
                     }
                 }
                 if (focusedNow) return@launch
@@ -570,24 +592,23 @@ fun HomeScreen(appState: AppState) {
         if (idx >= 0) moveToHomeRow(idx + delta, animate = animate)
     }
 
-    LaunchedEffect(heroHasFocus, hasBanner) {
-        if (!appState.isTV || !heroHasFocus) return@LaunchedEffect
-        val heroOrderIdx = latestOrderedKeys.indexOf("hero")
-        if (heroOrderIdx < 0) return@LaunchedEffect
-        // Grâce à TvNoBringIntoView, Compose ne décale jamais le Hero : un seul recentrage doux suffit si on vient du bas.
-        if (listState.firstVisibleItemIndex != heroOrderIdx || listState.firstVisibleItemScrollOffset != 0) {
-            runCatching { listState.animateScrollToItem(heroOrderIdx, 0) }
-        }
+    OnNonceChange(appState.homeScrollToTopNonce) {
+        homeMoveJob?.cancel()
+        runCatching { listState.animateScrollToItem(0, 0) }
     }
-
-    LaunchedEffect(appState.homeScrollToTopNonce) {
-        if (appState.homeScrollToTopNonce > 0) {
-            listState.animateScrollToItem(0, 0)
-        }
-    }
-    LaunchedEffect(appState.enterTabContentNonce) {
-        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 0 && orderedRowKeys.isNotEmpty()) {
+    OnNonceChange(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.selectedTab == 0 && latestOrderedKeys.isNotEmpty()) {
             moveToHomeRow(0, animate = false)
+        }
+    }
+    OnNonceChange(appState.restoreFocusNonce) {
+        if (appState.isTV && appState.selectedTab == 0) {
+            homeMoveJob?.cancel()
+            TvFocusCoordinator.markTransition(460L)
+            if (appState.lastOpenedOriginKey == "hero_play") {
+                val heroIdxRow = latestOrderedKeys.indexOf("hero")
+                if (heroIdxRow >= 0) moveToHomeRow(heroIdxRow, animate = false)
+            }
         }
     }
     // 2e Retour après visionnage d'un épisode/film -> pose EXACTEMENT la bulle blanche et le scroll
@@ -598,6 +619,7 @@ fun HomeScreen(appState: AppState) {
         if (cwOrderIdx < 0) return@LaunchedEffect
         val maxIdx = (appState.continueWatchingItems.size - 1).coerceAtLeast(0)
         val targetIdx = appState.focusCwTargetIdx.coerceIn(0, maxIdx)
+        homeMoveJob?.cancel()
         rowLastFocusedIdx["cw"] = targetIdx
         heroPlayFocused = false
         heroFavFocused = false
@@ -606,13 +628,17 @@ fun HomeScreen(appState: AppState) {
         TvFocusCoordinator.markTransition(520L)
         delay(65)
         runCatching { listState.scrollToItem(cwOrderIdx, -64) }
-        runCatching { cwState.scrollToItem(targetIdx) }
+        runCatching { cwState.scrollToItem(targetIdx, if (targetIdx == 0) 0 else -48) }
         if (appState.isTV) {
             repeat(14) { attempt ->
                 if (attempt > 0) withFrameNanos {}
-                if (runCatching { cwReg.requester(targetIdx).requestFocus() }.isSuccess) return@LaunchedEffect
+                if (runCatching { cwReg.requester(targetIdx).requestFocus() }.isSuccess) {
+                    appState.focusCwTargetNonce = 0
+                    return@LaunchedEffect
+                }
             }
         }
+        appState.focusCwTargetNonce = 0
     }
     TvNoBringIntoView(enabled = appState.isTV) {
     LazyColumn(
@@ -679,7 +705,15 @@ fun HomeScreen(appState: AppState) {
                         PinceflixFocusButton(
                             text = "Plus tard",
                             modifier = bannerKeyMod,
-                            onClick = { appState.updateDismissedForSession = true }
+                            onClick = {
+                                appState.updateDismissedForSession = true
+                                if (appState.isTV) {
+                                    scope.launch {
+                                        repeat(2) { withFrameNanos {} }
+                                        moveToHomeRow(0, animate = false)
+                                    }
+                                }
+                            }
                         )
                     }
                 }
@@ -795,7 +829,7 @@ fun HomeScreen(appState: AppState) {
                                 primary = true,
                                 modifier = Modifier
                                     .focusRequester(heroPlayFocus)
-                                    .onFocusChanged { heroPlayFocused = it.isFocused }
+                                    .onFocusChanged { heroPlayFocused = it.isFocused || it.hasFocus }
                                     .onPreviewKeyEvent { ev ->
                                         if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (ev.key) {
@@ -822,13 +856,13 @@ fun HomeScreen(appState: AppState) {
                                             else -> false
                                         }
                                     },
-                                onClick = { appState.openDetail(slide.item) }
+                                onClick = { appState.openDetail(slide.item, originKey = "hero_play") }
                             )
                             PinceflixFocusButton(
                                 text = if (appState.isFavorite(slide.item)) "✓ Ma liste" else "+ Ma liste",
                                 modifier = Modifier
                                     .focusRequester(heroFavFocus)
-                                    .onFocusChanged { heroFavFocused = it.isFocused }
+                                    .onFocusChanged { heroFavFocused = it.isFocused || it.hasFocus }
                                     .onPreviewKeyEvent { ev ->
                                         if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                         when (ev.key) {
@@ -1065,10 +1099,10 @@ fun HomeScreen(appState: AppState) {
         }
 
         // Lignes personnalisées « Films pour vous » et « Séries pour vous »
-        if (appState.recommendedMoviesForYou.isNotEmpty()) {
+        if (recMovies.isNotEmpty()) {
             val rowKey = "rec_m"
             val rowOrderIdx = orderedRowKeys.indexOf(rowKey)
-            val recList = appState.recommendedMoviesForYou
+            val recList = recMovies
             rowItemCounts[rowKey] = recList.size
             item(key = "home_rec_movies_row", contentType = "catalog_row") {
                 val rState = rowListStateFor(rowKey)
@@ -1113,10 +1147,10 @@ fun HomeScreen(appState: AppState) {
                 }
             }
         }
-        if (appState.recommendedSeriesForYou.isNotEmpty()) {
+        if (recSeries.isNotEmpty()) {
             val rowKey = "rec_s"
             val rowOrderIdx = orderedRowKeys.indexOf(rowKey)
-            val recList = appState.recommendedSeriesForYou
+            val recList = recSeries
             rowItemCounts[rowKey] = recList.size
             item(key = "home_rec_series_row", contentType = "catalog_row") {
                 val rState = rowListStateFor(rowKey)
@@ -1162,53 +1196,50 @@ fun HomeScreen(appState: AppState) {
             }
         }
 
-        if (appState.becauseYouWatchedItems.isNotEmpty() && !appState.becauseYouWatchedTitle.isNullOrBlank()) {
+        if (bwList.isNotEmpty()) {
             val rowKey = "because_watched"
             val rowOrderIdx = orderedRowKeys.indexOf(rowKey)
-            val bwList = appState.becauseYouWatchedItems.filterNot { appState.isDisliked(it) }
-            if (bwList.isNotEmpty()) {
-                rowItemCounts[rowKey] = bwList.size
-                item(key = "home_because_watched_row", contentType = "catalog_row") {
-                    val rState = rowListStateFor(rowKey)
-                    val rReg = rowRegistryFor(rowKey)
-                    Column {
-                        Text(
-                            "✨ Parce que vous avez regardé « ${appState.becauseYouWatchedTitle} »",
-                            color = Color.White,
-                            fontSize = if (appState.isTV) 20.sp else 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = hPad)
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        LazyRow(
-                            state = rState,
-                            contentPadding = PaddingValues(horizontal = hPad),
-                            horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
-                        ) {
-                            itemsIndexed(bwList, key = { _, m -> "bw_${m.uniqueKey}" }, contentType = { _, _ -> "poster_card" }) { idx, m ->
-                                val originKey = "bw::${m.uniqueKey}"
-                                PosterCard(
-                                    item = m,
-                                    isTV = appState.isTV,
-                                    posterSize = appState.posterCardSize,
-                                    modifier = rememberCardRestoreFocusModifier(appState, originKey)
-                                        .onFocusChanged { if (it.isFocused || it.hasFocus) rowLastFocusedIdx[rowKey] = idx }
-                                        .tvHorizontalRowItemDpad(
-                                            isTV = appState.isTV,
-                                            itemIndex = idx,
-                                            itemCount = bwList.size,
-                                            rowListState = rState,
-                                            itemRegistry = rReg,
-                                            scope = scope,
-                                            onDown = { isRep -> moveFromRowKey(rowKey, +1, animate = !isRep) },
-                                            onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
-                                        ),
-                                    onClick = { appState.openDetail(m, originKey = originKey) },
-                                    onLongClick = { posterMenuTarget = PosterMenuOrigin(m, rowKey, idx, rowOrderIdx) }
-                                )
-                            }
+            rowItemCounts[rowKey] = bwList.size
+            item(key = "home_because_watched_row", contentType = "catalog_row") {
+                val rState = rowListStateFor(rowKey)
+                val rReg = rowRegistryFor(rowKey)
+                Column {
+                    Text(
+                        "✨ Parce que vous avez regardé « ${appState.becauseYouWatchedTitle} »",
+                        color = Color.White,
+                        fontSize = if (appState.isTV) 20.sp else 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = hPad)
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    LazyRow(
+                        state = rState,
+                        contentPadding = PaddingValues(horizontal = hPad),
+                        horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
+                    ) {
+                        itemsIndexed(bwList, key = { _, m -> "bw_${m.uniqueKey}" }, contentType = { _, _ -> "poster_card" }) { idx, m ->
+                            val originKey = "bw::${m.uniqueKey}"
+                            PosterCard(
+                                item = m,
+                                isTV = appState.isTV,
+                                posterSize = appState.posterCardSize,
+                                modifier = rememberCardRestoreFocusModifier(appState, originKey)
+                                    .onFocusChanged { if (it.isFocused || it.hasFocus) rowLastFocusedIdx[rowKey] = idx }
+                                    .tvHorizontalRowItemDpad(
+                                        isTV = appState.isTV,
+                                        itemIndex = idx,
+                                        itemCount = bwList.size,
+                                        rowListState = rState,
+                                        itemRegistry = rReg,
+                                        scope = scope,
+                                        onDown = { isRep -> moveFromRowKey(rowKey, +1, animate = !isRep) },
+                                        onUp = { isRep -> moveFromRowKey(rowKey, -1, animate = !isRep) }
+                                    ),
+                                onClick = { appState.openDetail(m, originKey = originKey) },
+                                onLongClick = { posterMenuTarget = PosterMenuOrigin(m, rowKey, idx, rowOrderIdx) }
+                            )
                         }
                     }
                 }
@@ -1694,8 +1725,8 @@ fun SearchScreen(appState: AppState) {
         appState.runSearch(custom)
     }
 
-    LaunchedEffect(appState.enterTabContentNonce) {
-        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 2) {
+    OnNonceChange(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.selectedTab == 2) {
             runCatching { searchFieldFocus.requestFocus() }
         }
     }
@@ -1910,10 +1941,8 @@ fun SearchScreen(appState: AppState) {
         } else {
             val minColDp = ((if (appState.isTV) appState.posterCardSize.tvWidthDp else appState.posterCardSize.mobileWidthDp) + 6).dp
             val hSpace = 14.dp
-            LaunchedEffect(appState.homeScrollToTopNonce) {
-                if (appState.homeScrollToTopNonce > 0) {
-                    runCatching { searchGridState.animateScrollToItem(0) }
-                }
+            OnNonceChange(appState.homeScrollToTopNonce) {
+                runCatching { searchGridState.animateScrollToItem(0) }
             }
             BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 val cols = ((maxWidth + hSpace) / (minColDp + hSpace)).toInt().coerceAtLeast(if (appState.isTV) 4 else 2)
@@ -2047,8 +2076,8 @@ fun RandomPickerScreen(appState: AppState) {
     val likeBtnFocusRequester = remember { FocusRequester() }
     val dislikeBtnFocusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(appState.enterTabContentNonce) {
-        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 3) {
+    OnNonceChange(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.selectedTab == 3) {
             runCatching { movieFilterFocus.requestFocus() }
         }
     }

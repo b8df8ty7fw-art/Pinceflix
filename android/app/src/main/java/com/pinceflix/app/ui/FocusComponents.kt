@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
@@ -59,6 +61,21 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 val PinceflixRed = Color(0xFFE50914)
+
+/**
+ * Exécute [block] UNIQUEMENT quand [nonce] change réellement après le montage du composable :
+ * empêche un nonce résiduel (> 0) de voler le focus hors de la barre supérieure lors d'un changement d'onglet !
+ */
+@Composable
+fun OnNonceChange(nonce: Int, block: suspend () -> Unit) {
+    var lastHandled by remember { mutableIntStateOf(nonce) }
+    LaunchedEffect(nonce) {
+        if (nonce != lastHandled) {
+            lastHandled = nonce
+            block()
+        }
+    }
+}
 
 /**
  * Supprime le BringIntoView automatique de Compose sur les listes TV déjà pilotées de façon déterministe :
@@ -704,18 +721,31 @@ suspend fun focusListItemSafely(
     val safeScroll = scrollTargetIndex.coerceAtLeast(0)
     val useAnim = animate && !TvFocusCoordinator.isRapidScrolling()
 
-    // Si l'item cible est déjà composé dans le viewport : on donne le focus D'ABORD pour que la bulle blanche ne clignote jamais !
+    // Si l'item cible est déjà composé dans le viewport : on donne le focus D'ABORD pour que la bulle blanche ne clignote jamais,
+    // puis on ajuste UNIQUEMENT du delta minimal nécessaire (zéro téléportation d'un bord à l'autre !).
     if (visible != null) {
         val focusedNow = runCatching { registry.requester(targetIndex).requestFocus() }.isSuccess
         val itemStart = visible.offset
         val itemEnd = visible.offset + visible.size
-        val margin = (vpSize * 0.08f).toInt().coerceIn(12, 72)
-        val comfortablyVisible = itemStart >= (vpStart + margin / 2) && itemEnd <= (vpEnd - margin / 2)
-        if (!comfortablyVisible) {
-            val targetOffset = if (safeScroll == 0) 0 else -margin
+        val margin = (vpSize * 0.08f).toInt().coerceIn(16, 84)
+        if (safeScroll == 0) {
+            if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
+                runCatching {
+                    if (useAnim) listState.animateScrollToItem(0, 0)
+                    else listState.scrollToItem(0, 0)
+                }
+            }
+        } else if (itemEnd > vpEnd - margin) {
+            val delta = (itemEnd - (vpEnd - margin)).toFloat()
             runCatching {
-                if (useAnim) listState.animateScrollToItem(safeScroll, targetOffset)
-                else listState.scrollToItem(safeScroll, targetOffset)
+                if (useAnim) listState.animateScrollBy(delta)
+                else listState.scrollBy(delta)
+            }
+        } else if (itemStart < vpStart + margin) {
+            val delta = (itemStart - (vpStart + margin)).toFloat()
+            runCatching {
+                if (useAnim) listState.animateScrollBy(delta)
+                else listState.scrollBy(delta)
             }
         }
         if (focusedNow) return true
@@ -758,13 +788,25 @@ suspend fun focusGridItemSafely(
         val focusedNow = runCatching { registry.requester(targetIndex).requestFocus() }.isSuccess
         val itemTop = visible.offset.y
         val itemBottom = visible.offset.y + visible.size.height
-        val margin = (vpHeight * 0.08f).toInt().coerceIn(12, 64)
-        val comfortablyVisible = itemTop >= (vpStart + margin / 2) && itemBottom <= (vpEnd - margin / 2)
-        if (!comfortablyVisible) {
-            val targetOffset = if (targetIndex == 0) 0 else -margin
+        val margin = (vpHeight * 0.08f).toInt().coerceIn(16, 72)
+        if (targetIndex == 0) {
+            if (gridState.firstVisibleItemIndex != 0 || gridState.firstVisibleItemScrollOffset != 0) {
+                runCatching {
+                    if (useAnim) gridState.animateScrollToItem(0, 0)
+                    else gridState.scrollToItem(0, 0)
+                }
+            }
+        } else if (itemBottom > vpEnd - margin) {
+            val delta = (itemBottom - (vpEnd - margin)).toFloat()
             runCatching {
-                if (useAnim) gridState.animateScrollToItem(targetIndex, targetOffset)
-                else gridState.scrollToItem(targetIndex, targetOffset)
+                if (useAnim) gridState.animateScrollBy(delta)
+                else gridState.scrollBy(delta)
+            }
+        } else if (itemTop < vpStart + margin) {
+            val delta = (itemTop - (vpStart + margin)).toFloat()
+            runCatching {
+                if (useAnim) gridState.animateScrollBy(delta)
+                else gridState.scrollBy(delta)
             }
         }
         if (focusedNow) return true
@@ -952,13 +994,25 @@ suspend fun focusGridItemWithOffset(
         val focusedNow = runCatching { registry.requester(itemIndex).requestFocus() }.isSuccess
         val itemTop = visible.offset.y
         val itemBottom = visible.offset.y + visible.size.height
-        val margin = (vpHeight * 0.08f).toInt().coerceIn(12, 64)
-        val comfortablyVisible = itemTop >= (vpStart + margin / 2) && itemBottom <= (vpEnd - margin / 2)
-        if (!comfortablyVisible) {
-            val targetOffset = if (gridIndex == 0) 0 else -margin
+        val margin = (vpHeight * 0.08f).toInt().coerceIn(16, 72)
+        if (gridIndex == 0) {
+            if (gridState.firstVisibleItemIndex != 0 || gridState.firstVisibleItemScrollOffset != 0) {
+                runCatching {
+                    if (useAnim) gridState.animateScrollToItem(0, 0)
+                    else gridState.scrollToItem(0, 0)
+                }
+            }
+        } else if (itemBottom > vpEnd - margin) {
+            val delta = (itemBottom - (vpEnd - margin)).toFloat()
             runCatching {
-                if (useAnim) gridState.animateScrollToItem(gridIndex, targetOffset)
-                else gridState.scrollToItem(gridIndex, targetOffset)
+                if (useAnim) gridState.animateScrollBy(delta)
+                else gridState.scrollBy(delta)
+            }
+        } else if (itemTop < vpStart + margin) {
+            val delta = (itemTop - (vpStart + margin)).toFloat()
+            runCatching {
+                if (useAnim) gridState.animateScrollBy(delta)
+                else gridState.scrollBy(delta)
             }
         }
         if (focusedNow) return true

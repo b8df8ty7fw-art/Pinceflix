@@ -417,13 +417,11 @@ fun TvFreeboxHomeScreen(appState: AppState) {
     val hasUpdateBanner = appState.availableUpdateVersion != null && !appState.updateDismissedForSession
     val hasSportBar = appState.tvSportDisciplines.size > 1 && (isSportSelected || selCat == "__all__")
     val gridHeaderCount = (if (hasUpdateBanner) 1 else 0) + 2 + (if (hasSportBar) 1 else 0)
-    LaunchedEffect(appState.homeScrollToTopNonce) {
-        if (appState.homeScrollToTopNonce > 0) {
-            runCatching { gridState.animateScrollToItem(0) }
-        }
+    OnNonceChange(appState.homeScrollToTopNonce) {
+        runCatching { gridState.animateScrollToItem(0) }
     }
-    LaunchedEffect(appState.enterTabContentNonce) {
-        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 0) {
+    OnNonceChange(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.selectedTab == 0) {
             runCatching { tvHeaderFocus.requestFocus() }
         }
     }
@@ -718,13 +716,11 @@ fun TvFavoritesScreen(appState: AppState) {
     val scope = rememberCoroutineScope()
     val favGridState = rememberLazyGridState()
     val tvFavGridRegistry = remember { TvFocusRegistry() }
-    LaunchedEffect(appState.homeScrollToTopNonce) {
-        if (appState.homeScrollToTopNonce > 0) {
-            runCatching { favGridState.animateScrollToItem(0) }
-        }
+    OnNonceChange(appState.homeScrollToTopNonce) {
+        runCatching { favGridState.animateScrollToItem(0) }
     }
-    LaunchedEffect(appState.enterTabContentNonce) {
-        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 1 && favs.isNotEmpty()) {
+    OnNonceChange(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.selectedTab == 1 && favs.isNotEmpty()) {
             tvFavGridRegistry.launchMove(scope) {
                 focusGridItemWithOffset(0, 1, favGridState, tvFavGridRegistry, animate = false)
             }
@@ -853,8 +849,8 @@ fun TvSearchScreen(appState: AppState) {
     val firstTvTagFocus = remember { FocusRequester() }
     val searchGridState = rememberLazyGridState()
     val tvSearchGridRegistry = remember { TvFocusRegistry() }
-    LaunchedEffect(appState.enterTabContentNonce) {
-        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 2) {
+    OnNonceChange(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.selectedTab == 2) {
             runCatching { tvSearchFieldFocus.requestFocus() }
         }
     }
@@ -978,10 +974,8 @@ fun TvSearchScreen(appState: AppState) {
             }
         }
 
-        LaunchedEffect(appState.homeScrollToTopNonce) {
-            if (appState.homeScrollToTopNonce > 0) {
-                runCatching { searchGridState.animateScrollToItem(0) }
-            }
+        OnNonceChange(appState.homeScrollToTopNonce) {
+            runCatching { searchGridState.animateScrollToItem(0) }
         }
         LazyVerticalGrid(
             state = searchGridState,

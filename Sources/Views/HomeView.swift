@@ -340,6 +340,7 @@ struct HomeView: View {
     @State private var heroManualResetNonce: Int = 0
     @State private var showTvUpdateInfo: Bool = false
     @State private var didAppearHomeOnce: Bool = false
+    @State private var restoreHomeGeneration: Int = 0
     #if os(tvOS)
     @FocusState private var heroFocusTarget: String?
     @FocusState private var focusedHomeCardId: String?
@@ -418,6 +419,9 @@ struct HomeView: View {
                                     if let newVer = appState.availableUpdateVersion, !appState.updateDismissedForSession {
                                         homeUpdateBanner(version: newVer)
                                             .padding(.horizontal)
+                                            #if os(tvOS)
+                                            .focusSection()
+                                            #endif
                                     }
 
                                     // Carrousel Hero évolutif plein écran gauche-droite (dernières sorties cinéma & plateformes streaming)
@@ -425,10 +429,16 @@ struct HomeView: View {
                                         heroCarouselSection()
                                             .padding(.horizontal)
                                             .id("home_hero_anchor")
+                                            #if os(tvOS)
+                                            .focusSection()
+                                            #endif
                                     } else if let hero = appState.homeHero {
                                         heroBanner(hero, badge: nil)
                                             .padding(.horizontal)
                                             .id("home_hero_anchor")
+                                            #if os(tvOS)
+                                            .focusSection()
+                                            #endif
                                     }
 
                                     LazyVStack(alignment: .leading, spacing: 26) {
@@ -467,6 +477,9 @@ struct HomeView: View {
                                             }
                                             .padding(.horizontal)
                                         }
+                                        #if os(tvOS)
+                                        .focusSection()
+                                        #endif
                                         .onChange(of: appState.restoreHomeCardNonce) { _, _ in
                                             if appState.lastOpenedHomeRowId == "home_row_top10_m", let cid = appState.lastOpenedHomeCardId {
                                                 rowProxy.scrollTo(cid, anchor: .center)
@@ -505,6 +518,9 @@ struct HomeView: View {
                                             }
                                             .padding(.horizontal)
                                         }
+                                        #if os(tvOS)
+                                        .focusSection()
+                                        #endif
                                         .onChange(of: appState.restoreHomeCardNonce) { _, _ in
                                             if appState.lastOpenedHomeRowId == "home_row_top10_s", let cid = appState.lastOpenedHomeCardId {
                                                 rowProxy.scrollTo(cid, anchor: .center)
@@ -550,6 +566,9 @@ struct HomeView: View {
                                             }
                                             .padding(.horizontal)
                                         }
+                                        #if os(tvOS)
+                                        .focusSection()
+                                        #endif
                                         .onChange(of: appState.restoreHomeCardNonce) { _, _ in
                                             if appState.lastOpenedHomeRowId == "home_row_rec_m", let cid = appState.lastOpenedHomeCardId {
                                                 rowProxy.scrollTo(cid, anchor: .center)
@@ -594,6 +613,9 @@ struct HomeView: View {
                                             }
                                             .padding(.horizontal)
                                         }
+                                        #if os(tvOS)
+                                        .focusSection()
+                                        #endif
                                         .onChange(of: appState.restoreHomeCardNonce) { _, _ in
                                             if appState.lastOpenedHomeRowId == "home_row_rec_s", let cid = appState.lastOpenedHomeCardId {
                                                 rowProxy.scrollTo(cid, anchor: .center)
@@ -718,72 +740,29 @@ struct HomeView: View {
                     #endif
                     .onAppear {
                         if didAppearHomeOnce, let rowId = appState.lastOpenedHomeRowId, let cardId = appState.lastOpenedHomeCardId {
-                            appState.isRestoringHomeCard = true
-                            scrollProxy.scrollTo(rowId, anchor: .center)
-                            appState.restoreHomeCardNonce &+= 1
-                            #if os(tvOS)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-                                focusedHomeCardId = cardId
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
-                                if focusedHomeCardId != cardId {
-                                    focusedHomeCardId = cardId
-                                }
-                                appState.isRestoringHomeCard = false
-                            }
-                            #else
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
-                                appState.isRestoringHomeCard = false
-                            }
-                            #endif
+                            scheduleRestoreHomeCard(rowId: rowId, cardId: cardId, scrollProxy: scrollProxy, bumpRowNonce: true)
                         }
                         didAppearHomeOnce = true
                     }
                     .onChange(of: appState.restoreHomeCardNonce) { _, _ in
                         guard let rowId = appState.lastOpenedHomeRowId, let cardId = appState.lastOpenedHomeCardId else { return }
-                        appState.isRestoringHomeCard = true
-                        scrollProxy.scrollTo(rowId, anchor: .center)
-                        #if os(tvOS)
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) {
-                            focusedHomeCardId = cardId
-                        }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
-                            if focusedHomeCardId != cardId {
-                                focusedHomeCardId = cardId
-                            }
-                            appState.isRestoringHomeCard = false
-                        }
-                        #else
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
-                            appState.isRestoringHomeCard = false
-                        }
-                        #endif
+                        scheduleRestoreHomeCard(rowId: rowId, cardId: cardId, scrollProxy: scrollProxy, bumpRowNonce: false)
                     }
                     .onChange(of: appState.homeScrollToTopNonce) { _, _ in
+                        restoreHomeGeneration &+= 1
+                        appState.isRestoringHomeCard = false
                         appState.clearRememberedHomeCard()
-                        withAnimation(.easeOut(duration: 0.28)) {
+                        withAnimation(.easeOut(duration: 0.26)) {
                             scrollProxy.scrollTo("home_top_anchor", anchor: .top)
                         }
                     }
                     .onChange(of: appState.returnToHomeTrigger) { _, _ in
                         if let rowId = appState.lastOpenedHomeRowId, let cardId = appState.lastOpenedHomeCardId {
-                            appState.isRestoringHomeCard = true
-                            scrollProxy.scrollTo(rowId, anchor: .center)
-                            appState.restoreHomeCardNonce &+= 1
-                            #if os(tvOS)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                                focusedHomeCardId = cardId
-                            }
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) {
-                                appState.isRestoringHomeCard = false
-                            }
-                            #else
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.20) {
-                                appState.isRestoringHomeCard = false
-                            }
-                            #endif
+                            scheduleRestoreHomeCard(rowId: rowId, cardId: cardId, scrollProxy: scrollProxy, bumpRowNonce: true)
                         } else {
-                            withAnimation(.easeOut(duration: 0.28)) {
+                            restoreHomeGeneration &+= 1
+                            appState.isRestoringHomeCard = false
+                            withAnimation(.easeOut(duration: 0.26)) {
                                 scrollProxy.scrollTo("home_top_anchor", anchor: .top)
                             }
                         }
@@ -826,6 +805,34 @@ struct HomeView: View {
             }
     }
 
+    private func scheduleRestoreHomeCard(rowId: String, cardId: String, scrollProxy: ScrollViewProxy, bumpRowNonce: Bool) {
+        restoreHomeGeneration &+= 1
+        let gen = restoreHomeGeneration
+        appState.isRestoringHomeCard = true
+        scrollProxy.scrollTo(rowId, anchor: .center)
+        if bumpRowNonce {
+            appState.restoreHomeCardNonce &+= 1
+        }
+        #if os(tvOS)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            guard restoreHomeGeneration == gen else { return }
+            focusedHomeCardId = cardId
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+            guard restoreHomeGeneration == gen else { return }
+            if focusedHomeCardId != cardId {
+                focusedHomeCardId = cardId
+            }
+            appState.isRestoringHomeCard = false
+        }
+        #else
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+            guard restoreHomeGeneration == gen else { return }
+            appState.isRestoringHomeCard = false
+        }
+        #endif
+    }
+
     @ViewBuilder
     private var continueWatchingRowSection: some View {
         let items = appState.continueWatchingItems
@@ -864,6 +871,9 @@ struct HomeView: View {
                     }
                     .padding(.horizontal)
                 }
+                #if os(tvOS)
+                .focusSection()
+                #endif
                 .onChange(of: appState.restoreHomeCardNonce) { _, _ in
                     if appState.lastOpenedHomeRowId == "home_row_cw", let cid = appState.lastOpenedHomeCardId {
                         rowProxy.scrollTo(cid, anchor: .center)
@@ -1044,6 +1054,11 @@ struct HomeView: View {
                     withAnimation {
                         appState.updateDismissedForSession = true
                     }
+                    #if os(tvOS)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                        heroFocusTarget = "play"
+                    }
+                    #endif
                 } label: {
                     Text("Plus tard")
                         .font(.subheadline.weight(.semibold))
@@ -1097,19 +1112,6 @@ struct HomeView: View {
 
             if slides.count > 1 {
                 HStack(spacing: 8) {
-                    #if os(tvOS)
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.45)) {
-                            heroIndex = (safeIdx - 1 + slides.count) % slides.count
-                        }
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.callout.bold())
-                    }
-                    .focused($heroFocusTarget, equals: "prev")
-                    .buttonStyle(PinceflixFocusPillButtonStyle(horizontalPadding: 14, verticalPadding: 10))
-                    #endif
-
                     ForEach(0..<slides.count, id: \.self) { idx in
                         Capsule()
                             .fill(idx == safeIdx ? Color(red: 0.90, green: 0.04, blue: 0.08) : Color.white.opacity(0.28))
@@ -1121,19 +1123,6 @@ struct HomeView: View {
                             }
                             #endif
                     }
-
-                    #if os(tvOS)
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.45)) {
-                            heroIndex = (safeIdx + 1) % slides.count
-                        }
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.callout.bold())
-                    }
-                    .focused($heroFocusTarget, equals: "next")
-                    .buttonStyle(PinceflixFocusPillButtonStyle(horizontalPadding: 14, verticalPadding: 10))
-                    #endif
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -1245,6 +1234,9 @@ struct HomeView: View {
                     }
                     #if os(tvOS)
                     .focused($heroFocusTarget, equals: "play")
+                    .simultaneousGesture(TapGesture().onEnded {
+                        appState.clearRememberedHomeCard()
+                    })
                     .onMoveCommand { dir in
                         let count = appState.heroSlides.count
                         if dir == .left && count > 1 {

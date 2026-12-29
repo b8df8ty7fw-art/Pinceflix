@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.8.1";
+  const APP_VERSION = "4.8.2";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -4657,7 +4657,8 @@
     heroAutoTimer = setInterval(() => {
       const homeVisible = !document.getElementById("tab-home").classList.contains("hidden");
       const modalOpen = !detailOverlay.classList.contains("hidden") || !playerOverlay.classList.contains("hidden");
-      if (!homeVisible || modalOpen) return;
+      const scrolledBelowHero = (window.scrollY || document.documentElement.scrollTop || 0) > 240;
+      if (!homeVisible || modalOpen || document.hidden || scrolledBelowHero) return;
       goToHeroSlide((state.heroIndex + 1) % state.heroSlides.length);
     }, 6500);
   }
@@ -4711,11 +4712,14 @@
         </div>
       `;
       bindOfficialLogoFallbacks(slide);
+      const playBtn = slide.querySelector(".hero-play-btn");
       slide.addEventListener("click", (e) => {
         if (e.target.closest("button")) return;
+        captureHomeReturnOrigin(playBtn || slide);
         openDetail(item, false);
       });
-      slide.querySelector(".hero-play-btn").addEventListener("click", () => {
+      playBtn.addEventListener("click", () => {
+        captureHomeReturnOrigin(playBtn);
         openDetail(item, item.type === "movie");
       });
       const favBtn = slide.querySelector(".hero-fav-btn");
@@ -12318,6 +12322,39 @@
     const rb = ev.target?.closest?.("#home-rows .row-block");
     if (rb && !rb.classList.contains("hidden")) lastHoveredHomeRow = rb;
   }, { passive: true });
+  document.addEventListener("focusin", (ev) => {
+    const card = ev.target?.closest?.("#home-rows .row-block .poster-card, #home-rows .row-block .see-all-card");
+    if (!card) return;
+    const rb = card.closest(".row-block");
+    if (!rb) return;
+    const items = Array.from(rb.querySelectorAll(".poster-card, .see-all-card"));
+    const idx = items.indexOf(card);
+    if (idx >= 0) rb.dataset.lastFocusIdx = String(idx);
+  });
+
+  function pickTargetCardInHomeRow(row, fromEl) {
+    if (!row) return null;
+    const items = Array.from(row.querySelectorAll(".poster-card, .see-all-card"));
+    if (!items.length) return null;
+    const saved = Number(row.dataset.lastFocusIdx);
+    if (Number.isFinite(saved) && saved >= 0 && saved < items.length) {
+      return items[saved];
+    }
+    if (fromEl && typeof fromEl.getBoundingClientRect === "function") {
+      const fromRect = fromEl.getBoundingClientRect();
+      const fromCx = fromRect.left + fromRect.width * 0.5;
+      let best = items[0];
+      let bestDist = Infinity;
+      for (const it of items) {
+        const r = it.getBoundingClientRect();
+        if (r.width <= 0) continue;
+        const d = Math.abs((r.left + r.width * 0.5) - fromCx);
+        if (d < bestDist) { bestDist = d; best = it; }
+      }
+      return best;
+    }
+    return items[0];
+  }
 
   function pickBestVisibleHomeRow(homeRows) {
     if (lastHoveredHomeRow && lastHoveredHomeRow.isConnected && !lastHoveredHomeRow.classList.contains("hidden")) {
@@ -12433,33 +12470,29 @@
       }
     }
 
-    // 1. Navigation dédiée dans l'onglet Accueil (bords horizontaux verrouillés + Droite franc sur « Voir toute la collection » + carrousel Hero Gauche/Droite naturel)
+    // 0b. Navigation horizontale fluide dans la barre supérieure (.top-bar) : onglets + avatar profil sans jamais perdre le focus
+    if (ae && ae.closest(".top-bar") && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const topItems = Array.from(document.querySelectorAll(".top-bar .nav-btn:not(.hidden), .top-bar #btn-active-profile:not(.hidden)"))
+        .filter(el => el.offsetParent !== null);
+      const tIdx = topItems.indexOf(ae);
+      if (tIdx >= 0) {
+        e.preventDefault();
+        const nxt = topItems[Math.max(0, Math.min(topItems.length - 1, tIdx + (e.key === "ArrowRight" ? 1 : -1)))];
+        if (nxt) nxt.focus({ preventScroll: true });
+        return;
+      }
+    }
+
+    // 1. Navigation dédiée dans l'onglet Accueil (bords horizontaux verrouillés + chaîne complète TopBar <-> Bannière MAJ <-> Hero <-> Thèmes <-> Lignes)
     const homeTab = document.getElementById("tab-home");
     if (homeTab && !homeTab.classList.contains("hidden")) {
       const homeRows = Array.from(homeTab.querySelectorAll("#home-rows .row-block:not(.hidden)"));
+      const updBanner = document.getElementById("home-update-banner");
+      const updVisible = Boolean(updBanner && !updBanner.classList.contains("hidden"));
+      const updBtns = updVisible ? Array.from(updBanner.querySelectorAll("button:not(.hidden)")).filter(b => b.offsetParent !== null) : [];
       const themeBar = document.getElementById("home-theme-bar");
-      if (ae && themeBar && !themeBar.classList.contains("hidden") && ae.closest("#home-theme-bar")) {
-        const pills = Array.from(themeBar.querySelectorAll(".home-theme-pill"));
-        const pIdx = pills.indexOf(ae);
-        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-          e.preventDefault();
-          const nxt = pills[Math.max(0, Math.min(pills.length - 1, pIdx + (e.key === "ArrowRight" ? 1 : -1)))];
-          if (nxt) { nxt.focus({ preventScroll: true }); nxt.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" }); }
-          return;
-        }
-        if (e.key === "ArrowDown" && homeRows.length) {
-          e.preventDefault();
-          const fc = homeRows[0].querySelector(".poster-card, .see-all-card");
-          if (fc) { fc.focus({ preventScroll: true }); fc.scrollIntoView({ behavior: "smooth", block: "center" }); }
-          return;
-        }
-        if (e.key === "ArrowUp") {
-          e.preventDefault();
-          const hp = homeTab.querySelector("#home-hero-carousel .hero-play-btn") || activeTopBtn;
-          if (hp) { hp.focus({ preventScroll: true }); window.scrollTo({ top: 0, behavior: "smooth" }); }
-          return;
-        }
-      }
+      const themeVisible = Boolean(themeBar && !themeBar.classList.contains("hidden") && themeBar.querySelector(".home-theme-pill"));
+      const activeThemePill = themeVisible ? (themeBar.querySelector(".home-theme-pill.active") || themeBar.querySelector(".home-theme-pill")) : null;
       const heroSlidesEls = Array.from(homeTab.querySelectorAll("#home-hero-carousel .hero-slide"));
       const activeHeroSlideEl = heroSlidesEls[state.heroIndex] || heroSlidesEls[0] || null;
       const heroPlayBtn = activeHeroSlideEl?.querySelector(".hero-play-btn") || homeTab.querySelector("#home-hero-carousel button");
@@ -12467,18 +12500,72 @@
       const curRow = ae?.closest?.(".row-block");
       const beh = isRapid ? "auto" : "smooth";
 
-      // Navigation naturelle Gauche / Droite dans le carrousel Hero (verrouillé plein cadre, zéro découpe en haut) :
-      // - Sur « Lecture » + Flèche Gauche -> affiche précédente (focus conservé sur Lecture)
-      // - Sur « + Ma liste » + Flèche Droite -> affiche suivante (focus conservé sur + Ma liste)
       const pinHeroTop = () => {
-        const updBanner = document.getElementById("home-update-banner");
         const heroEl = document.getElementById("home-hero-carousel");
-        if (updBanner && !updBanner.classList.contains("hidden") && heroEl) {
+        if (updVisible && heroEl) {
           heroEl.scrollIntoView({ behavior: beh, block: "start" });
         } else {
           window.scrollTo({ top: 0, behavior: beh });
         }
       };
+
+      // Bannière de mise à jour sur l'Accueil (Gauche/Droite entre boutons, Haut -> TopBar, Bas -> Hero)
+      if (ae && updVisible && ae.closest("#home-update-banner")) {
+        const uIdx = updBtns.indexOf(ae);
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          const nxt = updBtns[Math.max(0, Math.min(updBtns.length - 1, uIdx + (e.key === "ArrowRight" ? 1 : -1)))];
+          if (nxt) nxt.focus({ preventScroll: true });
+          return;
+        }
+        if (e.key === "ArrowUp" && activeTopBtn) {
+          e.preventDefault();
+          activeTopBtn.focus({ preventScroll: true });
+          window.scrollTo({ top: 0, behavior: beh });
+          return;
+        }
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          const nextDown = heroPlayBtn || activeThemePill || pickTargetCardInHomeRow(homeRows[0], ae);
+          if (nextDown) {
+            nextDown.focus({ preventScroll: true });
+            if (nextDown === heroPlayBtn) pinHeroTop();
+            else nextDown.scrollIntoView({ behavior: beh, block: "center" });
+          }
+          return;
+        }
+      }
+
+      if (ae && themeVisible && ae.closest("#home-theme-bar")) {
+        const pills = Array.from(themeBar.querySelectorAll(".home-theme-pill"));
+        const pIdx = pills.indexOf(ae);
+        if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+          e.preventDefault();
+          const nxt = pills[Math.max(0, Math.min(pills.length - 1, pIdx + (e.key === "ArrowRight" ? 1 : -1)))];
+          if (nxt) { nxt.focus({ preventScroll: true }); nxt.scrollIntoView({ behavior: beh, block: "nearest", inline: "center" }); }
+          return;
+        }
+        if (e.key === "ArrowDown" && homeRows.length) {
+          e.preventDefault();
+          const fc = pickTargetCardInHomeRow(homeRows[0], ae);
+          if (fc) { fc.focus({ preventScroll: true }); fc.scrollIntoView({ behavior: beh, block: "center", inline: "nearest" }); }
+          return;
+        }
+        if (e.key === "ArrowUp") {
+          e.preventDefault();
+          const hp = heroPlayBtn || updBtns[0] || activeTopBtn;
+          if (hp) {
+            hp.focus({ preventScroll: true });
+            if (hp === heroPlayBtn) pinHeroTop();
+            else window.scrollTo({ top: 0, behavior: beh });
+          }
+          return;
+        }
+      }
+
+      // Navigation naturelle Gauche / Droite dans le carrousel Hero (verrouillé plein cadre, zéro découpe en haut) :
+      // - Sur « Lecture » + Flèche Gauche -> affiche précédente (focus conservé sur Lecture)
+      // - Sur « + Ma liste » + Flèche Droite -> affiche suivante (focus conservé sur + Ma liste)
       if (ae && ae.closest("#home-hero-carousel")) {
         if (e.key === "ArrowLeft") {
           e.preventDefault();
@@ -12513,17 +12600,32 @@
         const idx = items.indexOf(ae);
         if (idx >= 0) {
           e.preventDefault();
+          const scroller = curRow.querySelector(".row-scroll");
+          const scrollCardComfortably = (cardEl) => {
+            if (!scroller) {
+              cardEl.scrollIntoView({ behavior: beh, block: "nearest", inline: "nearest" });
+              return;
+            }
+            const sr = scroller.getBoundingClientRect();
+            const cr = cardEl.getBoundingClientRect();
+            const margin = Math.min(84, Math.max(24, Math.round(sr.width * 0.08)));
+            if (cr.right > sr.right - margin) {
+              scroller.scrollBy({ left: Math.round(cr.right - (sr.right - margin)), behavior: beh });
+            } else if (cr.left < sr.left + margin) {
+              scroller.scrollBy({ left: Math.round(cr.left - (sr.left + margin)), behavior: beh });
+            }
+          };
           if (e.key === "ArrowRight") {
             if (idx + 1 < items.length) {
               items[idx + 1].focus({ preventScroll: true });
-              items[idx + 1].scrollIntoView({ behavior: beh, block: "nearest", inline: "center" });
+              scrollCardComfortably(items[idx + 1]);
             } else if (ae.classList.contains("see-all-card") && !e.repeat) {
               // Appui franc Droite une fois sur « Voir toute la collection → » : ouvre directement la suite !
               ae.click();
             }
           } else if (idx > 0) {
             items[idx - 1].focus({ preventScroll: true });
-            items[idx - 1].scrollIntoView({ behavior: beh, block: "nearest", inline: "center" });
+            scrollCardComfortably(items[idx - 1]);
           }
           return;
         }
@@ -12534,7 +12636,7 @@
           e.preventDefault();
           if (e.key === "ArrowDown") {
             if (rIdx + 1 < homeRows.length) {
-              const target = homeRows[rIdx + 1].querySelector(".poster-card, .see-all-card");
+              const target = pickTargetCardInHomeRow(homeRows[rIdx + 1], ae);
               if (target) {
                 target.focus({ preventScroll: true });
                 target.scrollIntoView({ behavior: beh, block: "center", inline: "nearest" });
@@ -12542,14 +12644,20 @@
             }
           } else {
             if (rIdx > 0) {
-              const target = homeRows[rIdx - 1].querySelector(".poster-card, .see-all-card");
+              const target = pickTargetCardInHomeRow(homeRows[rIdx - 1], ae);
               if (target) {
                 target.focus({ preventScroll: true });
                 target.scrollIntoView({ behavior: beh, block: "center", inline: "nearest" });
               }
+            } else if (activeThemePill) {
+              activeThemePill.focus({ preventScroll: true });
+              activeThemePill.scrollIntoView({ behavior: beh, block: "center", inline: "center" });
             } else if (heroPlayBtn) {
               heroPlayBtn.focus({ preventScroll: true });
               pinHeroTop();
+            } else if (updBtns[0]) {
+              updBtns[0].focus({ preventScroll: true });
+              window.scrollTo({ top: 0, behavior: beh });
             } else if (activeTopBtn) {
               activeTopBtn.focus({ preventScroll: true });
               window.scrollTo({ top: 0, behavior: beh });
@@ -12559,32 +12667,37 @@
         }
       }
       if (e.key === "ArrowDown" && ae && ae.closest(".top-bar")) {
-        const firstTarget = heroPlayBtn || homeRows[0]?.querySelector(".poster-card, .see-all-card");
+        const firstTarget = updBtns[0] || heroPlayBtn || activeThemePill || pickTargetCardInHomeRow(homeRows[0], ae);
         if (firstTarget) {
           e.preventDefault();
           firstTarget.focus({ preventScroll: true });
-          if (firstTarget === heroPlayBtn) {
+          if (firstTarget === updBtns[0]) {
+            window.scrollTo({ top: 0, behavior: beh });
+          } else if (firstTarget === heroPlayBtn) {
             pinHeroTop();
           } else {
-            firstTarget.scrollIntoView({ behavior: beh, block: "center" });
+            firstTarget.scrollIntoView({ behavior: beh, block: "center", inline: "nearest" });
           }
           return;
         }
       }
-      if (e.key === "ArrowDown" && ae && ae.closest("#home-hero-carousel") && homeRows.length) {
-        const firstCard = homeRows[0].querySelector(".poster-card, .see-all-card");
-        if (firstCard) {
+      if (e.key === "ArrowDown" && ae && ae.closest("#home-hero-carousel")) {
+        const nextDown = activeThemePill || pickTargetCardInHomeRow(homeRows[0], ae);
+        if (nextDown) {
           e.preventDefault();
-          firstCard.focus({ preventScroll: true });
-          firstCard.scrollIntoView({ behavior: beh, block: "center" });
+          nextDown.focus({ preventScroll: true });
+          nextDown.scrollIntoView({ behavior: beh, block: "center", inline: "nearest" });
           return;
         }
       }
-      if (e.key === "ArrowUp" && ae && ae.closest("#home-hero-carousel") && activeTopBtn) {
-        e.preventDefault();
-        activeTopBtn.focus({ preventScroll: true });
-        window.scrollTo({ top: 0, behavior: beh });
-        return;
+      if (e.key === "ArrowUp" && ae && ae.closest("#home-hero-carousel")) {
+        const nextUp = updBtns[0] || activeTopBtn;
+        if (nextUp) {
+          e.preventDefault();
+          nextUp.focus({ preventScroll: true });
+          window.scrollTo({ top: 0, behavior: beh });
+          return;
+        }
       }
     }
 
@@ -13646,6 +13759,8 @@
   document.getElementById("btn-home-dismiss-update")?.addEventListener("click", () => {
     updateDismissedForSession = true;
     renderHomeUpdateBanner(null, "");
+    const hp = document.querySelector("#home-hero-carousel .hero-slide .hero-play-btn") || document.querySelector("#home-rows .poster-card");
+    if (hp) hp.focus({ preventScroll: true });
   });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {

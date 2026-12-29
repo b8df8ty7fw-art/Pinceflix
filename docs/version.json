@@ -1,8 +1,8 @@
 {
-  "version": "4.8.1",
-  "build": 169,
+  "version": "4.8.2",
+  "build": 170,
   "releaseDate": "2026-12-29",
-  "notes": "v4.8.1 : Correctif complet de l'écran de veille sur toutes les plateformes (Android/Android TV, Apple TV/iOS/iPadOS/macOS, Web App et Windows PC) : capture globale de 100 % des interactions (télécommande, tactile, souris, molette, défilement), horloge monotone immunisée contre la mise en veille/changements d'heure, remise à zéro à la sortie du lecteur/reprise/changement de délai et verrouillage pendant la lecture native Windows LibVLC.",
+  "notes": "v4.8.2 : Correctif complet de tous les bugs de navigation sur l'écran d'Accueil (et entre onglets) sur les 4 plateformes : fin du vol de focus hors de la barre haute au changement d'onglet (OnNonceChange), défilement minimal fluide sans téléportation d'un bord à l'autre dans les rangées et grilles (animateScrollBy/scrollBy), focusSection() sur toutes les rangées Apple TV + suppression des chevrons parasites sous le Hero, alignement exact des index de lignes, conservation de la colonne horizontale et chaîne complète TopBar <-> MAJ <-> Hero <-> Thèmes <-> Lignes sur Web/Windows.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://lexington-foster-directive-owned.trycloudflare.com",

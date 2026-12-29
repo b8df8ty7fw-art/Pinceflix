@@ -92,8 +92,8 @@ fun SettingsScreen(appState: AppState) {
         BackHandler(enabled = rightPaneHasFocus) {
             runCatching { activeCatFocus.requestFocus() }
         }
-        LaunchedEffect(appState.enterTabContentNonce) {
-            if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 4) {
+        OnNonceChange(appState.enterTabContentNonce) {
+            if (appState.isTV && appState.selectedTab == 4) {
                 runCatching { activeCatFocus.requestFocus() }
             }
         }

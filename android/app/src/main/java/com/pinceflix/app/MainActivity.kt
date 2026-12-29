@@ -499,7 +499,14 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color(0xFF08080D))
-                        .onFocusChanged { topBarHasFocus = it.hasFocus }
+                        .onFocusChanged {
+                            val wasInTop = topBarHasFocus
+                            topBarHasFocus = it.hasFocus
+                            // Ne remonte l'Accueil en haut qu'en entrant dans la barre haute depuis le contenu (pas en naviguant d'un onglet à l'autre !)
+                            if (!wasInTop && it.hasFocus && appState.selectedTab == 0) {
+                                appState.homeScrollToTopNonce++
+                            }
+                        }
                         .onPreviewKeyEvent { ev ->
                             if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (ev.key) {
@@ -542,11 +549,6 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                                     appState.selectedTab = idx
                                 },
                                 modifier = (if (tabReq != null) Modifier.focusRequester(tabReq) else Modifier).then(edgeMod),
-                                onFocused = {
-                                    if (idx == 0 && appState.selectedTab == 0) {
-                                        appState.homeScrollToTopNonce++
-                                    }
-                                },
                                 fontSize = 12.sp,
                                 iconSize = 14.dp,
                                 iconSpacing = 5.dp,
@@ -668,12 +670,10 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
 private fun ProfileTopRightAvatar(appState: AppState, modifier: Modifier = Modifier) {
     val prof = appState.activeProfile
     val interactionSource = remember { MutableInteractionSource() }
-    val interactionFocused by interactionSource.collectIsFocusedAsState()
-    var rawFocused by remember { mutableStateOf(false) }
-    val isFocused = rawFocused || interactionFocused
+    var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.06f else 1.0f,
-        animationSpec = tween(durationMillis = 55),
+        targetValue = if (isFocused) 1.045f else 1.0f,
+        animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing),
         label = "profileTopFocusScale"
     )
     Row(
@@ -689,11 +689,11 @@ private fun ProfileTopRightAvatar(appState: AppState, modifier: Modifier = Modif
             .clip(RoundedCornerShape(999.dp))
             .background(if (isFocused) Color.White else Color(0xFF1B1B26))
             .border(
-                width = if (isFocused) 4.dp else 1.dp,
+                width = if (isFocused) 3.dp else 1.dp,
                 color = if (isFocused) Color.White else Color.White.copy(alpha = 0.22f),
                 shape = RoundedCornerShape(999.dp)
             )
-            .onFocusChanged { rawFocused = it.isFocused || it.hasFocus }
+            .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,

@@ -941,8 +941,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
         pendingReturnToContinueWatchingPreview = null
         activeDetailPreview = null
         activeDetailResumeEpId = null
-        if (watched != null) {
-            focusItemInContinueWatching(watched)
+        if (watched != null && focusItemInContinueWatching(watched)) {
+            return
         }
         restoreFocusNonce++
     }
@@ -972,8 +972,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
         activePerson = null
         activeCollectionRow = null
         selectedTab = 0
-        if (playedPreview != null) {
-            focusItemInContinueWatching(playedPreview)
+        if (playedPreview != null && focusItemInContinueWatching(playedPreview)) {
+            return
         }
         restoreFocusNonce++
     }

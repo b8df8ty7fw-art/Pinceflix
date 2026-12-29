@@ -63,13 +63,11 @@ fun FavoritesScreen(appState: AppState) {
     LaunchedEffect(favFilter) {
         runCatching { favGridState.scrollToItem(0) }
     }
-    LaunchedEffect(appState.homeScrollToTopNonce) {
-        if (appState.homeScrollToTopNonce > 0) {
-            runCatching { favGridState.animateScrollToItem(0) }
-        }
+    OnNonceChange(appState.homeScrollToTopNonce) {
+        runCatching { favGridState.animateScrollToItem(0) }
     }
-    LaunchedEffect(appState.enterTabContentNonce) {
-        if (appState.isTV && appState.enterTabContentNonce > 0 && appState.selectedTab == 1) {
+    OnNonceChange(appState.enterTabContentNonce) {
+        if (appState.isTV && appState.selectedTab == 1) {
             if (allFavs.isNotEmpty()) {
                 runCatching { filterRequesters[favFilter]?.requestFocus() }
             }

@@ -289,8 +289,8 @@ private struct TVRootShell: View {
                 selectedTab = .home
             }
         }
-        .onChange(of: focusedTopTarget) { _, target in
-            if target != nil && selectedTab == .home && !appState.isRestoringHomeCard {
+        .onChange(of: focusedTopTarget) { oldTarget, target in
+            if oldTarget == nil && target != nil && selectedTab == .home && !appState.isRestoringHomeCard {
                 appState.homeScrollToTopNonce += 1
             }
         }
