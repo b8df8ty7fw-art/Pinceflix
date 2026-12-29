@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
