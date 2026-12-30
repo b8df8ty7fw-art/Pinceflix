@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "5.2.1",
+          "date": "2026-12-30",
+          "localizedDescription": "v5.2.1 : Navigation fluide télécommande/D-Pad dans Alphanéma (descente directe depuis la barre A–Z vers toute la liste sans cliquer OK), classement du plus connu au plus méconnu dans chaque lettre, et audit complet de 5 122 réalisateurs vérifiés (Gaspar Noé & filmographies 100 % cohérentes sans résultats vides).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 84500000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "5.2.0",
           "date": "2026-12-30",
           "localizedDescription": "v5.2.0 : Retour exact depuis « Voir toute la collection » vers la case d'origine de la ligne, nouvelle section cinéphile « Alphanéma » (répertoire A–Z de 6 004 réalisateurs + recherche mondiale, liste épurée par nom seul) et filmographies de réalisateurs 100 % complètes classées (Longs, Moyens, Courts-métrages, Séries & Sagas associées).",

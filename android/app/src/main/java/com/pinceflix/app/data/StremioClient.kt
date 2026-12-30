@@ -134,7 +134,7 @@ object StremioClient {
         try {
             val builder = Request.Builder()
                 .url(url)
-                .header("User-Agent", "Pinceflix-Android/3.54.0")
+                .header("User-Agent", "PirateFlix/5.2.1 (https://github.com/b8df8ty7fw-art/Pinceflix)")
             headers.forEach { (k, v) -> builder.header(k, v) }
             http.newCall(builder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext null
@@ -3081,17 +3081,40 @@ object StremioClient {
         fun sortByYearDesc(list: List<PersonCredit>): List<PersonCredit> =
             list.sortedWith(compareByDescending<PersonCredit> { it.year?.toIntOrNull() ?: 0 }.thenBy { it.preview.name.lowercase() })
 
-        // 1) TMDB Person + combined_credits si clé profil présente
-        if (!key.isNullOrEmpty()) {
-            var pid = person.tmdbPersonId
-            if (pid == null) {
-                val enc = URLEncoder.encode(person.name, "UTF-8")
-                val sTxt = getString("https://api.themoviedb.org/3/search/person?api_key=$key&language=fr-FR&query=$enc")
-                pid = try {
-                    val arr = sTxt?.let { JSONObject(it).optJSONArray("results") }
-                    var chosen: Int? = null
-                    if (arr != null) {
-                        if (isDirectorProfile) {
+        fun directorNamesMatch(a: String, b: String): Boolean {
+            val fa = alphaNormKey(a)
+            val fb = alphaNormKey(b)
+            if (fa.isBlank() || fb.isBlank()) return true
+            if (fa == fb || fa.contains(fb) || fb.contains(fa)) return true
+            val ta = fa.split(Regex("[\\s\\-'.]+")).filter { it.length >= 2 }
+            val tb = fb.split(Regex("[\\s\\-'.]+")).filter { it.length >= 2 }
+            if (ta.isEmpty() || tb.isEmpty()) return true
+            return ta.any { tb.contains(it) } || fb.contains(ta.last())
+        }
+
+        fun isGenuineSagaLabel(lbl: String?): Boolean {
+            val s = alphaNormKey(lbl ?: "")
+            if (s.isBlank() || Regex("^q\\d+$").matches(s)) return false
+            if (Regex("\\b(meilleurs? films?|best films?|top \\d+|100 |liste des|palmares|selection officielle|festival|cannes|oscar|cesar|bbc|sight & sound|national film registry)\\b").containsMatchIn(s)) return false
+            return true
+        }
+
+        suspend fun resolveTmdbPidByName(apiKeyVal: String): Int? {
+            val enc = URLEncoder.encode(person.name, "UTF-8")
+            val sTxt = getString("https://api.themoviedb.org/3/search/person?api_key=$apiKeyVal&language=fr-FR&query=$enc")
+            return try {
+                val arr = sTxt?.let { JSONObject(it).optJSONArray("results") }
+                var chosen: Int? = null
+                if (arr != null) {
+                    if (isDirectorProfile) {
+                        for (i in 0 until arr.length()) {
+                            val p = arr.optJSONObject(i) ?: continue
+                            if (p.optString("known_for_department").equals("Directing", ignoreCase = true) && directorNamesMatch(person.name, p.optString("name"))) {
+                                chosen = p.optInt("id", 0).takeIf { it > 0 }
+                                break
+                            }
+                        }
+                        if (chosen == null) {
                             for (i in 0 until arr.length()) {
                                 val p = arr.optJSONObject(i) ?: continue
                                 if (p.optString("known_for_department").equals("Directing", ignoreCase = true)) {
@@ -3100,13 +3123,28 @@ object StremioClient {
                                 }
                             }
                         }
-                        if (chosen == null) chosen = arr.optJSONObject(0)?.optInt("id", 0)?.takeIf { it > 0 }
                     }
-                    chosen
-                } catch (_: Exception) { null }
-            }
+                    if (chosen == null) chosen = arr.optJSONObject(0)?.optInt("id", 0)?.takeIf { it > 0 }
+                }
+                chosen
+            } catch (_: Exception) { null }
+        }
+
+        // 1) TMDB Person + combined_credits si clé profil présente
+        if (!key.isNullOrEmpty()) {
+            var pid = person.tmdbPersonId ?: resolveTmdbPidByName(key)
             if (pid != null) {
-                val dTxt = getString("https://api.themoviedb.org/3/person/$pid?api_key=$key&language=fr-FR&append_to_response=combined_credits")
+                var dTxt = getString("https://api.themoviedb.org/3/person/$pid?api_key=$key&language=fr-FR&append_to_response=combined_credits")
+                if (!dTxt.isNullOrBlank()) {
+                    val chkName = runCatching { JSONObject(dTxt).optString("name") }.getOrNull()
+                    if (!chkName.isNullOrBlank() && !directorNamesMatch(person.name, chkName)) {
+                        val fixedPid = resolveTmdbPidByName(key)
+                        if (fixedPid != null && fixedPid != pid) {
+                            pid = fixedPid
+                            dTxt = getString("https://api.themoviedb.org/3/person/$pid?api_key=$key&language=fr-FR&append_to_response=combined_credits")
+                        }
+                    }
+                }
                 if (!dTxt.isNullOrBlank()) {
                     try {
                         val d = JSONObject(dTxt)
@@ -3375,65 +3413,81 @@ object StremioClient {
             bioFr = translateToFrench(bioFr!!)
         }
 
-        // 3) Filmographie complète gratuite via Wikidata SPARQL (classée Long/Moyen/Court/Séries + Sagas si réalisateur !)
-        if (credits.isEmpty() && !qid.isNullOrBlank()) {
+        // 3) Filmographie complète gratuite via Wikidata SPARQL (classée Long/Moyen/Court/Séries + Sagas filtrées si réalisateur !)
+        if (credits.isEmpty()) {
             if (isDirectorProfile) {
-                val sparql = """
-                    SELECT DISTINCT ?imdb ?itemLabel ?year ?duration ?isSeries ?isShort ?saga ?sagaLabel WHERE {
-                      ?item wdt:P57 wd:$qid .
-                      ?item wdt:P345 ?imdb .
-                      FILTER(STRSTARTS(?imdb, "tt"))
-                      OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) }
-                      OPTIONAL { ?item wdt:P2047 ?duration . }
-                      OPTIONAL { ?item wdt:P31 ?t . FILTER(?t IN (wd:Q5398426, wd:Q581714, wd:Q63952888, wd:Q1107, wd:Q1259759)) . BIND("1" AS ?isSeries) }
-                      OPTIONAL { ?item wdt:P31 ?ts . FILTER(?ts IN (wd:Q24862, wd:Q17517379, wd:Q202866)) . BIND("1" AS ?isShort) }
-                      OPTIONAL { ?item wdt:P179 ?saga . }
-                      SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". }
-                    } ORDER BY DESC(?year) LIMIT 200
-                """.trimIndent()
-                val spUrl = "https://query.wikidata.org/sparql?format=json&query=${URLEncoder.encode(sparql, "UTF-8")}"
-                val spTxt = getString(spUrl, mapOf("Accept" to "application/sparql-results+json"))
+                suspend fun queryDirSparql(targetQid: String?): JSONArray? {
+                    if (targetQid.isNullOrBlank() || !Regex("^Q\\d+$").matches(targetQid)) return null
+                    val sparql = """
+                        SELECT DISTINCT ?imdb ?itemLabel ?year ?duration ?isSeries ?isShort ?saga ?sagaLabel WHERE {
+                          ?item wdt:P57 wd:$targetQid .
+                          ?item wdt:P345 ?imdb .
+                          FILTER(STRSTARTS(?imdb, "tt"))
+                          OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) }
+                          OPTIONAL { ?item wdt:P2047 ?duration . }
+                          OPTIONAL { ?item wdt:P31 ?t . FILTER(?t IN (wd:Q5398426, wd:Q581714, wd:Q63952888, wd:Q1107, wd:Q1259759)) . BIND("1" AS ?isSeries) }
+                          OPTIONAL { ?item wdt:P31 ?ts . FILTER(?ts IN (wd:Q24862, wd:Q17517379, wd:Q202866)) . BIND("1" AS ?isShort) }
+                          OPTIONAL { ?item wdt:P179 ?saga . ?saga wdt:P31 ?st . FILTER(?st IN (wd:Q24856, wd:Q196600, wd:Q21191270, wd:Q5398426, wd:Q7725310, wd:Q277759)) }
+                          SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". }
+                        } ORDER BY DESC(?year) LIMIT 200
+                    """.trimIndent()
+                    val spUrl = "https://query.wikidata.org/sparql?format=json&query=${URLEncoder.encode(sparql, "UTF-8")}"
+                    val spTxt = getString(spUrl, mapOf("Accept" to "application/sparql-results+json"))
+                    return runCatching { spTxt?.let { JSONObject(it).optJSONObject("results")?.optJSONArray("bindings") } }.getOrNull()
+                }
+
+                var bindings = queryDirSparql(qid)
+                if (bindings == null || bindings.length() == 0) {
+                    val enc = URLEncoder.encode(person.name, "UTF-8")
+                    val wfTxt = getString("https://fr.wikipedia.org/w/api.php?action=query&titles=$enc&redirects=1&prop=pageprops&ppprop=wikibase_item&format=json")
+                    val fixQid = runCatching {
+                        val pgs = wfTxt?.let { JSONObject(it).optJSONObject("query")?.optJSONObject("pages") }
+                        val firstKey = pgs?.keys()?.takeIf { it.hasNext() }?.next()
+                        firstKey?.let { pgs.optJSONObject(it)?.optJSONObject("pageprops")?.optString("wikibase_item") }
+                    }.getOrNull()
+                    if (!fixQid.isNullOrBlank() && fixQid != qid && Regex("^Q\\d+$").matches(fixQid)) {
+                        qid = fixQid
+                        bindings = queryDirSparql(qid)
+                    }
+                }
                 val wdSagas = LinkedHashMap<String, Pair<String, String>>() // sagaQid -> (sagaLabel, sourceTitle)
-                if (!spTxt.isNullOrBlank()) {
+                if (bindings != null) {
                     try {
-                        val bindings = JSONObject(spTxt).optJSONObject("results")?.optJSONArray("bindings")
-                        if (bindings != null) {
-                            for (i in 0 until bindings.length()) {
-                                val b = bindings.optJSONObject(i) ?: continue
-                                val imdb = b.optJSONObject("imdb")?.optString("value")?.trim() ?: continue
-                                val label = b.optJSONObject("itemLabel")?.optString("value")?.trim() ?: continue
-                                if (Regex("^Q\\d+$").matches(label)) continue
-                                val sagaUri = b.optJSONObject("saga")?.optString("value")?.trim()
-                                val sagaLbl = b.optJSONObject("sagaLabel")?.optString("value")?.trim()
-                                if (!sagaUri.isNullOrBlank() && !sagaLbl.isNullOrBlank() && !Regex("^Q\\d+$").matches(sagaLbl)) {
-                                    val sqid = sagaUri.substringAfterLast('/')
-                                    if (sqid.startsWith("Q")) wdSagas.putIfAbsent(sqid, sagaLbl to label)
-                                }
-                                if (!seenIds.add(imdb)) continue
-                                val isSer = b.optJSONObject("isSeries")?.optString("value") == "1"
-                                val isSh = b.optJSONObject("isShort")?.optString("value") == "1"
-                                val dur = b.optJSONObject("duration")?.optString("value")?.toDoubleOrNull()?.toInt() ?: 0
-                                val yr = b.optJSONObject("year")?.optString("value")?.take(4)
-                                val pType = if (isSer) "series" else "movie"
-                                val credit = PersonCredit(
-                                    preview = MetaPreview(
-                                        id = imdb,
-                                        type = pType,
-                                        name = label,
-                                        poster = "https://images.metahub.space/poster/medium/$imdb/img",
-                                        background = "https://images.metahub.space/background/medium/$imdb/img",
-                                        releaseInfo = yr
-                                    ),
-                                    roleFr = if (dur > 0) "Réalisateur • $dur min" else "Réalisateur",
-                                    year = yr,
-                                    runtimeMinutes = dur
-                                )
-                                when {
-                                    isSer -> dirSeries.add(credit)
-                                    isSh || dur in 1..29 -> shortFilms.add(credit)
-                                    dur in 30..59 -> mediumFilms.add(credit)
-                                    else -> features.add(credit)
-                                }
+                        for (i in 0 until bindings.length()) {
+                            val b = bindings.optJSONObject(i) ?: continue
+                            val imdb = b.optJSONObject("imdb")?.optString("value")?.trim() ?: continue
+                            val label = b.optJSONObject("itemLabel")?.optString("value")?.trim() ?: continue
+                            if (Regex("^Q\\d+$").matches(label)) continue
+                            val sagaUri = b.optJSONObject("saga")?.optString("value")?.trim()
+                            val sagaLbl = b.optJSONObject("sagaLabel")?.optString("value")?.trim()
+                            if (!sagaUri.isNullOrBlank() && isGenuineSagaLabel(sagaLbl)) {
+                                val sqid = sagaUri.substringAfterLast('/')
+                                if (sqid.startsWith("Q")) wdSagas.putIfAbsent(sqid, sagaLbl!! to label)
+                            }
+                            if (!seenIds.add(imdb)) continue
+                            val isSer = b.optJSONObject("isSeries")?.optString("value") == "1"
+                            val isSh = b.optJSONObject("isShort")?.optString("value") == "1"
+                            val dur = b.optJSONObject("duration")?.optString("value")?.toDoubleOrNull()?.toInt() ?: 0
+                            val yr = b.optJSONObject("year")?.optString("value")?.take(4)
+                            val pType = if (isSer) "series" else "movie"
+                            val credit = PersonCredit(
+                                preview = MetaPreview(
+                                    id = imdb,
+                                    type = pType,
+                                    name = label,
+                                    poster = "https://images.metahub.space/poster/medium/$imdb/img",
+                                    background = "https://images.metahub.space/background/medium/$imdb/img",
+                                    releaseInfo = yr
+                                ),
+                                roleFr = if (dur > 0) "Réalisateur • $dur min" else "Réalisateur",
+                                year = yr,
+                                runtimeMinutes = dur
+                            )
+                            when {
+                                isSer -> dirSeries.add(credit)
+                                isSh || dur in 1..29 -> shortFilms.add(credit)
+                                dur in 30..59 -> mediumFilms.add(credit)
+                                else -> features.add(credit)
                             }
                         }
                     } catch (_: Exception) {}
@@ -3485,7 +3539,7 @@ object StremioClient {
                 credits.addAll(sortByYearDesc(mediumFilms))
                 credits.addAll(sortByYearDesc(shortFilms))
                 credits.addAll(sortByYearDesc(dirSeries))
-            } else {
+            } else if (!qid.isNullOrBlank()) {
                 val sparql = """
                     SELECT DISTINCT ?imdb ?itemLabel ?year ?isSeries ?role WHERE {
                       { ?item wdt:P161 wd:$qid . BIND("Acteur" AS ?role) }

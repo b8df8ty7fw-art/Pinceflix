@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Cache partagé en mémoire pour l'index A–Z Alphanéma (chargé une seule fois depuis le bundle).
+/// Cache partagé en mémoire pour l'index A–Z Alphanéma (classé par notoriété décroissante, du plus connu au plus méconnu).
 final class AlphanemaIndexStore {
     static let shared = AlphanemaIndexStore()
     private let lock = NSLock()
@@ -35,7 +35,18 @@ final class AlphanemaIndexStore {
                       !name.isEmpty else { continue }
                 let tmdbId = (item["t"] as? Int).flatMap { $0 > 0 ? $0 : nil }
                 let qid = (item["q"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                list.append(AlphanemaDirectorEntry(name: name, tmdbId: tmdbId, wikidataId: qid?.isEmpty == true ? nil : qid))
+                let score = item["s"] as? Int ?? 0
+                list.append(AlphanemaDirectorEntry(
+                    name: name,
+                    tmdbId: tmdbId,
+                    wikidataId: qid?.isEmpty == true ? nil : qid,
+                    score: score
+                ))
+            }
+            // Garantie d'ordre par notoriété décroissante (du plus connu au plus méconnu)
+            list.sort { a, b in
+                if a.score != b.score { return a.score > b.score }
+                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
             }
             return list
         }.value
@@ -47,22 +58,24 @@ final class AlphanemaIndexStore {
     }
 }
 
-/// Section « Alphanéma » : répertoire cinéphile exhaustif A–Z des réalisateurs (liste épurée, nom seul -> filmographie complète).
+/// Section « Alphanéma » : répertoire cinéphile A–Z des réalisateurs classés du plus connu au plus méconnu (navigation télécommande fluide).
 struct AlphanemaView: View {
     @EnvironmentObject var appState: AppState
     @State private var allDirectors: [AlphanemaDirectorEntry] = []
     @State private var isLoadingIndex: Bool = true
-    @State private var selectedLetter: String = "ALL"
+    @State private var selectedLetter: String = "A"
     @State private var searchQuery: String = ""
     @State private var remoteResults: [AlphanemaDirectorEntry] = []
     @State private var isSearchingRemote: Bool = false
     @State private var visibleLimit: Int = 260
     @State private var lastSelectedDirectorId: String? = nil
+    @State private var scrollToTopNonce: Int = 0
     #if os(tvOS)
+    @FocusState private var focusedLetter: String?
     @FocusState private var focusedDirectorId: String?
     #endif
 
-    private let letters: [String] = ["ALL"] + (65...90).map { String(UnicodeScalar($0)!) } + ["#"]
+    private let letters: [String] = ["ALL"] + (65...90).map { String(UnicodeScalar($0)!) }
 
     private var isTV: Bool {
         #if os(tvOS)
@@ -81,6 +94,7 @@ struct AlphanemaView: View {
         let q = fold(searchQuery)
         var base: [AlphanemaDirectorEntry]
         if !q.isEmpty {
+            // Préserve l'ordre de notoriété (du plus connu au plus méconnu)
             base = allDirectors.filter { fold($0.name).contains(q) }
             if !remoteResults.isEmpty {
                 var seen = Set(base.map { fold($0.name) })
@@ -89,7 +103,6 @@ struct AlphanemaView: View {
                         base.append(r)
                     }
                 }
-                base.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             }
         } else if selectedLetter == "ALL" {
             base = allDirectors
@@ -134,15 +147,16 @@ struct AlphanemaView: View {
                         .foregroundStyle(.white)
                     Spacer()
                     if !isLoadingIndex {
-                        Text("\(list.count) réalisateur\(list.count > 1 ? "s" : "")")
+                        Text("\(list.count) réalisateur\(list.count > 1 ? "s" : "") • Du plus connu au plus méconnu")
                             .font(.caption.bold())
                             .foregroundStyle(AppBrandTheme.accent)
+                            .lineLimit(1)
                     }
                 }
                 .padding(.horizontal, hPad)
                 .padding(.top, isTV ? 14 : 2)
 
-                // Champ de recherche rapide (filtre local instantané + recherche mondiale TMDB/Wikidata pour réalisateurs de niche)
+                // Champ de recherche rapide (filtre local instantané + recherche mondiale TMDB/Wikidata)
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
@@ -169,7 +183,8 @@ struct AlphanemaView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(0.14), lineWidth: 1))
                 .padding(.horizontal, hPad)
 
-                // Barre alphabétique A–Z
+                // Barre alphabétique A–Z : sur Apple TV, se poser sur une lettre la sélectionne intuitivement
+                // ET appuyer sur Flèche Bas descend directement dans la liste des réalisateurs (sans besoin de cliquer OK !)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: isTV ? 8 : 6) {
                         ForEach(letters, id: \.self) { ltr in
@@ -180,7 +195,19 @@ struct AlphanemaView: View {
                                 remoteResults = []
                                 selectedLetter = ltr
                                 visibleLimit = 260
+                                scrollToTopNonce &+= 1
+                                #if os(tvOS)
+                                let nextList = (ltr == "ALL") ? allDirectors : allDirectors.filter { $0.letter == ltr }
+                                if let firstId = nextList.first?.id {
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+                                        focusedDirectorId = firstId
+                                    }
+                                }
+                                #endif
                             }
+                            #if os(tvOS)
+                            .focused($focusedLetter, equals: ltr)
+                            #endif
                             .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: isSel, horizontalPadding: isTV ? 14 : 11, verticalPadding: isTV ? 8 : 6))
                         }
                     }
@@ -189,6 +216,25 @@ struct AlphanemaView: View {
                 }
                 #if os(tvOS)
                 .focusSection()
+                .onChange(of: focusedLetter) { _, newLtr in
+                    guard let newLtr, searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                    if selectedLetter != newLtr {
+                        selectedLetter = newLtr
+                        visibleLimit = 260
+                        scrollToTopNonce &+= 1
+                    }
+                }
+                .onMoveCommand { dir in
+                    if dir == .down {
+                        if let ltr = focusedLetter, searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, selectedLetter != ltr {
+                            selectedLetter = ltr
+                            visibleLimit = 260
+                        }
+                        if let firstId = displayed.first?.id {
+                            focusedDirectorId = firstId
+                        }
+                    }
+                }
                 #endif
 
                 if isLoadingIndex {
@@ -210,7 +256,7 @@ struct AlphanemaView: View {
                     ScrollViewReader { listProxy in
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: isTV ? 6 : 2) {
-                                ForEach(displayed) { entry in
+                                ForEach(Array(displayed.enumerated()), id: \.element.id) { idx, entry in
                                     let member = CastMember(
                                         id: "alpha_\(entry.id)",
                                         name: entry.name,
@@ -232,6 +278,7 @@ struct AlphanemaView: View {
                                                 .font(.caption.bold())
                                                 .foregroundStyle(.white.opacity(0.35))
                                         }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
                                         .padding(.horizontal, isTV ? 18 : 14)
                                         .padding(.vertical, isTV ? 13 : 12)
                                         .background(Color.white.opacity(0.035))
@@ -241,6 +288,26 @@ struct AlphanemaView: View {
                                     #if os(tvOS)
                                     .focused($focusedDirectorId, equals: entry.id)
                                     .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                    .onMoveCommand { dir in
+                                        if dir == .up && idx == 0 {
+                                            focusedLetter = selectedLetter
+                                        } else if dir == .down && idx + 1 < displayed.count {
+                                            let nextId = displayed[idx + 1].id
+                                            if idx >= displayed.count - 20 && visibleLimit < list.count {
+                                                visibleLimit += 260
+                                            }
+                                            focusedDirectorId = nextId
+                                            withAnimation(.easeOut(duration: 0.14)) {
+                                                listProxy.scrollTo(nextId, anchor: .center)
+                                            }
+                                        } else if dir == .up && idx > 0 {
+                                            let prevId = displayed[idx - 1].id
+                                            focusedDirectorId = prevId
+                                            withAnimation(.easeOut(duration: 0.14)) {
+                                                listProxy.scrollTo(prevId, anchor: .center)
+                                            }
+                                        }
+                                    }
                                     #else
                                     .buttonStyle(.plain)
                                     #endif
@@ -248,18 +315,24 @@ struct AlphanemaView: View {
                                         lastSelectedDirectorId = entry.id
                                     })
                                     .onAppear {
-                                        if entry.id == displayed.last?.id && visibleLimit < list.count {
+                                        if idx >= displayed.count - 20 && visibleLimit < list.count {
                                             visibleLimit += 260
                                         }
                                     }
                                 }
                             }
+                            .frame(maxWidth: .infinity)
                             .padding(.horizontal, hPad)
-                            .padding(.bottom, 32)
+                            .padding(.bottom, 36)
                         }
                         #if os(tvOS)
                         .focusSection()
                         #endif
+                        .onChange(of: scrollToTopNonce) { _, _ in
+                            if let firstId = displayed.first?.id {
+                                listProxy.scrollTo(firstId, anchor: .top)
+                            }
+                        }
                         .onAppear {
                             if let targetId = lastSelectedDirectorId {
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {

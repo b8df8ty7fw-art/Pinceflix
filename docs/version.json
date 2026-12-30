@@ -1,8 +1,8 @@
 {
-  "version": "5.2.0",
-  "build": 175,
+  "version": "5.2.1",
+  "build": 176,
   "releaseDate": "2026-12-30",
-  "notes": "v5.2.0 — Retour exact depuis « Voir toute la collection » sur la case d'origine de la ligne (zéro retour en haut d'Accueil), nouvelle section cinéphile « Alphanéma » (6 004 réalisateurs A–Z + recherche mondiale, liste épurée par nom seul), et filmographies de réalisateurs 100 % complètes et méticuleusement classées (Longs-métrages, Moyens-métrages, Courts-métrages, Séries & Sagas/franchises associées).",
+  "notes": "v5.2.1 — Navigation télécommande/D-Pad fluide dans Alphanéma (descendre directement depuis n'importe quelle lettre A–Z dans la liste complète sans cliquer OK), classement par notoriété décroissante (du plus connu au plus méconnu dans chaque lettre A–Z), audit rigoureux et live de 5 122 réalisateurs vérifiés (Gaspar Noé, Tarkovski, Kiarostami, Chabrol, Klapisch, etc. corrigés avec 100 % de filmographies cohérentes et sagas pures) et User-Agent Wikimedia conforme sur toutes les plateformes.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://lexington-foster-directive-owned.trycloudflare.com",

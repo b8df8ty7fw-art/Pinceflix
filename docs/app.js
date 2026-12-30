@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.2.0";
+  const APP_VERSION = "5.2.1";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -2008,19 +2008,45 @@
     let directorBuckets = null;
     const seen = new Set();
 
+    const directorNamesMatch = (a, b) => {
+      const fa = alphanemaSortKey(a);
+      const fb = alphanemaSortKey(b);
+      if (!fa || !fb) return true;
+      if (fa === fb || fa.includes(fb) || fb.includes(fa)) return true;
+      const ta = fa.split(/[\s\-'.]+/).filter(t => t.length >= 2);
+      const tb = fb.split(/[\s\-'.]+/).filter(t => t.length >= 2);
+      if (!ta.length || !tb.length) return true;
+      return ta.some(t => tb.includes(t)) || fb.includes(ta[ta.length - 1]);
+    };
+    const isGenuineSagaLabel = (lbl) => {
+      const s = alphanemaSortKey(lbl);
+      if (!s || /^q\d+$/.test(s)) return false;
+      if (/\b(meilleurs? films?|best films?|top \d+|100 |liste des|palmares|selection officielle|festival|cannes|oscar|cesar|bbc|sight & sound|national film registry)\b/.test(s)) return false;
+      return true;
+    };
+
     if (key) {
       try {
         let pid = person.tmdbPersonId || null;
-        if (!pid) {
+        const resolveTmdbPidByName = async () => {
           const sr = await fetchJson(`https://api.themoviedb.org/3/search/person?api_key=${encodeURIComponent(key)}&language=fr-FR&query=${encodeURIComponent(person.name)}`, 8000);
           const list = sr?.results || [];
           const pick = isDirectorMode
-            ? (list.find(x => x.known_for_department === "Directing") || list[0])
+            ? (list.find(x => x.known_for_department === "Directing" && directorNamesMatch(person.name, x.name)) || list.find(x => x.known_for_department === "Directing") || list[0])
             : list[0];
-          pid = pick?.id || null;
-        }
+          return pick?.id || null;
+        };
+        if (!pid) pid = await resolveTmdbPidByName();
         if (pid) {
-          const d = await fetchJson(`https://api.themoviedb.org/3/person/${pid}?api_key=${encodeURIComponent(key)}&language=fr-FR&append_to_response=combined_credits`, 10000);
+          let d = await fetchJson(`https://api.themoviedb.org/3/person/${pid}?api_key=${encodeURIComponent(key)}&language=fr-FR&append_to_response=combined_credits`, 10000);
+          // Contrôle de cohérence strict : si l'ID TMDB ne correspond pas au nom du réalisateur, re-résolution par nom !
+          if (d?.name && !directorNamesMatch(person.name, d.name)) {
+            const fixedPid = await resolveTmdbPidByName();
+            if (fixedPid && fixedPid !== pid) {
+              pid = fixedPid;
+              d = await fetchJson(`https://api.themoviedb.org/3/person/${pid}?api_key=${encodeURIComponent(key)}&language=fr-FR&append_to_response=combined_credits`, 10000);
+            }
+          }
           if (d?.name) name = d.name;
           if (d?.profile_path) photoUrl = `https://image.tmdb.org/t/p/w300${d.profile_path}`;
           if (d?.known_for_department) professionFr = translateWebJobToFr(d.known_for_department);
@@ -2154,25 +2180,40 @@
     if (biographyFr && needsWebFrenchTranslation(biographyFr)) {
       biographyFr = await translateWebToFrench(biographyFr);
     }
-    if (!credits.length && qid && /^Q\d+$/.test(qid)) {
+    const queryWikidataByQid = async (targetQid) => {
+      if (!targetQid || !/^Q\d+$/.test(targetQid)) return [];
+      const sparql = isDirectorMode
+        ? `SELECT DISTINCT ?imdb ?itemLabel ?year ?dur ?isShort ?isSeries ?saga ?sagaLabel WHERE {
+            ?item wdt:P57 wd:${targetQid} .
+            ?item wdt:P345 ?imdb .
+            FILTER(STRSTARTS(?imdb, "tt"))
+            OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) }
+            OPTIONAL { ?item wdt:P2047 ?dur . }
+            OPTIONAL { ?item wdt:P31 ?ts . FILTER(?ts IN (wd:Q24862, wd:Q17517379, wd:Q202866)) . BIND("1" AS ?isShort) }
+            OPTIONAL { ?item wdt:P31 ?t . FILTER(?t IN (wd:Q5398426, wd:Q581714, wd:Q63952888, wd:Q1107, wd:Q1259759)) . BIND("1" AS ?isSeries) }
+            OPTIONAL { ?item wdt:P179 ?saga . ?saga wdt:P31 ?st . FILTER(?st IN (wd:Q24856, wd:Q196600, wd:Q21191270, wd:Q5398426, wd:Q7725310, wd:Q277759)) }
+            SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". }
+          } ORDER BY DESC(?year) LIMIT 200`
+        : `SELECT DISTINCT ?imdb ?itemLabel ?year ?isSeries ?role WHERE { { ?item wdt:P57 wd:${targetQid} . BIND("Réalisateur" AS ?role) } UNION { ?item wdt:P161 wd:${targetQid} . BIND("Acteur" AS ?role) } UNION { ?item wdt:P725 wd:${targetQid} . BIND("Doubleur / Voix" AS ?role) } UNION { ?item wdt:P58 wd:${targetQid} . BIND("Scénariste" AS ?role) } ?item wdt:P345 ?imdb . FILTER(STRSTARTS(?imdb, "tt")) OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) } OPTIONAL { ?item wdt:P31 ?t . FILTER(?t IN (wd:Q5398426, wd:Q581714, wd:Q63952888, wd:Q1107)) . BIND("1" AS ?isSeries) } SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } ORDER BY DESC(?year) LIMIT 160`;
+      const r = await fetch(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`, { headers: { Accept: "application/sparql-results+json" } });
+      if (!r.ok) return [];
+      const sp = await r.json();
+      return sp?.results?.bindings || [];
+    };
+
+    if (!credits.length) {
       try {
-        const sparql = isDirectorMode
-          ? `SELECT DISTINCT ?imdb ?itemLabel ?year ?dur ?isShort ?isSeries ?saga ?sagaLabel WHERE {
-              ?item wdt:P57 wd:${qid} .
-              ?item wdt:P345 ?imdb .
-              FILTER(STRSTARTS(?imdb, "tt"))
-              OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) }
-              OPTIONAL { ?item wdt:P2047 ?dur . }
-              OPTIONAL { ?item wdt:P31 ?ts . FILTER(?ts IN (wd:Q24862, wd:Q17517379, wd:Q202866)) . BIND("1" AS ?isShort) }
-              OPTIONAL { ?item wdt:P31 ?t . FILTER(?t IN (wd:Q5398426, wd:Q581714, wd:Q63952888, wd:Q1107)) . BIND("1" AS ?isSeries) }
-              OPTIONAL { ?item wdt:P179 ?saga . }
-              SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". }
-            } ORDER BY DESC(?year) LIMIT 200`
-          : `SELECT DISTINCT ?imdb ?itemLabel ?year ?isSeries ?role WHERE { { ?item wdt:P57 wd:${qid} . BIND("Réalisateur" AS ?role) } UNION { ?item wdt:P161 wd:${qid} . BIND("Acteur" AS ?role) } UNION { ?item wdt:P725 wd:${qid} . BIND("Doubleur / Voix" AS ?role) } UNION { ?item wdt:P58 wd:${qid} . BIND("Scénariste" AS ?role) } ?item wdt:P345 ?imdb . FILTER(STRSTARTS(?imdb, "tt")) OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) } OPTIONAL { ?item wdt:P31 ?t . FILTER(?t IN (wd:Q5398426, wd:Q581714, wd:Q63952888, wd:Q1107)) . BIND("1" AS ?isSeries) } SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } ORDER BY DESC(?year) LIMIT 160`;
-        const r = await fetch(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`, { headers: { Accept: "application/sparql-results+json" } });
-        if (r.ok) {
-          const sp = await r.json();
-          const rows = sp?.results?.bindings || [];
+        let rows = await queryWikidataByQid(qid);
+        // Contrôle de cohérence : si le QID stocké ne renvoie rien, re-résolution dynamique via Wikipedia FR par nom !
+        if (!rows.length) {
+          const wFix = await fetchJson(`https://fr.wikipedia.org/w/api.php?action=query&titles=${encodeURIComponent(person.name)}&redirects=1&prop=pageprops&ppprop=wikibase_item&format=json&origin=*`, 7000);
+          const fixQid = Object.values(wFix?.query?.pages || {})[0]?.pageprops?.wikibase_item || null;
+          if (fixQid && fixQid !== qid && /^Q\d+$/.test(fixQid)) {
+            qid = fixQid;
+            rows = await queryWikidataByQid(qid);
+          }
+        }
+        if (rows.length) {
           if (isDirectorMode) {
             const features = [], mediums = [], shorts = [], series = [];
             const sagaQids = new Map();
@@ -2184,7 +2225,7 @@
               const sagaUri = b.saga?.value || "";
               const sagaQid = sagaUri ? sagaUri.split("/").pop() : "";
               const sagaName = b.sagaLabel?.value || "";
-              if (sagaQid && /^Q\d+$/.test(sagaQid) && sagaName && !/^Q\d+$/.test(sagaName) && !sagaQids.has(sagaQid)) {
+              if (sagaQid && /^Q\d+$/.test(sagaQid) && isGenuineSagaLabel(sagaName) && !sagaQids.has(sagaQid)) {
                 sagaQids.set(sagaQid, { qid: sagaQid, name: sagaName, viaTitle: label });
               }
               if (seen.has(imdb)) continue;
@@ -2439,26 +2480,59 @@
     return m ? m[0].toUpperCase() : "#";
   }
 
+  let alphanemaVisibleLimit = 300;
+  function selectAlphanemaLetter(ltr, barEl, jumpIntoList = false) {
+    alphanemaActiveLetter = ltr;
+    alphanemaQuery = "";
+    alphanemaRemoteHits = [];
+    alphanemaVisibleLimit = 300;
+    const inp = document.getElementById("alphanema-search-input");
+    if (inp) inp.value = "";
+    document.getElementById("btn-alphanema-clear")?.classList.add("hidden");
+    barEl?.querySelectorAll(".alpha-btn").forEach(x => x.classList.toggle("active", x.dataset.letter === ltr));
+    renderAlphanemaList();
+    if (jumpIntoList) {
+      const firstRow = document.querySelector("#alphanema-list .alpha-dir-row");
+      if (firstRow) {
+        try { firstRow.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {}
+        try { firstRow.focus({ preventScroll: true }); } catch {}
+      }
+    }
+  }
+
   async function ensureAlphanemaLoaded() {
     const barEl = document.getElementById("alphanema-alpha-bar");
     const statusEl = document.getElementById("alphanema-status");
     const countEl = document.getElementById("alphanema-count");
     if (barEl && !barEl.childElementCount) {
-      ALPHANEMA_LETTERS.forEach(ltr => {
+      ALPHANEMA_LETTERS.forEach((ltr, idx) => {
         const b = document.createElement("button");
         b.type = "button";
         b.className = "alpha-btn" + (alphanemaActiveLetter === ltr ? " active" : "");
         b.dataset.letter = ltr;
         b.textContent = ltr;
-        b.addEventListener("click", () => {
-          alphanemaActiveLetter = ltr;
-          alphanemaQuery = "";
-          alphanemaRemoteHits = [];
-          const inp = document.getElementById("alphanema-search-input");
-          if (inp) inp.value = "";
-          document.getElementById("btn-alphanema-clear")?.classList.add("hidden");
-          barEl.querySelectorAll(".alpha-btn").forEach(x => x.classList.toggle("active", x.dataset.letter === ltr));
-          renderAlphanemaList();
+        b.addEventListener("click", () => selectAlphanemaLetter(ltr, barEl, false));
+        b.addEventListener("keydown", (ev) => {
+          const allBtns = Array.from(barEl.querySelectorAll(".alpha-btn"));
+          if (ev.key === "ArrowRight") {
+            ev.preventDefault();
+            const nxt = allBtns[Math.min(allBtns.length - 1, idx + 1)];
+            if (nxt) { nxt.focus(); selectAlphanemaLetter(nxt.dataset.letter, barEl, false); }
+          } else if (ev.key === "ArrowLeft") {
+            ev.preventDefault();
+            const prev = allBtns[Math.max(0, idx - 1)];
+            if (prev) { prev.focus(); selectAlphanemaLetter(prev.dataset.letter, barEl, false); }
+          } else if (ev.key === "ArrowDown") {
+            ev.preventDefault();
+            if (alphanemaActiveLetter !== ltr) selectAlphanemaLetter(ltr, barEl, true);
+            else {
+              const firstRow = document.querySelector("#alphanema-list .alpha-dir-row");
+              if (firstRow) {
+                try { firstRow.scrollIntoView({ behavior: "smooth", block: "center" }); } catch {}
+                try { firstRow.focus({ preventScroll: true }); } catch {}
+              }
+            }
+          }
         });
         barEl.appendChild(b);
       });
@@ -2475,11 +2549,15 @@
         n: String(d.n || ""),
         t: Number(d.t) || 0,
         q: String(d.q || ""),
+        s: Number(d.s) || 0,
+        c: Number(d.c) || 0,
         _sk: alphanemaSortKey(d.n || ""),
         _ltr: alphanemaFirstLetter(d.n || "")
       })).filter(d => d.n);
+      // Déjà trié par notoriété décroissante (du plus connu au plus méconnu), tie-break alphabétique
+      alphanemaDirectors.sort((a, b) => (b.s - a.s) || a._sk.localeCompare(b._sk));
       alphanemaLoaded = true;
-      if (countEl) countEl.textContent = `${alphanemaDirectors.length.toLocaleString("fr-FR")} réalisateurs indexés • A → Z`;
+      if (countEl) countEl.textContent = `${alphanemaDirectors.length.toLocaleString("fr-FR")} réalisateurs vérifiés • Du plus connu au plus méconnu`;
     } catch {
       if (statusEl) statusEl.textContent = "Répertoire hors ligne — utilisez la recherche ci-dessus pour trouver n'importe quel réalisateur.";
     }
@@ -2497,12 +2575,12 @@
         const res = await fetchJson(`https://api.themoviedb.org/3/search/person?api_key=${encodeURIComponent(key)}&language=fr-FR&query=${encodeURIComponent(q)}`, 6500);
         for (const p of (res?.results || [])) {
           if (!p?.name || !p?.id) continue;
-          const isDir = p.known_for_department === "Directing" || (Array.isArray(p.known_for) && p.known_for.some(k => k.media_type === "movie"));
+          const isDir = p.known_for_department === "Directing";
           if (!isDir) continue;
           const sk = alphanemaSortKey(p.name);
           if (seenSk.has(sk)) continue;
           seenSk.add(sk);
-          out.push({ n: p.name, t: Number(p.id), q: "", _sk: sk, _ltr: alphanemaFirstLetter(p.name) });
+          out.push({ n: p.name, t: Number(p.id), q: "", s: Math.round((Number(p.popularity) || 1) * 10), _sk: sk, _ltr: alphanemaFirstLetter(p.name) });
         }
       } catch {}
     }
@@ -2514,7 +2592,7 @@
         const sk = alphanemaSortKey(e.label || "");
         if (!sk || seenSk.has(sk)) continue;
         seenSk.add(sk);
-        out.push({ n: e.label, t: 0, q: e.id || "", _sk: sk, _ltr: alphanemaFirstLetter(e.label) });
+        out.push({ n: e.label, t: 0, q: e.id || "", s: 50, _sk: sk, _ltr: alphanemaFirstLetter(e.label) });
       }
     } catch {}
     if (alphanemaQuery.trim().toLowerCase() === q.toLowerCase()) {
@@ -2533,7 +2611,7 @@
     if (qNorm) {
       const localMatches = alphanemaDirectors.filter(d => d._sk.includes(qNorm));
       const merged = [...localMatches, ...alphanemaRemoteHits];
-      merged.sort((a, b) => a._sk.localeCompare(b._sk));
+      merged.sort((a, b) => ((b.s || 0) - (a.s || 0)) || a._sk.localeCompare(b._sk));
       filtered = merged;
     } else if (alphanemaActiveLetter === "Tous") {
       filtered = alphanemaDirectors;
@@ -2542,54 +2620,85 @@
     }
 
     if (statusEl) {
-      if (qNorm) statusEl.textContent = `${filtered.length} réalisateur(s) trouvé(s) pour « ${alphanemaQuery.trim()} »`;
-      else if (alphanemaActiveLetter === "Tous") statusEl.textContent = `${filtered.length.toLocaleString("fr-FR")} réalisateurs (affichage par ordre alphabétique A → Z)`;
-      else statusEl.textContent = `Lettre ${alphanemaActiveLetter} — ${filtered.length} réalisateur(s)`;
+      if (qNorm) statusEl.textContent = `${filtered.length} réalisateur(s) trouvé(s) pour « ${alphanemaQuery.trim()} » (du plus connu au plus méconnu)`;
+      else if (alphanemaActiveLetter === "Tous") statusEl.textContent = `${filtered.length.toLocaleString("fr-FR")} réalisateurs • Classés du plus connu au plus méconnu`;
+      else statusEl.textContent = `Lettre ${alphanemaActiveLetter} — ${filtered.length} réalisateur(s) • Du plus connu au plus méconnu`;
     }
     if (!filtered.length) {
       listEl.innerHTML = `<div class="status-text">Aucun réalisateur trouvé pour cette sélection.</div>`;
       return;
     }
 
-    // Groupement clair par lettre (liste simple, épurée, uniquement les noms des réalisateurs)
-    const groups = new Map();
-    const maxRender = (alphanemaActiveLetter === "Tous" && !qNorm) ? 600 : filtered.length;
-    filtered.slice(0, maxRender).forEach(d => {
-      const l = d._ltr || "#";
-      if (!groups.has(l)) groups.set(l, []);
-      groups.get(l).push(d);
-    });
-
-    const frag = document.createDocumentFragment();
-    for (const [ltr, dirs] of groups.entries()) {
-      const sec = document.createElement("div");
-      sec.className = "alpha-letter-group";
-      sec.innerHTML = `<div class="alpha-letter-head">${escapeHtml(ltr)}</div><div class="alpha-dir-grid"></div>`;
-      const grid = sec.querySelector(".alpha-dir-grid");
-      dirs.forEach(d => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "alpha-dir-row";
-        btn.setAttribute("role", "listitem");
-        btn.textContent = d.n;
-        btn.addEventListener("click", () => {
-          openPersonOverlay({
-            name: d.n,
-            tmdbPersonId: d.t || null,
-            wikidataId: d.q || null,
-            roleFr: "Réalisateur",
-            isDirectorMode: true
-          }, btn);
-        });
-        grid.appendChild(btn);
+    const visible = filtered.slice(0, alphanemaVisibleLimit);
+    const sec = document.createElement("div");
+    sec.className = "alpha-letter-group";
+    const headLabel = qNorm ? `Résultats (${filtered.length})` : (alphanemaActiveLetter === "Tous" ? "Tous les réalisateurs (Notoriété ↓)" : `${alphanemaActiveLetter} — Du plus connu au plus méconnu`);
+    sec.innerHTML = `<div class="alpha-letter-head">${escapeHtml(headLabel)}</div><div class="alpha-dir-grid"></div>`;
+    const grid = sec.querySelector(".alpha-dir-grid");
+    visible.forEach((d, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "alpha-dir-row";
+      btn.setAttribute("role", "listitem");
+      btn.textContent = d.n;
+      btn.addEventListener("click", () => {
+        openPersonOverlay({
+          name: d.n,
+          tmdbPersonId: d.t || null,
+          wikidataId: d.q || null,
+          roleFr: "Réalisateur",
+          isDirectorMode: true
+        }, btn);
       });
-      frag.appendChild(sec);
-    }
-    if (filtered.length > maxRender) {
-      const note = document.createElement("div");
-      note.className = "status-text";
-      note.textContent = `Sélectionnez une lettre A–Z ci-dessus pour parcourir les ${filtered.length.toLocaleString("fr-FR")} réalisateurs.`;
-      frag.appendChild(note);
+      btn.addEventListener("keydown", (ev) => {
+        if (ev.key === "ArrowUp" && idx === 0) {
+          ev.preventDefault();
+          const activeAlpha = document.querySelector(`#alphanema-alpha-bar .alpha-btn[data-letter="${alphanemaActiveLetter}"]`) || document.querySelector("#alphanema-alpha-bar .alpha-btn");
+          if (activeAlpha) {
+            try { activeAlpha.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" }); } catch {}
+            activeAlpha.focus();
+          }
+        } else if (ev.key === "ArrowDown") {
+          const allRows = Array.from(grid.querySelectorAll(".alpha-dir-row"));
+          const next = allRows[idx + 1];
+          if (next) {
+            ev.preventDefault();
+            try { next.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch {}
+            next.focus();
+          } else if (filtered.length > alphanemaVisibleLimit) {
+            ev.preventDefault();
+            alphanemaVisibleLimit += 300;
+            renderAlphanemaList();
+            const refreshed = document.querySelectorAll("#alphanema-list .alpha-dir-row")[idx + 1];
+            if (refreshed) {
+              try { refreshed.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch {}
+              refreshed.focus();
+            }
+          }
+        } else if (ev.key === "ArrowUp" && idx > 0) {
+          const prev = grid.querySelectorAll(".alpha-dir-row")[idx - 1];
+          if (prev) {
+            ev.preventDefault();
+            try { prev.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch {}
+            prev.focus();
+          }
+        }
+      });
+      grid.appendChild(btn);
+    });
+    const frag = document.createDocumentFragment();
+    frag.appendChild(sec);
+    if (filtered.length > visible.length) {
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "btn-secondary";
+      moreBtn.style.cssText = "margin:14px auto;display:block;padding:10px 22px;";
+      moreBtn.textContent = `Afficher plus de réalisateurs (${visible.length} / ${filtered.length.toLocaleString("fr-FR")})`;
+      moreBtn.addEventListener("click", () => {
+        alphanemaVisibleLimit += 300;
+        renderAlphanemaList();
+      });
+      frag.appendChild(moreBtn);
     }
     listEl.appendChild(frag);
   }

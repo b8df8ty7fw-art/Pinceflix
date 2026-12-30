@@ -422,6 +422,14 @@ struct AlphanemaDirectorEntry: Identifiable, Hashable {
     let name: String
     let tmdbId: Int?
     let wikidataId: String?
+    let score: Int
+
+    init(name: String, tmdbId: Int?, wikidataId: String?, score: Int = 0) {
+        self.name = name
+        self.tmdbId = tmdbId
+        self.wikidataId = wikidataId
+        self.score = score
+    }
 
     var letter: String {
         let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
