@@ -684,7 +684,7 @@ struct HomeView: View {
                                             #endif
                                             .onChange(of: appState.restoreHomeCardNonce) { _, _ in
                                                 if appState.lastOpenedHomeRowId == rowAnchorId, let cid = appState.lastOpenedHomeCardId {
-                                                    rowProxy.scrollTo(cid, anchor: .center)
+                                                    rowProxy.scrollTo(cid, anchor: cid.hasPrefix("more_") ? .trailing : .center)
                                                 }
                                             }
                                         }
@@ -808,17 +808,26 @@ struct HomeView: View {
     private func scheduleRestoreHomeCard(rowId: String, cardId: String, scrollProxy: ScrollViewProxy, bumpRowNonce: Bool) {
         restoreHomeGeneration &+= 1
         let gen = restoreHomeGeneration
+        let isMoreCard = cardId.hasPrefix("more_")
         appState.isRestoringHomeCard = true
         scrollProxy.scrollTo(rowId, anchor: .center)
         if bumpRowNonce {
             appState.restoreHomeCardNonce &+= 1
         }
+        if isMoreCard {
+            // Étape 2 : une fois la rangée LazyVStack matérialisée, recale la LazyHStack sur « Voir toute la collection → »
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.11) {
+                guard restoreHomeGeneration == gen else { return }
+                scrollProxy.scrollTo(rowId, anchor: .center)
+                appState.restoreHomeCardNonce &+= 1
+            }
+        }
         #if os(tvOS)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (isMoreCard ? 0.22 : 0.08)) {
             guard restoreHomeGeneration == gen else { return }
             focusedHomeCardId = cardId
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (isMoreCard ? 0.42 : 0.24)) {
             guard restoreHomeGeneration == gen else { return }
             if focusedHomeCardId != cardId {
                 focusedHomeCardId = cardId
@@ -826,7 +835,7 @@ struct HomeView: View {
             appState.isRestoringHomeCard = false
         }
         #else
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (isMoreCard ? 0.28 : 0.18)) {
             guard restoreHomeGeneration == gen else { return }
             appState.isRestoringHomeCard = false
         }

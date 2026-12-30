@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.1.0";
+  const APP_VERSION = "5.2.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -1927,6 +1927,75 @@
     }
     return await localizeWebCastMembers(out);
   }
+  // ==================== FILMOGRAPHIE COMPLÈTE & MÉTICULEUSE DES RÉALISATEURS (LONGS, MOYENS, COURTS, SÉRIES, SAGAS) ====================
+  const webDirectorMovieMetaCache = new Map();
+  const webCollectionSagaCache = new Map();
+  let lastAlphanemaTriggerEl = null;
+
+  async function fetchWebDirectorMovieDetailsBatch(movieIds, tmdbKey) {
+    if (!tmdbKey || !movieIds.length) return new Map();
+    const out = new Map();
+    const missing = [];
+    for (const id of movieIds) {
+      if (webDirectorMovieMetaCache.has(id)) out.set(id, webDirectorMovieMetaCache.get(id));
+      else missing.push(id);
+    }
+    const BATCH = 10;
+    for (let i = 0; i < missing.length; i += BATCH) {
+      const slice = missing.slice(i, i + BATCH);
+      await Promise.all(slice.map(async (mid) => {
+        try {
+          const md = await fetchJson(`https://api.themoviedb.org/3/movie/${mid}?api_key=${encodeURIComponent(tmdbKey)}&language=fr-FR`, 7500);
+          const info = {
+            runtime: Number(md?.runtime) || 0,
+            collectionId: md?.belongs_to_collection?.id || null,
+            collectionName: md?.belongs_to_collection?.name || "",
+            title: md?.title || ""
+          };
+          webDirectorMovieMetaCache.set(mid, info);
+          out.set(mid, info);
+        } catch {}
+      }));
+    }
+    return out;
+  }
+
+  async function fetchWebSagaCollectionItems(colId, colName, excludeTmdbIds, tmdbKey) {
+    if (!colId || !tmdbKey) return null;
+    let col = webCollectionSagaCache.get(colId);
+    if (!col) {
+      try {
+        col = await fetchJson(`https://api.themoviedb.org/3/collection/${colId}?api_key=${encodeURIComponent(tmdbKey)}&language=fr-FR`, 8000);
+        if (col) webCollectionSagaCache.set(colId, col);
+      } catch { return null; }
+    }
+    const parts = Array.isArray(col?.parts) ? col.parts : [];
+    const others = parts
+      .filter(p => p && p.id && !excludeTmdbIds.has(Number(p.id)))
+      .sort((a, b) => String(a.release_date || "").localeCompare(String(b.release_date || "")))
+      .map(p => ({
+        id: `tmdb:${p.id}`,
+        type: "movie",
+        name: p.title || p.original_title || "",
+        poster: p.poster_path ? `https://image.tmdb.org/t/p/w500${p.poster_path}` : "",
+        background: p.backdrop_path ? `https://image.tmdb.org/t/p/w1280${p.backdrop_path}` : "",
+        releaseInfo: formatFrenchDateWeb(p.release_date) || String(p.release_date || "").slice(0, 4),
+        imdbRating: p.vote_average ? Number(p.vote_average).toFixed(1) : ""
+      }))
+      .filter(x => x.name);
+    if (!others.length) return null;
+    return { name: col?.name || colName || "Saga associée", items: others };
+  }
+
+  function formatRuntimeBadge(mins) {
+    const m = Number(mins) || 0;
+    if (m <= 0) return "";
+    if (m < 60) return `${m} min`;
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    return r ? `${h}h ${String(r).padStart(2, "0")}` : `${h}h`;
+  }
+
   async function fetchWebPersonDetail(person) {
     const key = (activeProfile()?.tmdbKey || "").trim();
     let name = person.name;
@@ -1934,7 +2003,9 @@
     let professionFr = person.roleFr || "";
     let birthInfoFr = "";
     let biographyFr = "";
+    const isDirectorMode = Boolean(person.isDirectorMode) || /réalisateur|realisateur|directing|director/i.test(String(person.roleFr || ""));
     let credits = [];
+    let directorBuckets = null;
     const seen = new Set();
 
     if (key) {
@@ -1942,7 +2013,11 @@
         let pid = person.tmdbPersonId || null;
         if (!pid) {
           const sr = await fetchJson(`https://api.themoviedb.org/3/search/person?api_key=${encodeURIComponent(key)}&language=fr-FR&query=${encodeURIComponent(person.name)}`, 8000);
-          pid = sr?.results?.[0]?.id || null;
+          const list = sr?.results || [];
+          const pick = isDirectorMode
+            ? (list.find(x => x.known_for_department === "Directing") || list[0])
+            : list[0];
+          pid = pick?.id || null;
         }
         if (pid) {
           const d = await fetchJson(`https://api.themoviedb.org/3/person/${pid}?api_key=${encodeURIComponent(key)}&language=fr-FR&append_to_response=combined_credits`, 10000);
@@ -1952,30 +2027,113 @@
           const bday = formatFrenchDateWeb(d?.birthday);
           birthInfoFr = [bday ? `Né(e) le ${bday}` : "", d?.place_of_birth || ""].filter(Boolean).join(" • ");
           if (d?.biography) biographyFr = String(d.biography).trim();
-          const scored = [];
-          const collect = (arr, isCrew) => {
-            for (const c of (arr || [])) {
-              if (c.media_type !== "movie" && c.media_type !== "tv") continue;
+
+          const crewAll = Array.isArray(d?.combined_credits?.crew) ? d.combined_credits.crew : [];
+          const castAll = Array.isArray(d?.combined_credits?.cast) ? d.combined_credits.cast : [];
+          const directedRaw = crewAll.filter(c => {
+            if (c.media_type !== "movie" && c.media_type !== "tv") return false;
+            const j = String(c.job || "").toLowerCase();
+            return j === "director" || j === "co-director" || j === "series director";
+          });
+          const effectiveDirector = isDirectorMode || (d?.known_for_department === "Directing" && directedRaw.length >= 2);
+
+          if (effectiveDirector && directedRaw.length) {
+            const dirMap = new Map();
+            for (const c of directedRaw) {
               const pType = c.media_type === "movie" ? "movie" : "series";
-              const k = `${pType}:tmdb:${c.id}`;
-              if (!c.id || seen.has(k)) continue;
+              const k = `${pType}:${c.id}`;
+              if (!c.id || dirMap.has(k)) continue;
               const title = String(c.title || c.name || "").trim();
               if (!title) continue;
-              seen.add(k);
-              const poster = c.poster_path ? `https://image.tmdb.org/t/p/w500${c.poster_path}` : "";
               const rel = String(c.release_date || c.first_air_date || "");
               const yr = rel.slice(0, 4);
-              const pop = (Number(c.popularity) || 0) + (poster ? 20 : 0);
-              scored.push([pop, {
-                preview: { id: `tmdb:${c.id}`, type: pType, name: title, poster, background: c.backdrop_path ? `https://image.tmdb.org/t/p/w1280${c.backdrop_path}` : "", releaseInfo: formatFrenchDateWeb(rel) || yr, imdbRating: c.vote_average ? Number(c.vote_average).toFixed(1) : "" },
-                roleFr: isCrew ? translateWebJobToFr(c.job) : (String(c.character || "").trim() || "Acteur"),
-                year: yr
-              }]);
+              dirMap.set(k, {
+                tmdbId: Number(c.id),
+                pType,
+                rel,
+                year: yr,
+                popularity: Number(c.popularity) || 0,
+                preview: {
+                  id: `tmdb:${c.id}`,
+                  type: pType,
+                  name: title,
+                  poster: c.poster_path ? `https://image.tmdb.org/t/p/w500${c.poster_path}` : "",
+                  background: c.backdrop_path ? `https://image.tmdb.org/t/p/w1280${c.backdrop_path}` : "",
+                  releaseInfo: formatFrenchDateWeb(rel) || yr,
+                  imdbRating: c.vote_average ? Number(c.vote_average).toFixed(1) : ""
+                },
+                roleFr: "Réalisateur",
+                runtime: 0
+              });
             }
-          };
-          collect(d?.combined_credits?.cast, false);
-          collect(d?.combined_credits?.crew, true);
-          credits = scored.sort((a, b) => b[0] - a[0]).slice(0, 60).map(x => x[1]);
+            const dirList = Array.from(dirMap.values());
+            const movieIds = dirList.filter(x => x.pType === "movie").map(x => x.tmdbId).slice(0, 80);
+            const metaMap = await fetchWebDirectorMovieDetailsBatch(movieIds, key);
+
+            const features = [], mediums = [], shorts = [], series = [];
+            const sagaMap = new Map();
+            const directedMovieIds = new Set(dirList.filter(x => x.pType === "movie").map(x => x.tmdbId));
+
+            for (const item of dirList) {
+              if (item.pType !== "movie") {
+                series.push(item);
+                continue;
+              }
+              const det = metaMap.get(item.tmdbId);
+              const rt = det?.runtime || 0;
+              item.runtime = rt;
+              if (det?.collectionId && !sagaMap.has(det.collectionId)) {
+                sagaMap.set(det.collectionId, { colId: det.collectionId, colName: det.collectionName, viaTitle: item.preview.name });
+              }
+              if (rt > 0 && rt < 30) shorts.push(item);
+              else if (rt >= 30 && rt < 60) mediums.push(item);
+              else features.push(item);
+            }
+
+            const sortChrono = (a, b) => ((Number(b.year) || 0) - (Number(a.year) || 0)) || ((b.popularity || 0) - (a.popularity || 0));
+            features.sort(sortChrono);
+            mediums.sort(sortChrono);
+            shorts.sort(sortChrono);
+            series.sort(sortChrono);
+
+            const sagas = [];
+            for (const sg of Array.from(sagaMap.values()).slice(0, 6)) {
+              const colRes = await fetchWebSagaCollectionItems(sg.colId, sg.colName, directedMovieIds, key);
+              if (colRes && colRes.items.length) {
+                sagas.push({ name: colRes.name, viaTitle: sg.viaTitle, items: colRes.items });
+              }
+            }
+            directorBuckets = { features, mediums, shorts, series, sagas };
+            credits = [...features, ...mediums, ...shorts, ...series];
+          } else {
+            const scored = [];
+            const collect = (arr, isCrew) => {
+              for (const c of (arr || [])) {
+                if (c.media_type !== "movie" && c.media_type !== "tv") continue;
+                const pType = c.media_type === "movie" ? "movie" : "series";
+                const k = `${pType}:tmdb:${c.id}`;
+                if (!c.id || seen.has(k)) continue;
+                const title = String(c.title || c.name || "").trim();
+                if (!title) continue;
+                seen.add(k);
+                const poster = c.poster_path ? `https://image.tmdb.org/t/p/w500${c.poster_path}` : "";
+                const rel = String(c.release_date || c.first_air_date || "");
+                const yr = rel.slice(0, 4);
+                const isDirJob = isCrew && /^director$/i.test(String(c.job || ""));
+                const pop = (Number(c.popularity) || 0) + (poster ? 20 : 0) + (isDirJob ? 80 : 0);
+                scored.push([pop, {
+                  preview: { id: `tmdb:${c.id}`, type: pType, name: title, poster, background: c.backdrop_path ? `https://image.tmdb.org/t/p/w1280${c.backdrop_path}` : "", releaseInfo: formatFrenchDateWeb(rel) || yr, imdbRating: c.vote_average ? Number(c.vote_average).toFixed(1) : "" },
+                  roleFr: isCrew ? translateWebJobToFr(c.job) : (String(c.character || "").trim() || "Acteur"),
+                  year: yr,
+                  runtime: 0
+                }]);
+              }
+            };
+            collect(crewAll.filter(c => /director/i.test(String(c.job || ""))), true);
+            collect(castAll, false);
+            collect(crewAll, true);
+            credits = scored.sort((a, b) => b[0] - a[0]).slice(0, 180).map(x => x[1]);
+          }
         }
       } catch {}
     }
@@ -1998,27 +2156,98 @@
     }
     if (!credits.length && qid && /^Q\d+$/.test(qid)) {
       try {
-        const sparql = `SELECT DISTINCT ?imdb ?itemLabel ?year ?isSeries ?role WHERE { { ?item wdt:P161 wd:${qid} . BIND("Acteur" AS ?role) } UNION { ?item wdt:P57 wd:${qid} . BIND("Réalisateur" AS ?role) } UNION { ?item wdt:P725 wd:${qid} . BIND("Doubleur / Voix" AS ?role) } UNION { ?item wdt:P58 wd:${qid} . BIND("Scénariste" AS ?role) } ?item wdt:P345 ?imdb . FILTER(STRSTARTS(?imdb, "tt")) OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) } OPTIONAL { ?item wdt:P31 ?t . FILTER(?t IN (wd:Q5398426, wd:Q581714, wd:Q63952888, wd:Q1107)) . BIND("1" AS ?isSeries) } SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } ORDER BY DESC(?year) LIMIT 60`;
+        const sparql = isDirectorMode
+          ? `SELECT DISTINCT ?imdb ?itemLabel ?year ?dur ?isShort ?isSeries ?saga ?sagaLabel WHERE {
+              ?item wdt:P57 wd:${qid} .
+              ?item wdt:P345 ?imdb .
+              FILTER(STRSTARTS(?imdb, "tt"))
+              OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) }
+              OPTIONAL { ?item wdt:P2047 ?dur . }
+              OPTIONAL { ?item wdt:P31 ?ts . FILTER(?ts IN (wd:Q24862, wd:Q17517379, wd:Q202866)) . BIND("1" AS ?isShort) }
+              OPTIONAL { ?item wdt:P31 ?t . FILTER(?t IN (wd:Q5398426, wd:Q581714, wd:Q63952888, wd:Q1107)) . BIND("1" AS ?isSeries) }
+              OPTIONAL { ?item wdt:P179 ?saga . }
+              SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". }
+            } ORDER BY DESC(?year) LIMIT 200`
+          : `SELECT DISTINCT ?imdb ?itemLabel ?year ?isSeries ?role WHERE { { ?item wdt:P57 wd:${qid} . BIND("Réalisateur" AS ?role) } UNION { ?item wdt:P161 wd:${qid} . BIND("Acteur" AS ?role) } UNION { ?item wdt:P725 wd:${qid} . BIND("Doubleur / Voix" AS ?role) } UNION { ?item wdt:P58 wd:${qid} . BIND("Scénariste" AS ?role) } ?item wdt:P345 ?imdb . FILTER(STRSTARTS(?imdb, "tt")) OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) } OPTIONAL { ?item wdt:P31 ?t . FILTER(?t IN (wd:Q5398426, wd:Q581714, wd:Q63952888, wd:Q1107)) . BIND("1" AS ?isSeries) } SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } ORDER BY DESC(?year) LIMIT 160`;
         const r = await fetch(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sparql)}`, { headers: { Accept: "application/sparql-results+json" } });
         if (r.ok) {
           const sp = await r.json();
-          for (const b of (sp?.results?.bindings || [])) {
-            const imdb = b.imdb?.value;
-            const label = b.itemLabel?.value;
-            if (!imdb || !label || /^Q\d+$/.test(label) || seen.has(imdb)) continue;
-            seen.add(imdb);
-            const isSer = b.isSeries?.value === "1";
-            const yr = String(b.year?.value || "").slice(0, 4);
-            credits.push({
-              preview: { id: imdb, type: isSer ? "series" : "movie", name: label, poster: `https://images.metahub.space/poster/medium/${imdb}/img`, background: `https://images.metahub.space/background/medium/${imdb}/img`, releaseInfo: yr },
-              roleFr: b.role?.value || professionFr,
-              year: yr
-            });
+          const rows = sp?.results?.bindings || [];
+          if (isDirectorMode) {
+            const features = [], mediums = [], shorts = [], series = [];
+            const sagaQids = new Map();
+            const dirImdbs = new Set();
+            for (const b of rows) {
+              const imdb = b.imdb?.value;
+              const label = b.itemLabel?.value;
+              if (!imdb || !label || /^Q\d+$/.test(label)) continue;
+              const sagaUri = b.saga?.value || "";
+              const sagaQid = sagaUri ? sagaUri.split("/").pop() : "";
+              const sagaName = b.sagaLabel?.value || "";
+              if (sagaQid && /^Q\d+$/.test(sagaQid) && sagaName && !/^Q\d+$/.test(sagaName) && !sagaQids.has(sagaQid)) {
+                sagaQids.set(sagaQid, { qid: sagaQid, name: sagaName, viaTitle: label });
+              }
+              if (seen.has(imdb)) continue;
+              seen.add(imdb);
+              dirImdbs.add(imdb);
+              const isSer = b.isSeries?.value === "1";
+              const isSh = b.isShort?.value === "1";
+              const dur = Math.round(Number(b.dur?.value || 0));
+              const yr = String(b.year?.value || "").slice(0, 4);
+              const entry = {
+                preview: { id: imdb, type: isSer ? "series" : "movie", name: label, poster: `https://images.metahub.space/poster/medium/${imdb}/img`, background: `https://images.metahub.space/background/medium/${imdb}/img`, releaseInfo: yr },
+                roleFr: "Réalisateur",
+                year: yr,
+                runtime: dur
+              };
+              if (isSer) series.push(entry);
+              else if (isSh || (dur > 0 && dur < 30)) shorts.push(entry);
+              else if (dur >= 30 && dur < 60) mediums.push(entry);
+              else features.push(entry);
+            }
+            const sagas = [];
+            for (const sg of Array.from(sagaQids.values()).slice(0, 4)) {
+              try {
+                const sq = `SELECT DISTINCT ?imdb ?itemLabel ?year WHERE { ?item wdt:P179 wd:${sg.qid} ; wdt:P345 ?imdb . FILTER(STRSTARTS(?imdb, "tt")) OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) } SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". } } ORDER BY ?year LIMIT 25`;
+                const sr = await fetch(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(sq)}`, { headers: { Accept: "application/sparql-results+json" } });
+                if (sr.ok) {
+                  const sjson = await sr.json();
+                  const sItems = [];
+                  const sSeen = new Set();
+                  for (const sb of (sjson?.results?.bindings || [])) {
+                    const simdb = sb.imdb?.value;
+                    const slbl = sb.itemLabel?.value;
+                    if (!simdb || !slbl || /^Q\d+$/.test(slbl) || dirImdbs.has(simdb) || sSeen.has(simdb)) continue;
+                    sSeen.add(simdb);
+                    const syr = String(sb.year?.value || "").slice(0, 4);
+                    sItems.push({ id: simdb, type: "movie", name: slbl, poster: `https://images.metahub.space/poster/medium/${simdb}/img`, background: `https://images.metahub.space/background/medium/${simdb}/img`, releaseInfo: syr });
+                  }
+                  if (sItems.length) sagas.push({ name: sg.name, viaTitle: sg.viaTitle, items: sItems });
+                }
+              } catch {}
+            }
+            directorBuckets = { features, mediums, shorts, series, sagas };
+            credits = [...features, ...mediums, ...shorts, ...series];
+          } else {
+            for (const b of rows) {
+              const imdb = b.imdb?.value;
+              const label = b.itemLabel?.value;
+              if (!imdb || !label || /^Q\d+$/.test(label) || seen.has(imdb)) continue;
+              seen.add(imdb);
+              const isSer = b.isSeries?.value === "1";
+              const yr = String(b.year?.value || "").slice(0, 4);
+              credits.push({
+                preview: { id: imdb, type: isSer ? "series" : "movie", name: label, poster: `https://images.metahub.space/poster/medium/${imdb}/img`, background: `https://images.metahub.space/background/medium/${imdb}/img`, releaseInfo: yr },
+                roleFr: b.role?.value || professionFr,
+                year: yr,
+                runtime: 0
+              });
+            }
           }
         }
       } catch {}
     }
-    if (credits.length < 6) {
+    if (!isDirectorMode && credits.length < 6) {
       try {
         const s = await fetchJson(`https://api.tvmaze.com/search/people?q=${encodeURIComponent(person.name)}`, 6000);
         const tvPid = s?.[0]?.person?.id;
@@ -2033,13 +2262,14 @@
             credits.push({
               preview: { id: imdb, type: "series", name: sh.name || imdb, poster: sh.image?.medium || `https://images.metahub.space/poster/medium/${imdb}/img`, releaseInfo: yr },
               roleFr: "Série TV",
-              year: yr
+              year: yr,
+              runtime: 0
             });
           }
         }
       } catch {}
     }
-    return { name, photoUrl, professionFr, birthInfoFr, biographyFr, filmography: credits };
+    return { name, photoUrl, professionFr, birthInfoFr, biographyFr, filmography: credits, directorBuckets };
   }
   function createCastChipEl(member) {
     const b = document.createElement("button");
@@ -2056,27 +2286,107 @@
   }
   const personOverlay = document.getElementById("person-overlay");
   const personContent = document.getElementById("person-content");
-  document.getElementById("btn-close-person")?.addEventListener("click", () => personOverlay?.classList.add("hidden"));
-  personOverlay?.addEventListener("click", (ev) => { if (ev.target === personOverlay) personOverlay.classList.add("hidden"); });
+  function closePersonOverlay() {
+    personOverlay?.classList.add("hidden");
+    if (lastAlphanemaTriggerEl && document.contains(lastAlphanemaTriggerEl)) {
+      const target = lastAlphanemaTriggerEl;
+      lastAlphanemaTriggerEl = null;
+      requestAnimationFrame(() => {
+        try { target.scrollIntoView({ behavior: "instant", block: "center" }); } catch {}
+        try { target.focus({ preventScroll: true }); } catch {}
+      });
+    }
+  }
+  document.getElementById("btn-close-person")?.addEventListener("click", closePersonOverlay);
+  personOverlay?.addEventListener("click", (ev) => { if (ev.target === personOverlay) closePersonOverlay(); });
 
-  async function openPersonOverlay(person) {
+  async function openPersonOverlay(person, triggerEl = null) {
     if (!personOverlay || !personContent) return;
+    lastAlphanemaTriggerEl = triggerEl || null;
     detailOverlay.classList.add("hidden");
     personOverlay.classList.remove("hidden");
+    personOverlay.scrollTop = 0;
     personContent.innerHTML = `
       <div class="person-header">
         <div class="person-photo-lg">${person.photoUrl ? `<img src="${escapeHtml(person.photoUrl)}" alt="${escapeHtml(person.name)}" />` : escapeHtml((person.name || "?").slice(0, 1).toUpperCase())}</div>
         <div class="person-bio-col">
           <h2 class="person-name">${escapeHtml(person.name)}</h2>
-          <div class="person-prof">${escapeHtml(person.roleFr || "Personnalité")}</div>
-          <div class="status-text" style="padding:4px 0">Chargement de la biographie et filmographie en français...</div>
+          <div class="person-prof">${escapeHtml(person.roleFr || "Réalisateur")}</div>
+          <div class="status-text" style="padding:4px 0">Chargement de la filmographie complète et des sagas associées...</div>
         </div>
       </div>
     `;
     const prof = await fetchWebPersonDetail(person);
     let filter = "all";
     const renderPerson = () => {
+      const db = prof.directorBuckets;
       const all = prof.filmography || [];
+      if (db) {
+        const sections = [
+          { key: "features", title: "🎬 Longs-métrages", list: db.features },
+          { key: "mediums", title: "🎞️ Moyens-métrages (30–59 min)", list: db.mediums },
+          { key: "shorts", title: "📽️ Courts-métrages (< 30 min)", list: db.shorts },
+          { key: "series", title: "📺 Séries & Mini-séries réalisés", list: db.series }
+        ].filter(s => s.list.length > 0);
+        const totalDir = db.features.length + db.mediums.length + db.shorts.length + db.series.length;
+        const visSections = filter === "all" ? sections : sections.filter(s => s.key === filter);
+        personContent.innerHTML = `
+          <div class="person-header">
+            <div class="person-photo-lg">${prof.photoUrl ? `<img src="${escapeHtml(prof.photoUrl)}" alt="${escapeHtml(prof.name)}" />` : escapeHtml((prof.name || "?").slice(0, 1).toUpperCase())}</div>
+            <div class="person-bio-col">
+              <h2 class="person-name">${escapeHtml(prof.name)}</h2>
+              ${prof.professionFr ? `<div class="person-prof">${escapeHtml(prof.professionFr)}</div>` : ""}
+              ${prof.birthInfoFr ? `<div class="person-birth">${escapeHtml(prof.birthInfoFr)}</div>` : ""}
+              ${prof.biographyFr ? `<p class="person-bio">${escapeHtml(prof.biographyFr)}</p>` : ""}
+            </div>
+          </div>
+          <div style="padding:0 18px 28px">
+            <h3 class="section-heading" style="margin:6px 0 10px">Filmographie complète (${totalDir})</h3>
+            ${sections.length > 1 ? `<div class="pill-row" id="person-filter-pills" style="margin-bottom:16px">
+              <button type="button" class="pill-btn ${filter === "all" ? "active" : ""}" data-pf="all">Tout (${totalDir})</button>
+              ${sections.map(s => `<button type="button" class="pill-btn ${filter === s.key ? "active" : ""}" data-pf="${s.key}">${escapeHtml(s.title.replace(/^[^\s]+\s/, ""))} (${s.list.length})</button>`).join("")}
+            </div>` : ""}
+            <div id="person-director-sections"></div>
+            <div id="person-director-sagas"></div>
+          </div>
+        `;
+        personContent.querySelectorAll("[data-pf]").forEach(b => b.addEventListener("click", () => { filter = b.dataset.pf; renderPerson(); }));
+        const secWrap = personContent.querySelector("#person-director-sections");
+        if (secWrap) {
+          if (!visSections.length) {
+            secWrap.innerHTML = `<div class="status-text">Aucune œuvre répertoriée pour ce réalisateur.</div>`;
+          } else {
+            visSections.forEach(sec => {
+              const blk = document.createElement("div");
+              blk.className = "director-section-block";
+              blk.innerHTML = `<h4 class="director-section-title">${escapeHtml(sec.title)} <span class="director-section-count">${sec.list.length}</span></h4><div class="poster-grid"></div>`;
+              const grid = blk.querySelector(".poster-grid");
+              sec.list.forEach(c => {
+                const note = [c.year, formatRuntimeBadge(c.runtime)].filter(Boolean).join(" • ");
+                grid.appendChild(createPosterCard(c.preview, { subnote: note }));
+              });
+              secWrap.appendChild(blk);
+            });
+          }
+        }
+        const sagasWrap = personContent.querySelector("#person-director-sagas");
+        if (sagasWrap && db.sagas && db.sagas.length && filter === "all") {
+          db.sagas.forEach(sg => {
+            const blk = document.createElement("div");
+            blk.className = "director-section-block";
+            blk.innerHTML = `
+              <h4 class="director-section-title">🔗 Saga associée : ${escapeHtml(sg.name)} <span class="director-section-count">${sg.items.length}</span></h4>
+              <p class="director-saga-sub">Suggéré en lien avec « ${escapeHtml(sg.viaTitle)} » (autres films de la franchise)</p>
+              <div class="poster-grid"></div>
+            `;
+            const grid = blk.querySelector(".poster-grid");
+            sg.items.forEach(it => grid.appendChild(createPosterCard(it, { subnote: it.releaseInfo || "" })));
+            sagasWrap.appendChild(blk);
+          });
+        }
+        return;
+      }
+
       const movC = all.filter(x => x.preview.type === "movie").length;
       const serC = all.filter(x => x.preview.type !== "movie").length;
       const vis = filter === "movie" ? all.filter(x => x.preview.type === "movie") : (filter === "series" ? all.filter(x => x.preview.type !== "movie") : all);
@@ -2109,6 +2419,203 @@
       }
     };
     renderPerson();
+  }
+
+  // ==================== ALPHANÉMA (RÉPERTOIRE A-Z EXHAUSTIF DES RÉALISATEURS + RECHERCHE LIVE) ====================
+  const ALPHANEMA_LETTERS = ["Tous", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")];
+  let alphanemaDirectors = [];
+  let alphanemaLoaded = false;
+  let alphanemaActiveLetter = "A";
+  let alphanemaQuery = "";
+  let alphanemaRemoteHits = [];
+  let alphanemaSearchTimer = null;
+
+  function alphanemaSortKey(name) {
+    return String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  }
+  function alphanemaFirstLetter(name) {
+    const sk = alphanemaSortKey(name);
+    const m = sk.match(/[a-z]/);
+    return m ? m[0].toUpperCase() : "#";
+  }
+
+  async function ensureAlphanemaLoaded() {
+    const barEl = document.getElementById("alphanema-alpha-bar");
+    const statusEl = document.getElementById("alphanema-status");
+    const countEl = document.getElementById("alphanema-count");
+    if (barEl && !barEl.childElementCount) {
+      ALPHANEMA_LETTERS.forEach(ltr => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "alpha-btn" + (alphanemaActiveLetter === ltr ? " active" : "");
+        b.dataset.letter = ltr;
+        b.textContent = ltr;
+        b.addEventListener("click", () => {
+          alphanemaActiveLetter = ltr;
+          alphanemaQuery = "";
+          alphanemaRemoteHits = [];
+          const inp = document.getElementById("alphanema-search-input");
+          if (inp) inp.value = "";
+          document.getElementById("btn-alphanema-clear")?.classList.add("hidden");
+          barEl.querySelectorAll(".alpha-btn").forEach(x => x.classList.toggle("active", x.dataset.letter === ltr));
+          renderAlphanemaList();
+        });
+        barEl.appendChild(b);
+      });
+    }
+    if (alphanemaLoaded) {
+      renderAlphanemaList();
+      return;
+    }
+    if (statusEl) statusEl.textContent = "Chargement du répertoire Alphanéma...";
+    try {
+      const data = await fetchJson(`./alphanema-directors.json?v=${APP_VERSION}`, 12000);
+      const raw = Array.isArray(data?.directors) ? data.directors : [];
+      alphanemaDirectors = raw.map(d => ({
+        n: String(d.n || ""),
+        t: Number(d.t) || 0,
+        q: String(d.q || ""),
+        _sk: alphanemaSortKey(d.n || ""),
+        _ltr: alphanemaFirstLetter(d.n || "")
+      })).filter(d => d.n);
+      alphanemaLoaded = true;
+      if (countEl) countEl.textContent = `${alphanemaDirectors.length.toLocaleString("fr-FR")} réalisateurs indexés • A → Z`;
+    } catch {
+      if (statusEl) statusEl.textContent = "Répertoire hors ligne — utilisez la recherche ci-dessus pour trouver n'importe quel réalisateur.";
+    }
+    renderAlphanemaList();
+  }
+
+  async function searchRemoteDirectorsForAlphanema(query) {
+    const q = String(query || "").trim();
+    if (q.length < 2) { alphanemaRemoteHits = []; return; }
+    const out = [];
+    const seenSk = new Set(alphanemaDirectors.map(d => d._sk));
+    const key = (activeProfile()?.tmdbKey || "").trim();
+    if (key) {
+      try {
+        const res = await fetchJson(`https://api.themoviedb.org/3/search/person?api_key=${encodeURIComponent(key)}&language=fr-FR&query=${encodeURIComponent(q)}`, 6500);
+        for (const p of (res?.results || [])) {
+          if (!p?.name || !p?.id) continue;
+          const isDir = p.known_for_department === "Directing" || (Array.isArray(p.known_for) && p.known_for.some(k => k.media_type === "movie"));
+          if (!isDir) continue;
+          const sk = alphanemaSortKey(p.name);
+          if (seenSk.has(sk)) continue;
+          seenSk.add(sk);
+          out.push({ n: p.name, t: Number(p.id), q: "", _sk: sk, _ltr: alphanemaFirstLetter(p.name) });
+        }
+      } catch {}
+    }
+    try {
+      const wb = await fetchJson(`https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(q)}&language=fr&uselang=fr&type=item&limit=8&format=json&origin=*`, 6000);
+      for (const e of (wb?.search || [])) {
+        const desc = String(e.description || "").toLowerCase();
+        if (!/réalisat|cinéaste|director|filmmaker|metteur en scène/i.test(desc)) continue;
+        const sk = alphanemaSortKey(e.label || "");
+        if (!sk || seenSk.has(sk)) continue;
+        seenSk.add(sk);
+        out.push({ n: e.label, t: 0, q: e.id || "", _sk: sk, _ltr: alphanemaFirstLetter(e.label) });
+      }
+    } catch {}
+    if (alphanemaQuery.trim().toLowerCase() === q.toLowerCase()) {
+      alphanemaRemoteHits = out;
+      renderAlphanemaList();
+    }
+  }
+
+  function renderAlphanemaList() {
+    const listEl = document.getElementById("alphanema-list");
+    const statusEl = document.getElementById("alphanema-status");
+    if (!listEl) return;
+    listEl.innerHTML = "";
+    const qNorm = alphanemaSortKey(alphanemaQuery);
+    let filtered;
+    if (qNorm) {
+      const localMatches = alphanemaDirectors.filter(d => d._sk.includes(qNorm));
+      const merged = [...localMatches, ...alphanemaRemoteHits];
+      merged.sort((a, b) => a._sk.localeCompare(b._sk));
+      filtered = merged;
+    } else if (alphanemaActiveLetter === "Tous") {
+      filtered = alphanemaDirectors;
+    } else {
+      filtered = alphanemaDirectors.filter(d => d._ltr === alphanemaActiveLetter);
+    }
+
+    if (statusEl) {
+      if (qNorm) statusEl.textContent = `${filtered.length} réalisateur(s) trouvé(s) pour « ${alphanemaQuery.trim()} »`;
+      else if (alphanemaActiveLetter === "Tous") statusEl.textContent = `${filtered.length.toLocaleString("fr-FR")} réalisateurs (affichage par ordre alphabétique A → Z)`;
+      else statusEl.textContent = `Lettre ${alphanemaActiveLetter} — ${filtered.length} réalisateur(s)`;
+    }
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="status-text">Aucun réalisateur trouvé pour cette sélection.</div>`;
+      return;
+    }
+
+    // Groupement clair par lettre (liste simple, épurée, uniquement les noms des réalisateurs)
+    const groups = new Map();
+    const maxRender = (alphanemaActiveLetter === "Tous" && !qNorm) ? 600 : filtered.length;
+    filtered.slice(0, maxRender).forEach(d => {
+      const l = d._ltr || "#";
+      if (!groups.has(l)) groups.set(l, []);
+      groups.get(l).push(d);
+    });
+
+    const frag = document.createDocumentFragment();
+    for (const [ltr, dirs] of groups.entries()) {
+      const sec = document.createElement("div");
+      sec.className = "alpha-letter-group";
+      sec.innerHTML = `<div class="alpha-letter-head">${escapeHtml(ltr)}</div><div class="alpha-dir-grid"></div>`;
+      const grid = sec.querySelector(".alpha-dir-grid");
+      dirs.forEach(d => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "alpha-dir-row";
+        btn.setAttribute("role", "listitem");
+        btn.textContent = d.n;
+        btn.addEventListener("click", () => {
+          openPersonOverlay({
+            name: d.n,
+            tmdbPersonId: d.t || null,
+            wikidataId: d.q || null,
+            roleFr: "Réalisateur",
+            isDirectorMode: true
+          }, btn);
+        });
+        grid.appendChild(btn);
+      });
+      frag.appendChild(sec);
+    }
+    if (filtered.length > maxRender) {
+      const note = document.createElement("div");
+      note.className = "status-text";
+      note.textContent = `Sélectionnez une lettre A–Z ci-dessus pour parcourir les ${filtered.length.toLocaleString("fr-FR")} réalisateurs.`;
+      frag.appendChild(note);
+    }
+    listEl.appendChild(frag);
+  }
+
+  const alphanemaSearchInput = document.getElementById("alphanema-search-input");
+  const alphanemaClearBtn = document.getElementById("btn-alphanema-clear");
+  if (alphanemaSearchInput) {
+    alphanemaSearchInput.addEventListener("input", () => {
+      alphanemaQuery = alphanemaSearchInput.value || "";
+      alphanemaClearBtn?.classList.toggle("hidden", !alphanemaQuery.trim());
+      alphanemaRemoteHits = [];
+      renderAlphanemaList();
+      clearTimeout(alphanemaSearchTimer);
+      if (alphanemaQuery.trim().length >= 2) {
+        alphanemaSearchTimer = setTimeout(() => searchRemoteDirectorsForAlphanema(alphanemaQuery), 320);
+      }
+    });
+  }
+  if (alphanemaClearBtn) {
+    alphanemaClearBtn.addEventListener("click", () => {
+      alphanemaQuery = "";
+      alphanemaRemoteHits = [];
+      if (alphanemaSearchInput) alphanemaSearchInput.value = "";
+      alphanemaClearBtn.classList.add("hidden");
+      renderAlphanemaList();
+    });
   }
 
   const tvMazeEpisodesCache = new Map();
@@ -2767,7 +3274,7 @@
     setLabel("mylist", tv ? "Favoris TV" : "Ma liste");
     setLabel("search", tv ? "Chaînes" : "Recherche");
 
-    document.querySelectorAll('.nav-btn[data-tab="random"], .nav-btn[data-tab="calendar"]').forEach(btn => {
+    document.querySelectorAll('.nav-btn[data-tab="random"], .nav-btn[data-tab="calendar"], .nav-btn[data-tab="alphanema"]').forEach(btn => {
       btn.classList.toggle("hidden", tv);
     });
 
@@ -2906,6 +3413,7 @@
     });
     if (tab === "settings" || tab === "mylist") renderMyList();
     if (tab === "calendar") loadWebCalendar(false);
+    if (tab === "alphanema") ensureAlphanemaLoaded();
     if (tab === "random" && !document.querySelector("#random-stage .random-card")) {
       rollRandom();
     }
@@ -5201,7 +5709,7 @@
         </div>
         <span class="see-all-caption">Collection complète</span>
       `;
-      seeAll.addEventListener("click", () => openWebCollectionModal(collectionMeta, items));
+      seeAll.addEventListener("click", () => openWebCollectionModal(collectionMeta, items, seeAll));
       frag.appendChild(seeAll);
     }
     scroller.appendChild(frag);
@@ -5219,12 +5727,18 @@
   const colSentinelEl = document.getElementById("collection-sentinel");
   let webColState = null;
   let webColObserver = null;
+  let lastCollectionTriggerOrigin = null;
 
   function closeWebCollectionModal() {
     collectionOverlay?.classList.add("hidden");
     if (webColObserver) { webColObserver.disconnect(); webColObserver = null; }
     webColState = null;
     if (detailOverlay?.classList.contains("hidden") && playerOverlay?.classList.contains("hidden")) {
+      const colOrig = lastCollectionTriggerOrigin;
+      lastCollectionTriggerOrigin = null;
+      if (colOrig && colOrig.el && document.contains(colOrig.el)) {
+        lastReturnOrigin = colOrig;
+      }
       restoreHomeReturnOrigin();
     }
   }
@@ -5290,8 +5804,19 @@
 
   btnColLoadMore?.addEventListener("click", () => loadMoreWebCollection());
 
-  function openWebCollectionModal(meta, initialItems) {
+  function openWebCollectionModal(meta, initialItems, triggerEl = null) {
     if (!collectionOverlay || !collectionGridEl) return;
+    const srcEl = triggerEl || document.activeElement?.closest?.(".see-all-card") || null;
+    if (srcEl) {
+      const scroller = srcEl.closest?.(".row-scroll, .row-scroller, .cards-row, .row-track") || null;
+      lastCollectionTriggerOrigin = {
+        el: srcEl,
+        rowScroller: scroller,
+        rowScrollLeft: scroller ? scroller.scrollLeft : 0,
+        scrollY: window.scrollY || document.documentElement.scrollTop || 0
+      };
+      lastReturnOrigin = lastCollectionTriggerOrigin;
+    }
     if (webColObserver) { webColObserver.disconnect(); webColObserver = null; }
     const kids = isProfileKidsMode();
     const seen = new Set();

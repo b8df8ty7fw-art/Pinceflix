@@ -324,13 +324,37 @@ data class CastMember(
     val character: String? = null,
     val photoUrl: String? = null,
     val tmdbPersonId: Int? = null,
-    val wikidataId: String? = null
+    val wikidataId: String? = null,
+    val isDirectorMode: Boolean = false
 )
 
 data class PersonCredit(
     val preview: MetaPreview,
     val roleFr: String? = null,
-    val year: String? = null
+    val year: String? = null,
+    val runtimeMinutes: Int = 0
+)
+
+data class DirectorSagaSuggestion(
+    val sagaName: String,
+    val viaTitle: String,
+    val items: List<MetaPreview>
+)
+
+data class DirectorFilmographyBuckets(
+    val features: List<PersonCredit> = emptyList(),
+    val mediums: List<PersonCredit> = emptyList(),
+    val shorts: List<PersonCredit> = emptyList(),
+    val series: List<PersonCredit> = emptyList(),
+    val sagas: List<DirectorSagaSuggestion> = emptyList()
+)
+
+data class AlphanemaDirectorEntry(
+    val name: String,
+    val tmdbId: Int = 0,
+    val wikidataId: String = "",
+    val sortKey: String = "",
+    val letter: String = "#"
 )
 
 data class PersonProfile(
@@ -339,7 +363,8 @@ data class PersonProfile(
     val professionFr: String? = null,
     val birthInfoFr: String? = null,
     val biographyFr: String? = null,
-    val filmography: List<PersonCredit> = emptyList()
+    val filmography: List<PersonCredit> = emptyList(),
+    val directorBuckets: DirectorFilmographyBuckets? = null
 )
 
 data class CalendarEntry(

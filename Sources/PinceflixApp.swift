@@ -118,6 +118,7 @@ private enum TVMainTab: String, CaseIterable, Identifiable {
     case calendar = "Calendrier"
     case search = "Recherche"
     case random = "Au hasard"
+    case alphanema = "Alphanéma"
     case settings = "Mon Pinceflix"
 
     var id: String { rawValue }
@@ -128,6 +129,7 @@ private enum TVMainTab: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .search: return "magnifyingglass"
         case .random: return "shuffle"
+        case .alphanema: return "film"
         case .settings: return "person.crop.circle"
         }
     }
@@ -226,6 +228,7 @@ private struct TVRootShell: View {
                                 case .calendar: return "Calendrier"
                                 case .search: return "Chaînes"
                                 case .random: return "Au hasard"
+                                case .alphanema: return "Alphanéma"
                                 case .settings: return "Mon \(appState.brandName)"
                                 }
                             }()
@@ -237,6 +240,7 @@ private struct TVRootShell: View {
                                 case .calendar: return "calendar"
                                 case .search: return "magnifyingglass"
                                 case .random: return "shuffle"
+                                case .alphanema: return "film"
                                 case .settings: return "person.crop.circle"
                                 }
                             }()
@@ -304,6 +308,8 @@ private struct TVRootShell: View {
                             SearchView()
                         case .random:
                             RandomPickerView()
+                        case .alphanema:
+                            AlphanemaView()
                         case .settings:
                             SettingsView()
                         }
@@ -319,7 +325,7 @@ private struct TVRootShell: View {
             selectedTab = .home
         }
         .onChange(of: appState.tvModeVersion) { _, _ in
-            if appState.activeProfileIsTvMode && (selectedTab == .random || selectedTab == .calendar) {
+            if appState.activeProfileIsTvMode && (selectedTab == .random || selectedTab == .calendar || selectedTab == .alphanema) {
                 selectedTab = .home
             }
         }
@@ -382,6 +388,7 @@ struct PinceflixApp: App {
                             (5, "Calendrier", "calendar"),
                             (2, "Recherche", "magnifyingglass"),
                             (3, "Au hasard", "shuffle"),
+                            (6, "Alphanéma", "film"),
                             (4, appState.brandName, "person.crop.circle")
                         ]
                         VStack(spacing: 0) {
@@ -399,6 +406,7 @@ struct PinceflixApp: App {
                                     case 5: CalendarView()
                                     case 2: SearchView()
                                     case 3: RandomPickerView()
+                                    case 6: AlphanemaView()
                                     case 4: SettingsView()
                                     default: HomeView()
                                     }
@@ -407,34 +415,34 @@ struct PinceflixApp: App {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                             // Barre de navigation inférieure alignée sur 1 seule ligne (portrait & paysage, zéro onglet « Plus »)
-                            HStack(spacing: 2) {
+                            HStack(spacing: 1) {
                                 ForEach(mobileTabs, id: \.id) { tab in
                                     let isSelected = iosSelectedTab == tab.id
                                     Button {
                                         appState.recordUserActivity()
                                         iosSelectedTab = tab.id
                                     } label: {
-                                        VStack(spacing: 3) {
+                                        VStack(spacing: 2) {
                                             Image(systemName: tab.icon)
-                                                .font(.system(size: 18, weight: isSelected ? .bold : .medium))
+                                                .font(.system(size: 16, weight: isSelected ? .bold : .medium))
                                             Text(tab.title)
-                                                .font(.system(size: 10, weight: isSelected ? .bold : .semibold))
+                                                .font(.system(size: 9, weight: isSelected ? .bold : .semibold))
                                                 .lineLimit(1)
-                                                .minimumScaleFactor(0.72)
+                                                .minimumScaleFactor(0.65)
                                         }
                                         .foregroundStyle(isSelected ? .white : Color.white.opacity(0.62))
                                         .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 7)
-                                        .padding(.horizontal, 2)
+                                        .padding(.vertical, 6)
+                                        .padding(.horizontal, 1)
                                         .background(
-                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
                                                 .fill(isSelected ? AppBrandTheme.accent : Color.clear)
                                         )
                                     }
                                     .buttonStyle(.plain)
                                 }
                             }
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, 4)
                             .padding(.top, 6)
                             .padding(.bottom, 4)
                             .background(

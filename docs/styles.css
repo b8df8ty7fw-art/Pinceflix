@@ -333,23 +333,23 @@ button, a.btn-secondary {
   .active-avatar-name { display: inline; }
 }
 
-@media (min-width: 720px) and (max-width: 960px) {
-  .top-bar { gap: 8px; padding: 8px 12px; }
-  .top-nav { gap: 3px; }
-  .top-nav .nav-btn { padding: 7px 9px; font-size: 0.80rem; }
+@media (min-width: 720px) and (max-width: 1080px) {
+  .top-bar { gap: 6px; padding: 8px 10px; }
+  .top-nav { gap: 2px; }
+  .top-nav .nav-btn { padding: 7px 8px; font-size: 0.78rem; }
 }
 
 .bottom-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
   background: rgba(14,14,20,0.98);
   border-top: 1px solid rgba(255,255,255,0.08);
-  padding: 6px 4px calc(6px + var(--safe-bottom));
+  padding: 6px 2px calc(6px + var(--safe-bottom));
   display: flex;
   flex-direction: row;
   flex-wrap: nowrap;
   align-items: stretch;
   justify-content: space-between;
-  gap: 2px;
+  gap: 1px;
 }
 html[data-theme="pirateflix"] .bottom-nav {
   background: rgba(6, 11, 17, 0.98);
@@ -358,11 +358,11 @@ html[data-theme="pirateflix"] .bottom-nav {
 .bottom-nav .nav-btn {
   flex: 1 1 0;
   min-width: 0;
-  font-size: clamp(0.60rem, 2.45vw, 0.72rem);
+  font-size: clamp(0.53rem, 2.15vw, 0.68rem);
   font-weight: 700;
   line-height: 1.15;
-  padding: 6px 2px;
-  border-radius: 14px;
+  padding: 6px 1px;
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -382,21 +382,21 @@ html[data-theme="pirateflix"] .bottom-nav {
   white-space: nowrap;
 }
 .bottom-nav .nav-btn.active { background: transparent; color: #ffffff; }
-.nav-svg { width: 20px; height: 20px; display: block; flex-shrink: 0; }
+.nav-svg { width: 18px; height: 18px; display: block; flex-shrink: 0; }
 .btn-svg { width: 18px; height: 18px; display: inline-block; flex-shrink: 0; }
 @media (orientation: landscape) and (max-height: 520px) {
   .bottom-nav {
-    padding: 4px 8px calc(4px + var(--safe-bottom));
-    gap: 4px;
+    padding: 4px 6px calc(4px + var(--safe-bottom));
+    gap: 2px;
   }
   .bottom-nav .nav-btn {
     flex-direction: row;
-    gap: 5px;
+    gap: 4px;
     min-height: 40px;
-    padding: 5px 6px;
-    font-size: 0.74rem;
+    padding: 5px 4px;
+    font-size: 0.68rem;
   }
-  .nav-svg { width: 17px; height: 17px; }
+  .nav-svg { width: 15px; height: 15px; }
 }
 
 .main-content { flex: 1; padding: 14px 0; }
@@ -3214,4 +3214,143 @@ html[data-theme="pirateflix"] .brand-logo {
 }
 .nf-vo-reveal-hud:not(.hidden) {
   pointer-events: auto;
+}
+
+/* ==================== ALPHANÉMA (RÉPERTOIRE A-Z CINÉPHILE ÉPURÉ) ==================== */
+.alphanema-header {
+  padding: 4px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.alphanema-title-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.alphanema-count {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.alphanema-search-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.alpha-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 2px 0;
+}
+.alpha-btn {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.06);
+  color: rgba(255,255,255,0.84);
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.alpha-btn.active {
+  background: var(--red);
+  color: #fff;
+  border-color: transparent;
+}
+.alphanema-list {
+  padding: 4px 16px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.alpha-letter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.alpha-letter-head {
+  font-size: 0.95rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--red);
+  padding: 6px 4px 4px;
+  border-bottom: 1px solid rgba(255,255,255,0.10);
+  margin-bottom: 2px;
+}
+.alpha-dir-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2px;
+}
+@media (min-width: 720px) {
+  .alpha-dir-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 18px;
+  }
+}
+@media (min-width: 1120px) {
+  .alpha-dir-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px 22px;
+  }
+}
+.alpha-dir-row {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: #f3f4f8;
+  border: none;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+  border-radius: 8px;
+  padding: 11px 12px;
+  font-size: 0.98rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: background 0.12s ease;
+}
+.alpha-dir-row:hover {
+  background: rgba(255,255,255,0.08);
+}
+.alpha-dir-row:focus-visible {
+  background: #ffffff !important;
+  color: #000000 !important;
+  outline: 3px solid #ffffff !important;
+  outline-offset: 2px;
+}
+.director-section-block {
+  margin-bottom: 24px;
+}
+.director-section-title {
+  margin: 0 0 10px;
+  font-size: 1.08rem;
+  font-weight: 900;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.director-section-count {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--muted);
+  background: rgba(255,255,255,0.08);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.director-saga-sub {
+  margin: -4px 0 10px;
+  font-size: 0.84rem;
+  color: var(--muted);
 }

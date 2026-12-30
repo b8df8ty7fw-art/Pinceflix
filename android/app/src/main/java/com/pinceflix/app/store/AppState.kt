@@ -206,14 +206,20 @@ class AppState(application: Application) : AndroidViewModel(application) {
 
     // Vue « Voir toute la collection » (pagination infinie par catégorie)
     var activeCollectionRow by mutableStateOf<HomeRow?>(null)
+    var lastCollectionOriginKey: String? = null
 
     fun openCollection(row: HomeRow, originKey: String? = null) {
-        if (originKey != null) lastOpenedOriginKey = originKey
+        if (originKey != null) {
+            lastOpenedOriginKey = originKey
+            lastCollectionOriginKey = originKey
+        }
         activeCollectionRow = row
     }
 
     fun closeCollection() {
         activeCollectionRow = null
+        // Restaure STRICTEMENT la carte « Voir toute la collection » de la ligne d'origine (même après avoir ouvert un film dedans !)
+        lastCollectionOriginKey?.let { lastOpenedOriginKey = it }
         restoreFocusNonce++
     }
 

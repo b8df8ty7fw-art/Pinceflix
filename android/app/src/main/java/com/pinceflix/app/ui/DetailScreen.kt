@@ -1429,6 +1429,23 @@ fun PersonDetailScreen(appState: AppState, person: CastMember) {
         }
     }
 
+    val buckets = profile?.directorBuckets
+    val dirSections = remember(buckets) {
+        if (buckets == null) emptyList()
+        else listOf(
+            Triple("features", "🎬 Longs-métrages", buckets.features),
+            Triple("mediums", "🎞️ Moyens-métrages (30–59 min)", buckets.mediums),
+            Triple("shorts", "📽️ Courts-métrages (< 30 min)", buckets.shorts),
+            Triple("series", "📺 Séries & Mini-séries réalisés", buckets.series)
+        ).filter { it.third.isNotEmpty() }
+    }
+    fun fmtRt(mins: Int): String? {
+        if (mins <= 0) return null
+        if (mins < 60) return "$mins min"
+        val h = mins / 60; val r = mins % 60
+        return if (r > 0) "${h}h %02d".format(r) else "${h}h"
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -1452,126 +1469,216 @@ fun PersonDetailScreen(appState: AppState, person: CastMember) {
                             modifier = Modifier.focusRequester(backBtnFocus),
                             onClick = { appState.closePerson() }
                         )
-                    Text("Personnalité & Filmographie", color = Color.White.copy(alpha = 0.72f), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                }
+                        Text(
+                            if (buckets != null) "Alphanéma • Filmographie intégrale" else "Personnalité & Filmographie",
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.Top) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(if (appState.isTV) 140.dp else 96.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF1D1D28))
-                    ) {
-                        val photo = profile?.photoUrl ?: person.photoUrl
-                        if (!photo.isNullOrBlank()) {
-                            AsyncImage(
-                                model = photo,
-                                contentDescription = profile?.name ?: person.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.Top) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(if (appState.isTV) 140.dp else 96.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color(0xFF1D1D28))
+                        ) {
+                            val photo = profile?.photoUrl ?: person.photoUrl
+                            if (!photo.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = photo,
+                                    contentDescription = profile?.name ?: person.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Text(person.name.take(1).uppercase(), color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Black)
+                            }
+                        }
+
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                profile?.name ?: person.name,
+                                color = Color.White,
+                                fontSize = if (appState.isTV) 32.sp else 22.sp,
+                                fontWeight = FontWeight.Black
                             )
-                        } else {
-                            Text(person.name.take(1).uppercase(), color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Black)
+                            val profText = profile?.professionFr ?: person.roleFr
+                            if (profText.isNotBlank()) {
+                                Text(profText, color = AppBrandTheme.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            }
+                            if (!profile?.birthInfoFr.isNullOrBlank()) {
+                                Text(profile?.birthInfoFr ?: "", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
+                            }
+                            if (!profile?.biographyFr.isNullOrBlank()) {
+                                Text(
+                                    profile?.biographyFr ?: "",
+                                    color = Color.White.copy(alpha = 0.88f),
+                                    fontSize = if (appState.isTV) 14.sp else 13.sp,
+                                    lineHeight = 19.sp
+                                )
+                            }
                         }
                     }
 
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (isLoading) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = AppBrandTheme.accent)
+                            Text("Chargement de la filmographie complète et des sagas associées...", color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp)
+                        }
+                    } else if (buckets != null) {
                         Text(
-                            profile?.name ?: person.name,
+                            "Filmographie complète (${allCredits.size})",
                             color = Color.White,
-                            fontSize = if (appState.isTV) 32.sp else 22.sp,
+                            fontSize = if (appState.isTV) 22.sp else 17.sp,
                             fontWeight = FontWeight.Black
                         )
-                        val profText = profile?.professionFr ?: person.roleFr
-                        if (profText.isNotBlank()) {
-                            Text(profText, color = PinceflixRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        }
-                        if (!profile?.birthInfoFr.isNullOrBlank()) {
-                            Text(profile?.birthInfoFr ?: "", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
-                        }
-                        if (!profile?.biographyFr.isNullOrBlank()) {
-                            Text(
-                                profile?.biographyFr ?: "",
-                                color = Color.White.copy(alpha = 0.88f),
-                                fontSize = if (appState.isTV) 14.sp else 13.sp,
-                                lineHeight = 19.sp
-                            )
-                        }
-                    }
-                }
-
-                if (isLoading) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = PinceflixRed)
-                        Text("Chargement de la biographie et filmographie en français...", color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp)
-                    }
-                } else {
-                    Text(
-                        "Filmographie complète (${allCredits.size})",
-                        color = Color.White,
-                        fontSize = if (appState.isTV) 22.sp else 17.sp,
-                        fontWeight = FontWeight.Black
-                    )
-                    if (allCredits.isNotEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PinceflixFocusPill(
-                                text = "Tout (${allCredits.size})",
-                                selected = filter == "all",
-                                onClick = { filter = "all" },
-                                fontSize = 13.sp,
-                                horizontalPadding = 14.dp,
-                                verticalPadding = 7.dp
-                            )
-                            PinceflixFocusPill(
-                                text = "Films ($moviesCount)",
-                                selected = filter == "movie",
-                                onClick = { filter = "movie" },
-                                fontSize = 13.sp,
-                                horizontalPadding = 14.dp,
-                                verticalPadding = 7.dp
-                            )
-                            PinceflixFocusPill(
-                                text = "Séries ($seriesCount)",
-                                selected = filter == "series",
-                                onClick = { filter = "series" },
-                                fontSize = 13.sp,
-                                horizontalPadding = 14.dp,
-                                verticalPadding = 7.dp
-                            )
+                        if (dirSections.size > 1) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                item {
+                                    PinceflixFocusPill(
+                                        text = "Tout (${allCredits.size})",
+                                        selected = filter == "all",
+                                        onClick = { filter = "all" },
+                                        fontSize = 13.sp,
+                                        horizontalPadding = 14.dp,
+                                        verticalPadding = 7.dp
+                                    )
+                                }
+                                items(dirSections) { (key, title, list) ->
+                                    PinceflixFocusPill(
+                                        text = "${title.substringAfter(' ')} (${list.size})",
+                                        selected = filter == key,
+                                        onClick = { filter = key },
+                                        fontSize = 13.sp,
+                                        horizontalPadding = 14.dp,
+                                        verticalPadding = 7.dp
+                                    )
+                                }
+                            }
                         }
                     } else {
-                        Text("Aucune œuvre répertoriée pour cette personnalité.", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+                        Text(
+                            "Filmographie complète (${allCredits.size})",
+                            color = Color.White,
+                            fontSize = if (appState.isTV) 22.sp else 17.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                        if (allCredits.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                PinceflixFocusPill(
+                                    text = "Tout (${allCredits.size})",
+                                    selected = filter == "all",
+                                    onClick = { filter = "all" },
+                                    fontSize = 13.sp,
+                                    horizontalPadding = 14.dp,
+                                    verticalPadding = 7.dp
+                                )
+                                PinceflixFocusPill(
+                                    text = "Films ($moviesCount)",
+                                    selected = filter == "movie",
+                                    onClick = { filter = "movie" },
+                                    fontSize = 13.sp,
+                                    horizontalPadding = 14.dp,
+                                    verticalPadding = 7.dp
+                                )
+                                PinceflixFocusPill(
+                                    text = "Séries ($seriesCount)",
+                                    selected = filter == "series",
+                                    onClick = { filter = "series" },
+                                    fontSize = 13.sp,
+                                    horizontalPadding = 14.dp,
+                                    verticalPadding = 7.dp
+                                )
+                            }
+                        } else {
+                            Text("Aucune œuvre répertoriée pour cette personnalité.", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+                        }
                     }
                 }
             }
-        }
 
-            itemsIndexed(visibleCredits, key = { _, it -> "${it.preview.uniqueKey}_${it.year ?: ""}" }) { idx, credit ->
-                PosterCard(
-                    item = credit.preview,
-                    isTV = appState.isTV,
-                    posterSize = appState.posterCardSize,
-                    subtitleNote = listOfNotNull(credit.year, credit.roleFr).joinToString(" • ").takeIf { it.isNotBlank() },
-                    modifier = Modifier.tvGridDpad(
-                        isTV = appState.isTV,
-                        index = idx,
-                        count = visibleCredits.size,
-                        columns = cols,
-                        gridState = personGridState,
-                        registry = personGridRegistry,
-                        scope = scope,
-                        gridIndexOffset = 1,
-                        onUpFromTopRow = {
-                            scope.launch {
-                                runCatching { personGridState.animateScrollToItem(0) }
-                                runCatching { backBtnFocus.requestFocus() }
+            if (buckets != null) {
+                val visibleSecs = if (filter == "all") dirSections else dirSections.filter { it.first == filter }
+                visibleSecs.forEach { (secKey, secTitle, secItems) ->
+                    item(key = "hdr_$secKey", span = { GridItemSpan(cols) }) {
+                        Text(
+                            "$secTitle (${secItems.size})",
+                            color = Color.White,
+                            fontSize = if (appState.isTV) 19.sp else 16.sp,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                    itemsIndexed(secItems, key = { idx, it -> "d_${secKey}_${it.preview.uniqueKey}_$idx" }) { _, credit ->
+                        PosterCard(
+                            item = credit.preview,
+                            isTV = appState.isTV,
+                            posterSize = appState.posterCardSize,
+                            subtitleNote = listOfNotNull(credit.year, fmtRt(credit.runtimeMinutes)).joinToString(" • ").takeIf { it.isNotBlank() },
+                            onClick = { appState.openDetail(credit.preview) },
+                            onLongClick = { menuItem = credit.preview }
+                        )
+                    }
+                }
+                if (filter == "all" && buckets.sagas.isNotEmpty()) {
+                    buckets.sagas.forEachIndexed { sIdx, sg ->
+                        item(key = "saga_hdr_$sIdx", span = { GridItemSpan(cols) }) {
+                            Column(Modifier.padding(top = 10.dp)) {
+                                Text(
+                                    "🔗 Saga associée : ${sg.sagaName} (${sg.items.size})",
+                                    color = Color.White,
+                                    fontSize = if (appState.isTV) 19.sp else 16.sp,
+                                    fontWeight = FontWeight.Black
+                                )
+                                Text(
+                                    "Suggéré en lien avec « ${sg.viaTitle} » (autres films de la franchise)",
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    fontSize = 12.sp
+                                )
                             }
                         }
-                    ),
-                    onClick = { appState.openDetail(credit.preview) },
-                    onLongClick = { menuItem = credit.preview }
-                )
+                        itemsIndexed(sg.items, key = { idx, it -> "saga_${sIdx}_${it.uniqueKey}_$idx" }) { _, mp ->
+                            PosterCard(
+                                item = mp,
+                                isTV = appState.isTV,
+                                posterSize = appState.posterCardSize,
+                                subtitleNote = mp.releaseInfo,
+                                onClick = { appState.openDetail(mp) },
+                                onLongClick = { menuItem = mp }
+                            )
+                        }
+                    }
+                }
+            } else {
+                itemsIndexed(visibleCredits, key = { idx, it -> "${it.preview.uniqueKey}_${it.year ?: ""}_$idx" }) { idx, credit ->
+                    PosterCard(
+                        item = credit.preview,
+                        isTV = appState.isTV,
+                        posterSize = appState.posterCardSize,
+                        subtitleNote = listOfNotNull(credit.year, credit.roleFr).joinToString(" • ").takeIf { it.isNotBlank() },
+                        modifier = Modifier.tvGridDpad(
+                            isTV = appState.isTV,
+                            index = idx,
+                            count = visibleCredits.size,
+                            columns = cols,
+                            gridState = personGridState,
+                            registry = personGridRegistry,
+                            scope = scope,
+                            gridIndexOffset = 1,
+                            onUpFromTopRow = {
+                                scope.launch {
+                                    runCatching { personGridState.animateScrollToItem(0) }
+                                    runCatching { backBtnFocus.requestFocus() }
+                                }
+                            }
+                        ),
+                        onClick = { appState.openDetail(credit.preview) },
+                        onLongClick = { menuItem = credit.preview }
+                    )
+                }
             }
         }
     }

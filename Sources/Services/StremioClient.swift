@@ -24,6 +24,8 @@ final class StremioClient {
     private let directUrlLock = NSLock()
     private var directUrlCache: [String: (ts: TimeInterval, url: URL)] = [:]
     private var directUrlInFlight: Set<String> = []
+    private let directorMetaLock = NSLock()
+    private var directorMovieMetaCache: [Int: (runtime: Int, colId: Int?, colName: String?)] = [:]
 
     private init() {
         let config = URLSessionConfiguration.default
@@ -3196,6 +3198,72 @@ extension StremioClient {
         return await localizeCastMembersToFrench(out)
     }
 
+    func searchRemoteDirectors(query: String, apiKey: String?) async -> [AlphanemaDirectorEntry] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard q.count >= 2 else { return [] }
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "+&=?/")
+        let enc = q.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+        var out: [AlphanemaDirectorEntry] = []
+        var seen = Set<String>()
+
+        if let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+            if let txt = await fetchRawString("https://api.themoviedb.org/3/search/person?api_key=\(key)&language=fr-FR&query=\(enc)&page=1"),
+               let data = txt.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let arr = obj["results"] as? [[String: Any]] {
+                for p in arr {
+                    let nm = (p["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    let dept = (p["known_for_department"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    guard !nm.isEmpty, let pid = p["id"] as? Int, pid > 0 else { continue }
+                    guard dept == "directing" || dept == "writing" || dept == "creator" else { continue }
+                    if seen.insert(nm.lowercased()).inserted {
+                        out.append(AlphanemaDirectorEntry(name: nm, tmdbId: pid, wikidataId: nil))
+                    }
+                }
+            }
+        }
+
+        if let wdTxt = await fetchRawString("https://www.wikidata.org/w/api.php?action=wbsearchentities&search=\(enc)&language=fr&uselang=fr&type=item&limit=12&format=json"),
+           let data = wdTxt.data(using: .utf8),
+           let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let sr = root["search"] as? [[String: Any]] {
+            var candidates: [(String, String)] = []
+            for item in sr {
+                if let qid = item["id"] as? String, qid.hasPrefix("Q"),
+                   let lbl = (item["label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !lbl.isEmpty {
+                    candidates.append((qid, lbl))
+                }
+            }
+            if !candidates.isEmpty {
+                let ids = candidates.map(\.0).joined(separator: "|")
+                if let entTxt = await fetchRawString("https://www.wikidata.org/w/api.php?action=wbgetentities&ids=\(ids)&props=claims&format=json"),
+                   let eData = entTxt.data(using: .utf8),
+                   let eRoot = try? JSONSerialization.jsonObject(with: eData) as? [String: Any],
+                   let ents = eRoot["entities"] as? [String: [String: Any]] {
+                    for (qid, label) in candidates {
+                        guard let claims = ents[qid]?["claims"] as? [String: [[String: Any]]] else { continue }
+                        let isHuman = (claims["P31"] ?? []).contains {
+                            (($0["mainsnak"] as? [String: Any])?["datavalue"] as? [String: Any]).flatMap { ($0["value"] as? [String: Any])?["id"] as? String } == "Q5"
+                        }
+                        guard isHuman else { continue }
+                        let isDir = (claims["P106"] ?? []).contains {
+                            let val = (($0["mainsnak"] as? [String: Any])?["datavalue"] as? [String: Any]).flatMap { ($0["value"] as? [String: Any])?["id"] as? String }
+                            return val == "Q2526255" || val == "Q3455803" || val == "Q2059704" || val == "Q19595175"
+                        }
+                        guard isDir else { continue }
+                        let tmdbStr = ((claims["P4985"]?.first?["mainsnak"] as? [String: Any])?["datavalue"] as? [String: Any])?["value"] as? String
+                        let tmdbInt = tmdbStr.flatMap { Int($0) }
+                        if seen.insert(label.lowercased()).inserted {
+                            out.append(AlphanemaDirectorEntry(name: label, tmdbId: tmdbInt, wikidataId: qid))
+                        }
+                    }
+                }
+            }
+        }
+        return out.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
     func fetchPersonDetail(for person: CastMember, apiKey: String?) async -> PersonProfile {
         var name = person.name
         var photo = person.photoUrl
@@ -3207,6 +3275,30 @@ extension StremioClient {
         var allowed = CharacterSet.urlQueryAllowed
         allowed.remove(charactersIn: "+&=?/")
 
+        var isDirectorProfile = person.isDirectorMode ||
+            person.roleFr.lowercased().contains("réalisat") ||
+            person.roleFr.lowercased().contains("direct")
+
+        var features: [PersonCredit] = []
+        var mediumFilms: [PersonCredit] = []
+        var shortFilms: [PersonCredit] = []
+        var dirSeries: [PersonCredit] = []
+        var sagaSuggestions: [DirectorSagaSuggestion] = []
+
+        func isStrictDirectorJob(_ job: String?) -> Bool {
+            let l = (job ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return l == "director" || l == "co-director" || l == "series director" || l == "episode director" || l == "réalisateur" || l == "réalisatrice"
+        }
+
+        func sortByYearDesc(_ list: [PersonCredit]) -> [PersonCredit] {
+            list.sorted { a, b in
+                let ya = Int(a.year ?? "") ?? 0
+                let yb = Int(b.year ?? "") ?? 0
+                if ya != yb { return ya > yb }
+                return a.preview.name.localizedCaseInsensitiveCompare(b.preview.name) == .orderedAscending
+            }
+        }
+
         if let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
             var pid = person.tmdbPersonId
             if pid == nil {
@@ -3215,7 +3307,13 @@ extension StremioClient {
                    let d = sTxt.data(using: .utf8),
                    let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                    let arr = obj["results"] as? [[String: Any]] {
-                    pid = arr.first?["id"] as? Int
+                    if isDirectorProfile,
+                       let dirMatch = arr.first(where: { ($0["known_for_department"] as? String)?.lowercased() == "directing" }),
+                       let did = dirMatch["id"] as? Int, did > 0 {
+                        pid = did
+                    } else {
+                        pid = arr.first?["id"] as? Int
+                    }
                 }
             }
             if let pid {
@@ -3224,7 +3322,10 @@ extension StremioClient {
                    let d = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     if let n = d["name"] as? String, !n.isEmpty { name = n }
                     if let pp = d["profile_path"] as? String, !pp.isEmpty { photo = "https://image.tmdb.org/t/p/w300\(pp)" }
-                    if let dept = d["known_for_department"] as? String, !dept.isEmpty { professionFr = Self.translateJobToFrench(dept) }
+                    if let dept = d["known_for_department"] as? String, !dept.isEmpty {
+                        if dept.lowercased() == "directing" { isDirectorProfile = true }
+                        professionFr = Self.translateJobToFrench(dept)
+                    }
                     let bday = Self.formatFrenchDate(d["birthday"] as? String)
                     let place = (d["place_of_birth"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
                     let bParts = [bday.map { "Né(e) le \($0)" }, (place?.isEmpty == false ? place : nil)].compactMap { $0 }
@@ -3232,14 +3333,20 @@ extension StremioClient {
                     if let b = (d["biography"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !b.isEmpty { bioFr = b }
 
                     if let comb = d["combined_credits"] as? [String: Any] {
-                        var scored: [(Double, PersonCredit)] = []
-                        func collect(_ list: [[String: Any]]?, isCrew: Bool) {
-                            for c in list ?? [] {
+                        let crewArr = comb["crew"] as? [[String: Any]] ?? []
+                        let castArr = comb["cast"] as? [[String: Any]] ?? []
+
+                        if isDirectorProfile && !crewArr.isEmpty {
+                            var dirMoviesRaw: [(Int, [String: Any], PersonCredit)] = []
+                            var dirSeriesRaw: [PersonCredit] = []
+                            var seenDir = Set<String>()
+                            for c in crewArr {
+                                guard isStrictDirectorJob(c["job"] as? String) else { continue }
                                 let mt = c["media_type"] as? String ?? ""
                                 guard mt == "movie" || mt == "tv", let cid = c["id"] as? Int, cid > 0 else { continue }
                                 let pType = (mt == "movie") ? "movie" : "series"
                                 let k = "\(pType):tmdb:\(cid)"
-                                guard seenIds.insert(k).inserted else { continue }
+                                guard seenDir.insert(k).inserted else { continue }
                                 let title = ((mt == "movie" ? c["title"] : c["name"]) as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                                 guard !title.isEmpty else { continue }
                                 let poster = (c["poster_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w500\($0)" }
@@ -3247,10 +3354,6 @@ extension StremioClient {
                                 let relRaw = (mt == "movie" ? c["release_date"] : c["first_air_date"]) as? String ?? ""
                                 let yr = relRaw.count >= 4 ? String(relRaw.prefix(4)) : nil
                                 let vote = c["vote_average"] as? Double ?? 0
-                                let pop = (c["popularity"] as? Double ?? 0) + (poster != nil ? 20.0 : 0.0)
-                                let role: String = isCrew
-                                    ? Self.translateJobToFrench(c["job"] as? String)
-                                    : ((c["character"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Acteur")
                                 let preview = MetaPreview(
                                     id: "tmdb:\(cid)",
                                     type: pType,
@@ -3262,12 +3365,183 @@ extension StremioClient {
                                     imdbRating: vote > 0 ? String(format: "%.1f", vote) : nil,
                                     genres: nil
                                 )
-                                scored.append((pop, PersonCredit(preview: preview, roleFr: role, year: yr)))
+                                let credit = PersonCredit(preview: preview, roleFr: "Réalisateur", year: yr)
+                                if mt == "movie" { dirMoviesRaw.append((cid, c, credit)) }
+                                else { dirSeriesRaw.append(credit) }
+                            }
+
+                            if !dirMoviesRaw.isEmpty || !dirSeriesRaw.isEmpty {
+                                // Enrichit les durées exactes (Long/Moyen/Court) + sagas (belongs_to_collection) en parallèle
+                                var toFetch: [Int] = []
+                                directorMetaLock.lock()
+                                for (mid, _, _) in dirMoviesRaw where directorMovieMetaCache[mid] == nil {
+                                    toFetch.append(mid)
+                                }
+                                directorMetaLock.unlock()
+
+                                let capped = Array(toFetch.prefix(75))
+                                for chunkStart in stride(from: 0, to: capped.count, by: 8) {
+                                    let chunk = Array(capped[chunkStart..<min(chunkStart + 8, capped.count)])
+                                    await withTaskGroup(of: (Int, Int, Int?, String?)?.self) { group in
+                                        for mid in chunk {
+                                            group.addTask {
+                                                guard let mTxt = await self.fetchRawString("https://api.themoviedb.org/3/movie/\(mid)?api_key=\(key)&language=fr-FR"),
+                                                      let mData = mTxt.data(using: .utf8),
+                                                      let mo = try? JSONSerialization.jsonObject(with: mData) as? [String: Any] else { return nil }
+                                                let rt = mo["runtime"] as? Int ?? 0
+                                                let col = mo["belongs_to_collection"] as? [String: Any]
+                                                let colId = (col?["id"] as? Int).flatMap { $0 > 0 ? $0 : nil }
+                                                let colName = (col?["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+                                                return (mid, rt, colId, colName)
+                                            }
+                                        }
+                                        for await res in group {
+                                            if let (mid, rt, colId, colName) = res {
+                                                directorMetaLock.lock()
+                                                directorMovieMetaCache[mid] = (rt, colId, colName)
+                                                directorMetaLock.unlock()
+                                            }
+                                        }
+                                    }
+                                }
+
+                                var metaSnapshot: [Int: (runtime: Int, colId: Int?, colName: String?)] = [:]
+                                directorMetaLock.lock()
+                                for (mid, _, _) in dirMoviesRaw {
+                                    if let v = directorMovieMetaCache[mid] { metaSnapshot[mid] = v }
+                                }
+                                directorMetaLock.unlock()
+
+                                let directedIds = Set(dirMoviesRaw.map(\.0))
+                                var colRefs: [(Int, String, String)] = []
+                                var seenColIds = Set<Int>()
+
+                                for (mid, rawObj, baseCredit) in dirMoviesRaw {
+                                    let info = metaSnapshot[mid]
+                                    let rt = info?.runtime ?? 0
+                                    if let cid = info?.colId, let cname = info?.colName, seenColIds.insert(cid).inserted {
+                                        colRefs.append((cid, cname, baseCredit.preview.name))
+                                    }
+                                    let gIds = rawObj["genre_ids"] as? [Int] ?? []
+                                    let isTvMovie = gIds.contains(10770)
+                                    let enriched = PersonCredit(
+                                        preview: baseCredit.preview,
+                                        roleFr: rt > 0 ? "Réalisateur • \(rt) min" : "Réalisateur",
+                                        year: baseCredit.year,
+                                        runtimeMinutes: rt
+                                    )
+                                    if rt >= 1 && rt < 30 {
+                                        shortFilms.append(enriched)
+                                    } else if rt >= 30 && rt < 60 {
+                                        mediumFilms.append(enriched)
+                                    } else if rt >= 60 || isTvMovie {
+                                        features.append(enriched)
+                                    } else {
+                                        let low = baseCredit.preview.name.lowercased()
+                                        if low.contains("short") || low.contains("court") { shortFilms.append(enriched) }
+                                        else { features.append(enriched) }
+                                    }
+                                }
+                                dirSeries = sortByYearDesc(dirSeriesRaw)
+
+                                // Récupère les sagas / franchises associées (ex : Alien³ -> toute la saga Alien !)
+                                if !colRefs.isEmpty {
+                                    await withTaskGroup(of: DirectorSagaSuggestion?.self) { group in
+                                        for (colId, colName, srcTitle) in colRefs.prefix(6) {
+                                            group.addTask {
+                                                guard let cTxt = await self.fetchRawString("https://api.themoviedb.org/3/collection/\(colId)?api_key=\(key)&language=fr-FR"),
+                                                      let cData = cTxt.data(using: .utf8),
+                                                      let co = try? JSONSerialization.jsonObject(with: cData) as? [String: Any],
+                                                      let parts = co["parts"] as? [[String: Any]] else { return nil }
+                                                var sItems: [PersonCredit] = []
+                                                for po in parts {
+                                                    guard let pmId = po["id"] as? Int, pmId > 0, !directedIds.contains(pmId) else { continue }
+                                                    let pTitle = (po["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                                    guard !pTitle.isEmpty else { continue }
+                                                    let pPoster = (po["poster_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w500\($0)" }
+                                                    let pBg = (po["backdrop_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w1280\($0)" }
+                                                    let pRel = po["release_date"] as? String ?? ""
+                                                    let pYr = pRel.count >= 4 ? String(pRel.prefix(4)) : nil
+                                                    let pVote = po["vote_average"] as? Double ?? 0
+                                                    let prev = MetaPreview(
+                                                        id: "tmdb:\(pmId)",
+                                                        type: "movie",
+                                                        name: pTitle,
+                                                        poster: pPoster,
+                                                        background: pBg,
+                                                        description: nil,
+                                                        releaseInfo: Self.formatFrenchDate(pRel) ?? pYr,
+                                                        imdbRating: pVote > 0 ? String(format: "%.1f", pVote) : nil,
+                                                        genres: nil
+                                                    )
+                                                    sItems.append(PersonCredit(preview: prev, roleFr: colName, year: pYr))
+                                                }
+                                                guard !sItems.isEmpty else { return nil }
+                                                let finalName = (co["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? colName
+                                                return DirectorSagaSuggestion(
+                                                    sagaName: finalName,
+                                                    sourceWorkTitle: srcTitle,
+                                                    items: sItems.sorted { (Int($0.year ?? "") ?? 9999) < (Int($1.year ?? "") ?? 9999) }
+                                                )
+                                            }
+                                        }
+                                        for await sug in group {
+                                            if let sug { sagaSuggestions.append(sug) }
+                                        }
+                                    }
+                                }
+
+                                features = sortByYearDesc(features)
+                                mediumFilms = sortByYearDesc(mediumFilms)
+                                shortFilms = sortByYearDesc(shortFilms)
+                                credits = features + mediumFilms + shortFilms + dirSeries
+                                for cr in credits { seenIds.insert("\(cr.preview.type):\(cr.preview.id)") }
                             }
                         }
-                        collect(comb["cast"] as? [[String: Any]], isCrew: false)
-                        collect(comb["crew"] as? [[String: Any]], isCrew: true)
-                        credits = scored.sorted { $0.0 > $1.0 }.prefix(60).map(\.1)
+
+                        if credits.isEmpty {
+                            var scored: [(Double, PersonCredit)] = []
+                            func collect(_ list: [[String: Any]]?, isCrew: Bool) {
+                                for c in list ?? [] {
+                                    let mt = c["media_type"] as? String ?? ""
+                                    guard mt == "movie" || mt == "tv", let cid = c["id"] as? Int, cid > 0 else { continue }
+                                    let pType = (mt == "movie") ? "movie" : "series"
+                                    let k = "\(pType):tmdb:\(cid)"
+                                    guard seenIds.insert(k).inserted else { continue }
+                                    let title = ((mt == "movie" ? c["title"] : c["name"]) as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !title.isEmpty else { continue }
+                                    let poster = (c["poster_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w500\($0)" }
+                                    let bg = (c["backdrop_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w1280\($0)" }
+                                    let relRaw = (mt == "movie" ? c["release_date"] : c["first_air_date"]) as? String ?? ""
+                                    let yr = relRaw.count >= 4 ? String(relRaw.prefix(4)) : nil
+                                    let vote = c["vote_average"] as? Double ?? 0
+                                    let pop = (c["popularity"] as? Double ?? 0) + (poster != nil ? 20.0 : 0.0)
+                                    let role: String = isCrew
+                                        ? Self.translateJobToFrench(c["job"] as? String)
+                                        : ((c["character"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "Acteur")
+                                    let preview = MetaPreview(
+                                        id: "tmdb:\(cid)",
+                                        type: pType,
+                                        name: title,
+                                        poster: poster,
+                                        background: bg,
+                                        description: nil,
+                                        releaseInfo: Self.formatFrenchDate(relRaw) ?? yr,
+                                        imdbRating: vote > 0 ? String(format: "%.1f", vote) : nil,
+                                        genres: nil
+                                    )
+                                    scored.append((pop, PersonCredit(preview: preview, roleFr: role, year: yr)))
+                                }
+                            }
+                            if isDirectorProfile {
+                                collect(crewArr, isCrew: true)
+                                collect(castArr, isCrew: false)
+                            } else {
+                                collect(castArr, isCrew: false)
+                                collect(crewArr, isCrew: true)
+                            }
+                            credits = scored.sorted { $0.0 > $1.0 }.prefix(180).map(\.1)
+                        }
                     }
                 }
             }
@@ -3302,53 +3576,159 @@ extension StremioClient {
             bioFr = await translateToFrench(b)
         }
 
-        // Filmographie gratuite Wikidata SPARQL
+        // Filmographie gratuite Wikidata SPARQL (classée Long/Moyen/Court/Séries + Sagas si réalisateur !)
         if credits.isEmpty, let qid, qid.hasPrefix("Q") {
-            let sparql = """
-            SELECT DISTINCT ?imdb ?itemLabel ?year ?isSeries ?role WHERE {
-              { ?item wdt:P161 wd:\(qid) . BIND("Acteur" AS ?role) }
-              UNION { ?item wdt:P57 wd:\(qid) . BIND("Réalisateur" AS ?role) }
-              UNION { ?item wdt:P725 wd:\(qid) . BIND("Doubleur / Voix" AS ?role) }
-              UNION { ?item wdt:P58 wd:\(qid) . BIND("Scénariste" AS ?role) }
-              ?item wdt:P345 ?imdb .
-              FILTER(STRSTARTS(?imdb, "tt"))
-              OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) }
-              OPTIONAL { ?item wdt:P31 ?t . FILTER(?t IN (wd:Q5398426, wd:Q581714, wd:Q63952888, wd:Q1107)) . BIND("1" AS ?isSeries) }
-              SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". }
-            } ORDER BY DESC(?year) LIMIT 60
-            """
-            let spEnc = sparql.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
-            if let spTxt = await fetchRawString("https://query.wikidata.org/sparql?format=json&query=\(spEnc)", headers: ["Accept": "application/sparql-results+json"]),
-               let data = spTxt.data(using: .utf8),
-               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let res = root["results"] as? [String: Any],
-               let bindings = res["bindings"] as? [[String: [String: Any]]] {
-                for b in bindings {
-                    guard let imdb = b["imdb"]?["value"] as? String,
-                          let label = b["itemLabel"]?["value"] as? String else { continue }
-                    if label.range(of: #"^Q\d+$"#, options: .regularExpression) != nil { continue }
-                    guard seenIds.insert(imdb).inserted else { continue }
-                    let isSer = (b["isSeries"]?["value"] as? String) == "1"
-                    let yr = (b["year"]?["value"] as? String).map { String($0.prefix(4)) }
-                    let role = (b["role"]?["value"] as? String) ?? professionFr
-                    let prev = MetaPreview(
-                        id: imdb,
-                        type: isSer ? "series" : "movie",
-                        name: label,
-                        poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
-                        background: "https://images.metahub.space/background/medium/\(imdb)/img",
-                        description: nil,
-                        releaseInfo: yr,
-                        imdbRating: nil,
-                        genres: nil
-                    )
-                    credits.append(PersonCredit(preview: prev, roleFr: role, year: yr))
+            if isDirectorProfile {
+                let sparql = """
+                SELECT DISTINCT ?imdb ?itemLabel ?year ?duration ?isSeries ?isShort ?saga ?sagaLabel WHERE {
+                  ?item wdt:P57 wd:\(qid) .
+                  ?item wdt:P345 ?imdb .
+                  FILTER(STRSTARTS(?imdb, "tt"))
+                  OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) }
+                  OPTIONAL { ?item wdt:P2047 ?duration . }
+                  OPTIONAL { ?item wdt:P31 ?t . FILTER(?t IN (wd:Q5398426, wd:Q581714, wd:Q63952888, wd:Q1107, wd:Q1259759)) . BIND("1" AS ?isSeries) }
+                  OPTIONAL { ?item wdt:P31 ?ts . FILTER(?ts IN (wd:Q24862, wd:Q17517379, wd:Q202866)) . BIND("1" AS ?isShort) }
+                  OPTIONAL { ?item wdt:P179 ?saga . }
+                  SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". }
+                } ORDER BY DESC(?year) LIMIT 200
+                """
+                let spEnc = sparql.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+                var wdSagas: [(String, String, String)] = []
+                var seenWdSagas = Set<String>()
+                if let spTxt = await fetchRawString("https://query.wikidata.org/sparql?format=json&query=\(spEnc)", headers: ["Accept": "application/sparql-results+json"]),
+                   let data = spTxt.data(using: .utf8),
+                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let res = root["results"] as? [String: Any],
+                   let bindings = res["bindings"] as? [[String: [String: Any]]] {
+                    for b in bindings {
+                        guard let imdb = b["imdb"]?["value"] as? String,
+                              let label = b["itemLabel"]?["value"] as? String else { continue }
+                        if label.range(of: #"^Q\d+$"#, options: .regularExpression) != nil { continue }
+                        if let sagaUri = b["saga"]?["value"] as? String,
+                           let sagaLbl = b["sagaLabel"]?["value"] as? String,
+                           sagaLbl.range(of: #"^Q\d+$"#, options: .regularExpression) == nil,
+                           let sqid = sagaUri.split(separator: "/").last.map(String.init),
+                           sqid.hasPrefix("Q"),
+                           seenWdSagas.insert(sqid).inserted {
+                            wdSagas.append((sqid, sagaLbl, label))
+                        }
+                        guard seenIds.insert(imdb).inserted else { continue }
+                        let isSer = (b["isSeries"]?["value"] as? String) == "1"
+                        let isSh = (b["isShort"]?["value"] as? String) == "1"
+                        let dur = Int(Double((b["duration"]?["value"] as? String) ?? "") ?? 0)
+                        let yr = (b["year"]?["value"] as? String).map { String($0.prefix(4)) }
+                        let prev = MetaPreview(
+                            id: imdb,
+                            type: isSer ? "series" : "movie",
+                            name: label,
+                            poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
+                            background: "https://images.metahub.space/background/medium/\(imdb)/img",
+                            description: nil,
+                            releaseInfo: yr,
+                            imdbRating: nil,
+                            genres: nil
+                        )
+                        let cr = PersonCredit(preview: prev, roleFr: dur > 0 ? "Réalisateur • \(dur) min" : "Réalisateur", year: yr, runtimeMinutes: dur)
+                        if isSer { dirSeries.append(cr) }
+                        else if isSh || (dur >= 1 && dur < 30) { shortFilms.append(cr) }
+                        else if dur >= 30 && dur < 60 { mediumFilms.append(cr) }
+                        else { features.append(cr) }
+                    }
+                }
+                for (sqid, sagaLbl, srcTitle) in wdSagas.prefix(4) {
+                    let sSp = """
+                    SELECT DISTINCT ?imdb ?itemLabel ?year WHERE {
+                      ?item wdt:P179 wd:\(sqid) .
+                      ?item wdt:P345 ?imdb .
+                      FILTER(STRSTARTS(?imdb, "tt"))
+                      OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) }
+                      SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". }
+                    } ORDER BY ASC(?year) LIMIT 25
+                    """
+                    let sEnc = sSp.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+                    if let sTxt = await fetchRawString("https://query.wikidata.org/sparql?format=json&query=\(sEnc)", headers: ["Accept": "application/sparql-results+json"]),
+                       let data = sTxt.data(using: .utf8),
+                       let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let res = root["results"] as? [String: Any],
+                       let bs = res["bindings"] as? [[String: [String: Any]]] {
+                        var sItems: [PersonCredit] = []
+                        var sSeen = Set<String>()
+                        for b in bs {
+                            guard let imdb = b["imdb"]?["value"] as? String,
+                                  !seenIds.contains(imdb), sSeen.insert(imdb).inserted,
+                                  let lbl = b["itemLabel"]?["value"] as? String,
+                                  lbl.range(of: #"^Q\d+$"#, options: .regularExpression) == nil else { continue }
+                            let yr = (b["year"]?["value"] as? String).map { String($0.prefix(4)) }
+                            let prev = MetaPreview(
+                                id: imdb,
+                                type: "movie",
+                                name: lbl,
+                                poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
+                                background: "https://images.metahub.space/background/medium/\(imdb)/img",
+                                description: nil,
+                                releaseInfo: yr,
+                                imdbRating: nil,
+                                genres: nil
+                            )
+                            sItems.append(PersonCredit(preview: prev, roleFr: sagaLbl, year: yr))
+                        }
+                        if !sItems.isEmpty {
+                            sagaSuggestions.append(DirectorSagaSuggestion(sagaName: sagaLbl, sourceWorkTitle: srcTitle, items: sItems))
+                        }
+                    }
+                }
+                features = sortByYearDesc(features)
+                mediumFilms = sortByYearDesc(mediumFilms)
+                shortFilms = sortByYearDesc(shortFilms)
+                dirSeries = sortByYearDesc(dirSeries)
+                credits = features + mediumFilms + shortFilms + dirSeries
+            } else {
+                let sparql = """
+                SELECT DISTINCT ?imdb ?itemLabel ?year ?isSeries ?role WHERE {
+                  { ?item wdt:P161 wd:\(qid) . BIND("Acteur" AS ?role) }
+                  UNION { ?item wdt:P57 wd:\(qid) . BIND("Réalisateur" AS ?role) }
+                  UNION { ?item wdt:P725 wd:\(qid) . BIND("Doubleur / Voix" AS ?role) }
+                  UNION { ?item wdt:P58 wd:\(qid) . BIND("Scénariste" AS ?role) }
+                  ?item wdt:P345 ?imdb .
+                  FILTER(STRSTARTS(?imdb, "tt"))
+                  OPTIONAL { ?item wdt:P577 ?d . BIND(YEAR(?d) AS ?year) }
+                  OPTIONAL { ?item wdt:P31 ?t . FILTER(?t IN (wd:Q5398426, wd:Q581714, wd:Q63952888, wd:Q1107)) . BIND("1" AS ?isSeries) }
+                  SERVICE wikibase:label { bd:serviceParam wikibase:language "fr,en". }
+                } ORDER BY DESC(?year) LIMIT 150
+                """
+                let spEnc = sparql.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+                if let spTxt = await fetchRawString("https://query.wikidata.org/sparql?format=json&query=\(spEnc)", headers: ["Accept": "application/sparql-results+json"]),
+                   let data = spTxt.data(using: .utf8),
+                   let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let res = root["results"] as? [String: Any],
+                   let bindings = res["bindings"] as? [[String: [String: Any]]] {
+                    for b in bindings {
+                        guard let imdb = b["imdb"]?["value"] as? String,
+                              let label = b["itemLabel"]?["value"] as? String else { continue }
+                        if label.range(of: #"^Q\d+$"#, options: .regularExpression) != nil { continue }
+                        guard seenIds.insert(imdb).inserted else { continue }
+                        let isSer = (b["isSeries"]?["value"] as? String) == "1"
+                        let yr = (b["year"]?["value"] as? String).map { String($0.prefix(4)) }
+                        let role = (b["role"]?["value"] as? String) ?? professionFr
+                        let prev = MetaPreview(
+                            id: imdb,
+                            type: isSer ? "series" : "movie",
+                            name: label,
+                            poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
+                            background: "https://images.metahub.space/background/medium/\(imdb)/img",
+                            description: nil,
+                            releaseInfo: yr,
+                            imdbRating: nil,
+                            genres: nil
+                        )
+                        credits.append(PersonCredit(preview: prev, roleFr: role, year: yr))
+                    }
                 }
             }
         }
 
-        // Secours TVMaze pour séries
-        if credits.count < 6 {
+        // Secours TVMaze pour séries (profils non-réalisateurs)
+        if !isDirectorProfile && credits.count < 6 {
             let enc = person.name.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
             if let sTxt = await fetchRawString("https://api.tvmaze.com/search/people?q=\(enc)"),
                let sd = sTxt.data(using: .utf8),
@@ -3372,6 +3752,18 @@ extension StremioClient {
             }
         }
 
-        return PersonProfile(name: name, photoUrl: photo, professionFr: professionFr, birthInfoFr: birthInfoFr, biographyFr: bioFr, filmography: credits)
+        let buckets: DirectorFilmographyBuckets? = (isDirectorProfile && (!features.isEmpty || !mediumFilms.isEmpty || !shortFilms.isEmpty || !dirSeries.isEmpty || !sagaSuggestions.isEmpty))
+            ? DirectorFilmographyBuckets(features: features, mediums: mediumFilms, shorts: shortFilms, series: dirSeries, sagas: sagaSuggestions)
+            : nil
+
+        return PersonProfile(
+            name: name,
+            photoUrl: photo,
+            professionFr: professionFr,
+            birthInfoFr: birthInfoFr,
+            biographyFr: bioFr,
+            filmography: credits,
+            directorBuckets: buckets
+        )
     }
 }

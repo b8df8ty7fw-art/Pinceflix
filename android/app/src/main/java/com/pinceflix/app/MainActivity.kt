@@ -402,6 +402,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
             Triple(5, "Calendrier", Icons.Default.CalendarMonth),
             Triple(2, "Recherche", Icons.Default.Search),
             Triple(3, "Au hasard", Icons.Default.Shuffle),
+            Triple(6, "Alphanéma", Icons.Default.Movie),
             Triple(4, "Mon ${AppBrandTheme.brandName}", Icons.Default.Person)
         )
     }
@@ -598,6 +599,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                             5 -> CalendarScreen(appState)
                             2 -> SearchScreen(appState)
                             3 -> RandomPickerScreen(appState)
+                            6 -> AlphanemaScreen(appState)
                             else -> SettingsScreen(appState)
                         }
                     }
@@ -685,13 +687,13 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                                     icon,
                                     contentDescription = shortTitle,
                                     tint = if (selected) Color.White else Color(0xFF8E8E9D),
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
                                     shortTitle,
                                     color = if (selected) Color.White else Color(0xFF8E8E9D),
-                                    fontSize = 9.5.sp,
+                                    fontSize = 8.5.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                     maxLines = 1,
                                     softWrap = false,
@@ -718,6 +720,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                         5 -> CalendarScreen(appState)
                         2 -> SearchScreen(appState)
                         3 -> RandomPickerScreen(appState)
+                        6 -> AlphanemaScreen(appState)
                         else -> SettingsScreen(appState)
                     }
                 }

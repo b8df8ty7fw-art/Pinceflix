@@ -360,13 +360,76 @@ struct CastMember: Identifiable, Hashable {
     let photoUrl: String?
     let tmdbPersonId: Int?
     let wikidataId: String?
+    let isDirectorMode: Bool
+
+    init(
+        id: String,
+        name: String,
+        roleFr: String,
+        character: String? = nil,
+        photoUrl: String? = nil,
+        tmdbPersonId: Int? = nil,
+        wikidataId: String? = nil,
+        isDirectorMode: Bool = false
+    ) {
+        self.id = id
+        self.name = name
+        self.roleFr = roleFr
+        self.character = character
+        self.photoUrl = photoUrl
+        self.tmdbPersonId = tmdbPersonId
+        self.wikidataId = wikidataId
+        self.isDirectorMode = isDirectorMode
+    }
 }
 
 struct PersonCredit: Identifiable, Hashable {
-    var id: String { "\(preview.uniqueKey)_\(year ?? "")" }
+    var id: String { "\(preview.uniqueKey)_\(year ?? "")_\(runtimeMinutes)" }
     let preview: MetaPreview
     let roleFr: String?
     let year: String?
+    let runtimeMinutes: Int
+
+    init(preview: MetaPreview, roleFr: String?, year: String?, runtimeMinutes: Int = 0) {
+        self.preview = preview
+        self.roleFr = roleFr
+        self.year = year
+        self.runtimeMinutes = runtimeMinutes
+    }
+}
+
+struct DirectorSagaSuggestion: Identifiable, Hashable {
+    var id: String { "\(sagaName)_\(sourceWorkTitle)" }
+    let sagaName: String
+    let sourceWorkTitle: String
+    let items: [PersonCredit]
+}
+
+struct DirectorFilmographyBuckets {
+    let features: [PersonCredit]
+    let mediums: [PersonCredit]
+    let shorts: [PersonCredit]
+    let series: [PersonCredit]
+    let sagas: [DirectorSagaSuggestion]
+
+    var totalDirectedCount: Int {
+        features.count + mediums.count + shorts.count + series.count
+    }
+}
+
+struct AlphanemaDirectorEntry: Identifiable, Hashable {
+    var id: String { "\(name.lowercased())_\(tmdbId ?? 0)_\(wikidataId ?? "")" }
+    let name: String
+    let tmdbId: Int?
+    let wikidataId: String?
+
+    var letter: String {
+        let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+        guard let ch = folded.first, ch >= "A" && ch <= "Z" else { return "#" }
+        return String(ch)
+    }
 }
 
 struct PersonProfile {
@@ -376,5 +439,24 @@ struct PersonProfile {
     let birthInfoFr: String?
     let biographyFr: String?
     let filmography: [PersonCredit]
+    let directorBuckets: DirectorFilmographyBuckets?
+
+    init(
+        name: String,
+        photoUrl: String?,
+        professionFr: String?,
+        birthInfoFr: String?,
+        biographyFr: String?,
+        filmography: [PersonCredit],
+        directorBuckets: DirectorFilmographyBuckets? = nil
+    ) {
+        self.name = name
+        self.photoUrl = photoUrl
+        self.professionFr = professionFr
+        self.birthInfoFr = birthInfoFr
+        self.biographyFr = biographyFr
+        self.filmography = filmography
+        self.directorBuckets = directorBuckets
+    }
 }
 

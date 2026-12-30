@@ -16,13 +16,13 @@
   <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="manifest" href="manifest.webmanifest?v=5.1.0" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=5.1.0" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=5.1.0" />
-  <link rel="stylesheet" href="styles.css?v=5.1.0" />
+  <link rel="manifest" href="manifest.webmanifest?v=5.2.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=5.2.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=5.2.0" />
+  <link rel="stylesheet" href="styles.css?v=5.2.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=5.1.0" preload="none"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=5.2.0" preload="none"></audio>
   <!-- Ancre technique hors-écran (strictement masquée à VoiceOver / TalkBack) -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-hidden="true"></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -126,6 +126,7 @@
         <button class="nav-btn" data-tab="calendar" type="button">Calendrier</button>
         <button class="nav-btn" data-tab="search" type="button">Recherche</button>
         <button class="nav-btn" data-tab="random" type="button">Au hasard</button>
+        <button class="nav-btn" data-tab="alphanema" type="button">Alphanéma</button>
         <button class="nav-btn" data-tab="settings" type="button">Mon Pinceflix</button>
       </nav>
       <button id="btn-switch-profile" class="active-avatar-btn" type="button" aria-label="Changer de profil"></button>
@@ -223,6 +224,24 @@
         <div id="random-stage" class="random-stage">
           <div class="status-text">Appuyez sur « Nouveau tirage » pour lancer la sélection aléatoire.</div>
         </div>
+      </section>
+
+      <!-- ONGLET ALPHANÉMA (RÉPERTOIRE CINÉPHILE A-Z DE TOUS LES RÉALISATEURS) -->
+      <section id="tab-alphanema" class="tab-panel hidden" aria-label="Alphanéma — Réalisateurs de A à Z">
+        <div class="alphanema-header">
+          <div class="alphanema-title-row">
+            <h2 class="section-heading" style="margin:0">Alphanéma</h2>
+            <span id="alphanema-count" class="alphanema-count"></span>
+          </div>
+          <p class="random-sub" style="margin:4px 0 0">Répertoire alphabétique des réalisateurs (connus, classiques, cultes, indépendants et niche) avec filmographie intégrale.</p>
+          <div class="alphanema-search-row">
+            <input id="alphanema-search-input" class="input" type="search" enterkeyhint="search" placeholder="Rechercher un réalisateur (connu, méconnu, niche)..." aria-label="Rechercher un réalisateur dans Alphanéma" />
+            <button id="btn-alphanema-clear" class="btn-ghost hidden" type="button" aria-label="Effacer le filtre Alphanéma">✕</button>
+          </div>
+          <div id="alphanema-alpha-bar" class="alpha-bar" role="tablist" aria-label="Index alphabétique de A à Z"></div>
+        </div>
+        <div id="alphanema-status" class="status-text"></div>
+        <div id="alphanema-list" class="alphanema-list" role="list"></div>
       </section>
 
       <!-- ONGLET MON PINCEFLIX (RÉGLAGES REFONDUS 2 COLONNES + BULLE BLANCHE) -->
@@ -652,6 +671,10 @@
         <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
         <span>Au hasard</span>
       </button>
+      <button class="nav-btn" data-tab="alphanema" type="button">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="5" x2="6" y2="10"/><line x1="14" y1="5" x2="12" y2="10"/><line x1="19" y1="5" x2="17" y2="10"/></svg>
+        <span>Alphanéma</span>
+      </button>
       <button class="nav-btn" data-tab="settings" type="button">
         <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.6 3.6-6 8-6s8 2.4 8 6"/></svg>
         <span>PirateFlix</span>
@@ -1038,6 +1061,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=5.1.0" defer></script>
+  <script src="app.js?v=5.2.0" defer></script>
 </body>
 </html>

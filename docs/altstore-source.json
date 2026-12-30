@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "5.2.0",
+          "date": "2026-12-30",
+          "localizedDescription": "v5.2.0 : Retour exact depuis « Voir toute la collection » vers la case d'origine de la ligne, nouvelle section cinéphile « Alphanéma » (répertoire A–Z de 6 004 réalisateurs + recherche mondiale, liste épurée par nom seul) et filmographies de réalisateurs 100 % complètes classées (Longs, Moyens, Courts-métrages, Séries & Sagas associées).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 84500000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "5.1.0",
           "date": "2026-12-30",
           "localizedDescription": "v5.1.0 : Anti-saut 1 case par impulsion Apple TV/télécommandes, filtrage flux sans faux-positifs, accessibilité VoiceOver/TalkBack dynamique en cours d'utilisation, écran de veille cinéma sans écran blanc, TopShelf « À ne pas manquer » fiable et intro épurée sans texte Passer.",

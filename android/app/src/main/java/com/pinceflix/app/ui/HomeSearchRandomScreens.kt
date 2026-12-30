@@ -602,12 +602,35 @@ fun HomeScreen(appState: AppState) {
         }
     }
     OnNonceChange(appState.restoreFocusNonce) {
-        if (appState.isTV && appState.selectedTab == 0) {
+        if (appState.selectedTab == 0) {
             homeMoveJob?.cancel()
-            TvFocusCoordinator.markTransition(460L)
-            if (appState.lastOpenedOriginKey == "hero_play") {
-                val heroIdxRow = latestOrderedKeys.indexOf("hero")
-                if (heroIdxRow >= 0) moveToHomeRow(heroIdxRow, animate = false)
+            val origin = appState.lastOpenedOriginKey
+            if (origin != null && origin.startsWith("more_")) {
+                val rId = origin.removePrefix("more_")
+                val rowKey = "row_$rId"
+                val rowIdx = latestOrderedKeys.indexOf(rowKey)
+                val moreIdx = ((rowItemCounts[rowKey] ?: 1) - 1).coerceAtLeast(0)
+                if (rowIdx >= 0) {
+                    TvFocusCoordinator.markTransition(520L)
+                    rowLastFocusedIdx[rowKey] = moreIdx
+                    val rState = rowListStateFor(rowKey)
+                    val rReg = rowRegistryFor(rowKey)
+                    delay(45)
+                    runCatching { listState.scrollToItem(rowIdx, -64) }
+                    runCatching { rState.scrollToItem(moreIdx, -40) }
+                    if (appState.isTV) {
+                        repeat(14) { attempt ->
+                            if (attempt > 0) withFrameNanos {}
+                            if (runCatching { rReg.requester(moreIdx).requestFocus() }.isSuccess) return@OnNonceChange
+                        }
+                    }
+                }
+            } else if (appState.isTV) {
+                TvFocusCoordinator.markTransition(460L)
+                if (origin == "hero_play") {
+                    val heroIdxRow = latestOrderedKeys.indexOf("hero")
+                    if (heroIdxRow >= 0) moveToHomeRow(heroIdxRow, animate = false)
+                }
             }
         }
     }

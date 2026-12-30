@@ -243,6 +243,8 @@ final class AppState: ObservableObject {
     @Published var homeScrollToTopNonce: Int = 0
     var lastOpenedHomeRowId: String? = nil
     var lastOpenedHomeCardId: String? = nil
+    var lastCollectionHomeRowId: String? = nil
+    var lastCollectionHomeCardId: String? = nil
     @Published var restoreHomeCardNonce: Int = 0
     var isRestoringHomeCard: Bool = false
 
@@ -251,9 +253,30 @@ final class AppState: ObservableObject {
         lastOpenedHomeCardId = cardId
     }
 
+    func rememberCollectionOrigin(homeRowId: String) {
+        let rAnchor = "home_row_\(homeRowId)"
+        let mCard = "more_\(homeRowId)"
+        lastCollectionHomeRowId = rAnchor
+        lastCollectionHomeCardId = mCard
+        lastOpenedHomeRowId = rAnchor
+        lastOpenedHomeCardId = mCard
+    }
+
+    func restoreCollectionOriginToHome() {
+        if let rAnchor = lastCollectionHomeRowId, let mCard = lastCollectionHomeCardId {
+            lastOpenedHomeRowId = rAnchor
+            lastOpenedHomeCardId = mCard
+            lastCollectionHomeRowId = nil
+            lastCollectionHomeCardId = nil
+            restoreHomeCardNonce &+= 1
+        }
+    }
+
     func clearRememberedHomeCard() {
         lastOpenedHomeRowId = nil
         lastOpenedHomeCardId = nil
+        lastCollectionHomeRowId = nil
+        lastCollectionHomeCardId = nil
     }
     @Published var nuvioEmail: String? = nil
     @Published var isSyncingNuvio: Bool = false

@@ -5923,12 +5923,82 @@ struct PersonDetailView: View {
 
                     if isLoading {
                         HStack(spacing: 12) {
-                            ProgressView().tint(.red)
-                            Text("Chargement de la biographie et filmographie en français...")
+                            ProgressView().tint(AppBrandTheme.accent)
+                            Text("Chargement de la biographie et filmographie complète en français...")
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                         }
                         .padding(.horizontal, isTV ? 42 : 16)
+                    } else if let buckets = profile?.directorBuckets {
+                        VStack(alignment: .leading, spacing: 18) {
+                            Text("Filmographie complète de réalisation (\(buckets.totalDirectedCount))")
+                                .font(isTV ? .title2.bold() : .headline.bold())
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, isTV ? 42 : 16)
+
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 10) {
+                                    Button("Tout (\(buckets.totalDirectedCount))") { filter = "all" }
+                                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "all", horizontalPadding: 15, verticalPadding: 8))
+                                    if !buckets.features.isEmpty {
+                                        Button("Longs-métrages (\(buckets.features.count))") { filter = "features" }
+                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "features", horizontalPadding: 15, verticalPadding: 8))
+                                    }
+                                    if !buckets.mediums.isEmpty {
+                                        Button("Moyens-métrages (\(buckets.mediums.count))") { filter = "mediums" }
+                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "mediums", horizontalPadding: 15, verticalPadding: 8))
+                                    }
+                                    if !buckets.shorts.isEmpty {
+                                        Button("Courts-métrages (\(buckets.shorts.count))") { filter = "shorts" }
+                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "shorts", horizontalPadding: 15, verticalPadding: 8))
+                                    }
+                                    if !buckets.series.isEmpty {
+                                        Button("Séries (\(buckets.series.count))") { filter = "series" }
+                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "series", horizontalPadding: 15, verticalPadding: 8))
+                                    }
+                                    if !buckets.sagas.isEmpty {
+                                        Button("Sagas (\(buckets.sagas.count))") { filter = "sagas" }
+                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "sagas", horizontalPadding: 15, verticalPadding: 8))
+                                    }
+                                }
+                                .padding(.horizontal, isTV ? 42 : 16)
+                                .padding(.vertical, 4)
+                            }
+                            #if os(tvOS)
+                            .focusSection()
+                            #endif
+
+                            if (filter == "all" || filter == "features") && !buckets.features.isEmpty {
+                                directorBucketSection(title: "🎬 Longs-métrages (\(buckets.features.count))", items: buckets.features)
+                            }
+                            if (filter == "all" || filter == "mediums") && !buckets.mediums.isEmpty {
+                                directorBucketSection(title: "🎞️ Moyens-métrages (\(buckets.mediums.count))", items: buckets.mediums)
+                            }
+                            if (filter == "all" || filter == "shorts") && !buckets.shorts.isEmpty {
+                                directorBucketSection(title: "📽️ Courts-métrages (\(buckets.shorts.count))", items: buckets.shorts)
+                            }
+                            if (filter == "all" || filter == "series") && !buckets.series.isEmpty {
+                                directorBucketSection(title: "📺 Séries & Mini-séries réalisés (\(buckets.series.count))", items: buckets.series)
+                            }
+                            if (filter == "all" || filter == "sagas") && !buckets.sagas.isEmpty {
+                                VStack(alignment: .leading, spacing: 14) {
+                                    Text("🔗 Sagas & franchises associées (Suggestions)")
+                                        .font(isTV ? .title3.bold() : .headline.bold())
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, isTV ? 42 : 16)
+                                    ForEach(buckets.sagas) { saga in
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            Text("\(saga.sagaName) — en lien avec « \(saga.sourceWorkTitle) »")
+                                                .font(.caption.bold())
+                                                .foregroundStyle(AppBrandTheme.accent)
+                                                .padding(.horizontal, isTV ? 42 : 16)
+                                            directorCreditsGrid(saga.items)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.bottom, 40)
                     } else {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Filmographie complète (\(allCredits.count))")
@@ -5947,21 +6017,8 @@ struct PersonDetailView: View {
                                 }
                                 .padding(.horizontal, isTV ? 42 : 16)
 
-                                LazyVGrid(columns: columns, spacing: 20) {
-                                    ForEach(visibleCredits) { credit in
-                                        let note = [credit.year, credit.roleFr].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " • ")
-                                        NavigationLink(destination: DetailView(preview: credit.preview)) {
-                                            PosterCardView(item: credit.preview, subtitleNote: note.isEmpty ? nil : note)
-                                        }
-                                        #if os(tvOS)
-                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
-                                        #else
-                                        .buttonStyle(.plain)
-                                        #endif
-                                    }
-                                }
-                                .padding(.horizontal, isTV ? 42 : 16)
-                                .padding(.bottom, 40)
+                                directorCreditsGrid(visibleCredits)
+                                    .padding(.bottom, 40)
                             } else {
                                 Text("Aucune œuvre trouvée pour cette personnalité.")
                                     .foregroundStyle(.secondary)
@@ -5996,8 +6053,42 @@ struct PersonDetailView: View {
         #endif
         .task(id: person.id) {
             isLoading = true
+            filter = "all"
             profile = await StremioClient.shared.fetchPersonDetail(for: person, apiKey: appState.effectiveTmdbApiKey)
             isLoading = false
         }
+    }
+
+    @ViewBuilder
+    private func directorBucketSection(title: String, items: [PersonCredit]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(isTV ? .title3.bold() : .headline.bold())
+                .foregroundStyle(.white)
+                .padding(.horizontal, isTV ? 42 : 16)
+            directorCreditsGrid(items)
+        }
+    }
+
+    @ViewBuilder
+    private func directorCreditsGrid(_ items: [PersonCredit]) -> some View {
+        LazyVGrid(columns: columns, spacing: 20) {
+            ForEach(items) { credit in
+                let rtLabel = credit.runtimeMinutes > 0 ? "\(credit.runtimeMinutes) min" : nil
+                let note = [credit.year, rtLabel ?? credit.roleFr].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " • ")
+                NavigationLink(destination: DetailView(preview: credit.preview)) {
+                    PosterCardView(item: credit.preview, subtitleNote: note.isEmpty ? nil : note)
+                }
+                #if os(tvOS)
+                .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                #else
+                .buttonStyle(.plain)
+                #endif
+            }
+        }
+        .padding(.horizontal, isTV ? 42 : 16)
+        #if os(tvOS)
+        .focusSection()
+        #endif
     }
 }

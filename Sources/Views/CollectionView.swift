@@ -182,6 +182,12 @@ struct CollectionView: View {
             #endif
         }
         .navigationTitle(row.title)
+        .onAppear {
+            appState.rememberCollectionOrigin(homeRowId: row.id)
+        }
+        .onDisappear {
+            appState.restoreCollectionOriginToHome()
+        }
     }
 
     private func loadMore() async {
