@@ -45,6 +45,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -607,9 +608,9 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
             }
         }
     } else {
-        // Téléphone / Tablette Android : barre haute + barre basse adaptée (Mode Streaming ou Mode TV Freebox)
+        // Téléphone / Tablette Android : barre haute + barre basse 1 seule ligne (portrait & paysage)
         Scaffold(
-            containerColor = Color(0xFF0A0A0F),
+            containerColor = AppBrandTheme.bg,
             topBar = {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -631,18 +632,53 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                 }
             },
             bottomBar = {
-                NavigationBar(containerColor = Color(0xFF0E0E15)) {
-                    tabs.forEach { (idx, title, icon) ->
-                        NavigationBarItem(
-                            selected = appState.selectedTab == idx,
-                            onClick = {
-                                appState.recordUserActivity()
-                                if (idx == 0 && appState.selectedTab == 0) appState.homeScrollToTopNonce++
-                                appState.selectedTab = idx
-                            },
-                            icon = { Icon(icon, contentDescription = title) },
-                            label = { Text(title, fontSize = 10.sp, maxLines = 1) }
-                        )
+                Surface(
+                    color = AppBrandTheme.surface,
+                    tonalElevation = 0.dp
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                    ) {
+                        tabs.forEach { (idx, title, icon) ->
+                            val selected = appState.selectedTab == idx
+                            val shortTitle = if (idx == 4) AppBrandTheme.brandName else title
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (selected) AppBrandTheme.accent else Color.Transparent)
+                                    .clickable {
+                                        appState.recordUserActivity()
+                                        if (idx == 0 && appState.selectedTab == 0) appState.homeScrollToTopNonce++
+                                        appState.selectedTab = idx
+                                    }
+                                    .padding(vertical = 6.dp, horizontal = 2.dp)
+                            ) {
+                                Icon(
+                                    icon,
+                                    contentDescription = shortTitle,
+                                    tint = if (selected) Color.White else Color(0xFF8E8E9D),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    shortTitle,
+                                    color = if (selected) Color.White else Color(0xFF8E8E9D),
+                                    fontSize = 9.5.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }

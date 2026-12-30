@@ -90,12 +90,15 @@ struct RandomPickerView: View {
                         }
                     }
 
+                    // Pousse le bouton « Nouveau tirage » à l'extrémité droite de la barre
+                    Spacer(minLength: 16)
+
                     // Jamais .disabled(isRolling) sur tvOS : sinon le focus quitte le bouton et remonte sur « Accueil » !
                     Button {
                         guard !isRolling else { return }
                         Task { await rollRandom(keepRollFocus: true) }
                     } label: {
-                        Label(isRolling ? "Tirage..." : "Autre tirage", systemImage: "shuffle")
+                        Label(isRolling ? "Tirage..." : "Nouveau tirage", systemImage: "shuffle")
                             .font(.headline.bold())
                     }
                     .focused($tvFocus, equals: .roll)
@@ -105,8 +108,6 @@ struct RandomPickerView: View {
                         }
                     }
                     .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 28, verticalPadding: 14))
-
-                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 48)
                 .focusSection()
@@ -134,35 +135,39 @@ struct RandomPickerView: View {
                     }
                     .padding(.top, 8)
 
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         ForEach(RandomMediaFilter.allCases) { f in
                             Button(f.rawValue) {
                                 filter = f
                                 Task { await rollRandom() }
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(filter == f ? .white : Color.white.opacity(0.14))
-                            .foregroundStyle(filter == f ? .black : .white)
+                            .tint(filter == f ? AppBrandTheme.accent : Color.white.opacity(0.14))
+                            .foregroundStyle(.white)
                         }
+
+                        Spacer(minLength: 8)
+
+                        Button {
+                            guard !isRolling else { return }
+                            Task { await rollRandom() }
+                        } label: {
+                            Label(isRolling ? "Tirage..." : "Nouveau tirage", systemImage: "shuffle")
+                                .font(.subheadline.bold())
+                                .lineLimit(1)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .background(AppBrandTheme.accent)
+                                .foregroundStyle(.white)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal)
 
                     mobileFixedCard
                         .padding(.horizontal)
-
-                    Button {
-                        guard !isRolling else { return }
-                        Task { await rollRandom() }
-                    } label: {
-                        Label(isRolling ? "Tirage en cours..." : "Autre tirage", systemImage: "shuffle")
-                            .font(.subheadline.bold())
-                            .padding(.horizontal, 28)
-                            .padding(.vertical, 13)
-                            .background(AppBrandTheme.accent)
-                            .foregroundStyle(.white)
-                            .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.bottom, 24)
+                        .padding(.bottom, 24)
                 }
             }
             #endif

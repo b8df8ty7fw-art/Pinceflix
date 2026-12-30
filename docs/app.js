@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.0.0";
+  const APP_VERSION = "5.0.1";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -5910,8 +5910,10 @@
     isRollingRandom = true;
     const stage = document.getElementById("random-stage");
     const rollBtn = document.getElementById("btn-roll-random");
-    const prevRollLabel = rollBtn ? rollBtn.textContent : "";
-    if (rollBtn) rollBtn.textContent = "Tirage...";
+    const rollSpan = rollBtn ? rollBtn.querySelector("span") : null;
+    const prevRollLabel = rollSpan ? rollSpan.textContent : (rollBtn ? rollBtn.textContent : "");
+    if (rollSpan) rollSpan.textContent = "Tirage...";
+    else if (rollBtn) rollBtn.textContent = "Tirage...";
     try {
       if (!stage) return;
       // Conserver la carte en place (opacité réduite) pour éviter tout saut de position du bouton « Autre tirage »
@@ -6065,7 +6067,8 @@
     } finally {
       isRollingRandom = false;
       if (rollBtn) {
-        rollBtn.textContent = prevRollLabel || "Autre tirage";
+        if (rollSpan) rollSpan.textContent = prevRollLabel || "Nouveau tirage";
+        else rollBtn.textContent = prevRollLabel || "Nouveau tirage";
         if (keepRollFocus) {
           try { rollBtn.focus({ preventScroll: true }); } catch {}
         }
@@ -13778,8 +13781,10 @@
     });
     document.querySelectorAll('.nav-btn[data-tab="settings"]').forEach(btn => {
       const sp = btn.querySelector("span");
-      if (sp) sp.textContent = `Mon ${brandName}`;
-      else btn.textContent = `Mon ${brandName}`;
+      const isBottom = Boolean(btn.closest(".bottom-nav"));
+      const label = isBottom ? brandName : `Mon ${brandName}`;
+      if (sp) sp.textContent = label;
+      else btn.textContent = label;
     });
     const lblIntro = document.getElementById("lbl-set-intro");
     if (lblIntro) lblIntro.textContent = `Jouer l'intro ${brandName.toUpperCase()} au démarrage`;

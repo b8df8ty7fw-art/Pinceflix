@@ -1,8 +1,8 @@
 {
-  "version": "5.0.0",
-  "build": 172,
+  "version": "5.0.1",
+  "build": 173,
   "releaseDate": "2026-12-30",
-  "notes": "v5.0.0 — Refonte complète PirateFlix (par défaut) + Thème Pinceflix au choix dans Réglages : 3 nouveaux logos multi-formats (carré iOS/Windows/Web, hublot rond Google TV/Chromecast 4K, bannière paysage Freebox Pop/Apple TV), palette complète Bleu Océan métallique fidèle aux lettres de l'intro, typographie maritime, et nouvelle intro vidéo Galion avec tirage aléatoire sans répétition des 3 voix mixées (tout en conservant le thème complet Pinceflix rouge + intro Pince accessible à tout moment par profil).",
+  "notes": "v5.0.1 — Bouton « Nouveau tirage » déplacé à l'extrémité droite sur la même ligne que Films / Séries (portrait, paysage, TV et PC) + barre de navigation inférieure alignée sur 1 seule ligne ergonomique (zéro retour à la ligne et zéro onglet caché) sur toutes les plateformes.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://lexington-foster-directive-owned.trycloudflare.com",

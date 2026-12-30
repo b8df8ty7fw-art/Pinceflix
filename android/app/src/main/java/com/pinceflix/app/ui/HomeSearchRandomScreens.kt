@@ -2214,20 +2214,25 @@ fun RandomPickerScreen(appState: AppState) {
             .padding(horizontal = if (appState.isTV) 42.dp else 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        if (!appState.isTV) {
+            Text("Au hasard", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 10.dp else 8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Au hasard", color = Color.White, fontSize = if (appState.isTV) 24.sp else 20.sp, fontWeight = FontWeight.Black)
-            Spacer(Modifier.width(if (appState.isTV) 24.dp else 8.dp))
+            if (appState.isTV) {
+                Text("Au hasard", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                Spacer(Modifier.width(24.dp))
+            }
             PinceflixFocusPill(
                 text = "Films",
                 selected = filter == "movie",
                 onClick = { filter = "movie"; roll(keepRollFocus = false) },
                 modifier = Modifier.focusRequester(movieFilterFocus).then(topRowDpad(0)),
                 fontSize = 14.sp,
-                horizontalPadding = 16.dp,
+                horizontalPadding = if (appState.isTV) 16.dp else 14.dp,
                 verticalPadding = 9.dp
             )
             PinceflixFocusPill(
@@ -2236,18 +2241,19 @@ fun RandomPickerScreen(appState: AppState) {
                 onClick = { filter = "series"; roll(keepRollFocus = false) },
                 modifier = Modifier.focusRequester(seriesFilterFocus).then(topRowDpad(1)),
                 fontSize = 14.sp,
-                horizontalPadding = 16.dp,
+                horizontalPadding = if (appState.isTV) 16.dp else 14.dp,
                 verticalPadding = 9.dp
             )
-            // Toujours enabled = true + FocusRequester : le focus reste collé sur « Autre tirage » sans jamais repartir sur Accueil !
+            // Pousse le bouton « Nouveau tirage » à l'extrémité droite (portrait, paysage et TV)
+            Spacer(Modifier.weight(1f))
+            // Toujours enabled = true + FocusRequester : le focus reste collé sur « Nouveau tirage » sans jamais repartir sur Accueil !
             PinceflixFocusButton(
-                text = if (rolling) "Tirage..." else "Autre tirage",
+                text = if (rolling) "Tirage..." else "Nouveau tirage",
                 icon = Icons.Default.Shuffle,
                 primary = true,
                 onClick = { if (!rolling) roll(keepRollFocus = true) },
                 modifier = Modifier.focusRequester(rollBtnFocusRequester).then(topRowDpad(2))
             )
-            Spacer(Modifier.weight(1f))
         }
 
         val item = picked

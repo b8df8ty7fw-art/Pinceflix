@@ -339,48 +339,81 @@ struct PinceflixApp: App {
                         TVRootShell()
                         #else
                         let tvProfile = appState.activeProfileIsTvMode
-                        TabView(selection: $iosSelectedTab) {
-                            if tvProfile {
-                                TvFreeboxHomeView()
-                                    .tabItem { Label("TV en direct", systemImage: "tv.fill") }
-                                    .tag(0)
-
-                                TvFavoritesView()
-                                    .tabItem { Label("Favoris TV", systemImage: "star.fill") }
-                                    .tag(1)
-
-                                TvSearchView()
-                                    .tabItem { Label("Chaînes", systemImage: "magnifyingglass") }
-                                    .tag(2)
-
-                                SettingsView()
-                                    .tabItem { Label("Mon \(appState.brandName)", systemImage: "person.crop.circle") }
-                                    .tag(4)
-                            } else {
-                                HomeView()
-                                    .tabItem { Label("Accueil", systemImage: "house.fill") }
-                                    .tag(0)
-
-                                FavoritesView()
-                                    .tabItem { Label("Ma liste", systemImage: "bookmark.fill") }
-                                    .tag(1)
-
-                                CalendarView()
-                                    .tabItem { Label("Calendrier", systemImage: "calendar") }
-                                    .tag(5)
-
-                                SearchView()
-                                    .tabItem { Label("Recherche", systemImage: "magnifyingglass") }
-                                    .tag(2)
-
-                                RandomPickerView()
-                                    .tabItem { Label("Au hasard", systemImage: "shuffle") }
-                                    .tag(3)
-
-                                SettingsView()
-                                    .tabItem { Label("Mon \(appState.brandName)", systemImage: "person.crop.circle") }
-                                    .tag(4)
+                        let mobileTabs: [(id: Int, title: String, icon: String)] = tvProfile ? [
+                            (0, "TV direct", "tv.fill"),
+                            (1, "Favoris", "star.fill"),
+                            (2, "Chaînes", "magnifyingglass"),
+                            (4, appState.brandName, "person.crop.circle")
+                        ] : [
+                            (0, "Accueil", "house.fill"),
+                            (1, "Ma liste", "bookmark.fill"),
+                            (5, "Calendrier", "calendar"),
+                            (2, "Recherche", "magnifyingglass"),
+                            (3, "Au hasard", "shuffle"),
+                            (4, appState.brandName, "person.crop.circle")
+                        ]
+                        VStack(spacing: 0) {
+                            Group {
+                                if tvProfile {
+                                    switch iosSelectedTab {
+                                    case 1: TvFavoritesView()
+                                    case 2: TvSearchView()
+                                    case 4: SettingsView()
+                                    default: TvFreeboxHomeView()
+                                    }
+                                } else {
+                                    switch iosSelectedTab {
+                                    case 1: FavoritesView()
+                                    case 5: CalendarView()
+                                    case 2: SearchView()
+                                    case 3: RandomPickerView()
+                                    case 4: SettingsView()
+                                    default: HomeView()
+                                    }
+                                }
                             }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                            // Barre de navigation inférieure alignée sur 1 seule ligne (portrait & paysage, zéro onglet « Plus »)
+                            HStack(spacing: 2) {
+                                ForEach(mobileTabs, id: \.id) { tab in
+                                    let isSelected = iosSelectedTab == tab.id
+                                    Button {
+                                        appState.recordUserActivity()
+                                        iosSelectedTab = tab.id
+                                    } label: {
+                                        VStack(spacing: 3) {
+                                            Image(systemName: tab.icon)
+                                                .font(.system(size: 18, weight: isSelected ? .bold : .medium))
+                                            Text(tab.title)
+                                                .font(.system(size: 10, weight: isSelected ? .bold : .semibold))
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.72)
+                                        }
+                                        .foregroundStyle(isSelected ? .white : Color.white.opacity(0.62))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 7)
+                                        .padding(.horizontal, 2)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                                .fill(isSelected ? AppBrandTheme.accent : Color.clear)
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.top, 6)
+                            .padding(.bottom, 4)
+                            .background(
+                                AppBrandTheme.bg.opacity(0.98)
+                                    .overlay(alignment: .top) {
+                                        Rectangle()
+                                            .fill(Color.white.opacity(0.10))
+                                            .frame(height: 0.5)
+                                    }
+                                    .ignoresSafeArea(edges: .bottom)
+                            )
                         }
                         .onChange(of: iosSelectedTab) { _, _ in
                             appState.recordUserActivity()
