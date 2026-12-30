@@ -2193,7 +2193,7 @@ final class StremioClient {
                 return cached
             }
         }
-        let dummy = StremioStream(name: nil, title: nil, description: nil, url: rawUrl, infoHash: nil, fileIdx: nil, externalUrl: nil, sources: nil, behaviorHints: nil)
+        let dummy = StremioStream(name: nil, title: nil, description: nil, url: rawUrl)
         guard dummy.isSafeDirectStream(allowHttpLiveTv: isLiveTv), let url = URL(string: rawUrl) else {
             let rec = StreamHealthRecord(alive: false, latencyMs: 0, checkedAt: now, failures: 3, reason: "blocked_url")
             if let key { Self.streamHealthStore.set(key, record: rec) }
