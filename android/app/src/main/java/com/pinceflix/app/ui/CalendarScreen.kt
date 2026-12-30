@@ -971,7 +971,7 @@ fun CalendarScreen(appState: AppState) {
         if (appState.isLoadingCalendar && all.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CircularProgressIndicator(color = Color(0xFFE50914))
+                    CircularProgressIndicator(color = PinceflixRed)
                     Text("Chargement du calendrier des séries et sorties cinéma...", color = Color.White.copy(alpha = 0.78f))
                 }
             }
@@ -1062,7 +1062,7 @@ private fun CalendarEntryRow(
     onLongClick: () -> Unit
 ) {
     val badgeBg = when {
-        entry.isFollowed -> Color(0xFFE50914)
+        entry.isFollowed -> PinceflixRed
         entry.kind == "movie" -> Color(0xFF15803D)
         else -> Color(0xFF1D4ED8)
     }
@@ -1108,7 +1108,7 @@ private fun CalendarEntryRow(
                 .width(if (isFocused) 4.dp else 0.dp)
                 .height(if (isTV) 58.dp else 52.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(if (isFocused) Color(0xFFE50914) else Color.Transparent)
+                .background(if (isFocused) PinceflixRed else Color.Transparent)
         )
         if (isFocused) Spacer(Modifier.width(8.dp))
 

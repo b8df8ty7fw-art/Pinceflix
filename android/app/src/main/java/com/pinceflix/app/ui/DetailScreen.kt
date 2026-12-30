@@ -717,7 +717,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
 
                 if (isLoading && streams.isEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFFE50914))
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = PinceflixRed)
                         Text("Recherche des flux AIOStreams...", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
                     }
                 } else if (!isLoading && unavailableLangMessage != null) {
@@ -962,7 +962,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                         Icon(
                                             Icons.Default.PlayCircle,
                                             contentDescription = null,
-                                            tint = if (isFocused) Color.Black else Color(0xFFE50914)
+                                            tint = if (isFocused) Color.Black else PinceflixRed
                                         )
                                     }
                                 }
@@ -1172,7 +1172,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                             .align(Alignment.TopStart)
                                             .padding(6.dp)
                                             .clip(RoundedCornerShape(999.dp))
-                                            .background(if (isSeasonStart) Color(0xFFE50914) else Color.Black.copy(alpha = 0.72f))
+                                            .background(if (isSeasonStart) PinceflixRed else Color.Black.copy(alpha = 0.72f))
                                             .padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                     if (isWatched) {
@@ -1212,7 +1212,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                     ep.displayTitle,
                                     color = when {
                                         isFocused -> Color.Black
-                                        isSelected -> Color(0xFFE50914)
+                                        isSelected -> PinceflixRed
                                         else -> Color.White
                                     },
                                     fontWeight = FontWeight.Bold,
@@ -1313,7 +1313,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                     Icon(
                         Icons.Default.AutoAwesome,
                         contentDescription = null,
-                        tint = Color(0xFFE50914),
+                        tint = PinceflixRed,
                         modifier = Modifier.size(if (appState.isTV) 22.dp else 18.dp)
                     )
                     Text(
@@ -1485,7 +1485,7 @@ fun PersonDetailScreen(appState: AppState, person: CastMember) {
                         )
                         val profText = profile?.professionFr ?: person.roleFr
                         if (profText.isNotBlank()) {
-                            Text(profText, color = Color(0xFFE50914), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(profText, color = PinceflixRed, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         }
                         if (!profile?.birthInfoFr.isNullOrBlank()) {
                             Text(profile?.birthInfoFr ?: "", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
@@ -1503,7 +1503,7 @@ fun PersonDetailScreen(appState: AppState, person: CastMember) {
 
                 if (isLoading) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color(0xFFE50914))
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = PinceflixRed)
                         Text("Chargement de la biographie et filmographie en français...", color = Color.White.copy(alpha = 0.72f), fontSize = 13.sp)
                     }
                 } else {

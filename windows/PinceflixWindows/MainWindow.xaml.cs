@@ -194,6 +194,9 @@ public partial class MainWindow : Window
                             _ = DownloadAndInstallUpdateAsync(env.Url, env.Version ?? "");
                         }
                         break;
+                    case "themeChanged":
+                        ApplyDesktopTheme(env.Theme);
+                        break;
                 }
             });
         }
@@ -201,6 +204,19 @@ public partial class MainWindow : Window
         {
             App.LogCrash(ex);
         }
+    }
+
+    private void ApplyDesktopTheme(string? theme)
+    {
+        var isPince = string.Equals(theme, "pinceflix", StringComparison.OrdinalIgnoreCase);
+        Title = isPince ? "Pinceflix" : "PirateFlix";
+        UpdateTitleText.Text = isPince ? "Mise à jour Pinceflix Windows" : "Mise à jour PirateFlix Windows";
+        Application.Current.Resources["PinceflixBg"] = new System.Windows.Media.SolidColorBrush(
+            isPince ? System.Windows.Media.Color.FromRgb(11, 11, 15) : System.Windows.Media.Color.FromRgb(6, 11, 17));
+        Application.Current.Resources["PinceflixSurface"] = new System.Windows.Media.SolidColorBrush(
+            isPince ? System.Windows.Media.Color.FromRgb(22, 22, 31) : System.Windows.Media.Color.FromRgb(14, 23, 34));
+        Application.Current.Resources["PinceflixRed"] = new System.Windows.Media.SolidColorBrush(
+            isPince ? System.Windows.Media.Color.FromRgb(229, 9, 20) : System.Windows.Media.Color.FromRgb(59, 130, 166));
     }
 
     private void OpenNativePlayerView(NativePlayPayload payload)

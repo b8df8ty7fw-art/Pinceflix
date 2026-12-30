@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.9.0";
+  const APP_VERSION = "5.0.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -693,6 +693,7 @@
 
   function makeDefaultProfileSettings() {
     return {
+      appTheme: "pirateflix",
       playIntro: true,
       introSound: "custom",
       autoPlayFirst: true,
@@ -13750,8 +13751,58 @@
     return null;
   }
 
+  function getActiveAppTheme() {
+    return state?.settings?.appTheme === "pinceflix" ? "pinceflix" : "pirateflix";
+  }
+
+  function getActiveBrandName() {
+    return getActiveAppTheme() === "pinceflix" ? "Pinceflix" : "PirateFlix";
+  }
+
+  function applyAppTheme(themeOverride = null) {
+    const theme = (themeOverride || getActiveAppTheme()) === "pinceflix" ? "pinceflix" : "pirateflix";
+    const isPirate = theme === "pirateflix";
+    const brandName = isPirate ? "PirateFlix" : "Pinceflix";
+    document.documentElement.dataset.theme = theme;
+    document.title = brandName;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute("content", isPirate ? "#060B11" : "#0B0B0F");
+
+    document.querySelectorAll(".brand-logo").forEach(el => {
+      el.setAttribute("aria-label", brandName);
+      if (isPirate) {
+        el.innerHTML = `<img class="brand-pirate-img" src="pirateflix-logo.jpg?v=${APP_VERSION}" alt="" aria-hidden="true" /><span>PIRATEFLIX</span>`;
+      } else {
+        el.innerHTML = `<img class="brand-claw" src="pince-claw.png" alt="" aria-hidden="true" /><span>INCEFLIX</span>`;
+      }
+    });
+    document.querySelectorAll('.nav-btn[data-tab="settings"]').forEach(btn => {
+      const sp = btn.querySelector("span");
+      if (sp) sp.textContent = `Mon ${brandName}`;
+      else btn.textContent = `Mon ${brandName}`;
+    });
+    const lblIntro = document.getElementById("lbl-set-intro");
+    if (lblIntro) lblIntro.textContent = `Jouer l'intro ${brandName.toUpperCase()} au démarrage`;
+    const setThemeEl = document.getElementById("set-app-theme");
+    if (setThemeEl) setThemeEl.value = theme;
+
+    if (window.PINCEFLIX_DESKTOP && window.chrome?.webview) {
+      try { window.chrome.webview.postMessage({ type: "themeChanged", theme }); } catch {}
+    }
+  }
+
   // ==================== INTRO CINÉMATIQUE & SON (LANCÉE JUSTE APRÈS LE CHOIX DU PROFIL, ZÉRO BOUTON) ====================
   let introTimer = null;
+  let pirateIntroKeyHandler = null;
+
+  function pickRandomPirateIntroIndex() {
+    let last = 0;
+    try { last = Number(localStorage.getItem("pirateflix_last_intro_idx") || 0); } catch {}
+    const pool = [1, 2, 3].filter(n => n !== last);
+    const chosen = pool[Math.floor(Math.random() * pool.length)] || 1;
+    try { localStorage.setItem("pirateflix_last_intro_idx", String(chosen)); } catch {}
+    return chosen;
+  }
 
   function releaseIntroAudio() {
     try {
@@ -13761,6 +13812,18 @@
         if (audioEl.readyState >= 1) audioEl.currentTime = 0;
       }
     } catch {}
+    try {
+      const pv = document.getElementById("pirate-intro-video");
+      if (pv) {
+        pv.pause();
+        pv.removeAttribute("src");
+        pv.load();
+      }
+    } catch {}
+    if (pirateIntroKeyHandler) {
+      window.removeEventListener("keydown", pirateIntroKeyHandler, true);
+      pirateIntroKeyHandler = null;
+    }
   }
 
   function playTudumSynth(ctx) {
@@ -13788,6 +13851,47 @@
 
   function runIntro(onDone) {
     clearTimeout(introTimer);
+    releaseIntroAudio();
+
+    if (getActiveAppTheme() === "pirateflix") {
+      const pov = document.getElementById("pirate-intro-overlay");
+      const pv = document.getElementById("pirate-intro-video");
+      if (!pov || !pv) { if (onDone) onDone(); return; }
+      const voiceIdx = pickRandomPirateIntroIndex();
+      let settled = false;
+      const finishPirate = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(introTimer);
+        releaseIntroAudio();
+        pov.classList.add("hidden");
+        pov.onclick = null;
+        if (onDone) onDone();
+      };
+      pov.classList.remove("hidden");
+      pv.muted = (state.settings.introSound === "mute");
+      pv.volume = 1.0;
+      pv.src = `intro-pirate-${voiceIdx}.mp4?v=${APP_VERSION}`;
+      pv.currentTime = 0;
+      pv.onended = finishPirate;
+      pv.onerror = finishPirate;
+      pov.onclick = finishPirate;
+      pirateIntroKeyHandler = (ev) => {
+        if (ev.key === "Escape" || ev.key === "Enter" || ev.key === " " || ev.key === "Backspace") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          finishPirate();
+        }
+      };
+      window.addEventListener("keydown", pirateIntroKeyHandler, true);
+      introTimer = setTimeout(finishPirate, 11800);
+      pv.play().catch(() => {
+        // Fallback muet si autoplay bloqué sur un navigateur strict
+        pv.muted = true;
+        pv.play().catch(finishPirate);
+      });
+      return;
+    }
 
     const cur = document.getElementById("intro-overlay");
     if (!cur) { if (onDone) onDone(); return; }
@@ -13996,7 +14100,7 @@
       banner.classList.add("hidden");
       return;
     }
-    if (titleEl) titleEl.textContent = `Mise à jour Pinceflix v${version} disponible`;
+    if (titleEl) titleEl.textContent = `Mise à jour ${getActiveBrandName()} v${version} disponible`;
     if (notesEl) notesEl.textContent = notes || "Nouvelles améliorations et correctifs prêts à installer.";
     banner.classList.remove("hidden");
   }
@@ -14057,6 +14161,7 @@
   });
 
   // ==================== RÉGLAGES ====================
+  const setAppTheme = document.getElementById("set-app-theme");
   const setIntro = document.getElementById("set-intro");
   const setIntroSound = document.getElementById("set-intro-sound");
   const setAutoPlay = document.getElementById("set-autoplay");
@@ -14094,6 +14199,7 @@
   }
 
   function syncAllSettingsControlsFromState() {
+    applyAppTheme();
     if (setIntro) setIntro.checked = Boolean(state.settings.playIntro);
     if (setIntroSound) setIntroSound.value = state.settings.introSound === "krabs" ? "custom" : (state.settings.introSound || "custom");
     if (setScreensaverDelay) setScreensaverDelay.value = String(state.settings.screensaverDelaySeconds ?? 300);
@@ -14124,6 +14230,12 @@
 
   syncAllSettingsControlsFromState();
 
+  if (setAppTheme) setAppTheme.addEventListener("change", () => {
+    state.settings.appTheme = setAppTheme.value === "pinceflix" ? "pinceflix" : "pirateflix";
+    saveState();
+    applyAppTheme(state.settings.appTheme);
+  });
+  document.getElementById("btn-replay-intro")?.addEventListener("click", () => runIntro());
   setIntro.addEventListener("change", () => { state.settings.playIntro = setIntro.checked; saveState(); });
   setIntroSound.addEventListener("change", () => { state.settings.introSound = setIntroSound.value; saveState(); });
   if (setScreensaverDelay) setScreensaverDelay.addEventListener("change", () => {
@@ -15054,6 +15166,7 @@
       tvModeUpdatedAtMs: getProfileTvModeUpdatedAt(prof) || updatedAtMs,
       isKidsMode: isProfileKidsMode(prof),
       kidsModeUpdatedAtMs: getProfileKidsModeUpdatedAt(prof) || updatedAtMs,
+      appTheme: s.appTheme === "pinceflix" ? "pinceflix" : "pirateflix",
       playIntro: s.playIntro !== false,
       introSound: s.introSound || "custom",
       autoPlayFirst: s.autoPlayFirst !== false,
@@ -15161,6 +15274,7 @@
       const sMap = loadJSON(PROFILE_SETTINGS_MAP_KEY, {});
       const prevS = keys.map(k => sMap[k]).find(x => x && typeof x === "object") || makeDefaultProfileSettings();
       const mergedS = Object.assign(makeDefaultProfileSettings(), prevS, {
+        appTheme: cfg.appTheme === "pinceflix" ? "pinceflix" : (cfg.appTheme === "pirateflix" ? "pirateflix" : (prevS.appTheme || "pirateflix")),
         playIntro: cfg.playIntro !== false,
         introSound: cfg.introSound || "custom",
         autoPlayFirst: cfg.autoPlayFirst !== false,

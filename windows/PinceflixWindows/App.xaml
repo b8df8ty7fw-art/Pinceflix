@@ -4,9 +4,9 @@
              StartupUri="MainWindow.xaml"
              ShutdownMode="OnMainWindowClose">
     <Application.Resources>
-        <SolidColorBrush x:Key="PinceflixBg" Color="#0B0B0F"/>
-        <SolidColorBrush x:Key="PinceflixSurface" Color="#16161F"/>
-        <SolidColorBrush x:Key="PinceflixRed" Color="#E50914"/>
+        <SolidColorBrush x:Key="PinceflixBg" Color="#060B11"/>
+        <SolidColorBrush x:Key="PinceflixSurface" Color="#0E1722"/>
+        <SolidColorBrush x:Key="PinceflixRed" Color="#3B82A6"/>
         <Style x:Key="HudPillButton" TargetType="Button">
             <Setter Property="Background" Value="#26FFFFFF"/>
             <Setter Property="Foreground" Value="White"/>
@@ -29,7 +29,7 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#E50914"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource PinceflixRed}"/>
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="White"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">

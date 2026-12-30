@@ -1778,7 +1778,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
 
         if (isBuffering) {
             CircularProgressIndicator(
-                color = Color(0xFFE50914),
+                color = PinceflixRed,
                 modifier = Modifier.align(Alignment.Center)
             )
         }
@@ -1794,7 +1794,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                     .align(Alignment.TopCenter)
                     .padding(top = 24.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xFFE50914).copy(alpha = 0.92f))
+                    .background(PinceflixRed.copy(alpha = 0.92f))
                     .padding(horizontal = 20.dp, vertical = 9.dp)
             )
         } else if (toastMsg.isNotEmpty()) {
@@ -2067,7 +2067,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                 modifier = Modifier
                                     .offset(x = badgeX, y = 0.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(if (isTimeshifted) Color(0xFFD97706) else Color(0xFFE50914))
+                                    .background(if (isTimeshifted) Color(0xFFD97706) else PinceflixRed)
                                     .padding(horizontal = 7.dp, vertical = 2.dp)
                             ) {
                                 Text(
@@ -2402,7 +2402,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(999.dp))
-                                                .background(Color(0xFFE50914))
+                                                .background(PinceflixRed)
                                                 .clickable {
                                                     showTvEpgDrawer = false
                                                     tvDrawerProgramStripOpen = false
@@ -2668,7 +2668,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                         contentDescription = if (isPlaying) "Pause" else "Lecture",
                         size = 78.dp,
                         iconSize = 40.dp,
-                        activeColor = Color(0xFFE50914),
+                        activeColor = PinceflixRed,
                         onClick = {
                             touchHud()
                             if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
@@ -2808,7 +2808,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                         modifier = Modifier
                                             .fillMaxHeight()
                                             .fillMaxWidth(frac)
-                                            .background(if (isTimelineFocused) Color.White else Color(0xFFE50914))
+                                            .background(if (isTimelineFocused) Color.White else PinceflixRed)
                                     )
                                 }
                                 Text(
@@ -2833,7 +2833,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                         seekPreviewMs = -1L
                                     },
                                     valueRange = 0f..durationMs.toFloat(),
-                                    colors = SliderDefaults.colors(thumbColor = Color(0xFFE50914), activeTrackColor = Color(0xFFE50914)),
+                                    colors = SliderDefaults.colors(thumbColor = PinceflixRed, activeTrackColor = PinceflixRed),
                                     modifier = Modifier.weight(1f)
                                 )
                                 Text(formatMs(durationMs), color = Color.White, fontSize = 12.sp)
@@ -3206,7 +3206,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                 )
                             }
 
-                            Text("PISTES AUDIO DU FLUX (${audioEntries.size})", color = Color(0xFFE50914), fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                            Text("PISTES AUDIO DU FLUX (${audioEntries.size})", color = PinceflixRed, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
                             LazyColumn(
                                 modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -3230,7 +3230,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                     ) { isFocused ->
                                         Text(
                                             (if (isSel) "✓ " else "") + entry.second,
-                                            color = when { isFocused -> Color.Black; isSel -> Color(0xFFE50914); else -> Color.White },
+                                            color = when { isFocused -> Color.Black; isSel -> PinceflixRed; else -> Color.White },
                                             fontWeight = if (isFocused || isSel) FontWeight.Bold else FontWeight.Normal,
                                             fontSize = 14.sp
                                         )
@@ -3321,7 +3321,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                     ) { isFocused ->
                                         Text(
                                             (if (isOff) "✓ " else "") + "Désactivés",
-                                            color = when { isFocused -> Color.Black; isOff -> Color(0xFFE50914); else -> Color.White },
+                                            color = when { isFocused -> Color.Black; isOff -> PinceflixRed; else -> Color.White },
                                             fontWeight = if (isFocused || isOff) FontWeight.Bold else FontWeight.Normal,
                                             fontSize = 14.sp
                                         )
@@ -3342,7 +3342,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                     ) { isFocused ->
                                         Text(
                                             (if (isSel) "✓ " else "") + "${entry.second} (intégré)",
-                                            color = when { isFocused -> Color.Black; isSel -> Color(0xFFE50914); else -> Color.White },
+                                            color = when { isFocused -> Color.Black; isSel -> PinceflixRed; else -> Color.White },
                                             fontWeight = if (isFocused || isSel) FontWeight.Bold else FontWeight.Normal,
                                             fontSize = 14.sp
                                         )
@@ -3364,7 +3364,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                     ) { isFocused ->
                                         Text(
                                             (if (isSel) "✓ " else "") + "Français #${idx + 1} (externe)",
-                                            color = when { isFocused -> Color.Black; isSel -> Color(0xFFE50914); else -> Color.White },
+                                            color = when { isFocused -> Color.Black; isSel -> PinceflixRed; else -> Color.White },
                                             fontWeight = if (isFocused || isSel) FontWeight.Bold else FontWeight.Normal,
                                             fontSize = 14.sp
                                         )
@@ -3633,7 +3633,7 @@ private fun PlayerNextEpisodeOverlay(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (isEpisodeEndedFullScreen) "ÉPISODE TERMINÉ" else "ÉPISODE SUIVANT",
-                    color = Color(0xFFE50914),
+                    color = PinceflixRed,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = 1.2.sp
@@ -3833,7 +3833,7 @@ private fun PlayerSourcesModalOverlay(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
                                     "#${idx + 1} • ${st.displayName}",
-                                    color = when { isFocused -> Color.Black; idx == currentIdx -> Color(0xFFE50914); else -> Color.White },
+                                    color = when { isFocused -> Color.Black; idx == currentIdx -> PinceflixRed; else -> Color.White },
                                     fontWeight = FontWeight.Bold
                                 )
                                 if (isLast) {
@@ -3956,7 +3956,7 @@ private fun OqeeHudCircleIconButton(
             .background(bg)
             .border(
                 width = if (focused) 3.dp else 0.dp,
-                color = if (focused) Color(0xFFE50914) else Color.Transparent,
+                color = if (focused) PinceflixRed else Color.Transparent,
                 shape = CircleShape
             )
             .onFocusChanged {
@@ -3980,7 +3980,7 @@ private fun OqeeHudMiniAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     active: Boolean,
-    activeColor: Color = Color(0xFFE50914),
+    activeColor: Color = PinceflixRed,
     onFocused: () -> Unit = {},
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -4133,7 +4133,7 @@ private fun OqeeProgramCard(
                 .align(Alignment.TopStart)
                 .padding(7.dp)
                 .clip(RoundedCornerShape(5.dp))
-                .background(if (isCurrent) Color(0xFFE50914) else Color.Black.copy(alpha = 0.68f))
+                .background(if (isCurrent) PinceflixRed else Color.Black.copy(alpha = 0.68f))
                 .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
             Text(
@@ -4178,7 +4178,7 @@ private fun OqeeProgramCard(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(program.progressFraction())
-                            .background(Color(0xFFE50914))
+                            .background(PinceflixRed)
                     )
                 }
             }

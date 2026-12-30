@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "5.0.0",
+          "date": "2026-12-30",
+          "localizedDescription": "v5.0.0 : Refonte complète PirateFlix par défaut (Bleu Océan métallique, nouveaux logos multi-formats, intro vidéo Galion avec 3 voix aléatoires) + possibilité de revenir au thème complet Pinceflix rouge à tout moment dans les réglages.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 84000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "4.9.0",
           "date": "2026-12-30",
           "localizedDescription": "v4.9.0 : Filtrage temps réel de la fiabilité des flux (Films, Séries & TV) avec masquage auto des sources HS et ré-activation dès retour en ligne, vérification stricte titre/année/suite/sample et renforcement sécurité complet.",

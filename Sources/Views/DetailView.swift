@@ -1027,7 +1027,7 @@ struct DetailView: View {
             HStack(spacing: 8) {
                 Image(systemName: "sparkles")
                     .font(isTV ? .headline.bold() : .subheadline.bold())
-                    .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
+                    .foregroundStyle(AppBrandTheme.accent)
                 Text("Parce que vous avez regardé « \(recTitle) »")
                     .font(isTV ? .title3.bold() : .headline.bold())
                     .foregroundStyle(.white)
@@ -1134,7 +1134,7 @@ struct DetailView: View {
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, isTV ? 10 : 7)
                                     .padding(.vertical, isTV ? 4 : 2)
-                                    .background(isSeasonStart ? Color(red: 0.90, green: 0.04, blue: 0.08) : Color.black.opacity(0.74))
+                                    .background(isSeasonStart ? AppBrandTheme.accent : Color.black.opacity(0.74))
                                     .clipShape(Capsule())
                                 Spacer()
                                 if isWatched {
@@ -2523,7 +2523,7 @@ struct PlayerScreen: View {
 
             if vlc.isBuffering {
                 ProgressView()
-                    .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
+                    .tint(AppBrandTheme.accent)
                     .scaleEffect(1.35)
                     .padding(20)
                     .background(Color.black.opacity(0.65))
@@ -2541,7 +2541,7 @@ struct PlayerScreen: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
-                        .background(Color(red: 0.90, green: 0.04, blue: 0.08).opacity(0.92))
+                        .background(AppBrandTheme.accent.opacity(0.92))
                         .clipShape(Capsule())
                         .padding(.top, 26)
                     Spacer()
@@ -2768,7 +2768,7 @@ struct PlayerScreen: View {
                                             }
                                         }
                                     )
-                                    .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                    .tint(AppBrandTheme.accent)
                                     Text(formatTime(vlc.durationSeconds))
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.white)
@@ -2782,7 +2782,7 @@ struct PlayerScreen: View {
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.white)
                                     ProgressView(value: min(vlc.currentTimeSeconds, vlc.durationSeconds), total: max(vlc.durationSeconds, 1))
-                                        .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                        .tint(AppBrandTheme.accent)
                                     Text(formatTime(vlc.durationSeconds))
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.white)
@@ -2933,7 +2933,7 @@ struct PlayerScreen: View {
                         #if os(tvOS)
                         .buttonStyle(PinceflixFocusPillButtonStyle(
                             isSelected: true,
-                            accentColor: Color(red: 0.90, green: 0.04, blue: 0.08),
+                            accentColor: AppBrandTheme.accent,
                             cornerRadius: 12,
                             horizontalPadding: 28,
                             verticalPadding: 14
@@ -2978,7 +2978,7 @@ struct PlayerScreen: View {
                             Text("ÉPISODE TERMINÉ")
                                 .font(.caption.weight(.black))
                                 .tracking(1.6)
-                                .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                .foregroundStyle(AppBrandTheme.accent)
 
                             OfficialTitleLogoView(
                                 item: request.preview,
@@ -3041,7 +3041,7 @@ struct PlayerScreen: View {
                                 #if os(tvOS)
                                 .buttonStyle(PinceflixFocusPillButtonStyle(
                                     isSelected: true,
-                                    accentColor: Color(red: 0.90, green: 0.04, blue: 0.08),
+                                    accentColor: AppBrandTheme.accent,
                                     cornerRadius: 14,
                                     horizontalPadding: 30,
                                     verticalPadding: 16
@@ -3150,7 +3150,7 @@ struct PlayerScreen: View {
                                     Text("ÉPISODE SUIVANT")
                                         .font(.caption.weight(.black))
                                         .tracking(1.2)
-                                        .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                        .foregroundStyle(AppBrandTheme.accent)
                                     Spacer()
                                     if shouldAutoAdvanceNext {
                                         Text("Lancement auto à la fin")
@@ -3188,7 +3188,7 @@ struct PlayerScreen: View {
                                     #if os(tvOS)
                                     .buttonStyle(PinceflixFocusPillButtonStyle(
                                         isSelected: true,
-                                        accentColor: Color(red: 0.90, green: 0.04, blue: 0.08),
+                                        accentColor: AppBrandTheme.accent,
                                         cornerRadius: 12,
                                         horizontalPadding: 22,
                                         verticalPadding: 14
@@ -3407,7 +3407,7 @@ struct PlayerScreen: View {
                                     #if !os(tvOS)
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 9)
-                                    .background(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                    .background(AppBrandTheme.accent)
                                     .foregroundStyle(.white)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                                     #endif
@@ -3415,7 +3415,7 @@ struct PlayerScreen: View {
                             #if os(tvOS)
                             .buttonStyle(PinceflixFocusPillButtonStyle(
                                 isSelected: true,
-                                accentColor: Color(red: 0.90, green: 0.04, blue: 0.08),
+                                accentColor: AppBrandTheme.accent,
                                 cornerRadius: 12,
                                 horizontalPadding: 22,
                                 verticalPadding: 12
@@ -4465,7 +4465,7 @@ struct PlayerScreen: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(isTimeshifted ? Color.orange : Color(red: 0.90, green: 0.04, blue: 0.08))
+                                .background(isTimeshifted ? Color.orange : AppBrandTheme.accent)
                                 .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                                 .position(x: badgeX, y: 10)
 
@@ -4541,7 +4541,7 @@ struct PlayerScreen: View {
     }
 
     @ViewBuilder
-    private func oqeeHudActionPill(icon: String, label: String, selected: Bool, accent: Color = Color(red: 0.90, green: 0.04, blue: 0.08), action: @escaping () -> Void) -> some View {
+    private func oqeeHudActionPill(icon: String, label: String, selected: Bool, accent: Color = AppBrandTheme.accent, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: icon)
@@ -4714,7 +4714,7 @@ struct PlayerScreen: View {
                                                         .foregroundStyle(.white)
                                                         .padding(.horizontal, 10)
                                                         .padding(.vertical, 5)
-                                                        .background(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                                        .background(AppBrandTheme.accent)
                                                         .clipShape(Capsule())
                                                 }
                                                 .buttonStyle(.plain)
@@ -4999,7 +4999,7 @@ struct PlayerScreen: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(isCurrent ? Color(red: 0.90, green: 0.04, blue: 0.08) : Color.black.opacity(0.70))
+                        .background(isCurrent ? AppBrandTheme.accent : Color.black.opacity(0.70))
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     Spacer()
                 }
@@ -5018,7 +5018,7 @@ struct PlayerScreen: View {
                         ZStack(alignment: .leading) {
                             Capsule().fill(Color.white.opacity(0.28))
                             Capsule()
-                                .fill(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                .fill(AppBrandTheme.accent)
                                 .frame(width: pGeo.size.width * prog.progressFraction())
                         }
                     }
@@ -5888,7 +5888,7 @@ struct PersonDetailView: View {
                             if !roleTxt.isEmpty {
                                 Text(roleTxt)
                                     .font(.subheadline.bold())
-                                    .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                    .foregroundStyle(AppBrandTheme.accent)
                             }
 
                             if let birth = profile?.birthInfoFr, !birth.isEmpty {

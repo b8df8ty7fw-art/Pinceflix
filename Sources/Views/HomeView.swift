@@ -146,7 +146,7 @@ struct PosterCardView: View {
                             ZStack(alignment: .leading) {
                                 Rectangle().fill(Color.white.opacity(0.28))
                                 Rectangle()
-                                    .fill(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                    .fill(AppBrandTheme.accent)
                                     .frame(width: geo.size.width * min(max(progress, 0.05), 1.0))
                             }
                         }
@@ -385,7 +385,7 @@ struct HomeView: View {
                     } else if appState.isLoadingHome && appState.homeRows.isEmpty {
                         Spacer()
                         ProgressView("Chargement des catalogues...")
-                            .tint(.red)
+                            .tint(AppBrandTheme.accent)
                             .foregroundStyle(.white)
                         Spacer()
                     } else if let err = appState.errorMessage, appState.homeRows.isEmpty {
@@ -401,7 +401,7 @@ struct HomeView: View {
                                 Task { await appState.refreshHome() }
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(.red)
+                            .tint(AppBrandTheme.accent)
                         }
                         Spacer()
                     } else {
@@ -540,7 +540,7 @@ struct HomeView: View {
                                             .foregroundStyle(.white)
                                         Image(systemName: "sparkles")
                                             .font(.caption.bold())
-                                            .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                            .foregroundStyle(AppBrandTheme.accent)
                                     }
                                     .padding(.horizontal)
 
@@ -587,7 +587,7 @@ struct HomeView: View {
                                             .foregroundStyle(.white)
                                         Image(systemName: "sparkles")
                                             .font(.caption.bold())
-                                            .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                            .foregroundStyle(AppBrandTheme.accent)
                                     }
                                     .padding(.horizontal)
 
@@ -798,7 +798,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .alert("Mise à jour Pinceflix v\(appState.availableUpdateVersion ?? "")", isPresented: $showTvUpdateInfo) {
+            .alert("Mise à jour \(appState.brandName) v\(appState.availableUpdateVersion ?? "")", isPresented: $showTvUpdateInfo) {
                 Button("OK", role: .cancel) {}
             } message: {
                 Text("La nouvelle version v\(appState.availableUpdateVersion ?? "") est disponible.\n\n\(appState.availableUpdateNotes)\n\nInstallez la mise à jour depuis SideStore / AltStore ou GitHub Releases (Pinceflix-tvOS.ipa).")
@@ -941,7 +941,7 @@ struct HomeView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "sparkles")
                         .font(.caption.bold())
-                        .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
+                        .foregroundStyle(AppBrandTheme.accent)
                     Text("Parce que vous avez regardé « \(title) »")
                         .font(.headline)
                         .foregroundStyle(.white)
@@ -992,7 +992,7 @@ struct HomeView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background(Color(red: 0.90, green: 0.04, blue: 0.08))
+                .background(AppBrandTheme.accent)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             Text(title)
                 .font(.headline.weight(.black))
@@ -1014,9 +1014,9 @@ struct HomeView: View {
             HStack(alignment: .center, spacing: 12) {
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.title2.bold())
-                    .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
+                    .foregroundStyle(AppBrandTheme.accent)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Mise à jour Pinceflix v\(version) disponible")
+                    Text("Mise à jour \(appState.brandName) v\(version) disponible")
                         .font(.headline.bold())
                         .foregroundStyle(.white)
                     if !appState.availableUpdateNotes.isEmpty {
@@ -1047,7 +1047,7 @@ struct HomeView: View {
                 .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true))
                 #else
                 .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
+                .tint(AppBrandTheme.accent)
                 #endif
 
                 Button {
@@ -1078,7 +1078,7 @@ struct HomeView: View {
                 .fill(Color(red: 0.16, green: 0.06, blue: 0.08))
                 .overlay(
                     RoundedRectangle(cornerRadius: 16)
-                        .stroke(Color(red: 0.90, green: 0.04, blue: 0.08).opacity(0.75), lineWidth: 1.5)
+                        .stroke(AppBrandTheme.accent.opacity(0.75), lineWidth: 1.5)
                 )
         )
     }
@@ -1114,7 +1114,7 @@ struct HomeView: View {
                 HStack(spacing: 8) {
                     ForEach(0..<slides.count, id: \.self) { idx in
                         Capsule()
-                            .fill(idx == safeIdx ? Color(red: 0.90, green: 0.04, blue: 0.08) : Color.white.opacity(0.28))
+                            .fill(idx == safeIdx ? AppBrandTheme.accent : Color.white.opacity(0.28))
                             .frame(width: idx == safeIdx ? 22 : 7, height: 7)
                             .animation(.easeInOut(duration: 0.25), value: safeIdx)
                             #if os(iOS)
@@ -1178,7 +1178,7 @@ struct HomeView: View {
                         .tracking(0.6)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
-                        .background(Color(red: 0.90, green: 0.04, blue: 0.08).opacity(0.92))
+                        .background(AppBrandTheme.accent.opacity(0.92))
                         .foregroundStyle(.white)
                         .clipShape(Capsule())
                 }
@@ -1335,7 +1335,7 @@ struct HomeView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "square.grid.2x2.fill")
                         .font(.title2.bold())
-                        .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
+                        .foregroundStyle(AppBrandTheme.accent)
                     Text("Voir toute la\ncollection")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.white)

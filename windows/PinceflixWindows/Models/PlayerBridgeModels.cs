@@ -16,6 +16,9 @@ public sealed class BridgeMessageEnvelope
 
     [JsonPropertyName("version")]
     public string? Version { get; set; }
+
+    [JsonPropertyName("theme")]
+    public string? Theme { get; set; }
 }
 
 public sealed class NativePlayPayload

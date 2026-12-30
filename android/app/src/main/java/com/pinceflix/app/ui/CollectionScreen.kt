@@ -231,7 +231,7 @@ fun CollectionScreen(appState: AppState, row: HomeRow) {
                 ) {
                     if (isLoadingMore) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            CircularProgressIndicator(color = Color(0xFFE50914), modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                            CircularProgressIndicator(color = PinceflixRed, modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp)
                             Text("Chargement de titres supplémentaires...", color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp)
                         }
                     } else if (!reachedEnd) {

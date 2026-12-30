@@ -1,10 +1,10 @@
 {
-  "name": "Pinceflix",
-  "short_name": "Pinceflix",
+  "name": "PirateFlix",
+  "short_name": "PirateFlix",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#000000",
-  "theme_color": "#000000",
+  "background_color": "#060b11",
+  "theme_color": "#060b11",
   "lang": "fr",
   "icons": [
     {

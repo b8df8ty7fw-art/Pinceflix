@@ -148,6 +148,24 @@ final class AppState: ObservableObject {
     @Published var top10FranceSeries: [MetaPreview] = []
     var top10FranceDateIso: String = ""
 
+    @Published var appTheme: String = "pirateflix" {
+        didSet {
+            AppBrandTheme.activeTheme = (appTheme == "pinceflix") ? "pinceflix" : "pirateflix"
+        }
+    }
+    var isPirateFlixTheme: Bool { appTheme != "pinceflix" }
+    var brandName: String { isPirateFlixTheme ? "PirateFlix" : "Pinceflix" }
+    var brandUpper: String { isPirateFlixTheme ? "PIRATEFLIX" : "PINCEFLIX" }
+
+    func pickNextPirateIntroIndex() -> Int {
+        let key = "pirateflix_last_intro_idx_v1"
+        let last = UserDefaults.standard.integer(forKey: key)
+        let pool = [1, 2, 3].filter { $0 != last }
+        let chosen = pool.randomElement() ?? 1
+        UserDefaults.standard.set(chosen, forKey: key)
+        return chosen
+    }
+
     @Published var playIntroOnLaunch: Bool = true
     @Published var introSoundMode: IntroSoundMode = .custom
     @Published var autoPlayFirstStream: Bool = true
@@ -1131,6 +1149,9 @@ final class AppState: ObservableObject {
             }
         }
         if let d = found {
+            let loadedTheme = (d["appTheme"] as? String) == "pinceflix" ? "pinceflix" : "pirateflix"
+            appTheme = loadedTheme
+            AppBrandTheme.activeTheme = loadedTheme
             playIntroOnLaunch = (d["playIntroOnLaunch"] as? Bool) ?? true
             introSoundMode = (d["introSoundMode"] as? String).flatMap(IntroSoundMode.init(rawValue:)) ?? .custom
             autoPlayFirstStream = (d["autoPlayFirstStream"] as? Bool) ?? true
@@ -1159,7 +1180,9 @@ final class AppState: ObservableObject {
             headphoneAudioMode = (d["headphoneAudioMode"] as? String).flatMap(HeadphoneAudioMode.init(rawValue:)) ?? .auto
             return
         }
-        // Profil non encore configuré : réglages neutres par défaut (VF, lecture vocale désactivée, standard) — jamais copiés d'un autre profil !
+        // Profil non encore configuré : réglages neutres par défaut (PirateFlix, VF, lecture vocale désactivée, standard)
+        appTheme = "pirateflix"
+        AppBrandTheme.activeTheme = "pirateflix"
         playIntroOnLaunch = true
         introSoundMode = .custom
         autoPlayFirstStream = true
@@ -1193,6 +1216,7 @@ final class AppState: ObservableObject {
 
     func saveAccessibilitySettings() {
         let dict: [String: Any] = [
+            "appTheme": appTheme == "pinceflix" ? "pinceflix" : "pirateflix",
             "playIntroOnLaunch": playIntroOnLaunch,
             "introSoundMode": introSoundMode.rawValue,
             "autoPlayFirstStream": autoPlayFirstStream,
@@ -3736,6 +3760,7 @@ final class AppState: ObservableObject {
         var sDict: [String: Any] = [:]
         if isActive {
             sDict = [
+                "appTheme": appTheme == "pinceflix" ? "pinceflix" : "pirateflix",
                 "playIntroOnLaunch": playIntroOnLaunch,
                 "introSoundMode": introSoundMode.rawValue,
                 "autoPlayFirstStream": autoPlayFirstStream,
@@ -3851,6 +3876,7 @@ final class AppState: ObservableObject {
             "tvModeUpdatedAtMs": NSNumber(value: tvTs > 0 ? tvTs : updatedAtMs),
             "isKidsMode": isProfileKidsMode(profile),
             "kidsModeUpdatedAtMs": NSNumber(value: kidsTs > 0 ? kidsTs : updatedAtMs),
+            "appTheme": (sDict["appTheme"] as? String) == "pinceflix" ? "pinceflix" : "pirateflix",
             "playIntro": (sDict["playIntroOnLaunch"] as? Bool) ?? true,
             "introSound": (sDict["introSoundMode"] as? String) ?? "custom",
             "autoPlayFirst": (sDict["autoPlayFirstStream"] as? Bool) ?? true,
@@ -3984,6 +4010,7 @@ final class AppState: ObservableObject {
         UserDefaults.standard.set(kidsMap, forKey: kidsModeMapKey)
 
         let sDict: [String: Any] = [
+            "appTheme": (cfg["appTheme"] as? String) == "pinceflix" ? "pinceflix" : "pirateflix",
             "playIntroOnLaunch": (cfg["playIntro"] as? Bool) ?? true,
             "introSoundMode": (cfg["introSound"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "custom",
             "autoPlayFirstStream": (cfg["autoPlayFirst"] as? Bool) ?? true,

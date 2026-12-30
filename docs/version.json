@@ -1,8 +1,8 @@
 {
-  "version": "4.9.0",
-  "build": 171,
+  "version": "5.0.0",
+  "build": 172,
   "releaseDate": "2026-12-30",
-  "notes": "v4.9.0 : Filtrage temps réel de la fiabilité des flux (Films, Séries & TV en direct) sur les 4 plateformes : sonde HTTP/Range ultra-rapide qui masque automatiquement les flux HS/erreur HTML/m3u8 cassés et les ré-intègre automatiquement dès qu'ils refonctionnent (cooldown adaptatif 3→15 min), vérification stricte d'adéquation contenu (rejette mauvais films/années/suites/samples/épisodes), et renforcement sécurité complet (anti-SSRF étendu, allowBackup=false Android, navigation WebView2 verrouillée + validation stricte des URLs de mise à jour & deep links, en-têtes sécurité & /probe durci sur Edge/Remuxer).",
+  "notes": "v5.0.0 — Refonte complète PirateFlix (par défaut) + Thème Pinceflix au choix dans Réglages : 3 nouveaux logos multi-formats (carré iOS/Windows/Web, hublot rond Google TV/Chromecast 4K, bannière paysage Freebox Pop/Apple TV), palette complète Bleu Océan métallique fidèle aux lettres de l'intro, typographie maritime, et nouvelle intro vidéo Galion avec tirage aléatoire sans répétition des 3 voix mixées (tout en conservant le thème complet Pinceflix rouge + intro Pince accessible à tout moment par profil).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://lexington-foster-directive-owned.trycloudflare.com",

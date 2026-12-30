@@ -237,15 +237,16 @@ fun ProfilePickerScreen(appState: AppState) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0A0A0F))
+            .background(AppBrandTheme.bg)
             .verticalScroll(scroll)
             .padding(horizontal = if (appState.isTV) 56.dp else 20.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Text(
-            "PINCEFLIX",
-            color = Color(0xFFE50914),
+            AppBrandTheme.brandUpper,
+            color = if (AppBrandTheme.isPirateFlix) AppBrandTheme.accentBright else PinceflixRed,
+            fontFamily = AppBrandTheme.brandFontFamily,
             fontSize = if (appState.isTV) 38.sp else 28.sp,
             fontWeight = FontWeight.Black,
             letterSpacing = 3.sp
@@ -299,7 +300,7 @@ fun ProfilePickerScreen(appState: AppState) {
                                 .clip(RoundedCornerShape(18.dp))
                                 .border(
                                     width = if (focused) 5.dp else if (isLastActive) 3.dp else 2.dp,
-                                    color = if (focused) Color.White else if (isLastActive) Color(0xFFE50914) else Color.White.copy(alpha = 0.22f),
+                                    color = if (focused) Color.White else if (isLastActive) PinceflixRed else Color.White.copy(alpha = 0.22f),
                                     shape = RoundedCornerShape(18.dp)
                                 ),
                             contentAlignment = Alignment.Center
@@ -325,7 +326,7 @@ fun ProfilePickerScreen(appState: AppState) {
                                         .align(Alignment.TopEnd)
                                         .padding(8.dp)
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(Color(0xFFE50914))
+                                        .background(PinceflixRed)
                                         .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
                                     Text("TV", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Black)

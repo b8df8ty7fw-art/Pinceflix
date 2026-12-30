@@ -1,6 +1,8 @@
 package com.pinceflix.app.ui
 
 import android.media.MediaPlayer
+import android.net.Uri
+import android.view.ViewGroup
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -8,20 +10,37 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import com.pinceflix.app.R
 import com.pinceflix.app.data.IntroSoundMode
 import com.pinceflix.app.store.AppState
@@ -49,6 +68,106 @@ private val NetflixSpectrumColors = listOf(
 
 @Composable
 fun IntroScreen(appState: AppState, onFinish: () -> Unit) {
+    if (appState.appTheme != "pinceflix") {
+        PirateFlixVideoIntroScreen(appState = appState, onFinish = onFinish)
+        return
+    }
+    PinceflixClassicIntroScreen(appState = appState, onFinish = onFinish)
+}
+
+@Composable
+private fun PirateFlixVideoIntroScreen(appState: AppState, onFinish: () -> Unit) {
+    val context = LocalContext.current
+    var finished by remember { mutableStateOf(false) }
+    val finishNow = {
+        if (!finished) {
+            finished = true
+            onFinish()
+        }
+    }
+    val voiceIndex = remember { appState.pickNextPirateIntroRawIndex() }
+    val rawResId = remember(voiceIndex) {
+        when (voiceIndex) {
+            1 -> R.raw.intro_pirate_1
+            2 -> R.raw.intro_pirate_2
+            else -> R.raw.intro_pirate_3
+        }
+    }
+    val exoPlayer = remember(rawResId) {
+        ExoPlayer.Builder(context.applicationContext).build().apply {
+            val uri = Uri.parse("android.resource://${context.packageName}/$rawResId")
+            setMediaItem(MediaItem.fromUri(uri))
+            volume = if (appState.introSoundMode == IntroSoundMode.MUTE) 0f else 1f
+            repeatMode = Player.REPEAT_MODE_OFF
+            playWhenReady = true
+            prepare()
+        }
+    }
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) finishNow()
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                finishNow()
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            runCatching { exoPlayer.stop() }
+            runCatching { exoPlayer.release() }
+        }
+    }
+    LaunchedEffect(Unit) {
+        delay(11_800L)
+        finishNow()
+    }
+    val skipInteraction = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Back || ev.key == Key.Escape || ev.key == Key.DirectionCenter || ev.key == Key.Enter)) {
+                    finishNow()
+                    true
+                } else false
+            }
+            .clickable(interactionSource = skipInteraction, indication = null) { finishNow() },
+        contentAlignment = Alignment.Center
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        Text(
+            if (appState.isTV) "OK / Retour pour passer" else "Toucher pour passer",
+            color = Color.White.copy(alpha = 0.45f),
+            fontSize = 12.sp,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(18.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0x88060B11))
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun PinceflixClassicIntroScreen(appState: AppState, onFinish: () -> Unit) {
     val context = LocalContext.current
     var phase by remember { mutableIntStateOf(0) }
     var finished by remember { mutableStateOf(false) }

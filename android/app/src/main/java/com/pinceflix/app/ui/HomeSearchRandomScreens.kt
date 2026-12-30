@@ -333,7 +333,7 @@ fun PosterCard(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(progress.coerceIn(0.05, 1.0).toFloat())
-                            .background(Color(0xFFE50914))
+                            .background(PinceflixRed)
                     )
                 }
             }
@@ -414,7 +414,7 @@ fun HomeScreen(appState: AppState) {
     if (appState.isLoadingHome && appState.homeRows.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = Color(0xFFE50914))
+                CircularProgressIndicator(color = PinceflixRed)
                 Spacer(Modifier.height(12.dp))
                 Text("Chargement des catalogues...", color = Color.White.copy(alpha = 0.8f))
             }
@@ -663,13 +663,13 @@ fun HomeScreen(appState: AppState) {
                         .fillMaxWidth()
                         .padding(horizontal = hPad, vertical = 4.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF1F1218))
-                        .border(2.dp, Color(0xFFE50914), RoundedCornerShape(16.dp))
+                        .background(AppBrandTheme.accentSelectedBg)
+                        .border(2.dp, PinceflixRed, RoundedCornerShape(16.dp))
                         .padding(if (appState.isTV) 20.dp else 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(26.dp))
+                        Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = PinceflixRed, modifier = Modifier.size(26.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "Mise à jour Pinceflix v$availVer disponible",
@@ -687,7 +687,7 @@ fun HomeScreen(appState: AppState) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             LinearProgressIndicator(
                                 progress = { (appState.updateDownloadProgress / 100f).coerceIn(0f, 1f) },
-                                color = Color(0xFFE50914),
+                                color = PinceflixRed,
                                 trackColor = Color.White.copy(alpha = 0.2f),
                                 modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(999.dp))
                             )
@@ -791,7 +791,7 @@ fun HomeScreen(appState: AppState) {
                     ) {
                         Text(
                             slide.badge.uppercase(),
-                            color = Color(0xFFE50914),
+                            color = PinceflixRed,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Black,
                             letterSpacing = 1.sp
@@ -919,7 +919,7 @@ fun HomeScreen(appState: AppState) {
                                                 .height(6.dp)
                                                 .width(if (isCur) 22.dp else 6.dp)
                                                 .clip(RoundedCornerShape(999.dp))
-                                                .background(if (isCur) Color(0xFFE50914) else Color.White.copy(alpha = 0.35f))
+                                                .background(if (isCur) PinceflixRed else Color.White.copy(alpha = 0.35f))
                                                 .then(
                                                     if (!appState.isTV) Modifier.clickable {
                                                         heroIdx = dotIdx
@@ -1340,7 +1340,7 @@ fun HomeScreen(appState: AppState) {
                                 .background(if (moreFocused) Color.White else Color(0xFF171826))
                                 .border(
                                     width = if (moreFocused) 4.dp else 1.5.dp,
-                                    color = if (moreFocused) Color.White else Color(0xFFE50914).copy(alpha = 0.6f),
+                                    color = if (moreFocused) Color.White else PinceflixRed.copy(alpha = 0.6f),
                                     shape = RoundedCornerShape(12.dp)
                                 )
                                 .clickable { appState.openCollection(row, originKey = moreOriginKey) }
@@ -1354,7 +1354,7 @@ fun HomeScreen(appState: AppState) {
                                 Icon(
                                     Icons.Default.GridView,
                                     contentDescription = null,
-                                    tint = if (moreFocused) Color.Black else Color(0xFFE50914),
+                                    tint = if (moreFocused) Color.Black else PinceflixRed,
                                     modifier = Modifier.size(if (appState.isTV) 32.dp else 26.dp)
                                 )
                                 Text(
@@ -1415,7 +1415,7 @@ private fun Top10FranceRowHeader(
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xFFE50914))
+                .background(PinceflixRed)
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
             Text(
@@ -1536,7 +1536,7 @@ fun PosterCardActionDialog(
                     text = if (isFav) "Retirer de Ma liste" else "+ Ajouter à Ma liste",
                     icon = if (isFav) Icons.Default.BookmarkRemove else Icons.Default.BookmarkAdd,
                     selected = !isFav,
-                    accentColor = Color(0xFFE50914),
+                    accentColor = PinceflixRed,
                     onClick = {
                         appState.toggleFavorite(item)
                         onDismiss()
@@ -1928,7 +1928,7 @@ fun SearchScreen(appState: AppState) {
         Spacer(Modifier.height(12.dp))
         if (appState.isSearching) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = Color(0xFFE50914))
+                CircularProgressIndicator(color = PinceflixRed)
             }
         } else if (filteredResults.isEmpty() && visiblePeople.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -2261,7 +2261,7 @@ fun RandomPickerScreen(appState: AppState) {
         ) {
             if (item == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = Color(0xFFE50914))
+                    CircularProgressIndicator(color = PinceflixRed)
                 }
             } else {
                 Row(
@@ -2295,7 +2295,7 @@ fun RandomPickerScreen(appState: AppState) {
                                     append(if (pickedIsPersonalized) "✨ POUR VOUS • " else "DÉCOUVERTE • ")
                                     append(if (item.type == "movie") "FILM" else "SÉRIE")
                                 },
-                                color = Color(0xFFE50914),
+                                color = PinceflixRed,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Black
                             )

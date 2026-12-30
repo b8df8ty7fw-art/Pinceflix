@@ -75,6 +75,125 @@ struct IntroView: View {
     @EnvironmentObject var appState: AppState
     let onFinish: () -> Void
 
+    var body: some View {
+        if appState.isPirateFlixTheme {
+            PirateFlixVideoIntroView(onFinish: onFinish)
+        } else {
+            PinceflixClassicIntroView(onFinish: onFinish)
+        }
+    }
+}
+
+private struct PirateAVPlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer
+
+    final class PlayerHostView: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> PlayerHostView {
+        let v = PlayerHostView()
+        v.backgroundColor = .black
+        v.playerLayer.videoGravity = .resizeAspect
+        v.playerLayer.player = player
+        return v
+    }
+
+    func updateUIView(_ uiView: PlayerHostView, context: Context) {
+        if uiView.playerLayer.player !== player {
+            uiView.playerLayer.player = player
+        }
+    }
+}
+
+private struct PirateFlixVideoIntroView: View {
+    @EnvironmentObject var appState: AppState
+    let onFinish: () -> Void
+
+    @State private var player: AVPlayer? = nil
+    @State private var endObserver: NSObjectProtocol? = nil
+    @State private var finished = false
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            Color.black.ignoresSafeArea()
+            if let player {
+                PirateAVPlayerLayerView(player: player)
+                    .ignoresSafeArea()
+            }
+            Text("Appuyer pour passer")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.45))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Color.black.opacity(0.5))
+                .clipShape(Capsule())
+                .padding(24)
+        }
+        .contentShape(Rectangle())
+        #if os(tvOS)
+        .focusable(true)
+        .onPlayPauseCommand { completeNow() }
+        .onExitCommand { completeNow() }
+        .onTapGesture { completeNow() }
+        #else
+        .onTapGesture { completeNow() }
+        #endif
+        .onAppear {
+            let voiceIdx = appState.pickNextPirateIntroIndex()
+            guard let url = Bundle.main.url(forResource: "intro-pirate-\(voiceIdx)", withExtension: "mp4")
+                ?? Bundle.main.url(forResource: "intro-pirate-1", withExtension: "mp4") else {
+                completeNow()
+                return
+            }
+            let item = AVPlayerItem(url: url)
+            let p = AVPlayer(playerItem: item)
+            p.isMuted = (appState.introSoundMode == .mute)
+            p.volume = 1.0
+            player = p
+            endObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: item,
+                queue: .main
+            ) { _ in
+                completeNow()
+            }
+            p.play()
+        }
+        .task {
+            try? await Task.sleep(nanoseconds: 11_800_000_000)
+            if !Task.isCancelled {
+                await MainActor.run { completeNow() }
+            }
+        }
+        .onDisappear {
+            cleanup()
+        }
+    }
+
+    private func cleanup() {
+        if let obs = endObserver {
+            NotificationCenter.default.removeObserver(obs)
+            endObserver = nil
+        }
+        player?.pause()
+        player?.replaceCurrentItem(with: nil)
+        player = nil
+    }
+
+    private func completeNow() {
+        guard !finished else { return }
+        finished = true
+        cleanup()
+        onFinish()
+    }
+}
+
+private struct PinceflixClassicIntroView: View {
+    @EnvironmentObject var appState: AppState
+    let onFinish: () -> Void
+
     @State private var bannerOpacity: Double = 0.0
     @State private var bannerScaleX: CGFloat = 0.86
     @State private var bannerScaleY: CGFloat = 0.86

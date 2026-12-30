@@ -45,6 +45,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.composed
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -60,7 +61,24 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-val PinceflixRed = Color(0xFFE50914)
+/**
+ * Thème global réactif (PirateFlix Bleu Océan par défaut <-> Pinceflix Rouge Cinéma au choix dans Réglages).
+ * En modifiant [activeTheme], toute l'interface, les couleurs d'accent, le fond, la typographie et l'intro basculent en direct !
+ */
+object AppBrandTheme {
+    var activeTheme by mutableStateOf("pirateflix")
+    val isPirateFlix: Boolean get() = activeTheme != "pinceflix"
+    val accent: Color get() = if (isPirateFlix) Color(0xFF3B82A6) else Color(0xFFE50914)
+    val accentBright: Color get() = if (isPirateFlix) Color(0xFF8BBBD2) else Color(0xFFFF1E27)
+    val accentSelectedBg: Color get() = if (isPirateFlix) Color(0xFF102636) else Color(0xFF2E1218)
+    val bg: Color get() = if (isPirateFlix) Color(0xFF060B11) else Color(0xFF0A0A0F)
+    val surface: Color get() = if (isPirateFlix) Color(0xFF0E1722) else Color(0xFF12121A)
+    val brandName: String get() = if (isPirateFlix) "PirateFlix" else "Pinceflix"
+    val brandUpper: String get() = if (isPirateFlix) "PIRATEFLIX" else "PINCEFLIX"
+    val brandFontFamily: FontFamily get() = if (isPirateFlix) FontFamily.Serif else FontFamily.SansSerif
+}
+
+val PinceflixRed: Color get() = AppBrandTheme.accent
 
 /**
  * Exécute [block] UNIQUEMENT quand [nonce] change réellement après le montage du composable :
@@ -574,7 +592,7 @@ fun PinceflixFocusRow(
     selected: Boolean = false,
     shape: Shape = RoundedCornerShape(14.dp),
     unfocusedBg: Color = Color(0xFF171722),
-    selectedBg: Color = Color(0xFF2E1218),
+    selectedBg: Color = AppBrandTheme.accentSelectedBg,
     contentPadding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
     onFocused: (() -> Unit)? = null,
     content: @Composable RowScope.(isFocused: Boolean) -> Unit

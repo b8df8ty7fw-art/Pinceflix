@@ -50,7 +50,7 @@ import com.pinceflix.app.store.AppState
 import kotlinx.coroutines.launch
 
 private enum class AndroidSettingsCat(val title: String, val icon: ImageVector, val color: Color) {
-    PLAYBACK("Lecture & Audio", Icons.Default.PlayCircle, Color(0xFFE50914)),
+    PLAYBACK("Lecture & Audio", Icons.Default.PlayCircle, PinceflixRed),
     ACCOUNTS("Comptes & Synchro", Icons.Default.Sync, Color(0xFF2563EB)),
     ACCESSIBILITY("Voix HD & ST", Icons.Default.RecordVoiceOver, Color(0xFF9333EA)),
     PROFILES("Profils & Ma liste", Icons.Default.People, Color(0xFFEA580C)),
@@ -138,7 +138,7 @@ fun SettingsScreen(appState: AppState) {
                         },
                         selected = sel,
                         unfocusedBg = Color(0xFF151520),
-                        selectedBg = Color(0xFFE50914),
+                        selectedBg = PinceflixRed,
                         modifier = Modifier
                             .fillMaxWidth()
                             .focusRequester(req)
@@ -264,7 +264,7 @@ private fun SettingsSummaryBanner(appState: AppState) {
             Text(appState.activeProfile?.name ?: "Pinceflix", color = Color.White, fontWeight = FontWeight.Black, fontSize = 16.sp)
             Spacer(Modifier.weight(1f))
             Text("v${BuildConfig.VERSION_NAME}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(Color(0xFFE50914).copy(alpha = 0.35f)).padding(horizontal = 8.dp, vertical = 3.dp))
+                modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(PinceflixRed.copy(alpha = 0.35f)).padding(horizontal = 8.dp, vertical = 3.dp))
         }
         Text("Réglages indépendants propres à ce profil", color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -468,7 +468,38 @@ private fun CategoryDetailContent(
                     )
                 }
 
-                SettingsCard("Audio Casque / Bluetooth & Intro PINCEFLIX") {
+                SettingsCard("Thème & Identité (${AppBrandTheme.brandName})") {
+                    Text(
+                        "Choisissez votre thème complet (couleurs, typographie, logo et introduction vidéo/sonore) pour ce profil :",
+                        color = Color.White.copy(alpha = 0.78f),
+                        fontSize = 12.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PinceflixFocusPill(
+                            text = "☠️ PirateFlix (Bleu Océan)",
+                            selected = appState.appTheme != "pinceflix",
+                            onClick = { appState.setThemeChoice("pirateflix") },
+                            fontSize = 13.sp,
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 9.dp
+                        )
+                        PinceflixFocusPill(
+                            text = "🦀 Pinceflix (Rouge)",
+                            selected = appState.appTheme == "pinceflix",
+                            onClick = { appState.setThemeChoice("pinceflix") },
+                            fontSize = 13.sp,
+                            horizontalPadding = 14.dp,
+                            verticalPadding = 9.dp
+                        )
+                    }
+                    PinceflixFocusButton(
+                        text = "Rejouer l'introduction ${AppBrandTheme.brandUpper}",
+                        icon = Icons.Default.Movie,
+                        onClick = { appState.showIntroNow = true }
+                    )
+                }
+
+                SettingsCard("Audio Casque / Bluetooth & Intro ${AppBrandTheme.brandUpper}") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         HeadphoneAudioMode.entries.forEach { m ->
                             PinceflixFocusPill(
@@ -483,7 +514,7 @@ private fun CategoryDetailContent(
                     }
                     Text("Sortie audio détectée : ${AudioOutputHelper.activeOutputSummary(context)}", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
                     PinceflixFocusSwitchRow(
-                        title = "Jouer l'intro PINCEFLIX au démarrage",
+                        title = "Jouer l'intro ${AppBrandTheme.brandUpper} au démarrage",
                         checked = appState.playIntroOnLaunch,
                         onCheckedChange = { appState.playIntroOnLaunch = it; appState.saveSettings() }
                     )
@@ -1031,7 +1062,7 @@ private fun CategoryDetailContent(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             LinearProgressIndicator(
                                 progress = { (appState.updateDownloadProgress / 100f).coerceIn(0f, 1f) },
-                                color = Color(0xFFE50914),
+                                color = PinceflixRed,
                                 trackColor = Color.White.copy(alpha = 0.2f),
                                 modifier = Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(999.dp))
                             )

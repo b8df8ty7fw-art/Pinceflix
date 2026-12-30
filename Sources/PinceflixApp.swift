@@ -179,7 +179,7 @@ private struct TVRootShell: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
-                                .background(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                .background(AppBrandTheme.accent)
                                 .clipShape(RoundedRectangle(cornerRadius: 6))
                         }
                     }
@@ -191,14 +191,16 @@ private struct TVRootShell: View {
                         ForEach(activeTabs) { tab in
                             let isSelected = (selectedTab == tab)
                             let labelText: String = {
-                                if !tvProfile { return tab.rawValue }
+                                if !tvProfile {
+                                    return tab == .settings ? "Mon \(appState.brandName)" : tab.rawValue
+                                }
                                 switch tab {
                                 case .home: return "TV en direct"
                                 case .favorites: return "Favoris TV"
                                 case .calendar: return "Calendrier"
                                 case .search: return "Chaînes"
                                 case .random: return "Au hasard"
-                                case .settings: return "Mon Pinceflix"
+                                case .settings: return "Mon \(appState.brandName)"
                                 }
                             }()
                             let labelIcon: String = {
@@ -352,7 +354,7 @@ struct PinceflixApp: App {
                                     .tag(2)
 
                                 SettingsView()
-                                    .tabItem { Label("Mon Pinceflix", systemImage: "person.crop.circle") }
+                                    .tabItem { Label("Mon \(appState.brandName)", systemImage: "person.crop.circle") }
                                     .tag(4)
                             } else {
                                 HomeView()
@@ -376,7 +378,7 @@ struct PinceflixApp: App {
                                     .tag(3)
 
                                 SettingsView()
-                                    .tabItem { Label("Mon Pinceflix", systemImage: "person.crop.circle") }
+                                    .tabItem { Label("Mon \(appState.brandName)", systemImage: "person.crop.circle") }
                                     .tag(4)
                             }
                         }
@@ -484,7 +486,7 @@ struct PinceflixApp: App {
                 if newDelay <= 0 { appState.showScreensaverNow = false }
                 appState.recordUserActivity()
             }
-            .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
+            .tint(AppBrandTheme.accent)
             .preferredColorScheme(.dark)
             .environment(\.locale, Locale(identifier: "fr_FR"))
             .environmentObject(appState)

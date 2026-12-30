@@ -142,7 +142,7 @@ private enum SettingsCategory: String, CaseIterable, Identifiable {
     var accentColor: Color {
         switch self {
         case .accounts: return .blue
-        case .playback: return Color(red: 0.90, green: 0.04, blue: 0.08)
+        case .playback: return AppBrandTheme.accent
         case .accessibility: return .purple
         case .profiles: return .orange
         case .metadata: return .green
@@ -434,7 +434,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Circle()
-                    .fill(Color(red: 0.90, green: 0.04, blue: 0.08))
+                    .fill(AppBrandTheme.accent)
                     .frame(width: 10, height: 10)
                 Text(appState.activeProfile?.name ?? "Pinceflix")
                     .font(.headline.bold())
@@ -848,8 +848,24 @@ struct SettingsView: View {
             }
         }
 
-        Section("Intro PINCEFLIX au démarrage") {
-            Toggle("Jouer l'intro PINCEFLIX au démarrage", isOn: $appState.playIntroOnLaunch)
+        Section("Thème & Identité (\(appState.brandName))") {
+            Picker("Thème complet (logo, couleurs, typo & intro)", selection: $appState.appTheme) {
+                Text("☠️ PirateFlix — Bleu Océan & Galion (défaut)").tag("pirateflix")
+                Text("🦀 Pinceflix — Rouge Cinéma & Pince").tag("pinceflix")
+            }
+            .onChange(of: appState.appTheme) { _, _ in
+                appState.saveAccessibilitySettings()
+            }
+
+            Button {
+                appState.showIntroNow = true
+            } label: {
+                Label("Rejouer l'introduction \(appState.brandUpper)", systemImage: "film")
+            }
+        }
+
+        Section("Intro \(appState.brandUpper) au démarrage") {
+            Toggle("Jouer l'intro \(appState.brandUpper) au démarrage", isOn: $appState.playIntroOnLaunch)
                 .onChange(of: appState.playIntroOnLaunch) { _, _ in
                     appState.saveAccessibilitySettings()
                 }

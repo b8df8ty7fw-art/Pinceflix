@@ -6,7 +6,7 @@ import SwiftUI
 /// - Quand inactif et sans curseur : fond sombre subtil + texte blanc.
 struct PinceflixFocusPillButtonStyle: ButtonStyle {
     var isSelected: Bool = false
-    var accentColor: Color = Color(red: 0.90, green: 0.04, blue: 0.08)
+    var accentColor: Color = AppBrandTheme.accent
     var unfocusedBackground: Color = Color.white.opacity(0.13)
     var cornerRadius: CGFloat = 999
     var horizontalPadding: CGFloat = 20
@@ -96,7 +96,7 @@ struct PinceflixFocusCardButtonStyle: ButtonStyle {
 /// Ligne/catégorie cliquable avec bulle BLANCHE MOBILE au focus (Réglages, listes de choix).
 struct PinceflixFocusRowButtonStyle: ButtonStyle {
     var isSelected: Bool = false
-    var accentColor: Color = Color(red: 0.90, green: 0.04, blue: 0.08)
+    var accentColor: Color = AppBrandTheme.accent
     var cornerRadius: CGFloat = 14
 
     func makeBody(configuration: Configuration) -> some View {

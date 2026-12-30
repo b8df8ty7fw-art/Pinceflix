@@ -51,11 +51,12 @@ import androidx.compose.ui.zIndex
 import com.pinceflix.app.store.AppState
 import com.pinceflix.app.ui.*
 
-private val PinceflixDarkScheme = darkColorScheme(
-    primary = Color(0xFFE50914),
+@Composable
+private fun rememberBrandColorScheme() = darkColorScheme(
+    primary = AppBrandTheme.accent,
     onPrimary = Color.White,
-    background = Color(0xFF0A0A0F),
-    surface = Color(0xFF12121A),
+    background = AppBrandTheme.bg,
+    surface = AppBrandTheme.surface,
     onBackground = Color.White,
     onSurface = Color.White
 )
@@ -138,7 +139,7 @@ class MainActivity : ComponentActivity() {
                 .build()
         )
         setContent {
-            MaterialTheme(colorScheme = PinceflixDarkScheme) {
+            MaterialTheme(colorScheme = rememberBrandColorScheme()) {
                 CompositionLocalProvider(LocalPinceflixAppState provides appState) {
                     PinceflixRoot(appState)
                 }
@@ -317,7 +318,7 @@ private fun PinceflixRoot(appState: AppState) {
                         if (appState.isDownloadingUpdate) {
                             LinearProgressIndicator(
                                 progress = { (appState.updateDownloadProgress / 100f).coerceIn(0f, 1f) },
-                                color = Color(0xFFE50914),
+                                color = PinceflixRed,
                                 trackColor = Color.White.copy(alpha = 0.2f),
                                 modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(999.dp))
                             )
@@ -386,7 +387,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
             Triple(0, "TV en direct", Icons.Default.LiveTv),
             Triple(1, "Favoris TV", Icons.Default.Star),
             Triple(2, "Chaînes", Icons.Default.Search),
-            Triple(4, "Mon Pinceflix", Icons.Default.Person)
+            Triple(4, "Mon ${AppBrandTheme.brandName}", Icons.Default.Person)
         )
     } else {
         listOf(
@@ -395,7 +396,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
             Triple(5, "Calendrier", Icons.Default.CalendarMonth),
             Triple(2, "Recherche", Icons.Default.Search),
             Triple(3, "Au hasard", Icons.Default.Shuffle),
-            Triple(4, "Mon Pinceflix", Icons.Default.Person)
+            Triple(4, "Mon ${AppBrandTheme.brandName}", Icons.Default.Person)
         )
     }
 
@@ -524,11 +525,12 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                         .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
                     Text(
-                        if (tvProfile) "PINCEFLIX TV" else "PINCEFLIX",
-                        color = Color(0xFFE50914),
+                        if (tvProfile) "${AppBrandTheme.brandUpper} TV" else AppBrandTheme.brandUpper,
+                        color = if (AppBrandTheme.isPirateFlix) AppBrandTheme.accentBright else PinceflixRed,
+                        fontFamily = AppBrandTheme.brandFontFamily,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 1.2.sp,
+                        letterSpacing = 1.4.sp,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -617,11 +619,12 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
                     Text(
-                        if (tvProfile) "PINCEFLIX TV" else "PINCEFLIX",
-                        color = Color(0xFFE50914),
+                        if (tvProfile) "${AppBrandTheme.brandUpper} TV" else AppBrandTheme.brandUpper,
+                        color = if (AppBrandTheme.isPirateFlix) AppBrandTheme.accentBright else PinceflixRed,
+                        fontFamily = AppBrandTheme.brandFontFamily,
                         fontSize = 22.sp,
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 1.5.sp
+                        letterSpacing = 1.6.sp
                     )
                     Spacer(Modifier.weight(1f))
                     ProfileTopRightAvatar(appState)

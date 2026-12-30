@@ -877,7 +877,7 @@ struct CalendarView: View {
 
     @ViewBuilder
     private func calendarRowCard(_ entry: CalendarEntry) -> some View {
-        let badgeColor: Color = entry.isFollowed ? Color(red: 0.90, green: 0.04, blue: 0.08) : (entry.kind == "movie" ? .green : .blue)
+        let badgeColor: Color = entry.isFollowed ? AppBrandTheme.accent : (entry.kind == "movie" ? .green : .blue)
         let badgeText: String = {
             if entry.isFollowed { return entry.kind == "episode" ? "★ MA SÉRIE" : "★ MON FILM" }
             return entry.kind == "movie" ? "🎬 CINÉMA" : "📺 SÉRIE"

@@ -253,7 +253,7 @@ fun TvFreeboxChannelCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFFE50914))
+                        .background(PinceflixRed)
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text("DIRECT", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Black)
@@ -304,7 +304,7 @@ fun TvFreeboxChannelCard(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(curProg.progressFraction())
-                            .background(Color(0xFFE50914))
+                            .background(PinceflixRed)
                     )
                 }
             }
@@ -403,7 +403,7 @@ fun TvFreeboxHomeScreen(appState: AppState) {
     if (appState.isLoadingTvHome && appState.tvChannels.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(color = Color(0xFFE50914))
+                CircularProgressIndicator(color = PinceflixRed)
                 Text("Chargement des chaînes TV en direct...", color = Color.White.copy(alpha = 0.8f))
             }
         }
@@ -452,7 +452,7 @@ fun TvFreeboxHomeScreen(appState: AppState) {
                                 listOf(Color(0xFF2B0A10), Color(0xFF171324))
                             )
                         )
-                        .border(1.5.dp, Color(0xFFE50914).copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                        .border(1.5.dp, PinceflixRed.copy(alpha = 0.7f), RoundedCornerShape(16.dp))
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -503,7 +503,7 @@ fun TvFreeboxHomeScreen(appState: AppState) {
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFFE50914))
+                            .background(PinceflixRed)
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(Color.White))
@@ -518,7 +518,7 @@ fun TvFreeboxHomeScreen(appState: AppState) {
                 }
 
                 Text(
-                    "Pinceflix TV — ${appState.activeProfile?.name ?: "Chaînes TV"}",
+                    "${AppBrandTheme.brandName} TV — ${appState.activeProfile?.name ?: "Chaînes TV"}",
                     color = Color.White,
                     fontSize = if (appState.isTV) 24.sp else 19.sp,
                     fontWeight = FontWeight.Black
@@ -970,7 +970,7 @@ fun TvSearchScreen(appState: AppState) {
                 fontWeight = FontWeight.SemiBold
             )
             if (isSearching) {
-                CircularProgressIndicator(color = Color(0xFFE50914), strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                CircularProgressIndicator(color = PinceflixRed, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
             }
         }
 

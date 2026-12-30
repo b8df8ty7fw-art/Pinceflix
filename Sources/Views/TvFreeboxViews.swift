@@ -96,7 +96,7 @@ struct TvFreeboxChannelCard: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color(red: 0.90, green: 0.04, blue: 0.08))
+                            .background(AppBrandTheme.accent)
                             .clipShape(Capsule())
 
                         if isFavorite {
@@ -117,7 +117,7 @@ struct TvFreeboxChannelCard: View {
                             ZStack(alignment: .leading) {
                                 Rectangle().fill(Color.black.opacity(0.45))
                                 Rectangle()
-                                    .fill(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                    .fill(AppBrandTheme.accent)
                                     .frame(width: geo.size.width * cur.progressFraction())
                             }
                         }
@@ -351,7 +351,7 @@ struct TvFreeboxHomeView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(Color(red: 0.90, green: 0.04, blue: 0.08))
+                .background(AppBrandTheme.accent)
                 .clipShape(Capsule())
 
                 Text(clockLabel)
@@ -387,7 +387,7 @@ struct TvFreeboxHomeView: View {
                     .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true))
                     #else
                     .buttonStyle(.borderedProminent)
-                    .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
+                    .tint(AppBrandTheme.accent)
                     #endif
                 }
 
@@ -508,7 +508,7 @@ struct TvFreeboxHomeView: View {
                 .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true))
                 #else
                 .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
+                .tint(AppBrandTheme.accent)
                 #endif
 
                 Button("Plus tard") {
@@ -525,7 +525,7 @@ struct TvFreeboxHomeView: View {
         .background(
             RoundedRectangle(cornerRadius: 16)
                 .fill(Color(red: 0.16, green: 0.06, blue: 0.08))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(red: 0.90, green: 0.04, blue: 0.08).opacity(0.75), lineWidth: 1.5))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(AppBrandTheme.accent.opacity(0.75), lineWidth: 1.5))
         )
     }
 }

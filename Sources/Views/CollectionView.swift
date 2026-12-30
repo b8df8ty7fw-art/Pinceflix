@@ -127,7 +127,7 @@ struct CollectionView: View {
                                 .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 20, verticalPadding: 12))
                                 #else
                                 .buttonStyle(.borderedProminent)
-                                .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                .tint(AppBrandTheme.accent)
                                 #endif
                             } else {
                                 Text("Fin de la collection (\(items.count) titres)")

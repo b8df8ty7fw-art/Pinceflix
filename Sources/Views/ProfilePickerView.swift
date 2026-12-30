@@ -232,7 +232,7 @@ struct ProfilePickerView: View {
                             )
                             .font(.headline.bold())
                         }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, accentColor: appState.nuvioEmail != nil ? .green : Color(red: 0.90, green: 0.04, blue: 0.08), horizontalPadding: 24, verticalPadding: 13))
+                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, accentColor: appState.nuvioEmail != nil ? .green : AppBrandTheme.accent, horizontalPadding: 24, verticalPadding: 13))
                     }
                     #if os(tvOS)
                     .focusSection()
@@ -532,7 +532,7 @@ struct ProfilePickerView: View {
                                                         .frame(maxWidth: .infinity)
                                                 }
                                                 .buttonStyle(.borderedProminent)
-                                                .tint(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                                .tint(AppBrandTheme.accent)
                                             }
                                             #endif
                                             Text("Scannez ce QR code ou ouvrez \(qr.verificationURI)")
@@ -716,7 +716,7 @@ struct ProfilePickerView: View {
                         )
                         .overlay(
                             RoundedRectangle(cornerRadius: avatarSize * 0.12)
-                                .stroke(isLastActive ? Color(red: 0.90, green: 0.04, blue: 0.08) : Color.clear, lineWidth: 3)
+                                .stroke(isLastActive ? AppBrandTheme.accent : Color.clear, lineWidth: 3)
                         )
                         VStack(alignment: .trailing, spacing: 4) {
                             if appState.isProfileTvMode(profile) {
@@ -725,7 +725,7 @@ struct ProfilePickerView: View {
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 3)
-                                    .background(Color(red: 0.90, green: 0.04, blue: 0.08))
+                                    .background(AppBrandTheme.accent)
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
                             }
                             if appState.isProfileKidsMode(profile) {

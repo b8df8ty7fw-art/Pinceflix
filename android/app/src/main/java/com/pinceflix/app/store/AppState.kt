@@ -97,7 +97,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var isSearching by mutableStateOf(false)
     var recentSearches by mutableStateOf<List<String>>(emptyList())
 
-    // Réglages (alignés à 100 % sur Pinceflix Apple v3.11.0)
+    // Réglages (alignés sur PirateFlix / Pinceflix v5.0.0)
+    var appTheme by mutableStateOf("pirateflix")
     var playIntroOnLaunch by mutableStateOf(true)
     var introSoundMode by mutableStateOf(IntroSoundMode.CUSTOM)
     var autoPlayFirstStream by mutableStateOf(true)
@@ -602,6 +603,21 @@ class AppState(application: Application) : AndroidViewModel(application) {
         prefs.edit().putBoolean("settings_per_profile_migrated_v357", true).apply()
     }
 
+    fun setThemeChoice(theme: String) {
+        val clean = if (theme == "pinceflix") "pinceflix" else "pirateflix"
+        appTheme = clean
+        com.pinceflix.app.ui.AppBrandTheme.activeTheme = clean
+        saveSettings()
+    }
+
+    fun pickNextPirateIntroRawIndex(): Int {
+        val last = prefs.getInt("pirate_last_intro_idx", 0)
+        val pool = listOf(1, 2, 3).filter { it != last }
+        val chosen = pool.randomOrNull() ?: 1
+        prefs.edit().putInt("pirate_last_intro_idx", chosen).apply()
+        return chosen
+    }
+
     private fun loadProfileScopedSettings(profile: AddonProfile?) {
         val raw = profileSettingsKeys(profile).firstNotNullOfOrNull { k ->
             prefs.getString(k, null)?.takeIf { it.isNotBlank() }
@@ -609,6 +625,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
         if (raw != null) {
             try {
                 val obj = JSONObject(raw)
+                val loadedTheme = if (obj.optString("app_theme", "pirateflix") == "pinceflix") "pinceflix" else "pirateflix"
+                appTheme = loadedTheme
+                com.pinceflix.app.ui.AppBrandTheme.activeTheme = loadedTheme
                 playIntroOnLaunch = obj.optBoolean("play_intro", true)
                 introSoundMode = IntroSoundMode.fromId(obj.optString("intro_sound", "custom"))
                 autoPlayFirstStream = obj.optBoolean("auto_play_first", true)
@@ -637,7 +656,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 return
             } catch (_: Exception) {}
         }
-        // Profil neuf / non configuré : réglages neutres par défaut (VF, lecture vocale désactivée, standard) — jamais recopiés d'un autre profil !
+        // Profil neuf / non configuré : réglages neutres par défaut (PirateFlix, VF, lecture vocale désactivée, standard)
+        appTheme = "pirateflix"
+        com.pinceflix.app.ui.AppBrandTheme.activeTheme = "pirateflix"
         playIntroOnLaunch = true
         introSoundMode = IntroSoundMode.CUSTOM
         autoPlayFirstStream = true
@@ -667,6 +688,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
     fun saveSettings(pushCloud: Boolean = true) {
         val prof = activeProfile
         val obj = JSONObject()
+        obj.put("app_theme", appTheme)
         obj.put("play_intro", playIntroOnLaunch)
         obj.put("intro_sound", introSoundMode.id)
         obj.put("auto_play_first", autoPlayFirstStream)
@@ -2588,6 +2610,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         cfg.put("tvModeUpdatedAtMs", getProfileTvModeUpdatedAt(profile).takeIf { it > 0L } ?: updatedAtMs)
         cfg.put("isKidsMode", isProfileKidsMode(profile))
         cfg.put("kidsModeUpdatedAtMs", getProfileKidsModeUpdatedAt(profile).takeIf { it > 0L } ?: updatedAtMs)
+        cfg.put("appTheme", rawSettings.optString("app_theme", "pirateflix").ifBlank { "pirateflix" })
         cfg.put("playIntro", rawSettings.optBoolean("play_intro", true))
         cfg.put("introSound", rawSettings.optString("intro_sound", "custom"))
         cfg.put("autoPlayFirst", rawSettings.optBoolean("auto_play_first", true))
@@ -2717,6 +2740,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
         }
 
         val sObj = JSONObject()
+        val remoteTheme = cfg.optString("appTheme", "").trim()
+        sObj.put("app_theme", if (remoteTheme == "pinceflix") "pinceflix" else "pirateflix")
         sObj.put("play_intro", cfg.optBoolean("playIntro", true))
         sObj.put("intro_sound", cfg.optString("introSound", "custom").ifBlank { "custom" })
         sObj.put("auto_play_first", cfg.optBoolean("autoPlayFirst", true))

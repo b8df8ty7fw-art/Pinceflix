@@ -1,6 +1,23 @@
 import SwiftUI
 import UIKit
 
+/// Thème global réactif (PirateFlix Bleu Océan par défaut <-> Pinceflix Rouge Cinéma au choix dans Réglages).
+enum AppBrandTheme {
+    static var activeTheme: String = "pirateflix"
+    static var isPirateFlix: Bool { activeTheme != "pinceflix" }
+    static var accent: Color {
+        isPirateFlix ? Color(red: 0.23, green: 0.51, blue: 0.65) : Color(red: 0.90, green: 0.04, blue: 0.08)
+    }
+    static var accentBright: Color {
+        isPirateFlix ? Color(red: 0.55, green: 0.73, blue: 0.82) : Color(red: 1.0, green: 0.12, blue: 0.15)
+    }
+    static var bg: Color {
+        isPirateFlix ? Color(red: 0.024, green: 0.043, blue: 0.067) : Color(red: 0.05, green: 0.05, blue: 0.07)
+    }
+    static var brandName: String { isPirateFlix ? "PirateFlix" : "Pinceflix" }
+    static var brandUpper: String { isPirateFlix ? "PIRATEFLIX" : "PINCEFLIX" }
+}
+
 /// Cache statique d'images locales pré-décodées hors du thread UI :
 /// zéro lecture disque répétée lors des animations de l'intro ou des re-rendus SwiftUI.
 enum ImageAssetCache {
@@ -12,6 +29,12 @@ enum ImageAssetCache {
 
     static let bannerImage: UIImage? = {
         guard let url = Bundle.main.url(forResource: "pinceflix-logo", withExtension: "jpg"),
+              let img = UIImage(contentsOfFile: url.path) else { return nil }
+        return img.preparingForDisplay() ?? img
+    }()
+
+    static let pirateBannerImage: UIImage? = {
+        guard let url = Bundle.main.url(forResource: "pirateflix-logo", withExtension: "jpg"),
               let img = UIImage(contentsOfFile: url.path) else { return nil }
         return img.preparingForDisplay() ?? img
     }()
@@ -102,27 +125,53 @@ struct CachedAsyncImage<Placeholder: View>: View {
 }
 
 struct PinceflixBrandView: View {
+    @EnvironmentObject var appState: AppState
     var height: CGFloat = 28
 
     var body: some View {
-        HStack(alignment: .center, spacing: 1) {
-            if let uiImg = ImageAssetCache.clawImage {
-                Image(uiImage: uiImg)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: height * 1.15)
+        let isPirate = appState.isPirateFlixTheme
+        HStack(alignment: .center, spacing: isPirate ? 7 : 1) {
+            if isPirate {
+                if let pirateImg = ImageAssetCache.pirateBannerImage {
+                    Image(uiImage: pirateImg)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: height * 1.25)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                Text("PIRATEFLIX")
+                    .font(.system(size: height * 0.90, weight: .black, design: .serif))
+                    .tracking(2.0)
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.84, green: 0.91, blue: 0.94),
+                                Color(red: 0.55, green: 0.73, blue: 0.82),
+                                Color(red: 0.23, green: 0.51, blue: 0.65)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
             } else {
-                Text("P")
-                    .font(.system(size: height, weight: .black))
+                if let uiImg = ImageAssetCache.clawImage {
+                    Image(uiImage: uiImg)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: height * 1.15)
+                } else {
+                    Text("P")
+                        .font(.system(size: height, weight: .black))
+                        .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
+                }
+                Text("INCEFLIX")
+                    .font(.system(size: height * 0.92, weight: .black))
+                    .tracking(1.5)
                     .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
             }
-            Text("INCEFLIX")
-                .font(.system(size: height * 0.92, weight: .black))
-                .tracking(1.5)
-                .foregroundStyle(Color(red: 0.90, green: 0.04, blue: 0.08))
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("PINCEFLIX")
+        .accessibilityLabel(isPirate ? "PIRATEFLIX" : "PINCEFLIX")
     }
 }
 

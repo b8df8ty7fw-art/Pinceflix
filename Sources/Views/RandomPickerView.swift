@@ -157,7 +157,7 @@ struct RandomPickerView: View {
                             .font(.subheadline.bold())
                             .padding(.horizontal, 28)
                             .padding(.vertical, 13)
-                            .background(Color(red: 0.90, green: 0.04, blue: 0.08))
+                            .background(AppBrandTheme.accent)
                             .foregroundStyle(.white)
                             .clipShape(Capsule())
                     }
@@ -265,7 +265,7 @@ struct RandomPickerView: View {
                             }
                             .buttonStyle(PinceflixFocusPillButtonStyle(
                                 isSelected: true,
-                                accentColor: Color(red: 0.90, green: 0.04, blue: 0.08),
+                                accentColor: AppBrandTheme.accent,
                                 cornerRadius: 12,
                                 horizontalPadding: 28,
                                 verticalPadding: 16
