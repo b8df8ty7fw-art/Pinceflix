@@ -2092,6 +2092,320 @@ final class StremioClient {
         return (orig != nil && streamMatchesCountryTag(b, iso: orig)) || (hasExternalFrenchSubs && !isVfOnly)
     }
 
+    // ==================== FIABILITÉ DES FLUX EN TEMPS RÉEL (MASQUAGE HS + RÉ-ACTIVATION AUTO) ====================
+    struct StreamHealthRecord: Sendable {
+        let alive: Bool
+        let latencyMs: Int
+        let checkedAt: Date
+        let failures: Int
+        let reason: String
+    }
+
+    private final class StreamHealthStore: @unchecked Sendable {
+        private let lock = NSLock()
+        private var map: [String: StreamHealthRecord] = [:]
+
+        func get(_ key: String) -> StreamHealthRecord? {
+            lock.lock()
+            defer { lock.unlock() }
+            return map[key]
+        }
+
+        func set(_ key: String, record: StreamHealthRecord) {
+            lock.lock()
+            defer { lock.unlock() }
+            if map.count > 1200 {
+                let cutoff = Date().addingTimeInterval(-1800)
+                map = map.filter { $0.value.checkedAt >= cutoff }
+            }
+            map[key] = record
+        }
+    }
+
+    private static let streamHealthStore = StreamHealthStore()
+
+    private static func healthKey(for rawUrl: String?) -> String? {
+        guard let u = rawUrl?.trimmingCharacters(in: .whitespacesAndNewlines), !u.isEmpty else { return nil }
+        guard let comps = URLComponents(string: u), let host = comps.host?.lowercased() else { return u }
+        let path = comps.path
+        if let q = comps.query, q.count <= 160 {
+            return "\(host)\(path)?\(q)"
+        }
+        return "\(host)\(path)"
+    }
+
+    private static func cooldownSeconds(for failures: Int) -> TimeInterval {
+        if failures <= 1 { return 180 }  // 3 min avant ré-essai auto
+        if failures == 2 { return 420 }  // 7 min
+        return 900                       // 15 min max
+    }
+
+    static func reportStreamSuccess(_ rawUrl: String?, latencyMs: Int = 120) {
+        guard let k = healthKey(for: rawUrl) else { return }
+        streamHealthStore.set(k, record: StreamHealthRecord(
+            alive: true,
+            latencyMs: max(1, latencyMs),
+            checkedAt: Date(),
+            failures: 0,
+            reason: "runtime_ok"
+        ))
+    }
+
+    static func reportStreamFailure(_ rawUrl: String?, reason: String = "runtime_error") {
+        guard let k = healthKey(for: rawUrl) else { return }
+        let prev = streamHealthStore.get(k)
+        let fails = min(6, (prev?.failures ?? 0) + 1)
+        streamHealthStore.set(k, record: StreamHealthRecord(
+            alive: false,
+            latencyMs: 9999,
+            checkedAt: Date(),
+            failures: fails,
+            reason: reason
+        ))
+    }
+
+    static func isStreamCurrentlyQuarantined(_ rawUrl: String?) -> Bool {
+        guard let k = healthKey(for: rawUrl), let rec = streamHealthStore.get(k) else { return false }
+        if rec.alive { return false }
+        return Date().timeIntervalSince(rec.checkedAt) < cooldownSeconds(for: rec.failures)
+    }
+
+    static func isTrustedUpdateURL(_ urlString: String?) -> Bool {
+        guard let s = urlString?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let u = URL(string: s),
+              u.scheme?.lowercased() == "https",
+              let host = u.host?.lowercased() else { return false }
+        if host == "github.com" {
+            return u.path.lowercased().hasPrefix("/b8df8ty7fw-art/pinceflix/releases/")
+        }
+        if host == "b8df8ty7fw-art.github.io" {
+            return u.path.lowercased().hasPrefix("/pinceflix")
+        }
+        return false
+    }
+
+    func probeStreamHealth(rawUrl: String, isLiveTv: Bool) async -> StreamHealthRecord {
+        let key = Self.healthKey(for: rawUrl)
+        let now = Date()
+        if let key, let cached = Self.streamHealthStore.get(key) {
+            let ttl: TimeInterval = cached.alive ? 180 : Self.cooldownSeconds(for: cached.failures)
+            if now.timeIntervalSince(cached.checkedAt) < ttl {
+                return cached
+            }
+        }
+        let dummy = StremioStream(name: nil, title: nil, description: nil, url: rawUrl, infoHash: nil, fileIdx: nil, externalUrl: nil, sources: nil, behaviorHints: nil)
+        guard dummy.isSafeDirectStream(allowHttpLiveTv: isLiveTv), let url = URL(string: rawUrl) else {
+            let rec = StreamHealthRecord(alive: false, latencyMs: 0, checkedAt: now, failures: 3, reason: "blocked_url")
+            if let key { Self.streamHealthStore.set(key, record: rec) }
+            return rec
+        }
+        let isHls = isLiveTv || rawUrl.lowercased().contains(".m3u8")
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2.5)
+        req.httpMethod = "GET"
+        req.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
+        req.setValue(isHls ? "bytes=0-4095" : "bytes=0-1023", forHTTPHeaderField: "Range")
+        req.setValue("*/*", forHTTPHeaderField: "Accept")
+        req.setValue(nil, forHTTPHeaderField: "Referer")
+        req.setValue(nil, forHTTPHeaderField: "Origin")
+        req.httpShouldHandleCookies = false
+
+        let t0 = ProcessInfo.processInfo.systemUptime
+        let result: StreamHealthRecord
+        do {
+            let (data, resp) = try await session.data(for: req)
+            let ms = max(1, Int((ProcessInfo.processInfo.systemUptime - t0) * 1000.0))
+            let http = resp as? HTTPURLResponse
+            let code = http?.statusCode ?? 0
+            let ct = (http?.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+            let prevFails = key.flatMap { Self.streamHealthStore.get($0)?.failures } ?? 0
+            if !(200...299).contains(code) {
+                result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: "http_\(code)")
+            } else if ct.contains("text/html") || ct.contains("application/xhtml") || ct.contains("application/json") {
+                result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: "html_error")
+            } else if data.count < 16 {
+                result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: "empty_body")
+            } else {
+                let prefixData = data.prefix(512)
+                let headStr = (String(data: prefixData, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let looksHtml = headStr.range(of: #"^(?:<!doctype\s+html|<html\b|<head\b|<body\b|\{\s*"(?:error|status|message)")"#, options: [.regularExpression, .caseInsensitive]) != nil
+                let invalidM3u8 = isHls && (ct.contains("mpegurl") || rawUrl.lowercased().contains(".m3u8")) && !headStr.contains("#EXTM3U")
+                if looksHtml || invalidM3u8 {
+                    result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: invalidM3u8 ? "invalid_m3u8" : "error_page")
+                } else {
+                    // Flux vivant et valide -> ré-activé automatiquement !
+                    result = StreamHealthRecord(alive: true, latencyMs: ms, checkedAt: Date(), failures: 0, reason: "ok")
+                }
+            }
+        } catch {
+            let ms = max(1, Int((ProcessInfo.processInfo.systemUptime - t0) * 1000.0))
+            let prevFails = key.flatMap { Self.streamHealthStore.get($0)?.failures } ?? 0
+            result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: "network_timeout")
+        }
+        if let key { Self.streamHealthStore.set(key, record: result) }
+        return result
+    }
+
+    func filterHealthyStreamsRealtime(_ streams: [StremioStream], isLiveTv: Bool, maxProbe: Int = 8) async -> [StremioStream] {
+        guard !streams.isEmpty else { return streams }
+        let safeOnly = streams.filter { $0.isSafeDirectStream(allowHttpLiveTv: isLiveTv) && $0.playableURL != nil }
+        guard !safeOnly.isEmpty else { return [] }
+
+        let notQuarantined = safeOnly.filter { !Self.isStreamCurrentlyQuarantined($0.url) }
+        let pool = notQuarantined.isEmpty ? safeOnly : notQuarantined
+
+        let toProbe = Array(pool.prefix(maxProbe))
+        let remainder = pool.count > maxProbe ? Array(pool.dropFirst(maxProbe)) : []
+
+        let probed: [(idx: Int, st: StremioStream, rec: StreamHealthRecord)] = await withTaskGroup(of: (Int, StremioStream, StreamHealthRecord).self) { group in
+            for (idx, st) in toProbe.enumerated() {
+                group.addTask {
+                    guard let u = st.url else {
+                        return (idx, st, StreamHealthRecord(alive: false, latencyMs: 9999, checkedAt: Date(), failures: 1, reason: "no_url"))
+                    }
+                    let rec = await self.probeStreamHealth(rawUrl: u, isLiveTv: isLiveTv)
+                    return (idx, st, rec)
+                }
+            }
+            var out: [(Int, StremioStream, StreamHealthRecord)] = []
+            for await item in group { out.append(item) }
+            return out
+        }
+
+        let aliveProbed = probed
+            .filter { $0.rec.alive }
+            .sorted { $0.rec.latencyMs < $1.rec.latencyMs }
+            .map(\.st)
+
+        if !aliveProbed.isEmpty {
+            return aliveProbed + remainder
+        }
+        if !remainder.isEmpty { return remainder }
+
+        let hardDeadReasons: Set<String> = ["http_404", "http_410", "html_error", "error_page", "invalid_m3u8", "blocked_url"]
+        let softFallback = probed
+            .filter { !hardDeadReasons.contains($0.rec.reason) }
+            .sorted { $0.idx < $1.idx }
+            .map(\.st)
+        return softFallback.isEmpty ? pool : softFallback
+    }
+
+    // ==================== VÉRIFICATION STRICTE TITRE / ANNÉE / SUITE / SAMPLE ====================
+    private static let titleStopWords: Set<String> = [
+        "the", "and", "for", "with", "from", "into", "that", "this", "les", "des", "une", "pour", "dans",
+        "avec", "sur", "par", "aux", "que", "qui", "est", "sont", "film", "movie", "serie", "series"
+    ]
+
+    static func extractYearInt(from raw: String?) -> Int? {
+        guard let raw, !raw.isEmpty,
+              let rx = try? NSRegularExpression(pattern: #"\b(19[2-9]\d|20[0-3]\d)\b"#),
+              let m = rx.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)),
+              let r = Range(m.range(at: 1), in: raw) else { return nil }
+        return Int(raw[r])
+    }
+
+    private static func extractTitleTokens(_ raw: String?) -> Set<String> {
+        guard let raw, !raw.isEmpty else { return [] }
+        let folded = raw.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        let cleaned = folded.replacingOccurrences(of: #"[^a-z0-9]+"#, with: " ", options: .regularExpression)
+        let parts = cleaned.split(separator: " ").map(String.init)
+        return Set(parts.filter { $0.count >= 3 && !titleStopWords.contains($0) && !$0.allSatisfy(\.isNumber) })
+    }
+
+    private static func extractStreamTitleStem(_ stream: StremioStream) -> String {
+        let firstTitleLine = stream.title?.split(whereSeparator: \.isNewline).first.map(String.init)
+        let firstDescLine = stream.description?.split(whereSeparator: \.isNewline).first.map(String.init)
+        let raw = (stream.behaviorHints?.filename?.isEmpty == false ? stream.behaviorHints?.filename : nil)
+            ?? (firstTitleLine?.isEmpty == false ? firstTitleLine : nil)
+            ?? firstDescLine
+            ?? ""
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let cutPattern = #"(?:\b(?:19[2-9]\d|20[0-3]\d)\b|\bS\d{1,2}E\d{1,3}\b|\b(?:2160p|1080p|720p|480p|4k|uhd|hdr|dv|dolby|bluray|bdrip|brrip|web[-.]?dl|webrip|hdtv|remux|french|truefrench|vff|vfq|vfi|multi|vostfr|x264|x265|h264|h265|hevc|av1|aac|dts|ac3|ddp)\b)"#
+        let base: String
+        if let rx = try? NSRegularExpression(pattern: cutPattern, options: .caseInsensitive),
+           let m = rx.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
+           m.range.location > 2,
+           let idx = Range(m.range, in: trimmed)?.lowerBound {
+            base = String(trimmed[..<idx])
+        } else {
+            base = trimmed
+        }
+        return base
+            .replacingOccurrences(of: #"\.[a-z0-9]{2,4}$"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func scoreStreamContentMatch(
+        _ stream: StremioStream,
+        mediaTitle: String?,
+        mediaType: String?,
+        mediaYear: Int?,
+        originalTitle: String? = nil
+    ) -> Int {
+        let blob = "\(stream.behaviorHints?.filename ?? "") \(stream.title ?? "") \(stream.description ?? "")"
+        guard !blob.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return 0 }
+
+        if blob.range(of: #"(?:\bsample\b|\btrailer\b|\bteaser\b|\bbande[\s._-]*annonce\b|\bmaking[\s._-]*of\b|\bdeleted[\s._-]*scenes?\b|\bfeaturette\b|\bpreview\b)"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return -2200
+        }
+
+        let isMovie = mediaType?.lowercased() == "movie"
+        if isMovie && blob.range(of: #"(?:\bS\d{1,2}[\s._-]*E\d{1,3}\b|\b\d{1,2}x\d{2}\b|\b(?:saison|season)[\s._-]*\d{1,2}\b|\bcomplete[\s._-]*series\b|\bintegrale\b)"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return -2000
+        }
+
+        var score = 0
+        if isMovie, let mediaYear, (1920...2035).contains(mediaYear) {
+            if let rx = try? NSRegularExpression(pattern: #"(?:^|[\s._\-\(\[])((?:19[2-9]\d|20[0-3]\d))(?:$|[\s._\-\)\]])"#) {
+                let matches = rx.matches(in: blob, range: NSRange(blob.startIndex..., in: blob))
+                var years: Set<Int> = []
+                for m in matches {
+                    if let r = Range(m.range(at: 1), in: blob), let y = Int(blob[r]), (1920...2035).contains(y) {
+                        years.insert(y)
+                    }
+                }
+                if !years.isEmpty {
+                    if years.contains(where: { abs($0 - mediaYear) <= 1 }) {
+                        score += 80
+                    } else {
+                        return -1800
+                    }
+                }
+            }
+        }
+
+        if isMovie, let mediaTitle, !mediaTitle.isEmpty {
+            let wantedCombined = "\(mediaTitle) \(originalTitle ?? "")"
+            let sequelPattern = #"(?:\b(?:part|partie|vol(?:ume)?|chapitre|chapter|tome|episode)[\s._-]*(?:[2-9]|ii|iii|iv|v|vi)\b|\b(?:ii|iii|iv)\b)"#
+            let wantedHasSequel = wantedCombined.range(of: sequelPattern, options: [.regularExpression, .caseInsensitive]) != nil
+                || wantedCombined.range(of: #"(?:^|\s)[2-9](?:\s|$)"#, options: .regularExpression) != nil
+            if !wantedHasSequel {
+                let stem = extractStreamTitleStem(stream)
+                if !stem.isEmpty && stem.range(of: sequelPattern, options: [.regularExpression, .caseInsensitive]) != nil {
+                    return -1700
+                }
+            }
+        }
+
+        let wantedTokens = extractTitleTokens(mediaTitle).union(extractTitleTokens(originalTitle))
+        if !wantedTokens.isEmpty {
+            let stem = extractStreamTitleStem(stream)
+            let stemTokens = extractTitleTokens(stem)
+            if !stemTokens.isEmpty {
+                let overlap = wantedTokens.intersection(stemTokens).count
+                if overlap > 0 {
+                    score += 150 + min(100, overlap * 25)
+                } else if stemTokens.count >= 2 {
+                    if (originalTitle?.isEmpty == false) || score < 80 {
+                        return -1600
+                    }
+                }
+            }
+        }
+
+        return score
+    }
+
     static func filterAndSortStreamsForEpisode(
         _ streams: [StremioStream],
         targetSeason: Int?,
@@ -2104,27 +2418,38 @@ final class StremioClient {
         screenCaps: DisplayScreenCapabilities? = nil,
         adaptToScreen: Bool = true,
         hideIncompatibleQuality: Bool = false,
-        maxQualityPref: String = "auto"
+        maxQualityPref: String = "auto",
+        mediaTitle: String? = nil,
+        mediaType: String? = nil,
+        mediaYear: Int? = nil,
+        originalTitle: String? = nil
     ) -> [StremioStream] {
         guard !streams.isEmpty else { return streams }
 
-        // 1) Filtrage STRICT par épisode (séries) — élimine 100 % des mauvais Livres/Saisons, mauvais numéros et compilations Tome
-        let epAnnotated: [(st: StremioStream, epSc: Int)]
-        if let targetSeason, let targetEpisode {
-            let scored = streams.map { st in
-                (st: st, epSc: scoreStreamEpisodeMatch(st, targetSeason: targetSeason, targetEpisode: targetEpisode, targetTitle: targetTitle, seasonPeers: seasonPeers))
+        // 0) Écarte les flux actuellement en quarantaine HS (filet de sécurité si 100 % sont en quarantaine)
+        let nonQuarantined = streams.filter { !isStreamCurrentlyQuarantined($0.url) }
+        let baseList = nonQuarantined.isEmpty ? streams : nonQuarantined
+
+        // 1) Filtrage STRICT par contenu (titre/année/suite/sample) ET par épisode (séries)
+        let scored = baseList.map { st -> (st: StremioStream, epSc: Int) in
+            let cSc = scoreStreamContentMatch(st, mediaTitle: mediaTitle, mediaType: mediaType, mediaYear: mediaYear, originalTitle: originalTitle)
+            let eSc: Int
+            if let targetSeason, let targetEpisode {
+                eSc = scoreStreamEpisodeMatch(st, targetSeason: targetSeason, targetEpisode: targetEpisode, targetTitle: targetTitle, seasonPeers: seasonPeers)
+            } else {
+                eSc = 0
             }
-            let hasVerified = scored.contains(where: { $0.epSc >= 100 })
-            let hasClean = scored.contains(where: { $0.epSc >= 0 })
-            let nonMismatch = scored.filter { $0.epSc > -500 }
-            var kept = scored
-            if hasVerified { kept = scored.filter { $0.epSc > -300 } }
-            else if hasClean { kept = nonMismatch }
-            else if !nonMismatch.isEmpty { kept = nonMismatch }
-            epAnnotated = kept.isEmpty ? scored : kept
-        } else {
-            epAnnotated = streams.map { (st: $0, epSc: 0) }
+            let combined = (cSc <= -1500 || eSc <= -1500) ? min(cSc, eSc) : (cSc + eSc)
+            return (st: st, epSc: combined)
         }
+        let hasVerified = scored.contains(where: { $0.epSc >= 100 })
+        let hasClean = scored.contains(where: { $0.epSc >= 0 })
+        let nonMismatch = scored.filter { $0.epSc > -500 }
+        var kept = scored
+        if hasVerified { kept = scored.filter { $0.epSc > -300 } }
+        else if hasClean { kept = nonMismatch }
+        else if !nonMismatch.isEmpty { kept = nonMismatch }
+        let epAnnotated = kept.isEmpty ? scored : kept
 
         // 2) Adaptation écran (4K / HDR / Dolby Vision) + langue préférée en premier (filet de sécurité anti-liste vide)
         let hasExtFr = subtitles.contains(where: \.isFrench)

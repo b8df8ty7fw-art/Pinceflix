@@ -201,7 +201,8 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
             appState.preferredLanguageMode(preview, detail?.streamId)
         }
         val screenCaps = StremioClient.detectScreenCapabilities(context)
-        val verifiedStreams = StremioClient.filterAndSortStreamsForEpisode(
+        val mediaYearInt = Regex("\\b(19|20)\\d{2}\\b").find(detail?.releaseInfo ?: preview.releaseInfo ?: "")?.value?.toIntOrNull()
+        val matchedStreams = StremioClient.filterAndSortStreamsForEpisode(
             streams = foundStreams,
             targetSeason = season,
             targetEpisode = episode,
@@ -213,7 +214,16 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
             screenCaps = screenCaps,
             adaptToScreen = appState.adaptToScreen,
             hideIncompatibleQuality = appState.hideIncompatibleQuality,
-            maxQualityPref = appState.maxQualityPref
+            maxQualityPref = appState.maxQualityPref,
+            mediaTitle = detail?.name ?: preview.name,
+            mediaType = preview.type,
+            mediaYear = mediaYearInt,
+            originalTitle = preview.name.takeIf { it != detail?.name }
+        )
+        val verifiedStreams = StremioClient.filterHealthyStreamsRealtime(
+            streams = matchedStreams,
+            isLiveTv = false,
+            maxProbe = 8
         )
         streams = verifiedStreams
         val langSel = StremioClient.selectStreamForLanguage(verifiedStreams, foundSubs, prefLang, resolvedOrigLang)

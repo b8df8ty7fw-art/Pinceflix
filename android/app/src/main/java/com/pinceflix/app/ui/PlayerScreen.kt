@@ -945,6 +945,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     }
 
     fun switchToNextCompatibleSource(reason: String) {
+        StremioClient.reportStreamFailure(activeStreams.getOrNull(currentIdx)?.url, reason)
         if (activeStreams.size <= 1) return
         if (!failedSourceIndices.contains(currentIdx)) failedSourceIndices.add(currentIdx)
         val maxTries = activeStreams.size.coerceAtMost(10)
@@ -1009,7 +1010,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 val newSubs = StremioClient.fetchSubtitles(base, request.preview.type, ep.id)
                 val seasonPeers = request.allEpisodes.filter { (it.season ?: 1) == (ep.season ?: 1) }
                 val effectivePrefLang = if (isFrenchOriginalContent || activeAdMode) PlaybackLanguageMode.VF else activeLangMode
-                val sortedStreams = StremioClient.filterAndSortStreamsForEpisode(
+                val matchedNextStreams = StremioClient.filterAndSortStreamsForEpisode(
                     streams = rawStreams,
                     targetSeason = ep.season,
                     targetEpisode = ep.episode,
@@ -1021,7 +1022,15 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                     screenCaps = screenCaps,
                     adaptToScreen = appState.adaptToScreen,
                     hideIncompatibleQuality = appState.hideIncompatibleQuality,
-                    maxQualityPref = appState.maxQualityPref
+                    maxQualityPref = appState.maxQualityPref,
+                    mediaTitle = request.preview.name,
+                    mediaType = request.preview.type,
+                    mediaYear = Regex("\\b(19|20)\\d{2}\\b").find(request.preview.releaseInfo ?: "")?.value?.toIntOrNull()
+                )
+                val sortedStreams = StremioClient.filterHealthyStreamsRealtime(
+                    streams = matchedNextStreams,
+                    isLiveTv = false,
+                    maxProbe = 6
                 )
                 // Garde anti-doublon stricte : ne JAMAIS rejouer une URL vidéo déjà jouée pour un épisode précédent !
                 val nonDuplicateStreams = sortedStreams.filter { st ->
@@ -1094,6 +1103,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     hasRenderedFirstFrameForSource = true
+                    StremioClient.reportStreamSuccess(activeStreams.getOrNull(currentIdx)?.url)
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     if (isLoadingNextEpisode || System.currentTimeMillis() < nextEpTransitionGuardUntilMs) return

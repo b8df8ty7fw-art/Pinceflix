@@ -1,8 +1,8 @@
 {
-  "version": "4.8.2",
-  "build": 170,
-  "releaseDate": "2026-12-29",
-  "notes": "v4.8.2 : Correctif complet de tous les bugs de navigation sur l'écran d'Accueil (et entre onglets) sur les 4 plateformes : fin du vol de focus hors de la barre haute au changement d'onglet (OnNonceChange), défilement minimal fluide sans téléportation d'un bord à l'autre dans les rangées et grilles (animateScrollBy/scrollBy), focusSection() sur toutes les rangées Apple TV + suppression des chevrons parasites sous le Hero, alignement exact des index de lignes, conservation de la colonne horizontale et chaîne complète TopBar <-> MAJ <-> Hero <-> Thèmes <-> Lignes sur Web/Windows.",
+  "version": "4.9.0",
+  "build": 171,
+  "releaseDate": "2026-12-30",
+  "notes": "v4.9.0 : Filtrage temps réel de la fiabilité des flux (Films, Séries & TV en direct) sur les 4 plateformes : sonde HTTP/Range ultra-rapide qui masque automatiquement les flux HS/erreur HTML/m3u8 cassés et les ré-intègre automatiquement dès qu'ils refonctionnent (cooldown adaptatif 3→15 min), vérification stricte d'adéquation contenu (rejette mauvais films/années/suites/samples/épisodes), et renforcement sécurité complet (anti-SSRF étendu, allowBackup=false Android, navigation WebView2 verrouillée + validation stricte des URLs de mise à jour & deep links, en-têtes sécurité & /probe durci sur Edge/Remuxer).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://lexington-foster-directive-owned.trycloudflare.com",

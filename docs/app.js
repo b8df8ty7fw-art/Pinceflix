@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "4.8.2";
+  const APP_VERSION = "4.9.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -263,12 +263,269 @@
     return _hlsLoadPromise;
   }
 
-  // Bouclier Anti-P2P & HTTPS strict (films & séries) :
+  // Bouclier Anti-P2P, Anti-SSRF & HTTPS strict (films & séries) :
   // Bloque 100 % des flux P2P/BitTorrent (infoHash, magnet:, .torrent, marqueurs [P2P]),
-  // exige HTTPS chiffré pour films/séries, et bloque les IP privées (SSRF) ainsi que les exécutables.
-  const BLOCKED_DANGEROUS_EXT_RE = /\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com)(?:$|[?#])/i;
-  const PRIVATE_HOST_RE = /^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[::1\]|::1|fc00:|fe80:)/i;
+  // exige HTTPS chiffré pour films/séries, et bloque les IP privées (SSRF) ainsi que les exécutables/archives/HTML.
+  const BLOCKED_DANGEROUS_EXT_RE = /\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com|zip|rar|7z|tar|gz|php|html|htm|svg)(?:$|[?#])/i;
+  const PRIVATE_HOST_RE = /^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[?::1\]?|\[?::ffff:|\[?fc[0-9a-f]{2}:|\[?fd[0-9a-f]{2}:|\[?fe80:|metadata\.google\.internal$|.*\.local$|.*\.internal$|\d+$|0x[0-9a-f]+$)/i;
   const P2P_LABEL_RE = /(?:\[\s*p2p\s*\]|\bp2p\b|direct[\s._-]*torrent|uncached[\s._-]*p2p|⚡\s*p2p|bittorrent|magnet:)/i;
+
+  function isTrustedUpdateUrlWeb(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== "string") return false;
+    try {
+      const u = new URL(rawUrl.trim());
+      return u.protocol === "https:" && u.hostname.toLowerCase() === "github.com" &&
+        u.pathname.toLowerCase().startsWith("/b8df8ty7fw-art/pinceflix/releases/");
+    } catch { return false; }
+  }
+
+  // ==================== FIABILITÉ DES FLUX EN TEMPS RÉEL (MASQUAGE HS + RÉ-ACTIVATION AUTO) ====================
+  const webStreamHealthMap = new Map();
+  function webHealthKeyForUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== "string") return "";
+    const u = rawUrl.trim();
+    if (!u) return "";
+    try {
+      const p = new URL(u);
+      const q = p.search && p.search.length <= 160 ? p.search : "";
+      return `${p.hostname.toLowerCase()}${p.pathname}${q}`;
+    } catch { return u; }
+  }
+  function webCooldownMsForFailures(fails) {
+    if (fails <= 1) return 180000;  // 3 min avant ré-essai auto
+    if (fails === 2) return 420000; // 7 min
+    return 900000;                  // 15 min max
+  }
+  function reportWebStreamSuccess(rawUrl, latencyMs = 120) {
+    const k = webHealthKeyForUrl(rawUrl);
+    if (!k) return;
+    webStreamHealthMap.set(k, { alive: true, latencyMs: Math.max(1, Number(latencyMs) || 120), checkedAt: Date.now(), failures: 0, reason: "runtime_ok" });
+  }
+  function reportWebStreamFailure(rawUrl, reason = "runtime_error") {
+    const k = webHealthKeyForUrl(rawUrl);
+    if (!k) return;
+    const prev = webStreamHealthMap.get(k);
+    const fails = Math.min(6, (prev?.failures || 0) + 1);
+    webStreamHealthMap.set(k, { alive: false, latencyMs: 9999, checkedAt: Date.now(), failures: fails, reason: String(reason || "error") });
+  }
+  function isWebStreamQuarantined(rawUrl) {
+    const k = webHealthKeyForUrl(rawUrl);
+    if (!k) return false;
+    const rec = webStreamHealthMap.get(k);
+    if (!rec || rec.alive) return false;
+    return (Date.now() - rec.checkedAt) < webCooldownMsForFailures(rec.failures);
+  }
+  async function filterHealthyStreamsRealtimeWeb(streams, isLiveTv = false, maxProbe = 8) {
+    if (!Array.isArray(streams) || !streams.length) return [];
+    const safeOnly = streams.filter(s => isSafeDirectStream(s, isLiveTv));
+    if (!safeOnly.length) return [];
+    const notQuarantined = safeOnly.filter(s => !isWebStreamQuarantined(s.url));
+    const pool = notQuarantined.length ? notQuarantined : safeOnly;
+    const toProbe = pool.slice(0, maxProbe);
+    const remainder = pool.slice(maxProbe);
+
+    // Identifie les URLs dont le cache santé est expiré (y compris les anciens flux HS prêts à être re-testés !)
+    const now = Date.now();
+    const needProbeIndices = [];
+    const urlsToProbe = [];
+    toProbe.forEach((st, idx) => {
+      const k = webHealthKeyForUrl(st.url);
+      const cached = k ? webStreamHealthMap.get(k) : null;
+      const ttl = cached ? (cached.alive ? 180000 : webCooldownMsForFailures(cached.failures)) : 0;
+      if (!cached || (now - cached.checkedAt) >= ttl) {
+        needProbeIndices.push(idx);
+        urlsToProbe.push(st.url);
+      }
+    });
+
+    if (urlsToProbe.length) {
+      const gwCandidates = [
+        typeof localTurboGatewayUrl === "string" ? localTurboGatewayUrl : "",
+        typeof getActiveGateway === "function" ? getActiveGateway() : "",
+        CLOUD_REMUX_URL
+      ].filter((u, i, arr) => u && /^https?:\/\//i.test(u) && arr.indexOf(u) === i);
+
+      let probedViaGw = false;
+      for (const gw of gwCandidates) {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 3200);
+          const resp = await fetch(`${gw.replace(/\/+$/, "")}/probe`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ urls: urlsToProbe, isLiveTv: Boolean(isLiveTv) }),
+            signal: ctrl.signal
+          });
+          clearTimeout(t);
+          if (resp.ok) {
+            const data = await resp.json().catch(() => null);
+            if (data && Array.isArray(data.results) && data.results.length) {
+              probedViaGw = true;
+              data.results.forEach((r) => {
+                const origPos = needProbeIndices[r.index];
+                const st = origPos != null ? toProbe[origPos] : null;
+                if (!st?.url) return;
+                if (r.ok) {
+                  reportWebStreamSuccess(st.url, r.ms || 150);
+                } else {
+                  reportWebStreamFailure(st.url, r.reason || `http_${r.status || 0}`);
+                }
+              });
+              break;
+            }
+          }
+        } catch {}
+      }
+      // Fallback léger direct côté navigateur (pour les CDN CORS comme AllDebrid) si /probe distant indisponible
+      if (!probedViaGw) {
+        await Promise.all(needProbeIndices.slice(0, 6).map(async (origPos) => {
+          const st = toProbe[origPos];
+          if (!st?.url) return;
+          const t0 = performance.now();
+          const ctrl = new AbortController();
+          const timer = setTimeout(() => ctrl.abort(), 2200);
+          try {
+            const r = await fetch(st.url, {
+              method: "GET",
+              headers: { Range: "bytes=0-511" },
+              mode: "cors",
+              credentials: "omit",
+              referrerPolicy: "no-referrer",
+              signal: ctrl.signal
+            });
+            clearTimeout(timer);
+            const ms = Math.max(1, Math.round(performance.now() - t0));
+            const ct = (r.headers.get("content-type") || "").toLowerCase();
+            if ((r.ok || r.status === 206) && !ct.includes("text/html") && !ct.includes("application/json")) {
+              reportWebStreamSuccess(st.url, ms);
+            } else if (r.status >= 400 || ct.includes("text/html")) {
+              reportWebStreamFailure(st.url, `http_${r.status}`);
+            }
+          } catch {
+            clearTimeout(timer);
+          }
+        }));
+      }
+    }
+
+    const aliveProbed = [];
+    const softPool = [];
+    const hardDead = new Set(["http_404", "http_410", "html_or_json_error", "error_page", "invalid_m3u8", "blocked_url"]);
+    toProbe.forEach((st, idx) => {
+      const rec = webStreamHealthMap.get(webHealthKeyForUrl(st.url));
+      if (!rec || rec.alive) {
+        aliveProbed.push({ st, idx, ms: rec?.latencyMs ?? 500 });
+      } else if (!hardDead.has(rec.reason)) {
+        softPool.push(st);
+      }
+    });
+
+    if (aliveProbed.length) {
+      aliveProbed.sort((a, b) => a.ms - b.ms || a.idx - b.idx);
+      return [...aliveProbed.map(x => x.st), ...remainder];
+    }
+    if (remainder.length) return remainder;
+    return softPool.length ? softPool : pool;
+  }
+
+  // ==================== VÉRIFICATION STRICTE TITRE / ANNÉE / SUITE / SAMPLE ====================
+  const WEB_SAMPLE_TRAILER_RE = /(?:\bsample\b|\btrailer\b|\bteaser\b|\bbande[\s._-]*annonce\b|\bmaking[\s._-]*of\b|\bdeleted[\s._-]*scenes?\b|\bfeaturette\b|\bpreview\b)/i;
+  const WEB_SERIES_TAG_IN_MOVIE_RE = /(?:\bS\d{1,2}[\s._-]*E\d{1,3}\b|\b\d{1,2}x\d{2}\b|\b(?:saison|season)[\s._-]*\d{1,2}\b|\bcomplete[\s._-]*series\b|\bintegrale\b)/i;
+  const WEB_SEQUEL_MARKER_RE = /(?:\b(?:part|partie|vol(?:ume)?|chapitre|chapter|tome|episode)[\s._-]*(?:[2-9]|ii|iii|iv|v|vi)\b|\b(?:ii|iii|iv)\b)/i;
+  const WEB_TITLE_STOP_WORDS = new Set([
+    "the", "and", "for", "with", "from", "into", "that", "this", "les", "des", "une", "pour", "dans",
+    "avec", "sur", "par", "aux", "que", "qui", "est", "sont", "film", "movie", "serie", "series"
+  ]);
+
+  function extractWebYearInt(raw) {
+    const m = String(raw || "").match(/\b(19[2-9]\d|20[0-3]\d)\b/);
+    return m ? Number(m[1]) : null;
+  }
+
+  function extractWebTitleTokens(raw) {
+    if (!raw) return new Set();
+    const norm = String(raw)
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+    const out = new Set();
+    for (const w of norm.split(/\s+/)) {
+      if (w.length >= 3 && !WEB_TITLE_STOP_WORDS.has(w) && !/^\d+$/.test(w)) out.add(w);
+    }
+    return out;
+  }
+
+  function extractWebStreamTitleStem(st) {
+    const raw = String(
+      st?.behaviorHints?.filename ||
+      String(st?.title || "").split(/\r?\n/)[0] ||
+      String(st?.description || "").split(/\r?\n/)[0] ||
+      ""
+    ).trim();
+    if (!raw) return "";
+    const cutRe = /(?:\b(?:19[2-9]\d|20[0-3]\d)\b|\bS\d{1,2}E\d{1,3}\b|\b(?:2160p|1080p|720p|480p|4k|uhd|hdr|dv|dolby|bluray|bdrip|brrip|web[-.]?dl|webrip|hdtv|remux|french|truefrench|vff|vfq|vfi|multi|vostfr|x264|x265|h264|h265|hevc|av1|aac|dts|ac3|ddp)\b)/i;
+    const m = cutRe.exec(raw);
+    const stem = (m && m.index > 2) ? raw.slice(0, m.index) : raw;
+    return stem.replace(/\.[a-z0-9]{2,4}$/i, "").trim();
+  }
+
+  function scoreStreamContentMatchWeb(st, mediaCtx = null) {
+    const blob = `${st?.behaviorHints?.filename || ""} ${st?.title || ""} ${st?.description || ""}`.trim();
+    if (!blob) return 0;
+    if (WEB_SAMPLE_TRAILER_RE.test(blob)) return -2200;
+
+    const mediaTitle = mediaCtx?.title || state.currentDetail?.name || state.currentPreview?.name || "";
+    const origTitle = mediaCtx?.originalTitle || (state.currentPreview?.name && state.currentPreview.name !== mediaTitle ? state.currentPreview.name : "");
+    const mediaType = (mediaCtx?.type || state.currentDetail?.type || state.currentPreview?.type || "").toLowerCase();
+    const mediaYear = mediaCtx?.year ?? extractWebYearInt(state.currentDetail?.releaseInfo || state.currentPreview?.releaseInfo || "");
+    const isMovie = mediaType === "movie";
+
+    if (isMovie && WEB_SERIES_TAG_IN_MOVIE_RE.test(blob)) return -2000;
+
+    let score = 0;
+    if (isMovie && mediaYear && mediaYear >= 1920 && mediaYear <= 2035) {
+      const years = new Set();
+      const yRe = /(?:^|[\s._\-\(\[])((?:19[2-9]\d|20[0-3]\d))(?:$|[\s._\-\)\]])/g;
+      let ym;
+      while ((ym = yRe.exec(blob)) !== null) {
+        const y = Number(ym[1]);
+        if (y >= 1920 && y <= 2035) years.add(y);
+      }
+      if (years.size > 0) {
+        let matchedYear = false;
+        for (const y of years) if (Math.abs(y - mediaYear) <= 1) matchedYear = true;
+        if (matchedYear) score += 80;
+        else return -1800;
+      }
+    }
+
+    if (isMovie && mediaTitle) {
+      const wantedCombined = `${mediaTitle} ${origTitle}`;
+      const wantedHasSequel = WEB_SEQUEL_MARKER_RE.test(wantedCombined) || /(?:^|\s)[2-9](?:\s|$)/.test(wantedCombined);
+      if (!wantedHasSequel) {
+        const stem = extractWebStreamTitleStem(st);
+        if (stem && WEB_SEQUEL_MARKER_RE.test(stem)) return -1700;
+      }
+    }
+
+    const wantedTokens = new Set([...extractWebTitleTokens(mediaTitle), ...extractWebTitleTokens(origTitle)]);
+    if (wantedTokens.size > 0) {
+      const stem = extractWebStreamTitleStem(st);
+      const stemTokens = extractWebTitleTokens(stem);
+      if (stemTokens.size > 0) {
+        let overlap = 0;
+        for (const t of stemTokens) if (wantedTokens.has(t)) overlap++;
+        if (overlap > 0) {
+          score += 150 + Math.min(100, overlap * 25);
+        } else if (stemTokens.size >= 2) {
+          if (origTitle || score < 80) return -1600;
+        }
+      }
+    }
+    return score;
+  }
 
   function isSafeStreamUrl(rawUrl, allowHttpLiveTv = false) {
     if (!rawUrl || typeof rawUrl !== "string") return false;
@@ -4299,10 +4556,10 @@
     for (const b of bases) {
       try {
         const res = await fetchJson(`${b}/stream/${encodeURIComponent(ch.type)}/${encodeURIComponent(ch.id)}.json`, 12000);
-        const list = (res?.streams || []).filter(s => s && s.url && /^https?:\/\//i.test(s.url));
+        const list = (res?.streams || []).filter(s => isSafeDirectStream(s, true));
         if (list.length) {
-          streams = list;
-          break;
+          streams = await filterHealthyStreamsRealtimeWeb(list, true, 8);
+          if (streams.length) break;
         }
       } catch {}
     }
@@ -7612,8 +7869,14 @@
       const seasonPeers = se ? videos.filter(v => (v.season ?? 1) === se.s) : [];
       const hasRemux = Boolean(getActiveGateway());
       // 1) Vérification stricte de correspondance Épisode <-> Source (élimine mauvais Livre/Saison, mauvais numéro, Bonus, Tomes compilés sur Kaamelott et toutes les séries !)
-      // 2) Tri réactivité Web (privilégie H.264/AAC copie directe sans transcodage CPU lent)
-      const streams = prepareWebStreamsForEpisode(rawStreams, se?.s ?? null, se?.e ?? null, targetEpTitle, seasonPeers, titlePrefLang);
+      // 2) Tri réactivité Web + vérification stricte titre/année/épisode + sonde temps réel des flux fiables
+      const matchedStreams = prepareWebStreamsForEpisode(rawStreams, se?.s ?? null, se?.e ?? null, targetEpTitle, seasonPeers, titlePrefLang, {
+        title: meta?.name || preview?.name || "",
+        originalTitle: (preview?.name && preview.name !== meta?.name) ? preview.name : "",
+        type: preview?.type || meta?.type || "",
+        year: extractWebYearInt(meta?.releaseInfo || preview?.releaseInfo || "")
+      });
+      const streams = await filterHealthyStreamsRealtimeWeb(matchedStreams, false, 8);
       const srcCountEl = document.getElementById("detail-sources-count");
       if (srcCountEl) srcCountEl.textContent = `Sources (${streams.length})`;
 
@@ -9007,13 +9270,19 @@
     return score;
   }
 
-  function prepareWebStreamsForEpisode(rawStreams, targetSeason, targetEpisode, targetTitle, seasonPeers, titlePrefLang) {
+  function prepareWebStreamsForEpisode(rawStreams, targetSeason, targetEpisode, targetTitle, seasonPeers, titlePrefLang, mediaCtx = null) {
     if (!Array.isArray(rawStreams) || !rawStreams.length) return [];
+    const safeStreams = rawStreams.filter(s => isSafeDirectStream(s, false));
+    if (!safeStreams.length) return [];
+    const nonQuarantined = safeStreams.filter(s => !isWebStreamQuarantined(s.url));
+    const workingInput = nonQuarantined.length ? nonQuarantined : safeStreams;
     const wantMode = titlePrefLang === "vostfr" ? "vostfr" : "vf";
     const adaptOn = state.settings.adaptToScreen !== false;
     const hideIncompat = adaptOn && state.settings.hideIncompatibleQuality !== false;
-    const annotated = rawStreams.map((st, origIdx) => {
-      const epScore = scoreStreamEpisodeMatchWeb(st, targetSeason, targetEpisode, targetTitle, seasonPeers);
+    const annotated = workingInput.map((st, origIdx) => {
+      const contentScore = scoreStreamContentMatchWeb(st, mediaCtx);
+      const rawEpScore = scoreStreamEpisodeMatchWeb(st, targetSeason, targetEpisode, targetTitle, seasonPeers);
+      const epScore = (contentScore <= -1500 || rawEpScore <= -1500) ? Math.min(contentScore, rawEpScore) : (contentScore + rawEpScore);
       const speedScore = scoreWebStreamSpeed(st, titlePrefLang);
       const q = analyzeStreamQualityWeb(st);
       const b = `${st?.name || ""} ${st?.title || ""} ${st?.description || ""} ${st?.behaviorHints?.filename || ""}`.toLowerCase();
@@ -11337,6 +11606,7 @@
   function tryNextSourceOrFallback(reason) {
     clearTimeout(playbackCheckTimer);
     if (playerOverlay.classList.contains("hidden") || !state.activeStreams.length) return;
+    reportWebStreamFailure(state.activeStreams[state.activeStreamIdx]?.url, reason || "playback_error");
     failedWebStreamIndices.add(state.activeStreamIdx);
     const maxTries = Math.min(state.activeStreams.length, 10);
     const wantedMode = state.activeAdMode ? "ad" : (state.activeLangMode || "vf");
@@ -11846,6 +12116,9 @@
   videoEl.addEventListener("playing", () => {
     clearTimeout(playbackCheckTimer);
     clearTimeout(stallRecoveryTimer);
+    if (state.activeStreams[state.activeStreamIdx]?.url) {
+      reportWebStreamSuccess(state.activeStreams[state.activeStreamIdx].url);
+    }
     clearTimeout(waitingSpinnerTimer);
     stallRecoveries = 0;
     setSpinner(false, "");
@@ -12996,7 +13269,12 @@
       const savedNextAd = getSavedTitleAdPref(state.currentPreview);
       const nextMode = savedNextAd ? "ad" : (isFrOrigNext ? "vf" : (savedNextLang || state.activeLangMode || state.settings.langMode || "vf"));
       const seasonPeers = (state.currentEpisodes || []).filter(e => (e.season ?? 1) === (nextEp.season ?? 1));
-      const sortedStreams = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, nextMode);
+      const matchedNext = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, nextMode, {
+        title: state.currentDetail?.name || state.currentPreview?.name || "",
+        type: stType,
+        year: extractWebYearInt(state.currentDetail?.releaseInfo || state.currentPreview?.releaseInfo || "")
+      });
+      const sortedStreams = await filterHealthyStreamsRealtimeWeb(matchedNext, false, 6);
       // Garde anti-doublon stricte : ne JAMAIS rejouer une URL vidéo déjà jouée pour un épisode précédent !
       const nonDupStreams = sortedStreams.filter(st => {
         const prevEp = webPlayedEpisodeUrls.get(st.url);
@@ -13597,7 +13875,12 @@
         const savedNextAd = getSavedTitleAdPref(state.currentPreview);
         const nextMode = savedNextAd ? "ad" : (isFrOrigWin ? "vf" : (savedNextLang || state.activeLangMode || state.settings.langMode || "vf"));
         const seasonPeers = (state.currentEpisodes || []).filter(e => (e.season ?? 1) === (nextEp.season ?? 1));
-        const sortedStreams = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, nextMode);
+        const matchedNextWin = prepareWebStreamsForEpisode(raw, nextEp.season ?? 1, nextEp.episode ?? 1, nextEp.title || nextEp.name || "", seasonPeers, nextMode, {
+          title: state.currentDetail?.name || state.currentPreview?.name || "",
+          type: stType,
+          year: extractWebYearInt(state.currentDetail?.releaseInfo || state.currentPreview?.releaseInfo || "")
+        });
+        const sortedStreams = await filterHealthyStreamsRealtimeWeb(matchedNextWin, false, 6);
         const nonDupStreams = sortedStreams.filter(st => {
           const prevEp = webPlayedEpisodeUrls.get(st.url);
           return !prevEp || prevEp === nextEp.id;
@@ -13659,6 +13942,11 @@
         const lm = data.langMode === "vostfr" ? "vostfr" : "vf";
         state.activeLangMode = lm;
         saveTitleLangPref(state.currentPreview, lm);
+      } else if (evType === "streamHealth") {
+        if (data.url) {
+          if (data.ok) reportWebStreamSuccess(data.url, 120);
+          else reportWebStreamFailure(data.url, data.reason || "vlc_error");
+        }
       } else if (evType === "voiceToggle") {
         state.voiceStActive = Boolean(data.enabled);
         saveProfileVoicePref(state.voiceStActive);
@@ -13726,7 +14014,7 @@
       const resp = await fetch(versionUrl, { cache: "no-store" });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const remote = await resp.json();
-      if (remote.windowsExeUrl) pendingWindowsExeUrl = remote.windowsExeUrl;
+      if (remote.windowsExeUrl && isTrustedUpdateUrlWeb(remote.windowsExeUrl)) pendingWindowsExeUrl = remote.windowsExeUrl;
       if (remote.version && isRemoteVersionNewer(remote.version, installedVer)) {
         pendingUpdateVersion = remote.version;
         if (statusEl) statusEl.textContent = `Nouvelle version v${remote.version} disponible ! ${remote.notes || ""}`;

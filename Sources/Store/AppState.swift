@@ -490,7 +490,8 @@ final class AppState: ObservableObject {
         }
         for b in bases {
             if let list = try? await StremioClient.shared.fetchStreams(base: b, type: ch.type, id: ch.id), !list.isEmpty {
-                return list
+                let healthy = await StremioClient.shared.filterHealthyStreamsRealtime(list, isLiveTv: true, maxProbe: 8)
+                if !healthy.isEmpty { return healthy }
             }
         }
         return []
@@ -767,11 +768,14 @@ final class AppState: ObservableObject {
                 availableUpdateVersion = info.version
                 availableUpdateNotes = info.notes ?? ""
                 #if os(tvOS)
-                let dl = info.tvosIpaUrl ?? "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-tvOS.ipa"
+                let fallbackDl = "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-tvOS.ipa"
+                let rawDl = info.tvosIpaUrl
                 #else
-                let dl = info.iosIpaUrl ?? "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa"
+                let fallbackDl = "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa"
+                let rawDl = info.iosIpaUrl
                 #endif
-                availableUpdateURL = URL(string: dl)
+                let safeDl = (rawDl != nil && StremioClient.isTrustedUpdateURL(rawDl)) ? rawDl! : fallbackDl
+                availableUpdateURL = URL(string: safeDl)
                 updateDismissedForSession = false
             } else {
                 availableUpdateVersion = nil
@@ -2346,12 +2350,13 @@ final class AppState: ObservableObject {
               let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
         let items = comps.queryItems ?? []
         func val(_ k: String) -> String? { items.first(where: { $0.name == k })?.value }
-        guard let id = val("id"), !id.isEmpty,
-              let type = val("type"), !type.isEmpty else { return }
-        let name = val("name") ?? id
-        let ep = val("ep")
-        let bg = val("bg")
-        let poster = val("poster")
+        guard let id = val("id"), !id.isEmpty, id.count <= 128,
+              id.range(of: #"^[A-Za-z0-9:._\-]+$"#, options: .regularExpression) != nil,
+              let type = val("type")?.lowercased(), ["movie", "series", "tv"].contains(type) else { return }
+        let name = String((val("name") ?? id).prefix(200))
+        let ep = val("ep").flatMap { $0.count <= 128 && $0.range(of: #"^[A-Za-z0-9:._\-]+$"#, options: .regularExpression) != nil ? $0 : nil }
+        let bg = val("bg").flatMap { $0.lowercased().hasPrefix("https://") ? $0 : nil }
+        let poster = val("poster").flatMap { $0.lowercased().hasPrefix("https://") ? $0 : nil }
         let autoPlay = (url.host?.lowercased() == "play")
 
         // Toujours basculer automatiquement sur le profil principal Yanis lors d'un clic depuis le Top Shelf Apple TV !

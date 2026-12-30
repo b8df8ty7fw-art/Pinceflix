@@ -407,8 +407,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
             for (b in bases) {
                 val list = StremioClient.fetchStreams(b, ch.type, ch.id).filter { !it.url.isNullOrBlank() }
                 if (list.isNotEmpty()) {
-                    foundStreams = list
-                    break
+                    foundStreams = StremioClient.filterHealthyStreamsRealtime(list, isLiveTv = true, maxProbe = 8)
+                    if (foundStreams.isNotEmpty()) break
                 }
             }
             if (foundStreams.isEmpty()) {
@@ -3164,7 +3164,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
             return
         }
         val targetVer = availableUpdateVersion?.trim()?.takeIf { it.isNotEmpty() }
-        val primaryUrl = updateDownloadUrl?.takeIf { it.startsWith("http") }
+        val primaryUrl = updateDownloadUrl?.takeIf { StremioClient.isTrustedUpdateUrl(it) }
             ?: "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-Android-TV-Mobile.apk"
         val candidateUrls = buildList {
             add(primaryUrl)

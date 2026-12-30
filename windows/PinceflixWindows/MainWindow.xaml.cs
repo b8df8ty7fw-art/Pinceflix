@@ -4,6 +4,7 @@ using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
@@ -77,6 +78,7 @@ public partial class MainWindow : Window
             );
 
             core.WebMessageReceived += Core_WebMessageReceived;
+            core.NavigationStarting += Core_NavigationStarting;
             core.NavigationCompleted += (_, _) =>
             {
                 SplashOverlay.Visibility = Visibility.Collapsed;
@@ -109,6 +111,47 @@ public partial class MainWindow : Window
         }
     }
 
+    private static readonly Regex PrivateHostRx = new(
+        @"^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[?::1\]?|\[?::ffff:|\[?fc[0-9a-f]{2}:|\[?fd[0-9a-f]{2}:|\[?fe80:|metadata\.google\.internal$|.*\.local$|.*\.internal$|\d+$|0x[0-9a-f]+$)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex DangerousExtRx = new(
+        @"\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com|zip|rar|7z|tar|gz|php|html|htm|svg)(?:$|[?#])",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static bool IsSafeMediaUrl(string? rawUrl, bool allowHttp)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl) || rawUrl.Length > 4096) return false;
+        var trimmed = rawUrl.Trim();
+        if (trimmed.Contains("btih:", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("magnet:", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)) return false;
+        var isHttps = uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+        var isHttp = uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
+        if (allowHttp ? !(isHttps || isHttp) : !isHttps) return false;
+        var host = uri.Host ?? "";
+        if (string.IsNullOrEmpty(host) || PrivateHostRx.IsMatch(host)) return false;
+        if (DangerousExtRx.IsMatch(uri.AbsolutePath ?? "")) return false;
+        return true;
+    }
+
+    private void Core_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri))
+        {
+            e.Cancel = true;
+            return;
+        }
+        var host = (uri.Host ?? "").ToLowerInvariant();
+        var allowed = uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+            (host == VirtualHost ||
+             (host == "b8df8ty7fw-art.github.io" && uri.AbsolutePath.StartsWith("/Pinceflix", StringComparison.OrdinalIgnoreCase)));
+        if (!allowed)
+        {
+            e.Cancel = true;
+        }
+    }
+
     private void Core_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         try
@@ -124,7 +167,13 @@ public partial class MainWindow : Window
                     case "nativePlay":
                         if (env.Payload != null && env.Payload.Streams.Count > 0)
                         {
-                            OpenNativePlayerView(env.Payload);
+                            var allowHttp = env.Payload.IsLiveTv;
+                            env.Payload.Streams = env.Payload.Streams.FindAll(s => IsSafeMediaUrl(s.Url, allowHttp));
+                            if (env.Payload.Streams.Count > 0)
+                            {
+                                env.Payload.StartIndex = Math.Clamp(env.Payload.StartIndex, 0, env.Payload.Streams.Count - 1);
+                                OpenNativePlayerView(env.Payload);
+                            }
                         }
                         break;
                     case "closeNativePlayer":
@@ -134,7 +183,7 @@ public partial class MainWindow : Window
                         ToggleFullscreen();
                         break;
                     case "prewarmDirectUrl":
-                        if (!string.IsNullOrWhiteSpace(env.Url))
+                        if (!string.IsNullOrWhiteSpace(env.Url) && IsSafeMediaUrl(env.Url, allowHttp: false))
                         {
                             Services.StreamRedirectResolver.PreResolveInBackground(env.Url);
                         }
@@ -204,20 +253,24 @@ public partial class MainWindow : Window
     private async Task DownloadAndInstallUpdateAsync(string url, string version)
     {
         if (_isUpdating) return;
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
-            !uri.Host.EndsWith("github.com", StringComparison.OrdinalIgnoreCase))
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps ||
+            !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
+            !uri.AbsolutePath.StartsWith("/b8df8ty7fw-art/Pinceflix/releases/", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
+        var safeVersion = Regex.Replace(version ?? "latest", @"[^0-9A-Za-z._\-]", "");
+        if (string.IsNullOrWhiteSpace(safeVersion)) safeVersion = "latest";
 
         _isUpdating = true;
         UpdateOverlay.Visibility = Visibility.Visible;
         UpdateProgress.Value = 0;
-        UpdateStatusText.Text = $"Téléchargement de Pinceflix v{version} pour Windows...";
+        UpdateStatusText.Text = $"Téléchargement de Pinceflix v{safeVersion} pour Windows...";
 
         try
         {
-            var tempExe = Path.Combine(Path.GetTempPath(), $"Pinceflix-Windows-Setup-{version}.exe");
+            var tempExe = Path.Combine(Path.GetTempPath(), $"Pinceflix-Windows-Setup-{safeVersion}.exe");
             using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd($"PinceflixWindows/{App.AppVersion}");
 

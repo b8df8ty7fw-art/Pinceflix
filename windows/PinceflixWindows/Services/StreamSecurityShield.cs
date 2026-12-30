@@ -10,11 +10,11 @@ namespace PinceflixWindows.Services;
 public static class StreamSecurityShield
 {
     private static readonly Regex BlockedExtRe = new(
-        @"\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com)(?:$|[?#])",
+        @"\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com|zip|rar|7z|tar|gz|php|html|htm|svg)(?:$|[?#])",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex PrivateHostRe = new(
-        @"^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[::1\]|::1|fc00:|fe80:)",
+        @"^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[?::1\]?|\[?::ffff:|\[?fc[0-9a-f]{2}:|\[?fd[0-9a-f]{2}:|\[?fe80:|metadata\.google\.internal$|.*\.local$|.*\.internal$|\d+$|0x[0-9a-f]+$)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex P2PLabelRe = new(

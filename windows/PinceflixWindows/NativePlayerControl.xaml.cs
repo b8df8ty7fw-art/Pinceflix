@@ -144,6 +144,11 @@ public partial class NativePlayerControl : UserControl, IDisposable
         _mediaPlayer.Playing += (_, _) => Dispatcher.BeginInvoke(() =>
         {
             _failoverTimer.Stop();
+            var okUrl = _payload?.Streams.ElementAtOrDefault(_currentStreamIdx)?.Url;
+            if (!string.IsNullOrWhiteSpace(okUrl))
+            {
+                BridgeEvent?.Invoke("streamHealth", new { ok = true, url = okUrl, reason = "playing" });
+            }
             LoadingBadge.Visibility = Visibility.Collapsed;
             BtnPlayPause.Content = "⏸";
             if (_pendingStartSeconds >= 5 && _payload?.IsLiveTv != true && _mediaPlayer != null)
@@ -351,6 +356,11 @@ public partial class NativePlayerControl : UserControl, IDisposable
     private void TryNextSourceOrNotify(string reason)
     {
         if (_payload == null || _isClosing) return;
+        var failedUrl = _payload.Streams.ElementAtOrDefault(_currentStreamIdx)?.Url;
+        if (!string.IsNullOrWhiteSpace(failedUrl))
+        {
+            BridgeEvent?.Invoke("streamHealth", new { ok = false, url = failedUrl, reason });
+        }
         _failedIndices.Add(_currentStreamIdx);
         var nextIdx = -1;
         for (var i = 0; i < _payload.Streams.Count; i++)

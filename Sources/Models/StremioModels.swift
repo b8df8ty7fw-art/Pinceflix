@@ -309,10 +309,10 @@ struct StremioStream: Codable, Identifiable {
             guard scheme == "https" else { return false }
         }
         guard let host = parsed.host?.lowercased(), !host.isEmpty else { return false }
-        if host.range(of: #"^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|::1|fc00:|fe80:)"#, options: .regularExpression) != nil {
+        if host.range(of: #"^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|::1|::ffff:|fc[0-9a-f]{2}:|fd[0-9a-f]{2}:|fe80:|metadata\.google\.internal$|.*\.local$|.*\.internal$|\d+$|0x[0-9a-f]+$)"#, options: [.regularExpression, .caseInsensitive]) != nil {
             return false
         }
-        if parsed.path.range(of: #"\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com)$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+        if parsed.path.range(of: #"\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com|zip|rar|7z|tar|gz|php|html|htm|svg)$"#, options: [.regularExpression, .caseInsensitive]) != nil {
             return false
         }
         if !allowHttpLiveTv {

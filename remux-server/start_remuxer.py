@@ -1391,6 +1391,75 @@ class HLSHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
+        if path == "/probe":
+            try:
+                clen = min(int(self.headers.get("Content-Length") or 0), 256 * 1024)
+                raw = self.rfile.read(clen) if clen > 0 else b"{}"
+                payload = json.loads(raw.decode("utf-8", errors="replace"))
+            except Exception as e:
+                self.send_json({"ok": False, "error": f"JSON invalide: {e}"}, status=400)
+                return
+            urls = (payload.get("urls") or [])[:12]
+            is_live_tv = bool(payload.get("isLiveTv"))
+            private_re = re.compile(
+                r"^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[?::1\]?|\[?::ffff:|\[?fc[0-9a-f]{2}:|\[?fd[0-9a-f]{2}:|\[?fe80:|metadata\.google\.internal$|.*\.local$|.*\.internal$|\d+$|0x[0-9a-f]+$)",
+                re.IGNORECASE,
+            )
+            bad_ext_re = re.compile(r"\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com|zip|rar|7z|tar|gz|php|html|htm|svg)(?:$|[?#])", re.IGNORECASE)
+            html_err_re = re.compile(r'^(?:<!doctype\s+html|<html\b|<head\b|<body\b|\{\s*"(?:error|status|message)")', re.IGNORECASE)
+
+            def _probe_one(idx, raw_u):
+                t0 = time.monotonic()
+                u = str(raw_u or "").strip()
+                if not u or len(u) > 4096 or "btih:" in u.lower() or u.lower().startswith("magnet:"):
+                    return {"index": idx, "ok": False, "status": 0, "ms": 0, "reason": "blocked_url"}
+                pu = urllib.parse.urlparse(u)
+                sc = (pu.scheme or "").lower()
+                if (sc not in ("https", "http")) if is_live_tv else (sc != "https"):
+                    return {"index": idx, "ok": False, "status": 0, "ms": 0, "reason": "blocked_url"}
+                host = (pu.hostname or "").lower()
+                if not host or private_re.match(host) or bad_ext_re.search(pu.path or ""):
+                    return {"index": idx, "ok": False, "status": 0, "ms": 0, "reason": "blocked_url"}
+                is_hls = is_live_tv or ".m3u8" in u.lower()
+                req = urllib.request.Request(
+                    u,
+                    headers={
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+                        "Range": "bytes=0-4095" if is_hls else "bytes=0-1023",
+                        "Accept": "*/*",
+                    },
+                    method="GET",
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=2.4) as r:
+                        ms = max(1, int((time.monotonic() - t0) * 1000))
+                        code = getattr(r, "status", 200)
+                        ct = (r.headers.get("Content-Type") or "").lower()
+                        if code < 200 or code >= 300:
+                            return {"index": idx, "ok": False, "status": code, "ms": ms, "reason": f"http_{code}"}
+                        if "text/html" in ct or "application/xhtml" in ct or "application/json" in ct:
+                            return {"index": idx, "ok": False, "status": code, "ms": ms, "reason": "html_or_json_error"}
+                        chunk = r.read(4096)
+                        if len(chunk) < 16:
+                            return {"index": idx, "ok": False, "status": code, "ms": ms, "reason": "empty_body"}
+                        head_txt = chunk[:512].decode("utf-8", errors="ignore").lstrip()
+                        if html_err_re.search(head_txt):
+                            return {"index": idx, "ok": False, "status": code, "ms": ms, "reason": "error_page"}
+                        if is_hls and ("mpegurl" in ct or ".m3u8" in u.lower()) and "#EXTM3U" not in head_txt:
+                            return {"index": idx, "ok": False, "status": code, "ms": ms, "reason": "invalid_m3u8"}
+                        return {"index": idx, "ok": True, "status": code, "ms": ms, "reason": "ok"}
+                except urllib.error.HTTPError as he:
+                    ms = max(1, int((time.monotonic() - t0) * 1000))
+                    return {"index": idx, "ok": False, "status": he.code, "ms": ms, "reason": f"http_{he.code}"}
+                except Exception:
+                    ms = max(1, int((time.monotonic() - t0) * 1000))
+                    return {"index": idx, "ok": False, "status": 0, "ms": ms, "reason": "network_error"}
+
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=min(8, max(1, len(urls)))) as ex:
+                results = list(ex.map(lambda p: _probe_one(p[0], p[1]), enumerate(urls)))
+            self.send_json({"ok": True, "results": results})
+            return
         if path in ("/hls/find-ad", "/hls/prewarm-ad"):
             try:
                 clen = min(int(self.headers.get("Content-Length") or 0), 256 * 1024)

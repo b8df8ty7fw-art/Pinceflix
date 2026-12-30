@@ -521,9 +521,221 @@ object StremioClient {
     private val streamsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<StremioStream>>>()
     private val subsCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<StremioSubtitle>>>()
 
-    private val blockedDangerousExtRe = Regex("\\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com)(?:$|[?#])", RegexOption.IGNORE_CASE)
-    private val privateHostRe = Regex("^(?:localhost|0\\.0\\.0\\.0|127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(?:1[6-9]|2\\d|3[01])\\.|\\[::1\\]|::1|fc00:|fe80:)", RegexOption.IGNORE_CASE)
+    private val blockedDangerousExtRe = Regex("\\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com|zip|rar|7z|tar|gz|php|html|htm|svg)(?:$|[?#])", RegexOption.IGNORE_CASE)
+    private val privateHostRe = Regex("^(?:localhost|0\\.0\\.0\\.0|127\\.|10\\.|192\\.168\\.|169\\.254\\.|172\\.(?:1[6-9]|2\\d|3[01])\\.|\\[?::1\\]?|\\[?::ffff:|\\[?fc[0-9a-f]{2}:|\\[?fd[0-9a-f]{2}:|\\[?fe80:|metadata\\.google\\.internal$|.*\\.local$|.*\\.internal$|\\d+$|0x[0-9a-f]+$)", RegexOption.IGNORE_CASE)
     private val p2pLabelRe = Regex("(?:\\[\\s*p2p\\s*\\]|\\bp2p\\b|direct[\\s._-]*torrent|uncached[\\s._-]*p2p|⚡\\s*p2p|bittorrent|magnet:)", RegexOption.IGNORE_CASE)
+
+    fun isTrustedUpdateUrl(rawUrl: String?): Boolean {
+        val u = rawUrl?.trim() ?: return false
+        val uri = try { java.net.URI(u) } catch (_: Exception) { return false }
+        val scheme = uri.scheme?.lowercase() ?: return false
+        val host = uri.host?.lowercase() ?: return false
+        val path = uri.rawPath ?: ""
+        return scheme == "https" && host == "github.com" && path.startsWith("/b8df8ty7fw-art/Pinceflix/releases/", ignoreCase = true)
+    }
+
+    // ==================== FIABILITÉ DES FLUX EN TEMPS RÉEL (MASQUAGE HS + RÉ-ACTIVATION AUTO) ====================
+    data class StreamHealthRecord(
+        val alive: Boolean,
+        val latencyMs: Long,
+        val checkedAtMs: Long,
+        val failures: Int,
+        val reason: String
+    )
+
+    private val streamHealthCache = java.util.concurrent.ConcurrentHashMap<String, StreamHealthRecord>()
+    private val streamProbeClient = OkHttpClient.Builder()
+        .connectTimeout(2200, TimeUnit.MILLISECONDS)
+        .readTimeout(2400, TimeUnit.MILLISECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .build()
+
+    private fun healthKeyForUrl(rawUrl: String?): String? {
+        val u = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return try {
+            val uri = java.net.URI(u)
+            val host = uri.host?.lowercase() ?: return u
+            val path = uri.rawPath ?: ""
+            // Garde la query pour les liens IPTV à identifiant (?id=... / ?channel=...), mais normalise l'hôte
+            val q = uri.rawQuery?.takeIf { it.length <= 160 }
+            if (q != null) "$host$path?$q" else "$host$path"
+        } catch (_: Exception) {
+            u
+        }
+    }
+
+    private fun cooldownMsForFailures(failures: Int): Long = when {
+        failures <= 1 -> 180_000L   // 3 min : re-teste vite pour ré-afficher dès que le flux revient
+        failures == 2 -> 420_000L   // 7 min
+        else -> 900_000L            // 15 min max avant ré-essai automatique
+    }
+
+    fun reportStreamSuccess(rawUrl: String?, latencyMs: Long = 120L) {
+        val k = healthKeyForUrl(rawUrl) ?: return
+        streamHealthCache[k] = StreamHealthRecord(
+            alive = true,
+            latencyMs = latencyMs.coerceAtLeast(1L),
+            checkedAtMs = System.currentTimeMillis(),
+            failures = 0,
+            reason = "runtime_ok"
+        )
+    }
+
+    fun reportStreamFailure(rawUrl: String?, reason: String = "runtime_error") {
+        val k = healthKeyForUrl(rawUrl) ?: return
+        val prev = streamHealthCache[k]
+        val fails = ((prev?.failures ?: 0) + 1).coerceAtMost(6)
+        streamHealthCache[k] = StreamHealthRecord(
+            alive = false,
+            latencyMs = 9999L,
+            checkedAtMs = System.currentTimeMillis(),
+            failures = fails,
+            reason = reason
+        )
+    }
+
+    fun isStreamCurrentlyQuarantined(rawUrl: String?): Boolean {
+        val k = healthKeyForUrl(rawUrl) ?: return false
+        val rec = streamHealthCache[k] ?: return false
+        if (rec.alive) return false
+        val elapsed = System.currentTimeMillis() - rec.checkedAtMs
+        return elapsed < cooldownMsForFailures(rec.failures)
+    }
+
+    suspend fun probeStreamHealth(rawUrl: String, isLiveTv: Boolean): StreamHealthRecord = withContext(Dispatchers.IO) {
+        val k = healthKeyForUrl(rawUrl)
+        val now = System.currentTimeMillis()
+        if (k != null) {
+            val cached = streamHealthCache[k]
+            if (cached != null) {
+                val ttl = if (cached.alive) 180_000L else cooldownMsForFailures(cached.failures)
+                if (now - cached.checkedAtMs < ttl) return@withContext cached
+            }
+        }
+        if (!isSafeDirectStreamUrl(rawUrl, allowHttpLiveTv = isLiveTv)) {
+            val rec = StreamHealthRecord(false, 0L, now, 3, "blocked_url")
+            if (k != null) streamHealthCache[k] = rec
+            return@withContext rec
+        }
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        val isHls = isLiveTv || rawUrl.lowercase().contains(".m3u8")
+        val rangeVal = if (isHls) "bytes=0-4095" else "bytes=0-1023"
+        val req = Request.Builder()
+            .url(rawUrl)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36")
+            .header("Range", rangeVal)
+            .header("Accept", "*/*")
+            .removeHeader("Referer")
+            .removeHeader("Origin")
+            .removeHeader("Cookie")
+            .get()
+            .build()
+        val result: StreamHealthRecord = try {
+            streamProbeClient.newCall(req).execute().use { resp ->
+                val ms = (android.os.SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+                val code = resp.code
+                val ct = (resp.header("Content-Type") ?: "").lowercase()
+                if (code !in 200..299) {
+                    val prevFails = k?.let { streamHealthCache[it]?.failures } ?: 0
+                    StreamHealthRecord(false, ms, System.currentTimeMillis(), (prevFails + 1).coerceAtMost(6), "http_$code")
+                } else if (ct.contains("text/html") || ct.contains("application/xhtml") || ct.contains("application/json")) {
+                    val prevFails = k?.let { streamHealthCache[it]?.failures } ?: 0
+                    StreamHealthRecord(false, ms, System.currentTimeMillis(), (prevFails + 1).coerceAtMost(6), "html_error")
+                } else {
+                    val buf = ByteArray(4096)
+                    val read = resp.body?.byteStream()?.use { ins ->
+                        var total = 0
+                        while (total < buf.size) {
+                            val n = ins.read(buf, total, buf.size - total)
+                            if (n <= 0) break
+                            total += n
+                            if (total >= 256 && !isHls) break
+                        }
+                        total
+                    } ?: 0
+                    if (read < 16) {
+                        val prevFails = k?.let { streamHealthCache[it]?.failures } ?: 0
+                        StreamHealthRecord(false, ms, System.currentTimeMillis(), (prevFails + 1).coerceAtMost(6), "empty_body")
+                    } else {
+                        val headStr = String(buf, 0, read.coerceAtMost(512), Charsets.UTF_8).trimStart()
+                        val looksHtmlErr = Regex("^(?:<!doctype\\s+html|<html\\b|<head\\b|<body\\b|\\{\\s*\"(?:error|status|message)\")", RegexOption.IGNORE_CASE).containsMatchIn(headStr)
+                        val invalidM3u8 = isHls && (ct.contains("mpegurl") || rawUrl.lowercase().contains(".m3u8")) && !headStr.contains("#EXTM3U")
+                        if (looksHtmlErr || invalidM3u8) {
+                            val prevFails = k?.let { streamHealthCache[it]?.failures } ?: 0
+                            StreamHealthRecord(false, ms, System.currentTimeMillis(), (prevFails + 1).coerceAtMost(6), if (invalidM3u8) "invalid_m3u8" else "error_page")
+                        } else {
+                            // Flux vivant et valide : ré-activé automatiquement même s'il était HS auparavant !
+                            StreamHealthRecord(true, ms, System.currentTimeMillis(), 0, "ok")
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            val ms = (android.os.SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+            val prevFails = k?.let { streamHealthCache[it]?.failures } ?: 0
+            StreamHealthRecord(false, ms, System.currentTimeMillis(), (prevFails + 1).coerceAtMost(6), "network_timeout")
+        }
+        if (k != null) streamHealthCache[k] = result
+        result
+    }
+
+    /**
+     * Sonde en temps réel (en parallèle, timeout court ~2,4 s) les meilleurs flux candidats :
+     * - Masque automatiquement les flux HS / down / page HTML / timeout.
+     * - Ré-intègre automatiquement tout flux précédemment HS dès qu'il répond à nouveau !
+     * - Conserve un filet de sécurité si 100 % des sondes échouent (ex. micro-coupure réseau).
+     */
+    suspend fun filterHealthyStreamsRealtime(
+        streams: List<StremioStream>,
+        isLiveTv: Boolean,
+        maxProbe: Int = 8
+    ): List<StremioStream> = coroutineScope {
+        if (streams.isEmpty()) return@coroutineScope streams
+        val safeOnly = streams.filter { isSafeDirectStream(null, it.url, it.name, it.title, it.description, allowHttpLiveTv = isLiveTv) }
+        if (safeOnly.isEmpty()) return@coroutineScope emptyList()
+
+        // Sépare les flux encore sous quarantaine active (masqués jusqu'à expiration du cooldown pour ré-essai)
+        val notQuarantined = safeOnly.filterNot { isStreamCurrentlyQuarantined(it.url) }
+        val pool = if (notQuarantined.isNotEmpty()) notQuarantined else safeOnly
+
+        val toProbe = pool.take(maxProbe)
+        val remainder = if (pool.size > maxProbe) pool.drop(maxProbe) else emptyList()
+
+        val probeResults = withTimeoutOrNull(3200L) {
+            toProbe.map { st ->
+                async {
+                    val u = st.url ?: return@async st to StreamHealthRecord(false, 9999L, System.currentTimeMillis(), 1, "no_url")
+                    st to probeStreamHealth(u, isLiveTv)
+                }
+            }.awaitAll()
+        }
+
+        if (probeResults == null) {
+            // Timeout global rare -> conserve les flux non-quarantinés
+            return@coroutineScope pool
+        }
+
+        val aliveProbed = probeResults
+            .filter { it.second.alive }
+            .sortedBy { it.second.latencyMs }
+            .map { it.first }
+
+        if (aliveProbed.isNotEmpty()) {
+            // Les flux vérifiés vivants & rapides passent devant, les flux HS sont masqués, le reste non sondé suit
+            return@coroutineScope aliveProbed + remainder
+        }
+
+        // Filet de sécurité : si les `maxProbe` premiers étaient HS mais qu'il existe d'autres flux non sondés, on expose les suivants
+        if (remainder.isNotEmpty()) return@coroutineScope remainder
+
+        // Ultime filet anti-liste vide en cas de coupure réseau temporaire : exclut les 404/410/HTML prouvés morts si possible
+        val softFallback = probeResults.filter {
+            val r = it.second.reason
+            r != "http_404" && r != "http_410" && r != "html_error" && r != "error_page" && r != "invalid_m3u8" && r != "blocked_url"
+        }.map { it.first }
+        softFallback.ifEmpty { pool }
+    }
 
     /**
      * Bouclier Anti-P2P & HTTPS strict :
@@ -1917,9 +2129,119 @@ object StremioClient {
         return (orig != null && streamMatchesCountryTag(b, orig)) || (hasExternalFrenchSubs && !isVfOnly)
     }
 
+    private val sampleTrailerRe = Regex("(?:\\bsample\\b|\\btrailer\\b|\\bteaser\\b|\\bbande[\\s._-]*annonce\\b|\\bmaking[\\s._-]*of\\b|\\bdeleted[\\s._-]*scenes?\\b|\\bfeaturette\\b|\\bpreview\\b)", RegexOption.IGNORE_CASE)
+    private val seriesTagInMovieRe = Regex("(?:\\bS\\d{1,2}[\\s._-]*E\\d{1,3}\\b|\\b\\d{1,2}x\\d{2}\\b|\\b(?:saison|season)[\\s._-]*\\d{1,2}\\b|\\bcomplete[\\s._-]*series\\b|\\bintegrale\\b)", RegexOption.IGNORE_CASE)
+    private val releaseYearTokenRe = Regex("(?:^|[\\s._\\-\\(\\[])((?:19[2-9]\\d|20[0-3]\\d))(?:$|[\\s._\\-\\)\\]])")
+    private val sequelMarkerRe = Regex("(?:\\b(?:part|partie|vol(?:ume)?|chapitre|chapter|tome|episode)[\\s._-]*([2-9]|ii|iii|iv|v|vi)\\b|\\b(ii|iii|iv)\\b)", RegexOption.IGNORE_CASE)
+    private val titleStopWords = setOf(
+        "the", "and", "for", "with", "from", "into", "that", "this", "les", "des", "une", "pour", "dans",
+        "avec", "sur", "par", "aux", "que", "qui", "est", "sont", "film", "movie", "serie", "series"
+    )
+
+    private fun extractTitleTokens(raw: String?): Set<String> {
+        if (raw.isNullOrBlank()) return emptySet()
+        val norm = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), " ")
+            .trim()
+        return norm.split(Regex("\\s+"))
+            .filter { it.length >= 3 && it !in titleStopWords && !it.all { c -> c.isDigit() } }
+            .toSet()
+    }
+
+    private fun extractStreamTitleStem(stream: StremioStream): String {
+        val raw = (stream.filename?.takeIf { it.isNotBlank() }
+            ?: stream.title?.lineSequence()?.firstOrNull { it.isNotBlank() }
+            ?: stream.description?.lineSequence()?.firstOrNull { it.isNotBlank() }
+            ?: "").trim()
+        if (raw.isEmpty()) return ""
+        val cutRe = Regex("(?:\\b(?:19[2-9]\\d|20[0-3]\\d)\\b|\\bS\\d{1,2}E\\d{1,3}\\b|\\b(?:2160p|1080p|720p|480p|4k|uhd|hdr|dv|dolby|bluray|bdrip|brrip|web[-.]?dl|webrip|hdtv|remux|french|truefrench|vff|vfq|vfi|multi|vostfr|x264|x265|h264|h265|hevc|av1|aac|dts|ac3|ddp)\\b)", RegexOption.IGNORE_CASE)
+        val m = cutRe.find(raw)
+        return (if (m != null && m.range.first > 2) raw.substring(0, m.range.first) else raw)
+            .replace(Regex("\\.[a-z0-9]{2,4}$", RegexOption.IGNORE_CASE), "")
+            .trim()
+    }
+
+    /**
+     * Vérifie l'adéquation réelle entre le titre/année/type demandé et le contenu du flux (films & séries) :
+     * - Rejette les samples / trailers / bonus (-2200)
+     * - Rejette un épisode de série sur une fiche Film (-2000)
+     * - Rejette une mauvaise année (|Y2 - Y| >= 2 sur un film -> mauvais film / remake / suite) (-1800)
+     * - Rejette une suite explicite non demandée (ex. Part II / 2 / III sur le film original) (-1700)
+     * - Rejette un nom de fichier manifestement étranger au titre demandé (-1600)
+     * - Bonus (+150 / +80) lorsque le flux correspond exactement au titre et à l'année !
+     */
+    fun scoreStreamContentMatch(
+        stream: StremioStream,
+        mediaTitle: String?,
+        mediaType: String?,
+        mediaYear: Int?,
+        originalTitle: String? = null
+    ): Int {
+        val blob = "${stream.filename.orEmpty()} ${stream.title.orEmpty()} ${stream.description.orEmpty()}"
+        if (blob.isBlank()) return 0
+
+        if (sampleTrailerRe.containsMatchIn(blob)) return -2200
+
+        val isMovie = mediaType.equals("movie", ignoreCase = true)
+        if (isMovie && seriesTagInMovieRe.containsMatchIn(blob)) {
+            return -2000
+        }
+
+        var score = 0
+        // 1. Vérification année sur les films (détecte immédiatement les mauvais films / suites / remakes)
+        if (isMovie && mediaYear != null && mediaYear in 1920..2035) {
+            val yearsFound = releaseYearTokenRe.findAll(blob)
+                .mapNotNull { it.groupValues.getOrNull(1)?.toIntOrNull() }
+                .filter { it in 1920..2035 }
+                .toSet()
+            if (yearsFound.isNotEmpty()) {
+                if (yearsFound.any { kotlin.math.abs(it - mediaYear) <= 1 }) {
+                    score += 80
+                } else {
+                    return -1800
+                }
+            }
+        }
+
+        // 2. Vérification numéro de suite sur les films (ex. Hostel vs Hostel Part II)
+        if (isMovie && !mediaTitle.isNullOrBlank()) {
+            val wantedCombined = "${mediaTitle} ${originalTitle.orEmpty()}"
+            val wantedHasSequel = sequelMarkerRe.containsMatchIn(wantedCombined) ||
+                Regex("(?:^|\\s)([2-9])(?:\\s|$)").containsMatchIn(wantedCombined)
+            if (!wantedHasSequel) {
+                val stem = extractStreamTitleStem(stream)
+                if (stem.isNotBlank() && sequelMarkerRe.containsMatchIn(stem)) {
+                    return -1700
+                }
+            }
+        }
+
+        // 3. Vérification des mots significatifs du titre (contre titre FR + titre original)
+        val wantedTokens = extractTitleTokens(mediaTitle) + extractTitleTokens(originalTitle)
+        if (wantedTokens.isNotEmpty()) {
+            val stem = extractStreamTitleStem(stream)
+            val stemTokens = extractTitleTokens(stem)
+            if (stemTokens.isNotEmpty()) {
+                val overlap = wantedTokens.intersect(stemTokens).size
+                if (overlap > 0) {
+                    score += 150 + (overlap * 25).coerceAtMost(100)
+                } else if (stemTokens.size >= 2) {
+                    // Si le titre original est connu et aucun mot ne correspond aux deux titres, ou si l'année n'est même pas confirmée -> probable mauvais film
+                    if (!originalTitle.isNullOrBlank() || score < 80) {
+                        return -1600
+                    }
+                }
+            }
+        }
+
+        return score
+    }
+
     /**
      * Filtre et trie les sources d'un film ou épisode :
-     * 1) Écarte les mauvais Livres/Saisons, mauvais numéros, Bonus et compilations (séries)
+     * 1) Écarte les flux non sécurisés / P2P, en quarantaine HS, mauvais films/années/suites/samples et mauvais épisodes
      * 2) Adapte à l'écran (masque ou relègue en fin de liste 4K/HDR/Dolby Vision incompatibles, sans jamais vider la liste)
      * 3) Place les sources dans la langue audio préférée (VF ou VOSTFR) en premier !
      */
@@ -1935,28 +2257,39 @@ object StremioClient {
         screenCaps: ScreenCapabilities? = null,
         adaptToScreen: Boolean = true,
         hideIncompatibleQuality: Boolean = false,
-        maxQualityPref: String = "auto"
+        maxQualityPref: String = "auto",
+        mediaTitle: String? = null,
+        mediaType: String? = null,
+        mediaYear: Int? = null,
+        originalTitle: String? = null
     ): List<StremioStream> {
         if (streams.isEmpty()) return streams
 
-        // Étape 1 : filtrage STRICT par épisode (séries) — élimine 100 % des mauvais Livres/Saisons, mauvais numéros et compilations Tome
-        val epFiltered: List<Pair<StremioStream, Int>> = if (targetSeason != null && targetEpisode != null) {
-            val annotated = streams.mapIndexed { idx, st ->
-                Triple(st, idx, scoreStreamEpisodeMatch(st, targetSeason, targetEpisode, targetTitle, seasonPeers))
+        // Étape 0 : écarte les flux actuellement en quarantaine HS (sauf si 100 % sont en quarantaine)
+        val nonQuarantined = streams.filterNot { isStreamCurrentlyQuarantined(it.url) }.ifEmpty { streams }
+
+        // Étape 1 : filtrage STRICT par contenu (titre/année/suite/sample) ET par épisode (séries)
+        val annotatedAll = nonQuarantined.mapIndexed { idx, st ->
+            val contentScore = scoreStreamContentMatch(st, mediaTitle, mediaType, mediaYear, originalTitle)
+            val epScore = if (targetSeason != null && targetEpisode != null) {
+                scoreStreamEpisodeMatch(st, targetSeason, targetEpisode, targetTitle, seasonPeers)
+            } else 0
+            val combined = if (contentScore <= -1500 || epScore <= -1500) {
+                minOf(contentScore, epScore)
+            } else {
+                contentScore + epScore
             }
-            val hasVerified = annotated.any { it.third >= 100 }
-            val hasClean = annotated.any { it.third >= 0 }
-            val nonMismatch = annotated.filter { it.third > -500 }
-            val kept = when {
-                hasVerified -> annotated.filter { it.third > -300 }
-                hasClean -> nonMismatch
-                nonMismatch.isNotEmpty() -> nonMismatch
-                else -> annotated
-            }.ifEmpty { annotated }
-            kept.map { it.first to it.third }
-        } else {
-            streams.map { it to 0 }
+            Triple(st, idx, combined)
         }
+        val hasVerified = annotatedAll.any { it.third >= 100 }
+        val hasClean = annotatedAll.any { it.third >= 0 }
+        val nonMismatch = annotatedAll.filter { it.third > -500 }
+        val epFiltered: List<Pair<StremioStream, Int>> = when {
+            hasVerified -> annotatedAll.filter { it.third > -300 }
+            hasClean -> nonMismatch
+            nonMismatch.isNotEmpty() -> nonMismatch
+            else -> annotatedAll
+        }.ifEmpty { annotatedAll }.map { it.first to it.third }
 
         // Étape 2 : filtrage adaptatif écran (4K / HDR / Dolby Vision / qualité max) avec filet de sécurité anti-liste vide
         val hasExtFr = subtitles.any { it.isFrench }

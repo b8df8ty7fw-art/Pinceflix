@@ -155,8 +155,81 @@ function generateSecMsGecV2(unixOverride = null) {
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, HEAD, OPTIONS",
-  "Access-Control-Allow-Headers": "*"
+  "Access-Control-Allow-Headers": "Content-Type, Range, Accept",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "geolocation=(), microphone=(), camera=()"
 };
+
+const BLOCKED_PRIVATE_HOST_RE = /^(?:localhost|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[?::1\]?|\[?::ffff:|\[?fc[0-9a-f]{2}:|\[?fd[0-9a-f]{2}:|\[?fe80:|metadata\.google\.internal$|.*\.local$|.*\.internal$|\d+$|0x[0-9a-f]+$)/i;
+const BLOCKED_DANGEROUS_EXT_RE = /\.(?:torrent|exe|msi|apk|dmg|pkg|bat|cmd|sh|scr|vbs|jar|iso|dll|com|zip|rar|7z|tar|gz|php|html|htm|svg)(?:$|[?#])/i;
+
+function isSafePublicUrl(rawUrl, allowHttp = false) {
+  if (!rawUrl || typeof rawUrl !== "string") return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 4096) return false;
+  let u;
+  try { u = new URL(trimmed); } catch { return false; }
+  const proto = u.protocol.toLowerCase();
+  if (allowHttp ? (proto !== "https:" && proto !== "http:") : (proto !== "https:")) return false;
+  const host = (u.hostname || "").toLowerCase();
+  if (!host || BLOCKED_PRIVATE_HOST_RE.test(host)) return false;
+  if (BLOCKED_DANGEROUS_EXT_RE.test(u.pathname || "")) return false;
+  if (/btih:|magnet:/i.test(trimmed)) return false;
+  return true;
+}
+
+async function probeSingleStreamUrl(rawUrl, isLiveTv = false) {
+  const t0 = Date.now();
+  if (!isSafePublicUrl(rawUrl, isLiveTv)) {
+    return { ok: false, status: 0, ms: 0, contentType: "", reason: "blocked_url" };
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 2400);
+  try {
+    const isHls = isLiveTv || /\.m3u8(?:$|[?#])/i.test(rawUrl);
+    const r = await fetch(rawUrl, {
+      method: "GET",
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+        "Range": isHls ? "bytes=0-4095" : "bytes=0-1023",
+        "Accept": "*/*"
+      },
+      redirect: "follow",
+      signal: ctrl.signal
+    });
+    const ms = Date.now() - t0;
+    const ct = (r.headers.get("content-type") || "").toLowerCase();
+    if (!r.ok && r.status !== 206) {
+      try { await r.body?.cancel(); } catch {}
+      return { ok: false, status: r.status, ms, contentType: ct, reason: `http_${r.status}` };
+    }
+    if (ct.includes("text/html") || ct.includes("application/xhtml") || ct.includes("application/json")) {
+      try { await r.body?.cancel(); } catch {}
+      return { ok: false, status: r.status, ms, contentType: ct, reason: "html_or_json_error" };
+    }
+    const buf = new Uint8Array(await r.arrayBuffer()).subarray(0, 4096);
+    if (buf.length < 16) {
+      return { ok: false, status: r.status, ms, contentType: ct, reason: "empty_body" };
+    }
+    const headTxt = new TextDecoder("utf-8", { fatal: false }).decode(buf.subarray(0, Math.min(buf.length, 512))).trimStart();
+    if (/^(?:<!doctype\s+html|<html\b|<head\b|<body\b|\{\s*"(?:error|status|message)")/i.test(headTxt)) {
+      return { ok: false, status: r.status, ms, contentType: ct, reason: "error_page" };
+    }
+    if (isHls && (ct.includes("mpegurl") || /\.m3u8(?:$|[?#])/i.test(rawUrl))) {
+      if (!headTxt.includes("#EXTM3U")) {
+        return { ok: false, status: r.status, ms, contentType: ct, reason: "invalid_m3u8" };
+      }
+    }
+    return { ok: true, status: r.status, ms, contentType: ct, reason: "ok" };
+  } catch (err) {
+    const ms = Date.now() - t0;
+    return { ok: false, status: 0, ms, contentType: "", reason: err?.name === "AbortError" ? "timeout" : "network_error" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const AD_RE = /(?:\baudiodesc\w*|\baudio[\s._-]*desc\w*|\bdescription[\s._-]*audio|\bvisual[\s._-]*impair\w*|\bmalvoyant\w*|\bnon[\s._-]*voyant\w*|\bdvs\b|\bvf[\s._-]*ad\b|\bfrench[\s._-]*ad\b|\bfr[\s._-]*ad\b|\bad[\s._-]*(?:fr|vf|vff|fre|fra)\b|\(ad\)|\[ad\]|\b-\s*ad\b|\bad\s*-)/i;
 const FR_RE = /(?:\bfr\b|\bfre\b|\bfra\b|\bfrench\b|\bfran[cç]ais\b|\bvf\b|\bvff\b|\bvfi\b|\bvfb\b|\btruefrench\b|\bquebec\b|\bvq\b)/i;
@@ -265,7 +338,7 @@ function scanMp4FrenchAd(u8) {
 }
 
 async function probeUrlForFrenchAd(targetUrl) {
-  if (!/^https?:\/\//i.test(targetUrl || "")) return null;
+  if (!isSafePublicUrl(targetUrl, false)) return null;
   try {
     const r = await fetch(targetUrl, {
       headers: { "User-Agent": "Mozilla/5.0", Range: "bytes=0-262143" },
@@ -356,13 +429,25 @@ export default {
       return Response.json({
         ok: true,
         service: "pinceflix-cf-edge",
-        version: "5.1.0",
+        version: "5.2.0",
         cloud: true,
         neuralTts: true,
         audioDescFinder: true,
+        streamProbe: true,
         subProxy: true,
         unlimitedBandwidth: true
       }, { headers: CORS });
+    }
+
+    if (request.method === "POST" && url.pathname === "/probe") {
+      const payload = await request.json().catch(() => ({}));
+      const urls = Array.isArray(payload.urls) ? payload.urls.slice(0, 12) : [];
+      const isLiveTv = Boolean(payload.isLiveTv);
+      const results = await Promise.all(urls.map(async (u, index) => {
+        const res = await probeSingleStreamUrl(u, isLiveTv);
+        return { index, ...res };
+      }));
+      return Response.json({ ok: true, results }, { headers: { ...CORS, "Cache-Control": "no-store" } });
     }
 
     if (url.pathname === "/tts") {
@@ -397,9 +482,13 @@ export default {
 
     if (url.pathname === "/proxy/sub") {
       const target = url.searchParams.get("url") || "";
-      if (!/^https?:\/\//i.test(target)) return new Response("Missing url", { status: 400, headers: CORS });
-      const r = await fetch(target, { headers: { "User-Agent": "Mozilla/5.0" } });
-      return new Response(await r.arrayBuffer(), {
+      if (!isSafePublicUrl(target, false)) return new Response("Invalid or blocked url", { status: 400, headers: CORS });
+      const r = await fetch(target, { headers: { "User-Agent": "Mozilla/5.0" }, redirect: "follow" });
+      const cl = Number(r.headers.get("content-length") || 0);
+      if (cl > 4 * 1024 * 1024) return new Response("Subtitle too large", { status: 413, headers: CORS });
+      const body = await r.arrayBuffer();
+      if (body.byteLength > 4 * 1024 * 1024) return new Response("Subtitle too large", { status: 413, headers: CORS });
+      return new Response(body, {
         status: r.status,
         headers: { ...CORS, "Content-Type": r.headers.get("Content-Type") || "text/plain; charset=utf-8" }
       });

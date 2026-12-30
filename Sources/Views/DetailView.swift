@@ -1614,7 +1614,8 @@ struct DetailView: View {
         let seasonPeersForFilter = epObjForFilter.map { ep in
             sortedAllEpisodes.filter { ($0.season ?? 1) == (ep.season ?? 1) }
         } ?? []
-        let verifiedStreams = StremioClient.filterAndSortStreamsForEpisode(
+        let mediaYearInt = StremioClient.extractYearInt(from: detail?.releaseInfo ?? preview.releaseInfo)
+        let matchedStreams = StremioClient.filterAndSortStreamsForEpisode(
             foundStreams,
             targetSeason: epObjForFilter?.season,
             targetEpisode: epObjForFilter?.episode,
@@ -1626,7 +1627,16 @@ struct DetailView: View {
             screenCaps: screenCaps,
             adaptToScreen: appState.adaptToScreen,
             hideIncompatibleQuality: appState.hideIncompatibleQuality,
-            maxQualityPref: appState.maxQualityPref
+            maxQualityPref: appState.maxQualityPref,
+            mediaTitle: detail?.name ?? preview.name,
+            mediaType: preview.type,
+            mediaYear: mediaYearInt,
+            originalTitle: (detail?.name != preview.name) ? preview.name : nil
+        )
+        let verifiedStreams = await StremioClient.shared.filterHealthyStreamsRealtime(
+            matchedStreams,
+            isLiveTv: false,
+            maxProbe: 8
         )
         streams = verifiedStreams
         if verifiedStreams.isEmpty, let lastError {
@@ -3978,7 +3988,7 @@ struct PlayerScreen: View {
         let seasonPeers = request.allEpisodes.filter { ($0.season ?? 1) == (ep.season ?? 1) }
         let screenCaps = StremioClient.DisplayScreenCapabilities.detect()
         let effectivePrefLang: PlaybackLanguageMode = (isFrenchOriginalContent || activeAudioDescMode) ? .vf : activeLanguageMode
-        let sortedStreams = StremioClient.filterAndSortStreamsForEpisode(
+        let matchedNextStreams = StremioClient.filterAndSortStreamsForEpisode(
             rawNewStreams,
             targetSeason: ep.season,
             targetEpisode: ep.episode,
@@ -3990,7 +4000,15 @@ struct PlayerScreen: View {
             screenCaps: screenCaps,
             adaptToScreen: appState.adaptToScreen,
             hideIncompatibleQuality: appState.hideIncompatibleQuality,
-            maxQualityPref: appState.maxQualityPref
+            maxQualityPref: appState.maxQualityPref,
+            mediaTitle: request.preview.name,
+            mediaType: request.preview.type,
+            mediaYear: StremioClient.extractYearInt(from: request.preview.releaseInfo)
+        )
+        let sortedStreams = await StremioClient.shared.filterHealthyStreamsRealtime(
+            matchedNextStreams,
+            isLiveTv: false,
+            maxProbe: 6
         )
         // Garde anti-doublon stricte : ne JAMAIS rejouer une URL vidéo déjà jouée pour un épisode précédent !
         let filteredNonDup = sortedStreams.filter { st in
@@ -5505,6 +5523,8 @@ struct PlayerScreen: View {
                     return
                 }
                 if outcome == "playing" {
+                    let okUrl = await MainActor.run { activeStreams.indices.contains(currentIndex) ? activeStreams[currentIndex].url : nil }
+                    StremioClient.reportStreamSuccess(okUrl)
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     if !Task.isCancelled {
                         await MainActor.run { statusMessage = "" }
@@ -5544,6 +5564,9 @@ struct PlayerScreen: View {
         }
 
         failedSourceIndices.insert(currentIndex)
+        if activeStreams.indices.contains(currentIndex) {
+            StremioClient.reportStreamFailure(activeStreams[currentIndex].url, reason: reason)
+        }
         let modeLabel = activeAudioDescMode ? "Audiodescription FR" : (activeLanguageMode == .vostfr ? "VOSTFR" : "VF")
         guard let nextIdx = StremioClient.pickNextCompatibleStreamIndex(
             activeStreams,
