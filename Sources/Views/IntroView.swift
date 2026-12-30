@@ -107,6 +107,12 @@ private struct PirateAVPlayerLayerView: UIViewRepresentable {
     }
 }
 
+private struct IntroInvisibleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+
 private struct PirateFlixVideoIntroView: View {
     @EnvironmentObject var appState: AppState
     let onFinish: () -> Void
@@ -114,33 +120,39 @@ private struct PirateFlixVideoIntroView: View {
     @State private var player: AVPlayer? = nil
     @State private var endObserver: NSObjectProtocol? = nil
     @State private var finished = false
+    #if os(tvOS)
+    @FocusState private var okSkipFocused: Bool
+    #endif
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
+        ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
             if let player {
                 PirateAVPlayerLayerView(player: player)
                     .ignoresSafeArea()
             }
-            Text("Appuyer pour passer")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.45))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(Color.black.opacity(0.5))
-                .clipShape(Capsule())
-                .padding(24)
+            #if os(tvOS)
+            // Ancre invisible sans texte : seul l'appui sur OK de la télécommande saute l'intro proprement
+            Button(action: completeNow) {
+                Color.clear
+                    .frame(width: 2, height: 2)
+                    .opacity(0.001)
+            }
+            .buttonStyle(IntroInvisibleButtonStyle())
+            .focused($okSkipFocused)
+            .accessibilityLabel("Introduction PirateFlix")
+            #endif
         }
         .contentShape(Rectangle())
-        #if os(tvOS)
-        .focusable(true)
-        .onPlayPauseCommand { completeNow() }
-        .onExitCommand { completeNow() }
-        .onTapGesture { completeNow() }
-        #else
+        #if !os(tvOS)
         .onTapGesture { completeNow() }
         #endif
         .onAppear {
+            #if os(tvOS)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                okSkipFocused = true
+            }
+            #endif
             let voiceIdx = appState.pickNextPirateIntroIndex()
             guard let url = Bundle.main.url(forResource: "intro-pirate-\(voiceIdx)", withExtension: "mp4")
                 ?? Bundle.main.url(forResource: "intro-pirate-1", withExtension: "mp4") else {
@@ -203,6 +215,9 @@ private struct PinceflixClassicIntroView: View {
     @State private var ribbonOpacity: Double = 0.0
     @State private var audioPlayer: AVAudioPlayer?
     @State private var finished = false
+    #if os(tvOS)
+    @FocusState private var okSkipFocused: Bool
+    #endif
 
     private let spectrumColors: [Color] = [
         Color(red: 0.6, green: 0.1, blue: 0.1),
@@ -274,6 +289,27 @@ private struct PinceflixClassicIntroView: View {
                     .opacity(clawOpacity)
                     .accessibilityHidden(true)
             }
+            #if os(tvOS)
+            Button(action: completeIntro) {
+                Color.clear
+                    .frame(width: 2, height: 2)
+                    .opacity(0.001)
+            }
+            .buttonStyle(IntroInvisibleButtonStyle())
+            .focused($okSkipFocused)
+            .accessibilityLabel("Introduction Pinceflix")
+            #endif
+        }
+        .contentShape(Rectangle())
+        #if !os(tvOS)
+        .onTapGesture { completeIntro() }
+        #endif
+        .onAppear {
+            #if os(tvOS)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                okSkipFocused = true
+            }
+            #endif
         }
         .task {
             // Audio préparé hors thread UI avec catégorie .ambient (ne déclenche JAMAIS de bascule HDR/HDMI moviePlayback au lancement !)

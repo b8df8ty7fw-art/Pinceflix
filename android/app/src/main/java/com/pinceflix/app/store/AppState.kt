@@ -1,5 +1,6 @@
 package com.pinceflix.app.store
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -8,6 +9,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,6 +76,21 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var top10FranceMovies by mutableStateOf<List<MetaPreview>>(emptyList())
     var top10FranceSeries by mutableStateOf<List<MetaPreview>>(emptyList())
     var top10FranceDateIso by mutableStateOf("")
+
+    // Accessibilité temps réel (TalkBack / lecteur d'écran activé avant OU pendant l'utilisation)
+    var isTalkBackActive by mutableStateOf(false)
+    private var accessibilityMgr: AccessibilityManager? = null
+    private var a11yStateListener: AccessibilityManager.AccessibilityStateChangeListener? = null
+    private var a11yTouchListener: AccessibilityManager.TouchExplorationStateChangeListener? = null
+
+    private fun refreshTalkBackStatusNow() {
+        val am = accessibilityMgr ?: return
+        isTalkBackActive = runCatching {
+            if (!am.isEnabled) false
+            else if (am.isTouchExplorationEnabled) true
+            else am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN).isNotEmpty()
+        }.getOrDefault(false)
+    }
 
     // Navigation & overlays
     var showIntroNow by mutableStateOf(false)
@@ -485,6 +502,17 @@ class AppState(application: Application) : AndroidViewModel(application) {
 
     init {
         loadSaved()
+        runCatching {
+            val am = appCtx.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+            accessibilityMgr = am
+            refreshTalkBackStatusNow()
+            val stListener = AccessibilityManager.AccessibilityStateChangeListener { refreshTalkBackStatusNow() }
+            val teListener = AccessibilityManager.TouchExplorationStateChangeListener { refreshTalkBackStatusNow() }
+            a11yStateListener = stListener
+            a11yTouchListener = teListener
+            am?.addAccessibilityStateChangeListener(stListener)
+            am?.addTouchExplorationStateChangeListener(teListener)
+        }
         // Laisse l'intro animée 60 ips démarrer librement avant de lancer les tâches réseau/sync en arrière-plan !
         viewModelScope.launch {
             if (showIntroNow) delay(280L)

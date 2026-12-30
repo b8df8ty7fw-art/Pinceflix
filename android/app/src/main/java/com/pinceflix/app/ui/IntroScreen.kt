@@ -11,15 +11,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -124,17 +124,26 @@ private fun PirateFlixVideoIntroScreen(appState: AppState, onFinish: () -> Unit)
         finishNow()
     }
     val skipInteraction = remember { MutableInteractionSource() }
+    val tvFocusReq = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (appState.isTV) {
+            delay(40L)
+            runCatching { tvFocusReq.requestFocus() }
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .focusRequester(tvFocusReq)
+            .focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.Back || ev.key == Key.Escape || ev.key == Key.DirectionCenter || ev.key == Key.Enter)) {
+                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.DirectionCenter || ev.key == Key.Enter)) {
                     finishNow()
                     true
                 } else false
             }
-            .clickable(interactionSource = skipInteraction, indication = null) { finishNow() },
+            .then(if (!appState.isTV) Modifier.clickable(interactionSource = skipInteraction, indication = null) { finishNow() } else Modifier),
         contentAlignment = Alignment.Center
     ) {
         AndroidView(
@@ -151,17 +160,6 @@ private fun PirateFlixVideoIntroScreen(appState: AppState, onFinish: () -> Unit)
                 }
             },
             modifier = Modifier.fillMaxSize()
-        )
-        Text(
-            if (appState.isTV) "OK / Retour pour passer" else "Toucher pour passer",
-            color = Color.White.copy(alpha = 0.45f),
-            fontSize = 12.sp,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(18.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(Color(0x88060B11))
-                .padding(horizontal = 12.dp, vertical = 6.dp)
         )
     }
 }
@@ -265,10 +263,27 @@ private fun PinceflixClassicIntroScreen(appState: AppState, onFinish: () -> Unit
         label = "ribbonSpread"
     )
 
+    val classicSkipInteraction = remember { MutableInteractionSource() }
+    val classicTvFocusReq = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (appState.isTV) {
+            delay(40L)
+            runCatching { classicTvFocusReq.requestFocus() }
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(Color.Black)
+            .focusRequester(classicTvFocusReq)
+            .focusable()
+            .onPreviewKeyEvent { ev ->
+                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.DirectionCenter || ev.key == Key.Enter)) {
+                    finishNow()
+                    true
+                } else false
+            }
+            .then(if (!appState.isTV) Modifier.clickable(interactionSource = classicSkipInteraction, indication = null) { finishNow() } else Modifier),
         contentAlignment = Alignment.Center
     ) {
         // Spectre lumineux multicolore façon Netflix rendu sur un seul calque GPU (60 ips fluide en 4K)

@@ -180,13 +180,20 @@ function isSafePublicUrl(rawUrl, allowHttp = false) {
   return true;
 }
 
+const DEBRID_HOST_RE = /(?:alldebrid|real-debrid|torbox|premiumize|debrid-link|aiostreams|torrentio|comet|mediafusion|stremthru|jackettio|annatar|elfhosted)/i;
+
 async function probeSingleStreamUrl(rawUrl, isLiveTv = false) {
   const t0 = Date.now();
   if (!isSafePublicUrl(rawUrl, isLiveTv)) {
-    return { ok: false, status: 0, ms: 0, contentType: "", reason: "blocked_url" };
+    return { ok: false, hardDead: true, status: 0, ms: 0, contentType: "", reason: "blocked_url" };
+  }
+  // Les liens débrideurs (AllDebrid, RealDebrid, AIOStreams...) bloquent souvent les IP datacenter Cloudflare (403/HTML)
+  // alors qu'ils fonctionnent parfaitement depuis l'appareil de l'utilisateur -> ne JAMAIS les marquer HS depuis le Worker !
+  if (!isLiveTv && DEBRID_HOST_RE.test(rawUrl)) {
+    return { ok: true, hardDead: false, status: 200, ms: 120, contentType: "", reason: "debrid_bypass_keep" };
   }
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 2400);
+  const timer = setTimeout(() => ctrl.abort(), isLiveTv ? 2600 : 3500);
   try {
     const isHls = isLiveTv || /\.m3u8(?:$|[?#])/i.test(rawUrl);
     const r = await fetch(rawUrl, {
@@ -201,31 +208,44 @@ async function probeSingleStreamUrl(rawUrl, isLiveTv = false) {
     });
     const ms = Date.now() - t0;
     const ct = (r.headers.get("content-type") || "").toLowerCase();
-    if (!r.ok && r.status !== 206) {
+    const isHardDeadHttp = (r.status === 404 || r.status === 410 || r.status === 451) || (isLiveTv && r.status >= 500);
+    if (isHardDeadHttp) {
       try { await r.body?.cancel(); } catch {}
-      return { ok: false, status: r.status, ms, contentType: ct, reason: `http_${r.status}` };
+      return { ok: false, hardDead: true, status: r.status, ms, contentType: ct, reason: `http_${r.status}` };
     }
-    if (ct.includes("text/html") || ct.includes("application/xhtml") || ct.includes("application/json")) {
+    if (!r.ok && r.status !== 206) {
+      // 401/403/405/416/429 : souvent IP datacenter ou Range refusé -> garder visible !
       try { await r.body?.cancel(); } catch {}
-      return { ok: false, status: r.status, ms, contentType: ct, reason: "html_or_json_error" };
+      return { ok: true, hardDead: false, status: r.status, ms: ms + 400, contentType: ct, reason: `uncertain_${r.status}` };
     }
     const buf = new Uint8Array(await r.arrayBuffer()).subarray(0, 4096);
     if (buf.length < 16) {
-      return { ok: false, status: r.status, ms, contentType: ct, reason: "empty_body" };
+      return { ok: false, hardDead: true, status: r.status, ms, contentType: ct, reason: "empty_body" };
     }
     const headTxt = new TextDecoder("utf-8", { fatal: false }).decode(buf.subarray(0, Math.min(buf.length, 512))).trimStart();
-    if (/^(?:<!doctype\s+html|<html\b|<head\b|<body\b|\{\s*"(?:error|status|message)")/i.test(headTxt)) {
-      return { ok: false, status: r.status, ms, contentType: ct, reason: "error_page" };
+    if (ct.includes("text/html") || ct.includes("application/xhtml") || ct.includes("application/json")) {
+      const explicitDead = /not\s*found|expired|deleted|404|no\s*longer/i.test(headTxt);
+      if (explicitDead || isLiveTv) {
+        return { ok: false, hardDead: true, status: r.status, ms, contentType: ct, reason: "html_or_json_error" };
+      }
+      return { ok: true, hardDead: false, status: r.status, ms: ms + 400, contentType: ct, reason: "uncertain_html_keep" };
     }
     if (isHls && (ct.includes("mpegurl") || /\.m3u8(?:$|[?#])/i.test(rawUrl))) {
       if (!headTxt.includes("#EXTM3U")) {
-        return { ok: false, status: r.status, ms, contentType: ct, reason: "invalid_m3u8" };
+        return { ok: false, hardDead: true, status: r.status, ms, contentType: ct, reason: "invalid_m3u8" };
       }
     }
-    return { ok: true, status: r.status, ms, contentType: ct, reason: "ok" };
+    return { ok: true, hardDead: false, status: r.status, ms, contentType: ct, reason: "ok" };
   } catch (err) {
     const ms = Date.now() - t0;
-    return { ok: false, status: 0, ms, contentType: "", reason: err?.name === "AbortError" ? "timeout" : "network_error" };
+    return {
+      ok: !isLiveTv,
+      hardDead: false,
+      status: 0,
+      ms: ms + 800,
+      contentType: "",
+      reason: err?.name === "AbortError" ? "timeout" : "network_error"
+    };
   } finally {
     clearTimeout(timer);
   }

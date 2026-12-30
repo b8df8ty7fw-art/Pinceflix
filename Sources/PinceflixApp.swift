@@ -8,6 +8,15 @@ import UIKit.UIGestureRecognizerSubclass
 /// sans jamais bloquer ni retarder aucun geste SwiftUI/UIKit.
 private final class ScreensaverActivityRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
     var onActivity: (() -> Void)?
+    private var lastReportedUptime: TimeInterval = 0
+
+    private func reportThrottledActivity() {
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - lastReportedUptime >= 0.5 {
+            lastReportedUptime = now
+            onActivity?()
+        }
+    }
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -32,17 +41,17 @@ private final class ScreensaverActivityRecognizer: UIGestureRecognizer, UIGestur
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        onActivity?()
+        reportThrottledActivity()
         state = .failed
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-        onActivity?()
+        reportThrottledActivity()
         state = .failed
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
-        onActivity?()
+        reportThrottledActivity()
         state = .failed
     }
 
@@ -136,6 +145,23 @@ private struct TVRootShell: View {
     @State private var selectedTab: TVMainTab = .home
     @FocusState private var focusedTopTarget: TVTopBarTarget?
     @State private var justReturnedToTopBar: Bool = false
+    @State private var lastTopBarMoveUptime: TimeInterval = 0
+
+    private func stepTopBar(direction: MoveCommandDirection, activeTabs: [TVMainTab]) {
+        guard direction == .left || direction == .right, let cur = focusedTopTarget else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        // Anti-saut Siri Remote : 1 impulsion = exactement 1 case (absorbe l'inertie tactile qui sautait 2-3 onglets !)
+        guard now - lastTopBarMoveUptime >= 0.15 else { return }
+        lastTopBarMoveUptime = now
+        let order: [TVTopBarTarget] = activeTabs.map { .tab($0) } + [.profile]
+        guard let idx = order.firstIndex(of: cur) else { return }
+        let nextIdx = direction == .right
+            ? min(order.count - 1, idx + 1)
+            : max(0, idx - 1)
+        if nextIdx != idx {
+            focusedTopTarget = order[nextIdx]
+        }
+    }
 
     private func handleTvMenuBack() {
         appState.recordUserActivity()
@@ -246,6 +272,13 @@ private struct TVRootShell: View {
                 .overlay(alignment: .bottom) {
                     Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
                 }
+                .focusSection()
+                .onMoveCommand { dir in
+                    appState.recordUserActivity()
+                    if dir == .left || dir == .right {
+                        stepTopBar(direction: dir, activeTabs: activeTabs)
+                    }
+                }
 
                 Group {
                     if tvProfile {
@@ -279,7 +312,6 @@ private struct TVRootShell: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .background(Color(red: 0.05, green: 0.05, blue: 0.07).ignoresSafeArea())
-            .onMoveCommand { _ in appState.recordUserActivity() }
             .onExitCommand(perform: shouldInterceptMenu ? { handleTvMenuBack() } : nil)
         }
         .onChange(of: appState.activeProfileId) { _, _ in
@@ -479,6 +511,16 @@ struct PinceflixApp: App {
             }
             #if canImport(UIKit)
             .background(ScreensaverActivityMonitor { appState.recordUserActivity() })
+            .onReceive(NotificationCenter.default.publisher(for: UIAccessibility.voiceOverStatusDidChangeNotification)) { _ in
+                let running = UIAccessibility.isVoiceOverRunning
+                appState.isVoiceOverActive = running
+                if running {
+                    // Rafraîchit immédiatement l'arbre d'accessibilité si VoiceOver est activé en cours d'utilisation !
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        UIAccessibility.post(notification: .screenChanged, argument: nil)
+                    }
+                }
+            }
             #endif
             .animation(.easeInOut(duration: 0.2), value: appState.showProfilePicker)
             .animation(.easeInOut(duration: 0.35), value: appState.showScreensaverNow)

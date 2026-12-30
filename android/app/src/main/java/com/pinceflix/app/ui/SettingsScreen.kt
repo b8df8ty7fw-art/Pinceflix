@@ -717,7 +717,7 @@ private fun CategoryDetailContent(
                 SettingsCard("Voix Française HD intégrée & TalkBack") {
                     Text(
                         if (appState.subtitleReadMode == SubtitleReadMode.NEURAL) "✅ Voix Française HD intégrée active : ultra-fluide sur Chromecast 4K (fonctionne même TalkBack désactivé, 13 voix HD, volume & vitesse réglables)."
-                        else if (voiceTester.isTalkBackRunning()) "✅ TalkBack détecté actif : lecture directe sur votre voix TalkBack française."
+                        else if (appState.isTalkBackActive || voiceTester.isTalkBackRunning()) "✅ TalkBack détecté actif : lecture directe sur votre voix TalkBack française."
                         else "ℹ️ TalkBack inactif : activez la Voix Française HD intégrée (recommandé) ou TalkBack.",
                         color = Color(0xFF4ADE80), fontSize = 12.sp
                     )

@@ -637,12 +637,14 @@ object StremioClient {
                 val ms = (android.os.SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
                 val code = resp.code
                 val ct = (resp.header("Content-Type") ?: "").lowercase()
-                if (code !in 200..299) {
+                val isHardDeadHttp = (code == 404 || code == 410 || code == 451) || (isLiveTv && code >= 500)
+                val isAmbiguousHttp = (code == 401 || code == 403 || code == 405 || code == 416 || code == 429 || (!isLiveTv && code >= 500))
+                if (isHardDeadHttp) {
                     val prevFails = k?.let { streamHealthCache[it]?.failures } ?: 0
                     StreamHealthRecord(false, ms, System.currentTimeMillis(), (prevFails + 1).coerceAtMost(6), "http_$code")
-                } else if (ct.contains("text/html") || ct.contains("application/xhtml") || ct.contains("application/json")) {
-                    val prevFails = k?.let { streamHealthCache[it]?.failures } ?: 0
-                    StreamHealthRecord(false, ms, System.currentTimeMillis(), (prevFails + 1).coerceAtMost(6), "html_error")
+                } else if (isAmbiguousHttp || code !in 200..299) {
+                    // 401/403/405/429 (anti-bot/Range refusé/débrideur) : ne JAMAIS masquer un flux potentiellement fonctionnel !
+                    StreamHealthRecord(true, ms + 600L, System.currentTimeMillis(), 0, "uncertain_keep_$code")
                 } else {
                     val buf = ByteArray(4096)
                     val read = resp.body?.byteStream()?.use { ins ->
@@ -660,11 +662,15 @@ object StremioClient {
                         StreamHealthRecord(false, ms, System.currentTimeMillis(), (prevFails + 1).coerceAtMost(6), "empty_body")
                     } else {
                         val headStr = String(buf, 0, read.coerceAtMost(512), Charsets.UTF_8).trimStart()
-                        val looksHtmlErr = Regex("^(?:<!doctype\\s+html|<html\\b|<head\\b|<body\\b|\\{\\s*\"(?:error|status|message)\")", RegexOption.IGNORE_CASE).containsMatchIn(headStr)
+                        val lowHead = headStr.lowercase()
+                        val isHtmlOrJson = ct.contains("text/html") || ct.contains("application/xhtml") || ct.contains("application/json")
+                        val explicitDead = lowHead.contains("not found") || lowHead.contains("expired") || lowHead.contains("deleted") || lowHead.contains("404") || lowHead.contains("no longer")
                         val invalidM3u8 = isHls && (ct.contains("mpegurl") || rawUrl.lowercase().contains(".m3u8")) && !headStr.contains("#EXTM3U")
-                        if (looksHtmlErr || invalidM3u8) {
+                        if (invalidM3u8 || (isHtmlOrJson && (explicitDead || isLiveTv))) {
                             val prevFails = k?.let { streamHealthCache[it]?.failures } ?: 0
-                            StreamHealthRecord(false, ms, System.currentTimeMillis(), (prevFails + 1).coerceAtMost(6), if (invalidM3u8) "invalid_m3u8" else "error_page")
+                            StreamHealthRecord(false, ms, System.currentTimeMillis(), (prevFails + 1).coerceAtMost(6), if (invalidM3u8) "invalid_m3u8" else "html_error")
+                        } else if (isHtmlOrJson) {
+                            StreamHealthRecord(true, ms + 500L, System.currentTimeMillis(), 0, "uncertain_html_keep")
                         } else {
                             // Flux vivant et valide : ré-activé automatiquement même s'il était HS auparavant !
                             StreamHealthRecord(true, ms, System.currentTimeMillis(), 0, "ok")
@@ -674,8 +680,13 @@ object StremioClient {
             }
         } catch (_: Exception) {
             val ms = (android.os.SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
-            val prevFails = k?.let { streamHealthCache[it]?.failures } ?: 0
-            StreamHealthRecord(false, ms, System.currentTimeMillis(), (prevFails + 1).coerceAtMost(6), "network_timeout")
+            if (isLiveTv) {
+                val prevFails = k?.let { streamHealthCache[it]?.failures } ?: 0
+                StreamHealthRecord(false, ms, System.currentTimeMillis(), (prevFails + 1).coerceAtMost(6), "network_timeout")
+            } else {
+                // Un timeout sur première résolution débrideur (AllDebrid) n'est pas un flux mort -> garder visible !
+                StreamHealthRecord(true, ms + 1200L, System.currentTimeMillis(), 0, "timeout_keep")
+            }
         }
         if (k != null) streamHealthCache[k] = result
         result

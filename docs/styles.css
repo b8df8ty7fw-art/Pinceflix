@@ -3201,15 +3201,17 @@ html[data-theme="pirateflix"] .brand-logo {
   background: #000000;
   display: block;
 }
-.pirate-intro-skip-hint {
+.nf-vo-reveal-hud {
   position: absolute;
-  right: 22px;
-  bottom: 22px;
-  font-size: 0.82rem;
-  color: rgba(255, 255, 255, 0.48);
-  background: rgba(6, 11, 17, 0.55);
-  border: 1px solid rgba(139, 187, 210, 0.25);
-  border-radius: 999px;
-  padding: 6px 14px;
+  inset: 0;
+  z-index: 4;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  opacity: 0;
   pointer-events: none;
+}
+.nf-vo-reveal-hud:not(.hidden) {
+  pointer-events: auto;
 }

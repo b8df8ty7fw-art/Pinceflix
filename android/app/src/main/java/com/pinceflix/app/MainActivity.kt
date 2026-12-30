@@ -44,6 +44,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -489,6 +494,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
             }
         }
 
+        var lastTopBarLRMs by remember { mutableLongStateOf(0L) }
         Box(
             Modifier
                 .fillMaxSize()
@@ -513,6 +519,15 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                         .onPreviewKeyEvent { ev ->
                             if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (ev.key) {
+                                Key.DirectionLeft, Key.DirectionRight -> {
+                                    // Anti-saut télécommande : 1 appui = exactement 1 case (absorbe les rebonds < 110 ms)
+                                    val now = android.os.SystemClock.uptimeMillis()
+                                    if (now - lastTopBarLRMs < 110L) true
+                                    else {
+                                        lastTopBarLRMs = now
+                                        false
+                                    }
+                                }
                                 Key.DirectionUp -> true // Verrouille le bord supérieur : jamais de perte de bulle blanche !
                                 Key.DirectionDown -> {
                                     if (tabsHandledByEnterNonce) {
@@ -652,6 +667,11 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                                 verticalArrangement = Arrangement.Center,
                                 modifier = Modifier
                                     .weight(1f)
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = shortTitle
+                                        role = Role.Tab
+                                        this.selected = selected
+                                    }
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(if (selected) AppBrandTheme.accent else Color.Transparent)
                                     .clickable {

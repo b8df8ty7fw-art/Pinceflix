@@ -2200,7 +2200,7 @@ final class StremioClient {
             return rec
         }
         let isHls = isLiveTv || rawUrl.lowercased().contains(".m3u8")
-        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 2.5)
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: isLiveTv ? 3.0 : 4.5)
         req.httpMethod = "GET"
         req.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
         req.setValue(isHls ? "bytes=0-4095" : "bytes=0-1023", forHTTPHeaderField: "Range")
@@ -2218,19 +2218,33 @@ final class StremioClient {
             let code = http?.statusCode ?? 0
             let ct = (http?.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
             let prevFails = key.flatMap { Self.streamHealthStore.get($0)?.failures } ?? 0
-            if !(200...299).contains(code) {
+            // Seuls les codes PROUVÉS HS (404, 410, 451, ou 5xx sur TV en direct) masquent un flux :
+            // 401/403/405/429 (anti-bot/Range refusé/débrideur) restent VISIBLES pour ne JAMAIS masquer un flux fonctionnel !
+            let isHardDeadHttp = (code == 404 || code == 410 || code == 451) || (isLiveTv && code >= 500)
+            let isAmbiguousHttp = (code == 401 || code == 403 || code == 405 || code == 416 || code == 429 || (!isLiveTv && code >= 500))
+            if isHardDeadHttp {
                 result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: "http_\(code)")
+            } else if isAmbiguousHttp {
+                result = StreamHealthRecord(alive: true, latencyMs: ms + 600, checkedAt: Date(), failures: 0, reason: "uncertain_keep_\(code)")
+            } else if !(200...299).contains(code) {
+                result = StreamHealthRecord(alive: true, latencyMs: ms + 500, checkedAt: Date(), failures: 0, reason: "uncertain_\(code)")
             } else if ct.contains("text/html") || ct.contains("application/xhtml") || ct.contains("application/json") {
-                result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: "html_error")
+                let prefixData = data.prefix(512)
+                let headStr = (String(data: prefixData, encoding: .utf8) ?? "").lowercased()
+                let explicitDead = headStr.contains("not found") || headStr.contains("expired") || headStr.contains("deleted") || headStr.contains("404") || headStr.contains("no longer")
+                if explicitDead || isLiveTv {
+                    result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: "html_error")
+                } else {
+                    result = StreamHealthRecord(alive: true, latencyMs: ms + 500, checkedAt: Date(), failures: 0, reason: "uncertain_html_keep")
+                }
             } else if data.count < 16 {
                 result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: "empty_body")
             } else {
                 let prefixData = data.prefix(512)
                 let headStr = (String(data: prefixData, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                let looksHtml = headStr.range(of: #"^(?:<!doctype\s+html|<html\b|<head\b|<body\b|\{\s*"(?:error|status|message)")"#, options: [.regularExpression, .caseInsensitive]) != nil
                 let invalidM3u8 = isHls && (ct.contains("mpegurl") || rawUrl.lowercased().contains(".m3u8")) && !headStr.contains("#EXTM3U")
-                if looksHtml || invalidM3u8 {
-                    result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: invalidM3u8 ? "invalid_m3u8" : "error_page")
+                if invalidM3u8 {
+                    result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: "invalid_m3u8")
                 } else {
                     // Flux vivant et valide -> ré-activé automatiquement !
                     result = StreamHealthRecord(alive: true, latencyMs: ms, checkedAt: Date(), failures: 0, reason: "ok")
@@ -2238,8 +2252,14 @@ final class StremioClient {
             }
         } catch {
             let ms = max(1, Int((ProcessInfo.processInfo.systemUptime - t0) * 1000.0))
-            let prevFails = key.flatMap { Self.streamHealthStore.get($0)?.failures } ?? 0
-            result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: "network_timeout")
+            // Un timeout sur une première résolution débrideur (AllDebrid/AIOStreams) n'est PAS une preuve de flux mort :
+            // on garde visible (latence pénalisée) pour les films/séries, et on ne masque qu'en TV en direct !
+            if isLiveTv {
+                let prevFails = key.flatMap { Self.streamHealthStore.get($0)?.failures } ?? 0
+                result = StreamHealthRecord(alive: false, latencyMs: ms, checkedAt: Date(), failures: min(6, prevFails + 1), reason: "network_timeout")
+            } else {
+                result = StreamHealthRecord(alive: true, latencyMs: ms + 1200, checkedAt: Date(), failures: 0, reason: "timeout_keep")
+            }
         }
         if let key { Self.streamHealthStore.set(key, record: result) }
         return result

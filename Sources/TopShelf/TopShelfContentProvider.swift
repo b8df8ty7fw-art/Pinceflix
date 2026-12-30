@@ -64,11 +64,12 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
             }
         }
 
-        // Premier démarrage (avant ouverture de l'app) ou App Group non encore rempli :
-        // charge rapidement (< 4s) les films & séries À l'affiche en français pour ne jamais montrer d'écran noir.
+        // Premier démarrage (avant ouverture de l'app) ou App Group non provisionné en sideloading :
+        // lance TOUTES les sources en parallèle (< 2,6 s max) avec filet intégré instantané pour ne JAMAIS afficher « indisponible ».
         Task {
             let liveEntries = await fetchLiveFallbackFeatured()
-            let items = liveEntries.compactMap { makeCarouselItem(from: $0, cacheDir: dir) }
+            let chosen = liveEntries.isEmpty ? Self.curatedInstantFallbackEntries : liveEntries
+            let items = chosen.compactMap { makeCarouselItem(from: $0, cacheDir: dir) }
             guard !items.isEmpty else {
                 completionHandler(nil)
                 return
@@ -186,6 +187,7 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
     }
 
     private func fetchLiveFallbackFeatured() async -> [TopShelfEntry] {
+        // Lance les 4 catalogues en parallèle (ElfHosted FR + Cinemeta rapide 0,15s) pour répondre bien avant le timeout tvOS !
         async let frMovies = fetchCatalog(
             urlStr: "https://tmdb.elfhosted.com/%7B%22language%22%3A%22fr-FR%22%7D/catalog/movie/tmdb.trending.json",
             type: "movie"
@@ -194,14 +196,20 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
             urlStr: "https://tmdb.elfhosted.com/%7B%22language%22%3A%22fr-FR%22%7D/catalog/series/tmdb.trending.json",
             type: "series"
         )
-        let (tm, ts) = await (frMovies, frSeries)
-        var m = tm
-        var s = ts
-        if m.isEmpty { m = await fetchCatalog(urlStr: "https://v3-cinemeta.strem.io/catalog/movie/top.json", type: "movie") }
-        if s.isEmpty { s = await fetchCatalog(urlStr: "https://v3-cinemeta.strem.io/catalog/series/top.json", type: "series") }
+        async let cineMovies = fetchCatalog(
+            urlStr: "https://v3-cinemeta.strem.io/catalog/movie/top.json",
+            type: "movie"
+        )
+        async let cineSeries = fetchCatalog(
+            urlStr: "https://v3-cinemeta.strem.io/catalog/series/top.json",
+            type: "series"
+        )
+        let (tm, ts, cm, cs) = await (frMovies, frSeries, cineMovies, cineSeries)
+        let m = tm.isEmpty ? cm : tm
+        let s = ts.isEmpty ? cs : ts
 
         var merged: [TopShelfEntry] = []
-        for i in 0..<5 {
+        for i in 0..<6 {
             if i < m.count { merged.append(m[i]) }
             if i < s.count { merged.append(s[i]) }
         }
@@ -211,20 +219,20 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
     private func fetchCatalog(urlStr: String, type: String) async -> [TopShelfEntry] {
         guard let url = URL(string: urlStr) else { return [] }
         let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 3.5
-        cfg.timeoutIntervalForResource = 4.0
+        cfg.timeoutIntervalForRequest = 2.4
+        cfg.timeoutIntervalForResource = 2.8
         let session = URLSession(configuration: cfg)
         defer { session.finishTasksAndInvalidate() }
 
         var req = URLRequest(url: url)
-        req.timeoutInterval = 3.5
+        req.timeoutInterval = 2.4
         req.setValue("Mozilla/5.0 (AppleTV; CPU tvOS 18_0 like Mac OS X) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
         guard let (data, _) = try? await session.data(for: req),
               let resp = try? JSONDecoder().decode(FallbackCatalogResponse.self, from: data),
               let metas = resp.metas else {
             return []
         }
-        let badge = type == "series" ? "À l'affiche • Série" : "À l'affiche • Film"
+        let badge = type == "series" ? "À ne pas manquer • Série" : "À ne pas manquer • Film"
         return metas.prefix(6).compactMap { m in
             guard let img = m.background ?? m.poster, img.hasPrefix("http") else { return nil }
             return TopShelfEntry(
@@ -244,4 +252,14 @@ final class TopShelfContentProvider: TVTopShelfContentProvider {
             )
         }
     }
+
+    /// Filet intégré 100 % instantané si le réseau ou l'App Group échoue : l'écran d'accueil Apple TV n'affiche JAMAIS « indisponible ».
+    private static let curatedInstantFallbackEntries: [TopShelfEntry] = [
+        TopShelfEntry(id: "tt15239678", type: "movie", name: "Dune : Deuxième Partie", episodeId: nil, episodeTitle: nil, contextBadge: "À ne pas manquer • Film", summary: "Paul Atréides s'unit à Chani et aux Fremen sur Arrakis.", backdropURL: "https://images.metahub.space/background/medium/tt15239678/img", posterURL: "https://images.metahub.space/poster/medium/tt15239678/img", localImageName: nil, genre: "Science-Fiction • Aventure", year: "2024", progressPercent: nil),
+        TopShelfEntry(id: "tt0452573", type: "series", name: "Kaamelott", episodeId: nil, episodeTitle: nil, contextBadge: "À ne pas manquer • Série", summary: "Le roi Arthur et les chevaliers de la Table Ronde en quête du Graal.", backdropURL: "https://images.metahub.space/background/medium/tt0452573/img", posterURL: "https://images.metahub.space/poster/medium/tt0452573/img", localImageName: nil, genre: "Comédie • Fantastique", year: "2005", progressPercent: nil),
+        TopShelfEntry(id: "tt0816692", type: "movie", name: "Interstellar", episodeId: nil, episodeTitle: nil, contextBadge: "À ne pas manquer • Film", summary: "Un équipage voyage à travers un trou de ver pour sauver l'humanité.", backdropURL: "https://images.metahub.space/background/medium/tt0816692/img", posterURL: "https://images.metahub.space/poster/medium/tt0816692/img", localImageName: nil, genre: "Science-Fiction • Drame", year: "2014", progressPercent: nil),
+        TopShelfEntry(id: "tt0903747", type: "series", name: "Breaking Bad", episodeId: nil, episodeTitle: nil, contextBadge: "À ne pas manquer • Série", summary: "Un professeur de chimie bascule dans le trafic pour protéger sa famille.", backdropURL: "https://images.metahub.space/background/medium/tt0903747/img", posterURL: "https://images.metahub.space/poster/medium/tt0903747/img", localImageName: nil, genre: "Drame • Policier", year: "2008", progressPercent: nil),
+        TopShelfEntry(id: "tt0468569", type: "movie", name: "The Dark Knight", episodeId: nil, episodeTitle: nil, contextBadge: "À ne pas manquer • Film", summary: "Batman affronte le Joker dans les rues de Gotham City.", backdropURL: "https://images.metahub.space/background/medium/tt0468569/img", posterURL: "https://images.metahub.space/poster/medium/tt0468569/img", localImageName: nil, genre: "Action • Thriller", year: "2008", progressPercent: nil),
+        TopShelfEntry(id: "tt11126994", type: "series", name: "Arcane", episodeId: nil, episodeTitle: nil, contextBadge: "À ne pas manquer • Série", summary: "Entre Piltover et Zaun, deux sœurs s'affrontent au cœur de la guerre.", backdropURL: "https://images.metahub.space/background/medium/tt11126994/img", posterURL: "https://images.metahub.space/poster/medium/tt11126994/img", localImageName: nil, genre: "Animation • Action", year: "2021", progressPercent: nil)
+    ]
 }

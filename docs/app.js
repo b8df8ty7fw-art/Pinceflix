@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.0.1";
+  const APP_VERSION = "5.1.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -315,6 +315,9 @@
     if (!rec || rec.alive) return false;
     return (Date.now() - rec.checkedAt) < webCooldownMsForFailures(rec.failures);
   }
+  const WEB_DEBRID_HOST_RE = /(?:alldebrid|real-debrid|torbox|premiumize|debrid-link|aiostreams|torrentio|comet|mediafusion|stremthru|jackettio|annatar|elfhosted)/i;
+  const WEB_HARD_DEAD_REASONS = new Set(["http_404", "http_410", "http_451", "empty_body", "invalid_m3u8", "blocked_url"]);
+
   async function filterHealthyStreamsRealtimeWeb(streams, isLiveTv = false, maxProbe = 8) {
     if (!Array.isArray(streams) || !streams.length) return [];
     const safeOnly = streams.filter(s => isSafeDirectStream(s, isLiveTv));
@@ -324,11 +327,13 @@
     const toProbe = pool.slice(0, maxProbe);
     const remainder = pool.slice(maxProbe);
 
-    // Identifie les URLs dont le cache santé est expiré (y compris les anciens flux HS prêts à être re-testés !)
+    // Identifie les URLs à sonder (les liens débrideurs AllDebrid/AIOStreams ne sont JAMAIS sondés par IP datacenter Cloudflare
+    // car AllDebrid bloque les IP datacenter en 403/HTML alors que le flux est 100 % fonctionnel sur l'appareil de l'utilisateur !)
     const now = Date.now();
     const needProbeIndices = [];
     const urlsToProbe = [];
     toProbe.forEach((st, idx) => {
+      if (!isLiveTv && WEB_DEBRID_HOST_RE.test(st.url || "")) return;
       const k = webHealthKeyForUrl(st.url);
       const cached = k ? webStreamHealthMap.get(k) : null;
       const ttl = cached ? (cached.alive ? 180000 : webCooldownMsForFailures(cached.failures)) : 0;
@@ -341,8 +346,7 @@
     if (urlsToProbe.length) {
       const gwCandidates = [
         typeof localTurboGatewayUrl === "string" ? localTurboGatewayUrl : "",
-        typeof getActiveGateway === "function" ? getActiveGateway() : "",
-        CLOUD_REMUX_URL
+        typeof getEdgeGateway === "function" ? getEdgeGateway() : ""
       ].filter((u, i, arr) => u && /^https?:\/\//i.test(u) && arr.indexOf(u) === i);
 
       let probedViaGw = false;
@@ -365,10 +369,12 @@
                 const origPos = needProbeIndices[r.index];
                 const st = origPos != null ? toProbe[origPos] : null;
                 if (!st?.url) return;
+                const reason = String(r.reason || `http_${r.status || 0}`);
+                const isHardDead = Boolean(r.hardDead) || WEB_HARD_DEAD_REASONS.has(reason) || (isLiveTv && Number(r.status) >= 500);
                 if (r.ok) {
                   reportWebStreamSuccess(st.url, r.ms || 150);
-                } else {
-                  reportWebStreamFailure(st.url, r.reason || `http_${r.status || 0}`);
+                } else if (isHardDead) {
+                  reportWebStreamFailure(st.url, reason);
                 }
               });
               break;
@@ -376,14 +382,14 @@
           }
         } catch {}
       }
-      // Fallback léger direct côté navigateur (pour les CDN CORS comme AllDebrid) si /probe distant indisponible
+      // Fallback léger direct côté navigateur (ne masque QUE les 404/410 prouvés HS, jamais une erreur CORS/403 !)
       if (!probedViaGw) {
         await Promise.all(needProbeIndices.slice(0, 6).map(async (origPos) => {
           const st = toProbe[origPos];
           if (!st?.url) return;
           const t0 = performance.now();
           const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 2200);
+          const timer = setTimeout(() => ctrl.abort(), 2400);
           try {
             const r = await fetch(st.url, {
               method: "GET",
@@ -398,7 +404,7 @@
             const ct = (r.headers.get("content-type") || "").toLowerCase();
             if ((r.ok || r.status === 206) && !ct.includes("text/html") && !ct.includes("application/json")) {
               reportWebStreamSuccess(st.url, ms);
-            } else if (r.status >= 400 || ct.includes("text/html")) {
+            } else if (r.status === 404 || r.status === 410 || r.status === 451) {
               reportWebStreamFailure(st.url, `http_${r.status}`);
             }
           } catch {
@@ -410,12 +416,11 @@
 
     const aliveProbed = [];
     const softPool = [];
-    const hardDead = new Set(["http_404", "http_410", "html_or_json_error", "error_page", "invalid_m3u8", "blocked_url"]);
     toProbe.forEach((st, idx) => {
       const rec = webStreamHealthMap.get(webHealthKeyForUrl(st.url));
       if (!rec || rec.alive) {
         aliveProbed.push({ st, idx, ms: rec?.latencyMs ?? 500 });
-      } else if (!hardDead.has(rec.reason)) {
+      } else if (!WEB_HARD_DEAD_REASONS.has(rec.reason)) {
         softPool.push(st);
       }
     });
@@ -2893,7 +2898,12 @@
     document.querySelectorAll(".tab-panel").forEach(el => el.classList.add("hidden"));
     const target = document.getElementById("tab-" + tab);
     if (target) target.classList.remove("hidden");
-    document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+    document.querySelectorAll(".nav-btn").forEach(b => {
+      const isCur = b.dataset.tab === tab;
+      b.classList.toggle("active", isCur);
+      if (isCur) b.setAttribute("aria-current", "page");
+      else b.removeAttribute("aria-current");
+    });
     if (tab === "settings" || tab === "mylist") renderMyList();
     if (tab === "calendar") loadWebCalendar(false);
     if (tab === "random" && !document.querySelector("#random-stage .random-card")) {
@@ -6394,6 +6404,10 @@
         const card = document.createElement("button");
         card.type = "button";
         card.className = "calendar-card";
+        card.setAttribute("role", "button");
+        card.tabIndex = 0;
+        const calAria = [entry.title, entry.epLabel || "", entry.dateLabel || "", entry.timeLabel || ""].filter(Boolean).join(", ");
+        if (calAria) card.setAttribute("aria-label", calAria);
         const bCls = entry.isFollowed ? "is-followed" : (entry.kind === "movie" ? "is-movie" : "is-series");
         const bLbl = entry.isFollowed
           ? (entry.kind === "episode" ? "★ MA SÉRIE" : "★ MON FILM")
@@ -8172,7 +8186,7 @@
     } catch {}
   }
 
-  // Détection automatique de VoiceOver (double-tap sans toucher direct ou focus par balayage)
+  // Détection dynamique de VoiceOver & TalkBack (fonctionne même si activé PENDANT l'utilisation !)
   document.addEventListener("touchstart", () => { lastRealTouchTs = Date.now(); if (ttsAudioCtx && ttsAudioCtx.state === "suspended") ttsAudioCtx.resume().catch(() => {}); }, { passive: true, capture: true });
   document.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "touch" && (e.clientX > 0 || e.clientY > 0)) {
@@ -8181,13 +8195,8 @@
   }, { passive: true, capture: true });
   document.addEventListener("click", (e) => {
     const isSyntheticVO = e.detail === 0 || (e.clientX === 0 && e.clientY === 0 && Date.now() - lastRealTouchTs > 350);
-    if (isSyntheticVO) {
-      if (!voiceOverDetected) {
-        voiceOverDetected = true;
-        updateVoiceOverSeekButtons();
-      }
-    } else if (e.isTrusted && Date.now() - lastRealTouchTs < 350 && voiceOverDetected) {
-      voiceOverDetected = false;
+    if (isSyntheticVO && !voiceOverDetected) {
+      voiceOverDetected = true;
       updateVoiceOverSeekButtons();
     }
   }, true);
@@ -8200,6 +8209,62 @@
     }
   }, true);
 
+  // Gestionnaire centralisé d'accessibilité (VoiceOver iOS/iPadOS/macOS + TalkBack Android) :
+  // Garantit que SEULE la couche active au premier plan est lue par le lecteur d'écran, même s'il est activé en cours de route !
+  const A11Y_LAYER_IDS = [
+    "pirate-intro-overlay",
+    "intro-overlay",
+    "screensaver-overlay",
+    "player-overlay",
+    "profile-modal",
+    "nuvio-modal",
+    "collection-overlay",
+    "person-overlay",
+    "detail-overlay",
+    "profile-screen",
+    "app-shell"
+  ];
+  function syncModalAccessibilityLayers() {
+    let topVisibleId = null;
+    for (const id of A11Y_LAYER_IDS) {
+      const el = document.getElementById(id);
+      if (el && !el.classList.contains("hidden")) {
+        topVisibleId = id;
+        break;
+      }
+    }
+    for (const id of A11Y_LAYER_IDS) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      if (id === topVisibleId) {
+        el.removeAttribute("aria-hidden");
+        el.inert = false;
+      } else {
+        el.setAttribute("aria-hidden", "true");
+        el.inert = true;
+      }
+    }
+    if (detailOverlay) {
+      if (topVisibleId === "detail-overlay") detailOverlay.setAttribute("aria-modal", "true");
+      else detailOverlay.removeAttribute("aria-modal");
+    }
+  }
+  const a11yLayerObserver = new MutationObserver(() => syncModalAccessibilityLayers());
+  A11Y_LAYER_IDS.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) a11yLayerObserver.observe(el, { attributes: true, attributeFilter: ["class"] });
+  });
+  syncModalAccessibilityLayers();
+
+  const nfVoRevealHudBtn = document.getElementById("nf-vo-reveal-hud");
+  if (nfVoRevealHudBtn) {
+    nfVoRevealHudBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      showHud(true);
+      try { document.getElementById("btn-play-pause")?.focus({ preventScroll: true }); } catch {}
+    });
+  }
+
   function applySubtitleBannerSize() {
     subBanner.classList.remove("size-small", "size-normal", "size-large", "size-xlarge", "size-giant");
     subBanner.classList.add(`size-${state.settings.subSize || "normal"}`);
@@ -8210,25 +8275,8 @@
     subBanner.style.boxShadow = bgOp > 0.01 ? "0 4px 20px rgba(0,0,0,0.75)" : "none";
   }
 
-  function setBackgroundInertForPlayer(isOpen) {
-    // CRITIQUE iOS/iPadOS VoiceOver : #detail-overlay porte aria-modal="true".
-    // S'il reste actif derrière #player-overlay, WebKit masque #player-overlay ET #vo-live à VoiceOver !
-    // On rend donc l'arrière-plan (#app-shell, #profile-screen, #detail-overlay) totalement inerte pendant la lecture.
-    const bgEls = [appShell, profileScreen, detailOverlay];
-    bgEls.forEach(el => {
-      if (!el) return;
-      if (isOpen) {
-        el.setAttribute("aria-hidden", "true");
-        el.inert = true;
-      } else {
-        el.removeAttribute("aria-hidden");
-        el.inert = false;
-      }
-    });
-    if (detailOverlay) {
-      if (isOpen) detailOverlay.removeAttribute("aria-modal");
-      else detailOverlay.setAttribute("aria-modal", "true");
-    }
+  function setBackgroundInertForPlayer() {
+    syncModalAccessibilityLayers();
   }
 
   function syncHudTimelineNow() {
@@ -8288,14 +8336,13 @@
     nfHud.classList.remove("hud-hidden");
     nfHud.removeAttribute("aria-hidden");
     nfHud.inert = false;
+    nfVoRevealHudBtn?.classList.add("hidden");
     playerOverlay.classList.add("hud-visible");
     if (autoHide) scheduleHudHide();
   }
 
   function parkVoiceOverFocusOffscreen() {
-    if (voFocusPark) {
-      try { voFocusPark.focus({ preventScroll: true }); return; } catch {}
-    }
+    // Ne plus piéger VoiceOver/TalkBack sur une ancre hors-écran : on relâche simplement le focus du HUD masqué !
     if (document.activeElement && (nfHud.contains(document.activeElement) || document.activeElement === videoEl)) {
       try { document.activeElement.blur(); } catch {}
     }
@@ -8313,10 +8360,10 @@
     }
     const alreadyHidden = nfHud.classList.contains("hud-hidden");
     nfHud.classList.add("hud-hidden");
-    // Retire le HUD de l'arbre d'accessibilité + parque le focus sur #vo-focus-park (-200px hors-écran) :
-    // supprime à 100 % le cercle blanc Play/Pause ET le trait blanc aux extrémités de l'écran iPad !
     nfHud.setAttribute("aria-hidden", "true");
     nfHud.inert = true;
+    // Laisse un bouton transparent accessible pour réafficher les contrôles dès que VoiceOver / TalkBack est activé en cours de lecture !
+    nfVoRevealHudBtn?.classList.remove("hidden");
     if (!alreadyHidden || (document.activeElement && nfHud.contains(document.activeElement))) {
       parkVoiceOverFocusOffscreen();
     }
@@ -9385,6 +9432,10 @@
       const audioDirectOk = !isBrowserUnsupportedAudio && ((canDolby && isDirectCont) || !isDolbyAc3);
       // Priorité majeure aux sources 100 % Direct-Play CDN (0 % serveur, lancement < 0,6s, 100 % son garanti !)
       let webDirectBonus = Math.max(0, 24 - idx * 2);
+      if (isAppleSafariBrowser() && isDirectCont) {
+        // Sur Safari iPhone/iPad/Mac sans passerelle MKV, prioriser MASSIVEMENT les flux MP4/M4V/M3U8 lisibles nativement !
+        webDirectBonus += 420;
+      }
       if ((isDirectCont || isDirectMkv) && (allowHevc || !isHevc) && audioDirectOk && !isHeavy4k) {
         webDirectBonus += 150;
       }
@@ -10521,7 +10572,6 @@
             if (c.startsWith("https://") && !candidates.includes(c)) candidates.push(c);
           };
           addCand(reg.cloudUrl);
-          addCand(reg.edgeUrl);
           if (Array.isArray(reg.fallbackUrls)) reg.fallbackUrls.forEach(addCand);
           if (reg.edgeUrl && String(reg.edgeUrl).startsWith("https://")) {
             const edgeHit = await probeSingleCloudCandidate(reg.edgeUrl, 4000);
@@ -10537,6 +10587,12 @@
       const hit = await probeSingleCloudCandidate(cand, 4500);
       if (hit) {
         const d = hit.data;
+        // CRITIQUE : ne JAMAIS enregistrer le Worker Cloudflare Edge (`pinceflix-cf-edge`, TTS/AD uniquement sans FFmpeg /hls/start)
+        // comme passerelle vidéo ! Sinon /hls/start renvoie 404 instantanément et marque tous les flux HS sur Safari/Web !
+        if (d.service === "pinceflix-cf-edge" || (!d.fmp4Stream && !d.audioStream && !d.hevcTranscodeFallback && d.hlsRemux !== true)) {
+          if (!resolvedDynamicEdgeUrl && d.neuralTts) resolvedDynamicEdgeUrl = hit.url;
+          continue;
+        }
         resolvedDynamicCloudUrl = hit.url;
         if (!resolvedDynamicEdgeUrl && d.neuralTts) resolvedDynamicEdgeUrl = hit.url;
         if (d.version) cloudGatewayVersion = String(d.version);
@@ -11353,7 +11409,16 @@
 
     playbackEngineMode = "direct";
     currentStreamUsedRemux = false;
+    setSpinner(true, "Chargement du flux...");
+    updatePlayerStatusLine();
     attachHlsOrDirect(streamUrl, /\.m3u8(\?|$)/i.test(streamUrl), myGen);
+    playbackCheckTimer = setTimeout(() => {
+      if (myGen !== activePlayGeneration || awaitingUserTap || playerOverlay.classList.contains("hidden")) return;
+      const noVideo = videoEl.videoWidth === 0;
+      if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25) || videoEl.error || (videoEl.currentTime >= 0.4 && noVideo)) {
+        tryNextSourceOrFallback(noVideo ? "vidéo non décodée" : "délai dépassé", true);
+      }
+    }, 9000);
   }
 
   async function playStreamViaHlsGateway(safeIdx, opts = {}, myGen = activePlayGeneration) {
@@ -11607,10 +11672,17 @@
 
   let failedWebStreamIndices = new Set();
 
-  function tryNextSourceOrFallback(reason) {
+  function tryNextSourceOrFallback(reason, skipQuarantine = false) {
     clearTimeout(playbackCheckTimer);
     if (playerOverlay.classList.contains("hidden") || !state.activeStreams.length) return;
-    reportWebStreamFailure(state.activeStreams[state.activeStreamIdx]?.url, reason || "playback_error");
+    const curSt = state.activeStreams[state.activeStreamIdx];
+    const isSafariMkvLimit = isAppleSafariBrowser() && !getHealthyGateway() && (
+      reason === "format non supporté" || reason === "vidéo non décodée" || videoEl.error?.code === 4
+    );
+    // Ne JAMAIS mettre en quarantaine un flux parfaitement fonctionnel juste parce que Safari ne décode pas le conteneur MKV sans passerelle !
+    if (!skipQuarantine && !isSafariMkvLimit && curSt?.url) {
+      reportWebStreamFailure(curSt.url, reason || "playback_error");
+    }
     failedWebStreamIndices.add(state.activeStreamIdx);
     const maxTries = Math.min(state.activeStreams.length, 10);
     const wantedMode = state.activeAdMode ? "ad" : (state.activeLangMode || "vf");
@@ -11630,7 +11702,15 @@
     } else {
       clearVideoFreezeFrame(true);
       setSpinner(false, "");
-      nfSubline.textContent = `Aucun autre flux ${modeTag} disponible`;
+      nfSubline.textContent = isSafariMkvLimit
+        ? `Format MKV non supporté nativement par Safari (${state.activeStreams.length} source(s))`
+        : `Aucun autre flux ${modeTag} disponible`;
+      const noticeTxt = document.getElementById("mkv-notice-text");
+      if (noticeTxt) {
+        noticeTxt.textContent = isSafariMkvLimit
+          ? "Ce flux est au format MKV (non décodé nativement par Safari sans passerelle). Essayez la source suivante ou ouvrez-le dans VLC / Outplayer / Infuse :"
+          : "Impossible de démarrer ce flux dans ce navigateur. Essayez la source suivante ou un lecteur externe :";
+      }
       mkvNotice.classList.remove("hidden");
       showHud(false);
     }
@@ -12211,11 +12291,13 @@
   document.getElementById("btn-next-source").addEventListener("click", () => {
     if (!state.activeStreams.length) return;
     sourcesDrawer.classList.add("hidden");
+    failedWebStreamIndices.clear();
     triedCount = 0;
     playStreamAtIndex((state.activeStreamIdx + 1) % state.activeStreams.length);
   });
   document.getElementById("center-retry-next").addEventListener("click", () => {
     if (!state.activeStreams.length) return;
+    failedWebStreamIndices.clear();
     triedCount = 0;
     playStreamAtIndex((state.activeStreamIdx + 1) % state.activeStreams.length);
   });
@@ -13882,7 +13964,7 @@
       pv.onerror = finishPirate;
       pov.onclick = finishPirate;
       pirateIntroKeyHandler = (ev) => {
-        if (ev.key === "Escape" || ev.key === "Enter" || ev.key === " " || ev.key === "Backspace") {
+        if (ev.key === "Enter") {
           ev.preventDefault();
           ev.stopPropagation();
           finishPirate();
@@ -13904,13 +13986,28 @@
     cur.parentNode.replaceChild(clone, cur);
     clone.classList.remove("hidden");
 
+    let classicDone = false;
     const finish = () => {
+      if (classicDone) return;
+      classicDone = true;
       clearTimeout(introTimer);
       releaseIntroAudio();
       const ov = document.getElementById("intro-overlay");
-      if (ov) ov.classList.add("hidden");
+      if (ov) {
+        ov.onclick = null;
+        ov.classList.add("hidden");
+      }
       if (onDone) onDone();
     };
+    clone.onclick = finish;
+    pirateIntroKeyHandler = (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        finish();
+      }
+    };
+    window.addEventListener("keydown", pirateIntroKeyHandler, true);
 
     introTimer = setTimeout(finish, 2650);
     const mode = state.settings.introSound || "custom";

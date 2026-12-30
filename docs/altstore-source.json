@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "5.1.0",
+          "date": "2026-12-30",
+          "localizedDescription": "v5.1.0 : Anti-saut 1 case par impulsion Apple TV/télécommandes, filtrage flux sans faux-positifs, accessibilité VoiceOver/TalkBack dynamique en cours d'utilisation, écran de veille cinéma sans écran blanc, TopShelf « À ne pas manquer » fiable et intro épurée sans texte Passer.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 84000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "5.0.1",
           "date": "2026-12-30",
           "localizedDescription": "v5.0.1 : Bouton « Nouveau tirage » placé à l'extrémité droite de la ligne Films / Séries (portrait & paysage) et barre de navigation inférieure 100 % alignée sur une seule ligne ergonomique sans onglet masqué.",

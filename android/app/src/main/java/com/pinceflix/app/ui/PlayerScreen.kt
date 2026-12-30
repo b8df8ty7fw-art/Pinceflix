@@ -1397,6 +1397,12 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     }
 
     // Focus télécommande GARANTI dès l'ouverture ou fermeture du HUD et des modales (bulle blanche mobile immédiate !)
+    LaunchedEffect(appState.isTalkBackActive) {
+        if (appState.isTalkBackActive) {
+            // Si TalkBack est activé PENDANT la lecture vidéo : affiche immédiatement les contrôles accessibles !
+            showControls = true
+        }
+    }
     LaunchedEffect(showControls, showAudioSubModal, showSourcesModal, showNextEpOverlay, showEndSuggestions, showTvEpgDrawer) {
         if (showTvEpgDrawer) {
             delay(80)

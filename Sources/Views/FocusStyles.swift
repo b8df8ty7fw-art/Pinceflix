@@ -54,7 +54,7 @@ struct PinceflixFocusPillButtonStyle: ButtonStyle {
                 )
                 .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.045 : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.interactiveSpring(response: 0.20, dampingFraction: 0.88, blendDuration: 0.04), value: isFocused)
+                .animation(.easeOut(duration: 0.12), value: isFocused)
                 .animation(.easeOut(duration: 0.06), value: configuration.isPressed)
         }
     }
@@ -88,7 +88,7 @@ struct PinceflixFocusCardButtonStyle: ButtonStyle {
                 )
                 .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? scaleOnFocus : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.interactiveSpring(response: 0.20, dampingFraction: 0.88, blendDuration: 0.04), value: isFocused)
+                .animation(.easeOut(duration: 0.12), value: isFocused)
         }
     }
 }
@@ -127,7 +127,7 @@ struct PinceflixFocusRowButtonStyle: ButtonStyle {
                 )
                 .scaleEffect(configuration.isPressed ? 0.98 : (isFocused ? 1.025 : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.interactiveSpring(response: 0.20, dampingFraction: 0.88, blendDuration: 0.04), value: isFocused)
+                .animation(.easeOut(duration: 0.12), value: isFocused)
         }
     }
 }
@@ -156,7 +156,7 @@ struct PinceflixFocusProfileChipStyle: ButtonStyle {
                 )
                 .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.045 : 1.0))
                 .zIndex(isFocused ? 10 : 0)
-                .animation(.interactiveSpring(response: 0.20, dampingFraction: 0.88, blendDuration: 0.04), value: isFocused)
+                .animation(.easeOut(duration: 0.12), value: isFocused)
         }
     }
 }

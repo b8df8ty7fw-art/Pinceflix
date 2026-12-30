@@ -3467,6 +3467,18 @@ struct PlayerScreen: View {
                     .transition(.opacity)
             }
         }
+        .onChange(of: appState.isVoiceOverActive) { _, running in
+            // Si VoiceOver est activé PENDANT la lecture vidéo : affiche les contrôles et rafraîchit l'arbre AX !
+            if running {
+                showControls = true
+                scheduleAutoHideControls()
+                #if canImport(UIKit)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    UIAccessibility.post(notification: .screenChanged, argument: nil)
+                }
+                #endif
+            }
+        }
         #if os(tvOS)
         .onChange(of: showControls) { _, visible in
             guard !showAvSheet && !showSourcesSheet else { return }

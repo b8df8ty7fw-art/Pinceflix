@@ -1,5 +1,8 @@
 import Foundation
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 #if os(tvOS)
 import TVServices
 #endif
@@ -225,7 +228,12 @@ final class AppState: ObservableObject {
 
     @Published var watchedEpisodeKeys: Set<String> = []
     var lastUserActivityUptime: TimeInterval = ProcessInfo.processInfo.systemUptime
-    var isAppInForeground: Bool = true
+    @Published var isAppInForeground: Bool = true
+    #if canImport(UIKit)
+    @Published var isVoiceOverActive: Bool = UIAccessibility.isVoiceOverRunning
+    #else
+    @Published var isVoiceOverActive: Bool = false
+    #endif
     @Published var audioDelayMs: Int = 0
     @Published var headphoneAudioMode: HeadphoneAudioMode = .auto
     @Published var showProfilePicker: Bool = true

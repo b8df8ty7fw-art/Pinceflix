@@ -1,8 +1,8 @@
 {
-  "version": "5.0.1",
-  "build": 173,
+  "version": "5.1.0",
+  "build": 174,
   "releaseDate": "2026-12-30",
-  "notes": "v5.0.1 — Bouton « Nouveau tirage » déplacé à l'extrémité droite sur la même ligne que Films / Séries (portrait, paysage, TV et PC) + barre de navigation inférieure alignée sur 1 seule ligne ergonomique (zéro retour à la ligne et zéro onglet caché) sur toutes les plateformes.",
+  "notes": "v5.1.0 — Anti-saut 1 case par impulsion sur Apple TV et télécommandes, correctif majeur lecture Web (zéro faux-positif sur flux débrideurs/Kaamelott et bascule source fonctionnelle), audit complet accessibilité VoiceOver & TalkBack (activation à chaud en cours d'utilisation sur toutes les plateformes), correctif écran de veille blanc Apple TV, TopShelf « À ne pas manquer » toujours disponible, et saut d'intro épuré (clic tactile / OK télécommande uniquement, zéro texte Passer).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://lexington-foster-directive-owned.trycloudflare.com",

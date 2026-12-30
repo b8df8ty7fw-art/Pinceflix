@@ -60,6 +60,13 @@ struct OfficialTitleLogoView: View {
     }
 }
 
+/// Style de bouton 100 % transparent sans aucun cadre blanc de focus tvOS (évite l'écran tout blanc en veille !).
+private struct ScreensaverInvisibleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
+}
+
 /// Écran de veille cinéma pur style Netflix (Apple TV, iPad, iPhone, Mac) :
 /// - Affiche UNIQUEMENT l'affiche HD plein écran et le logo officiel du film/série (zéro gros bouton affiché !)
 /// - Se quitte instantanément en appuyant sur n'importe quelle touche de la télécommande ou en touchant l'écran.
@@ -85,7 +92,7 @@ struct NetflixScreensaverView: View {
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
 
             if !slides.isEmpty {
@@ -93,7 +100,7 @@ struct NetflixScreensaverView: View {
                 let bgURL = item.background ?? item.poster ?? ""
 
                 CachedAsyncImage(urlString: bgURL) {
-                    Color(red: 0.06, green: 0.06, blue: 0.09)
+                    Color(red: 0.04, green: 0.05, blue: 0.08)
                 }
                 .id("bg_\(item.uniqueKey)")
                 .aspectRatio(contentMode: .fill)
@@ -135,13 +142,15 @@ struct NetflixScreensaverView: View {
             }
 
             #if os(tvOS)
-            // Bouton invisible plein écran focalisé : appuyer sur OK / Retour / Flèches / Play quitte instantanément la veille sans aucun bouton visible !
+            // Ancre de focus 2x2 totalement invisible (zéro style .plain -> zéro écran blanc sur Apple TV !)
             Button(action: onDismiss) {
                 Color.clear
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(width: 2, height: 2)
+                    .opacity(0.001)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ScreensaverInvisibleButtonStyle())
             .focused($dismissButtonFocused)
+            .accessibilityLabel("Écran de veille cinéma. Appuyez sur OK pour revenir à l'application.")
             #endif
         }
         .contentShape(Rectangle())

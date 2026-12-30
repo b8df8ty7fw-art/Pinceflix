@@ -16,24 +16,23 @@
   <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="manifest" href="manifest.webmanifest?v=5.0.1" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=5.0.1" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=5.0.1" />
-  <link rel="stylesheet" href="styles.css?v=5.0.1" />
+  <link rel="manifest" href="manifest.webmanifest?v=5.1.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=5.1.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=5.1.0" />
+  <link rel="stylesheet" href="styles.css?v=5.1.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=5.0.1" preload="none"></audio>
-  <!-- Ancre de focus silencieuse hors-écran -->
-  <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-label=" "></div>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=5.1.0" preload="none"></audio>
+  <!-- Ancre technique hors-écran (strictement masquée à VoiceOver / TalkBack) -->
+  <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-hidden="true"></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
   <div id="vo-live" lang="fr" class="vo-announcer" role="status" aria-live="assertive" aria-atomic="true" aria-relevant="additions text"></div>
   <div id="vo-live-b" lang="fr" class="vo-announcer" role="status" aria-live="assertive" aria-atomic="true" aria-relevant="additions text"></div>
   <div id="vo-live-c" lang="fr" class="vo-announcer" role="status" aria-live="assertive" aria-atomic="true" aria-relevant="additions text"></div>
 
-  <!-- INTRO VIDÉO PIRATEFLIX (GALION + 3 VOIX ALÉATOIRES) -->
-  <div id="pirate-intro-overlay" class="pirate-intro-overlay hidden" role="dialog" aria-label="Introduction PirateFlix">
+  <!-- INTRO VIDÉO PIRATEFLIX (GALION + 3 VOIX ALÉATOIRES — ÉPURÉE SANS TEXTE PASSER) -->
+  <div id="pirate-intro-overlay" class="pirate-intro-overlay hidden" role="dialog" aria-modal="true" aria-label="Introduction PirateFlix">
     <video id="pirate-intro-video" class="pirate-intro-video" playsinline webkit-playsinline preload="metadata"></video>
-    <div class="pirate-intro-skip-hint">Cliquer ou appuyer sur Échap pour passer</div>
   </div>
 
   <!-- INTRO CINÉMATIQUE PINCEFLIX (LOGO COMPLET -> RESSERREMENT -> ZOOM PINCE P) -->
@@ -737,6 +736,9 @@
         <span id="player-source-status" class="sr-only"></span>
       </div>
 
+      <!-- Zone transparente accessible VoiceOver / TalkBack quand le HUD est masqué (permet d'activer VoiceOver en cours de lecture) -->
+      <button id="nf-vo-reveal-hud" class="nf-vo-reveal-hud hidden" type="button" aria-label="Afficher les contrôles du lecteur"></button>
+
       <!-- HUD NETFLIX UNIQUE & ÉPURÉ (-10s/+10s affichés uniquement si VoiceOver détecté) -->
       <div id="nf-hud" class="nf-hud">
         <div class="nf-hud-top">
@@ -1036,6 +1038,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=5.0.1" defer></script>
+  <script src="app.js?v=5.1.0" defer></script>
 </body>
 </html>
