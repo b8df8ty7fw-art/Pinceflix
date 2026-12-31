@@ -1662,8 +1662,9 @@ object StremioClient {
         list
     } catch (_: Exception) { emptyList() }
 
-    private fun parseMetaDetail(jsonText: String, fallbackType: String, fallbackId: String): MetaDetail? = try {
-        val m = JSONObject(jsonText).optJSONObject("meta") ?: return null
+    private fun parseMetaDetail(jsonText: String, fallbackType: String, fallbackId: String): MetaDetail? {
+        return try {
+            val m = JSONObject(jsonText).optJSONObject("meta") ?: return null
         val id = m.optString("id").takeIf { it.isNotBlank() } ?: fallbackId
         val type = m.optString("type").takeIf { it.isNotBlank() } ?: fallbackType
         val parsedName = m.optString("name", id)
@@ -1718,7 +1719,8 @@ object StremioClient {
             status = m.optString("status").takeIf { it.isNotBlank() },
             rawReleaseInfo = rawRel
         )
-    } catch (_: Exception) { null }
+        } catch (_: Exception) { null }
+    }
 
     fun formatMovieRuntimeFr(raw: String?): String? {
         val s = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
