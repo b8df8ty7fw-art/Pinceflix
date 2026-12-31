@@ -67,6 +67,7 @@ object CinephileAssistant {
         RandomStyleOption("fantasy", "Fantastique", "Fantasy", "14", "10765", keywords = listOf("fantastique", "fantasy", "magie", "sorcier", "dragon", "medieval", "conte")),
         RandomStyleOption("animation", "Animation", "Animation", "16", "16", keywords = listOf("animation", "dessin anime", "pixar", "stop motion")),
         RandomStyleOption("anime", "Anime japonais", "Animation", "16", "16", origLang = "ja", keywords = listOf("anime", "manga", "ghibli", "shonen", "seinen", "otaku")),
+        RandomStyleOption("kdrama", "K-Drama", "Drama", "18", "18", origLang = "ko", keywords = listOf("kdrama", "k-drama", "k drama", "coreen", "coreenne", "coree", "drama coreen", "seoul")),
         RandomStyleOption("romance", "Romance", "Romance", "10749", "10749", keywords = listOf("romance", "amour", "romantique", "couple", "passion")),
         RandomStyleOption("war", "Guerre", "War", "10752", "10768", keywords = listOf("guerre", "militaire", "soldat", "bataille", "vietnam")),
         RandomStyleOption("history", "Histoire", "History", "36", "36", keywords = listOf("histoire", "historique", "epoque", "biopic", "antiquite")),
@@ -103,6 +104,9 @@ object CinephileAssistant {
         if (blob.isBlank()) return true
         if (styleKey == "anime") {
             return blob.contains("anim") || item.originalLanguage.equals("ja", ignoreCase = true)
+        }
+        if (styleKey == "kdrama") {
+            return item.originalLanguage.equals("ko", ignoreCase = true) || blob.contains("kdrama") || blob.contains("coree")
         }
         val fr = foldText(opt.label)
         val en = foldText(opt.cinemetaGenre ?: "")
@@ -144,7 +148,59 @@ object CinephileAssistant {
         CinephileVaultItem("tt5753856", "series", "Dark", 2017, 55, listOf("scifi", "mystery", "thriller", "drama"), "8.7", false, false, "de", "Baran bo Odar", "Dans une petite ville allemande bordée par une centrale, la disparition d'un enfant révèle un labyrinthe familial sur plusieurs générations d'une rigueur fascinante."),
         CinephileVaultItem("tt0213338", "series", "Cowboy Bebop", 1998, 25, listOf("anime", "animation", "scifi", "action", "western"), "8.9", true, false, "ja", "Shin'ichirō Watanabe", "Chasseurs de primes désabusés, jazz incandescent et mélancolie spatiale : un classique indémodable de l'animation japonaise en 26 épisodes nerveux."),
         CinephileVaultItem("tt0436992", "series", "Les Contes de la crypte", 1989, 28, listOf("horror", "comedy", "mystery"), "8.0", true, true, "en", "Walter Hill", "Des histoires d'épouvante courtes, malicieuses et délicieusement rétro de moins de 30 minutes, réalisées par de grands noms du cinéma de genre."),
-        CinephileVaultItem("tt0052520", "series", "La Quatrième Dimension", 1959, 25, listOf("scifi", "horror", "mystery", "fantasy"), "9.1", true, false, "en", "Rod Serling", "Des récits courts de 25 minutes à la chute inoubliable, entre fantastique, science-fiction et satire humaine : la matrice de toute la fiction étrange moderne.")
+        CinephileVaultItem("tt0052520", "series", "La Quatrième Dimension", 1959, 25, listOf("scifi", "horror", "mystery", "fantasy"), "9.1", true, false, "en", "Rod Serling", "Des récits courts de 25 minutes à la chute inoubliable, entre fantastique, science-fiction et satire humaine : la matrice de toute la fiction étrange moderne."),
+        CinephileVaultItem("tt10850932", "series", "Crash Landing on You", 2019, 70, listOf("kdrama", "romance", "comedy", "drama"), "8.7", false, false, "ko", "Lee Jeong-hyo", "Une héritière sud-coréenne atterrit en parapente au-delà de la frontière nord-coréenne et croise un officier intègre : l'un des K-Dramas les plus drôles, tendres et addictifs jamais écrits."),
+        CinephileVaultItem("tt5994364", "series", "Goblin", 2016, 75, listOf("kdrama", "fantasy", "romance", "drama"), "8.6", false, false, "ko", "Lee Eung-bok", "Un général immortel cherche celle qui pourra briser sa malédiction dans un Séoul hivernal magnifique : réalisation cinématographique, humour complice et émotion intense."),
+        CinephileVaultItem("tt5332206", "series", "Signal", 2016, 65, listOf("kdrama", "crime", "thriller", "mystery", "scifi"), "8.5", false, true, "ko", "Kim Won-seok", "Un talkie-walkie relie un profileur d'aujourd'hui à un inspecteur de 1989 pour résoudre ensemble des affaires oubliées : un thriller coréen d'une maîtrise absolue."),
+        CinephileVaultItem("tt6461346", "series", "Stranger", 2017, 65, listOf("kdrama", "crime", "thriller", "mystery", "drama"), "8.5", false, true, "ko", "Ahn Gil-ho", "Un procureur dépourvu d'émotions et une inspectrice chaleureuse démontent une corruption tentaculaire : un polar coréen ciselé sans temps mort."),
+        CinephileVaultItem("tt7923710", "series", "My Mister", 2018, 70, listOf("kdrama", "drama"), "9.1", false, true, "ko", "Kim Won-seok", "Deux âmes cabossées par la vie se soutiennent en silence dans les rues nocturnes de Séoul : un chef-d'œuvre humaniste bouleversant."),
+        CinephileVaultItem("tt6611916", "series", "Kingdom", 2019, 50, listOf("kdrama", "horror", "action", "history", "thriller"), "8.3", false, false, "ko", "Kim Seong-hun", "Intrigues de cour dans la Corée médiévale Joseon et épidémie foudroyante : visuellement somptueux, tendu et en épisodes nerveux de 50 minutes."),
+        CinephileVaultItem("tt11691684", "series", "Flower of Evil", 2020, 65, listOf("kdrama", "thriller", "crime", "romance", "mystery"), "8.6", false, true, "ko", "Kim Cheol-kyu", "Une inspectrice enquête sur une vieille affaire de meurtre et découvre que son mari modèle cache un passé trouble : un suspense haletant à chaque épisode.")
+    )
+
+    private val kdramaSeriesPool = listOf(
+        Triple("tt10919420", "Squid Game", "2021" to "8.0"),
+        Triple("tt10850932", "Crash Landing on You", "2019" to "8.7"),
+        Triple("tt5994364", "Goblin", "2016" to "8.6"),
+        Triple("tt13433812", "Vincenzo", "2021" to "8.4"),
+        Triple("tt6611916", "Kingdom", "2019" to "8.3"),
+        Triple("tt14169960", "All of Us Are Dead", "2022" to "7.5"),
+        Triple("tt21344706", "The Glory", "2022" to "8.1"),
+        Triple("tt24640580", "Moving", "2023" to "8.4"),
+        Triple("tt11239552", "Itaewon Class", "2020" to "8.2"),
+        Triple("tt5332206", "Signal", "2016" to "8.5"),
+        Triple("tt6461346", "Stranger", "2017" to "8.5"),
+        Triple("tt11691684", "Flower of Evil", "2020" to "8.6"),
+        Triple("tt11612120", "Sweet Home", "2020" to "7.3"),
+        Triple("tt7923710", "My Mister", "2018" to "9.1"),
+        Triple("tt5182866", "Reply 1988", "2015" to "9.1"),
+        Triple("tt4925000", "Descendants of the Sun", "2016" to "8.2"),
+        Triple("tt10220588", "Hotel Del Luna", "2019" to "8.2"),
+        Triple("tt17513352", "Twenty-Five Twenty-One", "2022" to "8.6"),
+        Triple("tt20869502", "Extraordinary Attorney Woo", "2022" to "8.7"),
+        Triple("tt20859920", "Alchemy of Souls", "2022" to "8.7"),
+        Triple("tt20234568", "Weak Hero Class 1", "2022" to "8.5"),
+        Triple("tt7094780", "Mr. Sunshine", "2018" to "8.7"),
+        Triple("tt13016388", "My Name", "2021" to "7.8"),
+        Triple("tt12451520", "It's Okay to Not Be Okay", "2020" to "8.6")
+    )
+    private val kdramaMoviesPool = listOf(
+        Triple("tt6751668", "Parasite", "2019" to "8.5"),
+        Triple("tt0364569", "Oldboy", "2003" to "8.3"),
+        Triple("tt5700672", "Dernier Train pour Busan", "2016" to "7.6"),
+        Triple("tt0353969", "Memories of Murder", "2003" to "8.1"),
+        Triple("tt4016934", "Mademoiselle", "2016" to "8.1"),
+        Triple("tt12477480", "Decision to Leave", "2022" to "7.3"),
+        Triple("tt7282468", "Burning", "2018" to "7.5"),
+        Triple("tt5215952", "The Strangers (The Wailing)", "2016" to "7.4"),
+        Triple("tt1588170", "J'ai rencontré le Diable", "2010" to "7.8"),
+        Triple("tt6878038", "A Taxi Driver", "2017" to "7.9"),
+        Triple("tt1190539", "The Chaser", "2008" to "7.8"),
+        Triple("tt1216496", "Mother", "2009" to "7.8"),
+        Triple("tt13238346", "Past Lives", "2023" to "7.8"),
+        Triple("tt1527788", "The Man from Nowhere", "2010" to "7.7"),
+        Triple("tt0468492", "The Host", "2006" to "7.1"),
+        Triple("tt0386064", "Frères de sang", "2004" to "8.0")
     )
 
     fun parseFrenchVoiceQuery(rawText: String, prev: CinephileQueryContext, defaultType: String): CinephileQueryContext {
@@ -246,11 +302,29 @@ object CinephileAssistant {
         val encGenre = URLEncoder.encode(cmGenre, "UTF-8")
 
         val d1 = async {
-            StremioClient.getString("https://v3-cinemeta.strem.io/catalog/$type/top/genre=$encGenre&skip=$skip1.json")
-                ?.let { parseCinemetaMetas(it, type) } ?: emptyList()
+            if (styleKey == "kdrama") {
+                val src = if (type == "series") kdramaSeriesPool else kdramaMoviesPool
+                src.map { (id, name, yrRate) ->
+                    MetaPreview(
+                        id = id,
+                        type = type,
+                        name = name,
+                        poster = "https://images.metahub.space/poster/medium/$id/img",
+                        background = "https://images.metahub.space/background/medium/$id/img",
+                        releaseInfo = yrRate.first,
+                        imdbRating = yrRate.second,
+                        genres = listOf("K-Drama", "Drame"),
+                        originalLanguage = "ko"
+                    )
+                }
+            } else {
+                StremioClient.getString("https://v3-cinemeta.strem.io/catalog/$type/top/genre=$encGenre&skip=$skip1.json")
+                    ?.let { parseCinemetaMetas(it, type) } ?: emptyList()
+            }
         }
         val d2 = async {
-            StremioClient.getString("https://v3-cinemeta.strem.io/catalog/$type/top/genre=$encGenre&skip=$skip2.json")
+            if (styleKey == "kdrama") emptyList()
+            else StremioClient.getString("https://v3-cinemeta.strem.io/catalog/$type/top/genre=$encGenre&skip=$skip2.json")
                 ?.let { parseCinemetaMetas(it, type) } ?: emptyList()
         }
         val d3 = async {

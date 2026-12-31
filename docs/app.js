@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.3.0";
+  const APP_VERSION = "5.3.1";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -6565,6 +6565,7 @@
     fantasy:     { label: "Fantastique",      cm: "Fantasy",     tmdbMovie: 14,    tmdbTv: "10765",      lang: null, kw: ["fantastique","fantasy","magie","sorcier","dragon","medieval","feerie","conte"] },
     animation:   { label: "Animation",        cm: "Animation",   tmdbMovie: 16,    tmdbTv: "16",         lang: null, kw: ["animation","dessin anime","pixar","stop motion"] },
     anime:       { label: "Anime japonais",   cm: "Animation",   tmdbMovie: 16,    tmdbTv: "16",         lang: "ja", kw: ["anime","japonais anime","manga","ghibli","shonen","seinen","otaku"] },
+    kdrama:      { label: "K-Drama",          cm: "Drama",       tmdbMovie: 18,    tmdbTv: "18",         lang: "ko", kw: ["kdrama","k-drama","k drama","coreen","coreenne","coree","drama coreen","serie coreenne","film coreen","seoul","dorama coreen"] },
     romance:     { label: "Romance",          cm: "Romance",     tmdbMovie: 10749, tmdbTv: "10749",      lang: null, kw: ["romance","amour","romantique","couple","passion","sentimental"] },
     war:         { label: "Guerre",           cm: "War",         tmdbMovie: 10752, tmdbTv: "10768",      lang: null, kw: ["guerre","militaire","soldat","bataille","seconde guerre","vietnam"] },
     history:     { label: "Histoire",         cm: "History",     tmdbMovie: 36,    tmdbTv: "36",         lang: null, kw: ["histoire","historique","epoque","biopic","antiquite","moyen age"] },
@@ -6600,7 +6601,17 @@
     { id: "tt0156887", type: "movie", name: "Perfect Blue", year: 1997, runtime: 81, genres: ["anime","animation","thriller","horror","mystery"], rating: "8.0", classic: true, niche: true, lang: "ja", director: "Satoshi Kon", pitch: "Une idole japonaise qui se tourne vers le cinéma voit la frontière entre réalité et fantasme se fissurer. Un thriller animé virtuose de 1h21 qui a marqué Darren Aronofsky." },
     { id: "tt0851578", type: "movie", name: "Paprika", year: 2006, runtime: 90, genres: ["anime","animation","scifi","fantasy","mystery"], rating: "7.7", classic: false, niche: true, lang: "ja", director: "Satoshi Kon", pitch: "Une machine permettant d'entrer dans les rêves est dérobée et fait déborder l'inconscient dans la ville. Un feu d'artifice visuel de 1h30 qui a inspiré Inception." },
     { id: "tt0110413", type: "movie", name: "Léon", year: 1994, runtime: 110, genres: ["action","crime","drama","thriller"], rating: "8.5", classic: true, niche: false, lang: "fr", director: "Luc Besson", pitch: "Un tueur solitaire et une jeune voisine en quête de protection dans un New York fiévreux : rythme nerveux, émotion et mise en scène redoutable en 1h50." },
-    { id: "tt0353969", type: "movie", name: "Memories of Murder", year: 2003, runtime: 131, genres: ["crime","thriller","drama","mystery"], rating: "8.1", classic: false, niche: false, lang: "ko", director: "Bong Joon-ho", pitch: "L'enquête obstinée de deux détectives dans la Corée rurale des années 80 : à la fois tendu, ironique et profondément humain." },
+    { id: "tt0353969", type: "movie", name: "Memories of Murder", year: 2003, runtime: 131, genres: ["kdrama","crime","thriller","drama","mystery"], rating: "8.1", classic: false, niche: false, lang: "ko", director: "Bong Joon-ho", pitch: "L'enquête obstinée de deux détectives dans la Corée rurale des années 80 : à la fois tendu, ironique et profondément humain." },
+    { id: "tt6751668", type: "movie", name: "Parasite", year: 2019, runtime: 132, genres: ["kdrama","thriller","drama","comedy"], rating: "8.5", classic: false, niche: false, lang: "ko", director: "Bong Joon-ho", pitch: "Deux familles que tout oppose s'imbriquent dans un engrenage d'une précision diabolique : Palme d'or coréenne jubilatoire, drôle et tranchante." },
+    { id: "tt0364569", type: "movie", name: "Oldboy", year: 2003, runtime: 120, genres: ["kdrama","thriller","action","mystery","drama"], rating: "8.3", classic: true, niche: false, lang: "ko", director: "Park Chan-wook", pitch: "Enfermé quinze ans sans explication puis relâché soudainement, un homme n'a que cinq jours pour découvrir la vérité : un sommet virtuose du cinéma coréen." },
+    { id: "tt4016934", type: "movie", name: "Mademoiselle", year: 2016, runtime: 145, genres: ["kdrama","thriller","romance","drama"], rating: "8.1", classic: false, niche: true, lang: "ko", director: "Park Chan-wook", pitch: "Dans la Corée des années 30, une jeune pickpocket engagée comme servante orchestre un jeu de dupes raffiné où chaque regard dissimule un retournement." },
+    { id: "tt10850932", type: "series", name: "Crash Landing on You", year: 2019, runtime: 75, genres: ["kdrama","romance","comedy","drama"], rating: "8.7", classic: false, niche: false, lang: "ko", director: "Lee Jeong-hyo", pitch: "Une héritière sud-coréenne atterrit en parapente au nord de la frontière et croise un officier intègre : le K-Drama culte qui mêle émotion, humour et grand romanesque." },
+    { id: "tt5994364", type: "series", name: "Goblin", year: 2016, runtime: 75, genres: ["kdrama","fantasy","romance","drama"], rating: "8.6", classic: false, niche: false, lang: "ko", director: "Lee Eung-bok", pitch: "Un immortel en quête de délivrance, une lycéenne solaire et une faucheuse amnésique : un K-Drama fantastique somptueux à la bande-son inoubliable." },
+    { id: "tt10919420", type: "series", name: "Squid Game", year: 2021, runtime: 55, genres: ["kdrama","thriller","drama","action","mystery"], rating: "8.0", classic: false, niche: false, lang: "ko", director: "Hwang Dong-hyuk", pitch: "Des joueurs endettés s'affrontent dans des jeux d'enfants géants à l'enjeu implacable : un phénomène mondial coréen d'une tension redoutable." },
+    { id: "tt12392504", type: "series", name: "Vincenzo", year: 2021, runtime: 80, genres: ["kdrama","crime","comedy","action","drama"], rating: "8.4", classic: false, niche: false, lang: "ko", director: "Kim Hee-won", pitch: "Un avocat élevé par la mafia italienne rentre à Séoul et mène une croisade flamboyante et délicieusement ironique contre un conglomérat corrompu." },
+    { id: "tt21344706", type: "series", name: "The Glory", year: 2022, runtime: 52, genres: ["kdrama","thriller","drama"], rating: "8.1", classic: false, niche: false, lang: "ko", director: "Ahn Gil-ho", pitch: "Une revanche méticuleusement préparée pendant des années contre d'anciens harceleurs : un thriller coréen implacable, tendu et magistralement interprété." },
+    { id: "tt20869502", type: "series", name: "Extraordinary Attorney Woo", year: 2022, runtime: 70, genres: ["kdrama","drama","comedy"], rating: "8.7", classic: false, niche: false, lang: "ko", director: "Yoo In-sik", pitch: "Une jeune avocate brillante sur le spectre autistique bouscule un grand cabinet de Séoul par sa mémoire prodigieuse et son regard lumineux sur la justice." },
+    { id: "tt6611916", type: "series", name: "Kingdom", year: 2019, runtime: 50, genres: ["kdrama","horror","action","history","thriller"], rating: "8.3", classic: false, niche: false, lang: "ko", director: "Kim Seong-hun", pitch: "Intrigues de palais dans la Corée médiévale Joseon et épidémie foudroyante : un K-Drama d'horreur historique visuellement époustouflant." },
     { id: "tt0118694", type: "movie", name: "In the Mood for Love", year: 2000, runtime: 98, genres: ["romance","drama"], rating: "8.1", classic: true, niche: true, lang: "zh", director: "Wong Kar-wai", pitch: "Dans le Hong Kong de 1962, deux voisins découvrent la trahison de leurs conjoints et tissent une retenue bouleversante. Un poème visuel et musical de 1h38." },
     { id: "tt0053198", type: "movie", name: "Les Quatre Cents Coups", year: 1959, runtime: 99, genres: ["drama"], rating: "8.1", classic: true, niche: false, lang: "fr", director: "François Truffaut", pitch: "L'échappée libre et tendre d'Antoine Doinel dans le Paris des années 50 : l'acte de naissance de la Nouvelle Vague, vif et intemporel en 1h39." },
     { id: "tt0062136", type: "movie", name: "PlayTime", year: 1967, runtime: 115, genres: ["comedy"], rating: "7.8", classic: true, niche: true, lang: "fr", director: "Jacques Tati", pitch: "Monsieur Hulot égaré dans un Paris ultramoderne en verre et acier : une chorégraphie comique géniale où chaque coin de l'écran cache un gag." },
@@ -6647,11 +6658,63 @@
       state.recentRandomKeys = [k2, ...state.recentRandomKeys.filter(x => x !== k2)].slice(0, 120);
     }
   }
+  // Pools coréens vérifiés (24 séries K-Drama + 16 films coréens) : garantit 100 % de vrais K-Dramas même sans clé TMDB !
+  const KDRAMA_POOL_SERIES = [
+    { id: "tt10850932", type: "series", name: "Crash Landing on You", year: "2019", originalLanguage: "ko", genres: ["K-Drama", "Romance", "Drame"] },
+    { id: "tt5994364",  type: "series", name: "Goblin", year: "2016", originalLanguage: "ko", genres: ["K-Drama", "Fantastique", "Romance"] },
+    { id: "tt10919420", type: "series", name: "Squid Game", year: "2021", originalLanguage: "ko", genres: ["K-Drama", "Thriller", "Drame"] },
+    { id: "tt12392504", type: "series", name: "Vincenzo", year: "2021", originalLanguage: "ko", genres: ["K-Drama", "Policier", "Comédie"] },
+    { id: "tt21344706", type: "series", name: "The Glory", year: "2022", originalLanguage: "ko", genres: ["K-Drama", "Thriller", "Drame"] },
+    { id: "tt20869502", type: "series", name: "Extraordinary Attorney Woo", year: "2022", originalLanguage: "ko", genres: ["K-Drama", "Drame", "Comédie"] },
+    { id: "tt6611916",  type: "series", name: "Kingdom", year: "2019", originalLanguage: "ko", genres: ["K-Drama", "Horreur", "Histoire"] },
+    { id: "tt14169960", type: "series", name: "All of Us Are Dead", year: "2022", originalLanguage: "ko", genres: ["K-Drama", "Horreur", "Action"] },
+    { id: "tt11612120", type: "series", name: "Sweet Home", year: "2020", originalLanguage: "ko", genres: ["K-Drama", "Horreur", "Science-Fiction"] },
+    { id: "tt11239552", type: "series", name: "Itaewon Class", year: "2020", originalLanguage: "ko", genres: ["K-Drama", "Drame"] },
+    { id: "tt12451520", type: "series", name: "It's Okay to Not Be Okay", year: "2020", originalLanguage: "ko", genres: ["K-Drama", "Romance", "Drame"] },
+    { id: "tt14518756", type: "series", name: "Hometown Cha-Cha-Cha", year: "2021", originalLanguage: "ko", genres: ["K-Drama", "Romance", "Comédie"] },
+    { id: "tt14819828", type: "series", name: "Business Proposal", year: "2022", originalLanguage: "ko", genres: ["K-Drama", "Romance", "Comédie"] },
+    { id: "tt20859920", type: "series", name: "Alchemy of Souls", year: "2022", originalLanguage: "ko", genres: ["K-Drama", "Fantastique", "Action"] },
+    { id: "tt10220588", type: "series", name: "Hotel del Luna", year: "2019", originalLanguage: "ko", genres: ["K-Drama", "Fantastique", "Romance"] },
+    { id: "tt5332206",  type: "series", name: "Signal", year: "2016", originalLanguage: "ko", genres: ["K-Drama", "Policier", "Science-Fiction"] },
+    { id: "tt7923710",  type: "series", name: "My Mister", year: "2018", originalLanguage: "ko", genres: ["K-Drama", "Drame"] },
+    { id: "tt5182866",  type: "series", name: "Reply 1988", year: "2015", originalLanguage: "ko", genres: ["K-Drama", "Comédie", "Drame"] },
+    { id: "tt15477488", type: "series", name: "Twenty-Five Twenty-One", year: "2022", originalLanguage: "ko", genres: ["K-Drama", "Romance", "Drame"] },
+    { id: "tt27668559", type: "series", name: "Queen of Tears", year: "2024", originalLanguage: "ko", genres: ["K-Drama", "Romance", "Comédie"] },
+    { id: "tt12940504", type: "series", name: "My Name", year: "2021", originalLanguage: "ko", genres: ["K-Drama", "Action", "Thriller"] },
+    { id: "tt24640580", type: "series", name: "Moving", year: "2023", originalLanguage: "ko", genres: ["K-Drama", "Action", "Fantastique"] },
+    { id: "tt11769304", type: "series", name: "Hospital Playlist", year: "2020", originalLanguage: "ko", genres: ["K-Drama", "Drame", "Comédie"] },
+    { id: "tt6958022",  type: "series", name: "Stranger", year: "2017", originalLanguage: "ko", genres: ["K-Drama", "Thriller", "Policier"] }
+  ];
+  const KDRAMA_POOL_MOVIES = [
+    { id: "tt6751668",  type: "movie", name: "Parasite", year: "2019", originalLanguage: "ko", genres: ["K-Drama", "Thriller", "Drame"] },
+    { id: "tt0364569",  type: "movie", name: "Oldboy", year: "2003", originalLanguage: "ko", genres: ["K-Drama", "Thriller", "Action"] },
+    { id: "tt0353969",  type: "movie", name: "Memories of Murder", year: "2003", originalLanguage: "ko", genres: ["K-Drama", "Policier", "Thriller"] },
+    { id: "tt5700672",  type: "movie", name: "Dernier train pour Busan", year: "2016", originalLanguage: "ko", genres: ["K-Drama", "Horreur", "Action"] },
+    { id: "tt4016934",  type: "movie", name: "Mademoiselle", year: "2016", originalLanguage: "ko", genres: ["K-Drama", "Thriller", "Romance"] },
+    { id: "tt5215952",  type: "movie", name: "The Strangers (The Wailing)", year: "2016", originalLanguage: "ko", genres: ["K-Drama", "Horreur", "Mystère"] },
+    { id: "tt1588170",  type: "movie", name: "J'ai rencontré le Diable", year: "2010", originalLanguage: "ko", genres: ["K-Drama", "Thriller", "Horreur"] },
+    { id: "tt7282468",  type: "movie", name: "Burning", year: "2018", originalLanguage: "ko", genres: ["K-Drama", "Mystère", "Drame"] },
+    { id: "tt12477480", type: "movie", name: "Decision to Leave", year: "2022", originalLanguage: "ko", genres: ["K-Drama", "Romance", "Mystère"] },
+    { id: "tt1190539",  type: "movie", name: "The Chaser", year: "2008", originalLanguage: "ko", genres: ["K-Drama", "Thriller", "Policier"] },
+    { id: "tt1216496",  type: "movie", name: "Mother", year: "2009", originalLanguage: "ko", genres: ["K-Drama", "Thriller", "Drame"] },
+    { id: "tt0468492",  type: "movie", name: "The Host", year: "2006", originalLanguage: "ko", genres: ["K-Drama", "Science-Fiction", "Horreur"] },
+    { id: "tt1527788",  type: "movie", name: "The Man from Nowhere", year: "2010", originalLanguage: "ko", genres: ["K-Drama", "Action", "Thriller"] },
+    { id: "tt0456912",  type: "movie", name: "A Bittersweet Life", year: "2005", originalLanguage: "ko", genres: ["K-Drama", "Action", "Policier"] },
+    { id: "tt13238346", type: "movie", name: "Past Lives", year: "2023", originalLanguage: "ko", genres: ["K-Drama", "Romance", "Drame"] },
+    { id: "tt2625030",  type: "movie", name: "New World", year: "2013", originalLanguage: "ko", genres: ["K-Drama", "Policier", "Thriller"] }
+  ];
+
   function matchesSelectedStyle(item, styleKey) {
     if (!styleKey || styleKey === "all") return true;
     const def = RANDOM_STYLE_DEFS[styleKey];
     if (!def) return true;
     const gBlob = (item.genres || []).map(g => alphanemaSortKey(g)).join(" ");
+    if (styleKey === "kdrama") {
+      if (item.originalLanguage === "ko" || item.lang === "ko") return true;
+      if (gBlob.includes("kdrama") || gBlob.includes("coree")) return true;
+      const country = alphanemaSortKey(item.country || "");
+      return country.includes("korea") || country.includes("coree");
+    }
     if (!gBlob) return true;
     if (styleKey === "anime") {
       return gBlob.includes("anim") || gBlob.includes("anime") || (item.originalLanguage === "ja");
@@ -6710,11 +6773,11 @@
       stopBtn.classList.remove("hidden");
       stopBtn.textContent = "⏹️ Couper la voix";
     }
-    // 1) Voix neurale HD Edge-TTS si disponible sur le serveur remuxer/cloud configuré
+    // 1) Voix neurale HD Edge-TTS 24h/24 (Cloudflare Worker ou passerelle locale)
     try {
-      const base = (typeof getActiveRemuxerBase === "function" ? getActiveRemuxerBase() : "") || "";
+      const base = (typeof getEdgeGateway === "function" ? getEdgeGateway() : "") || "";
       if (base && state.settings?.subtitleReadMode !== "system") {
-        const voice = state.settings?.neuralTtsVoice || "fr-FR-HenriNeural";
+        const voice = state.settings?.ttsVoice || "fr-FR-HenriNeural";
         const u = `${base.replace(/\/$/, "")}/tts?voice=${encodeURIComponent(voice)}&text=${encodeURIComponent(clean.slice(0, 620))}`;
         const resp = await fetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(4500) : undefined });
         if (resp.ok) {
@@ -7234,12 +7297,21 @@
       const skipGenre2 = Math.floor(Math.random() * 12) * 20;
       const skipRated = Math.floor(Math.random() * 30) * 20;
 
-      const discoveryCalls = [
-        fetchJson(`https://v3-cinemeta.strem.io/catalog/${targetType}/top/genre=${encodeURIComponent(cmGenre)}&skip=${skipGenre1}.json`)
-          .then(d => (d.metas || []).map(m => Object.assign({}, m, { type: targetType }))),
-        fetchJson(`https://v3-cinemeta.strem.io/catalog/${targetType}/top/genre=${encodeURIComponent(cmGenre)}&skip=${skipGenre2}.json`)
-          .then(d => (d.metas || []).map(m => Object.assign({}, m, { type: targetType })))
-      ];
+      const discoveryCalls = [];
+      if (styleKey === "kdrama") {
+        const kdPool = targetType === "series" ? KDRAMA_POOL_SERIES : KDRAMA_POOL_MOVIES;
+        discoveryCalls.push(Promise.resolve(kdPool.map(k => Object.assign({}, k, {
+          poster: `https://images.metahub.space/poster/medium/${k.id}/img`,
+          background: `https://images.metahub.space/background/medium/${k.id}/img`
+        }))));
+      } else {
+        discoveryCalls.push(
+          fetchJson(`https://v3-cinemeta.strem.io/catalog/${targetType}/top/genre=${encodeURIComponent(cmGenre)}&skip=${skipGenre1}.json`)
+            .then(d => (d.metas || []).map(m => Object.assign({}, m, { type: targetType }))),
+          fetchJson(`https://v3-cinemeta.strem.io/catalog/${targetType}/top/genre=${encodeURIComponent(cmGenre)}&skip=${skipGenre2}.json`)
+            .then(d => (d.metas || []).map(m => Object.assign({}, m, { type: targetType })))
+        );
+      }
       if (styleKey === "all") {
         discoveryCalls.push(
           fetchJson(`https://v3-cinemeta.strem.io/catalog/${targetType}/imdbRating/skip=${skipRated}.json`)
@@ -7248,22 +7320,25 @@
       }
       if (key) {
         const ep = targetType === "movie" ? "movie" : "tv";
-        const gParam = styleKey !== "all"
-          ? (targetType === "movie" ? styleDef.tmdbMovie : styleDef.tmdbTv)
-          : (targetType === "movie"
-              ? TMDB_MOVIE_GENRE_IDS[Math.floor(Math.random() * TMDB_MOVIE_GENRE_IDS.length)]
-              : TMDB_TV_GENRE_IDS[Math.floor(Math.random() * TMDB_TV_GENRE_IDS.length)]);
+        const gParam = styleKey === "kdrama"
+          ? ""
+          : (styleKey !== "all"
+            ? (targetType === "movie" ? styleDef.tmdbMovie : styleDef.tmdbTv)
+            : (targetType === "movie"
+                ? TMDB_MOVIE_GENRE_IDS[Math.floor(Math.random() * TMDB_MOVIE_GENRE_IDS.length)]
+                : TMDB_TV_GENRE_IDS[Math.floor(Math.random() * TMDB_TV_GENRE_IDS.length)]));
         const sorts = ["vote_average.desc", "vote_count.desc", "popularity.desc", "primary_release_date.desc"];
         const sortBy = sorts[Math.floor(Math.random() * sorts.length)];
-        const page = 1 + Math.floor(Math.random() * 35);
-        const minYear = 1965 + Math.floor(Math.random() * 56);
+        const page = 1 + Math.floor(Math.random() * (styleKey === "kdrama" ? 18 : 35));
+        const minYear = styleKey === "kdrama" ? 2000 : (1965 + Math.floor(Math.random() * 56));
         const dateParam = targetType === "movie"
           ? `primary_release_date.gte=${minYear}-01-01`
           : `first_air_date.gte=${minYear}-01-01`;
+        const genreQuery = gParam ? `&with_genres=${gParam}` : "";
         const langParam = styleDef.lang ? `&with_original_language=${styleDef.lang}` : "";
         discoveryCalls.push(
-          fetchJson(`https://api.themoviedb.org/3/discover/${ep}?api_key=${encodeURIComponent(key)}&language=fr-FR&with_genres=${gParam}&sort_by=${sortBy}&vote_count.gte=25&${dateParam}${langParam}&page=${page}`)
-            .then(d => (d.results || []).map(r => tmdbResultToMeta(r, targetType, "")))
+          fetchJson(`https://api.themoviedb.org/3/discover/${ep}?api_key=${encodeURIComponent(key)}&language=fr-FR${genreQuery}&sort_by=${sortBy}&vote_count.gte=25&${dateParam}${langParam}&page=${page}`)
+            .then(d => (d.results || []).map(r => Object.assign(tmdbResultToMeta(r, targetType, ""), styleDef.lang ? { originalLanguage: styleDef.lang } : {})))
         );
       }
 
@@ -10803,13 +10878,21 @@
       state.currentDetail?.language || state.currentPreview?.language,
       state.currentPreview?.id
     );
-    const mapped = remainingIndices.map(i => list[i]);
+    // Sur Safari sans passerelle active, privilégier d'abord les flux MP4/M4V/M3U8 natifs avant de tenter d'autres MKV !
+    const preferDirectSafari = isAppleSafariBrowser() && !getHealthyGateway();
+    const candidateIndices = preferDirectSafari
+      ? (() => {
+          const direct = remainingIndices.filter(i => /\.(mp4|m4v|m3u8)(\?|$)/i.test(list[i]?.url || "") || /\bmp4\b/i.test(`${list[i]?.name || ""} ${list[i]?.title || ""} ${list[i]?.description || ""}`));
+          return direct.length ? direct : remainingIndices;
+        })()
+      : remainingIndices;
+    const mapped = candidateIndices.map(i => list[i]);
     const sel = selectWebStreamForLanguage(mapped, state.currentSubtitles || [], desiredMode === "ad" ? "vf" : (desiredMode || "vf"), orig);
-    if (sel.matchedRequested && remainingIndices[sel.streamIndex] != null) {
-      return remainingIndices[sel.streamIndex];
+    if (sel.matchedRequested && candidateIndices[sel.streamIndex] != null) {
+      return candidateIndices[sel.streamIndex];
     }
-    if (!sel.unavailableMessage && remainingIndices[sel.streamIndex] != null) {
-      return remainingIndices[sel.streamIndex];
+    if (!sel.unavailableMessage && candidateIndices[sel.streamIndex] != null) {
+      return candidateIndices[sel.streamIndex];
     }
     return -1;
   }
@@ -11783,6 +11866,7 @@
 
   const CLOUD_EDGE_URL = "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev";
   const CLOUD_REMUX_URL = "https://pinceflix-hls-v3.onrender.com";
+  const DYNAMIC_GATEWAY_GIST_API_URL = "https://api.github.com/gists/e7a0f88b59d4d410e66be60768bfa6ba";
   const DYNAMIC_GATEWAY_REGISTRY_URL = "https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pinceflix-gateway.json";
   const LOCAL_TURBO_URL = "http://127.0.0.1:8787";
   let localTurboGatewayUrl = "";
@@ -11792,6 +11876,7 @@
   let cloudGatewayLastWake = 0;
   let cloudGatewayAwakeConfirmed = false;
   let cloudGatewayHealthy = false;
+  let cloudGatewayWakePromise = null;
   let cloudGatewaySupportsHevcTranscode = false;
   let cloudGatewayFeatures = { audioStream: false, fmp4Stream: false, probeEndpoint: false };
 
@@ -11841,69 +11926,114 @@
     return null;
   }
 
-  // Découverte automatique multi-passerelles : Local PC Turbo -> Réglage utilisateur -> Registre dynamique illimité (Cloudflare/Back4App) -> Render
+  // Découverte automatique multi-passerelles : Local PC Turbo -> Réglage utilisateur -> Gist API temps réel (0 cache CDN) -> Registre brut -> version.json -> Render
   async function wakeCloudGateway(force = false) {
     const now = Date.now();
     if (!force && cloudGatewayHealthy && now - cloudGatewayLastWake < 120000) return true;
-    cloudGatewayLastWake = now;
-    if (await probeLocalTurboGateway()) return true;
+    if (cloudGatewayWakePromise) return cloudGatewayWakePromise;
+    cloudGatewayWakePromise = (async () => {
+      cloudGatewayLastWake = Date.now();
+      if (await probeLocalTurboGateway()) return true;
 
-    const candidates = [];
-    const saved = (state.settings.remuxUrl || "").trim().replace(/\/+$/, "");
-    if (saved && saved.startsWith("https://") && !isLocalOrTempGateway(saved)) {
-      candidates.push(saved);
-    }
-    try {
-      const regCtrl = new AbortController();
-      const rt = setTimeout(() => { try { regCtrl.abort(); } catch {} }, 4000);
-      const rr = await fetch(`${DYNAMIC_GATEWAY_REGISTRY_URL}?t=${Date.now()}`, { signal: regCtrl.signal, cache: "no-store" });
-      clearTimeout(rt);
-      if (rr.ok) {
-        const reg = await rr.json().catch(() => null);
-        if (reg && typeof reg === "object") {
-          const addCand = (u) => {
-            const c = String(u || "").trim().replace(/\/+$/, "");
-            if (c.startsWith("https://") && !candidates.includes(c)) candidates.push(c);
-          };
-          addCand(reg.cloudUrl);
-          if (Array.isArray(reg.fallbackUrls)) reg.fallbackUrls.forEach(addCand);
-          if (reg.edgeUrl && String(reg.edgeUrl).startsWith("https://")) {
-            const edgeHit = await probeSingleCloudCandidate(reg.edgeUrl, 4000);
-            if (edgeHit) resolvedDynamicEdgeUrl = edgeHit.url;
+      const candidates = [];
+      const addCand = (u) => {
+        const c = String(u || "").trim().replace(/\/+$/, "");
+        if (c.startsWith("https://") && !candidates.includes(c)) candidates.push(c);
+      };
+      const saved = (state.settings.remuxUrl || "").trim().replace(/\/+$/, "");
+      if (saved && saved.startsWith("https://") && !isLocalOrTempGateway(saved)) {
+        addCand(saved);
+      }
+
+      const ingestRegistryObj = async (reg) => {
+        if (!reg || typeof reg !== "object") return;
+        addCand(reg.cloudUrl);
+        if (Array.isArray(reg.fallbackUrls)) reg.fallbackUrls.forEach(addCand);
+        if (reg.edgeUrl && String(reg.edgeUrl).startsWith("https://")) {
+          const edgeHit = await probeSingleCloudCandidate(reg.edgeUrl, 3500);
+          if (edgeHit) resolvedDynamicEdgeUrl = edgeHit.url;
+        }
+      };
+
+      // 1) API GitHub Gist temps réel (zéro délai cache CDN Fastly 5 min !)
+      try {
+        const apiCtrl = new AbortController();
+        const at = setTimeout(() => { try { apiCtrl.abort(); } catch {} }, 4000);
+        const ar = await fetch(`${DYNAMIC_GATEWAY_GIST_API_URL}?t=${Date.now()}`, {
+          signal: apiCtrl.signal,
+          cache: "no-store",
+          headers: { Accept: "application/vnd.github+json" }
+        });
+        clearTimeout(at);
+        if (ar.ok) {
+          const gist = await ar.json().catch(() => null);
+          const rawTxt = gist?.files?.["pinceflix-gateway.json"]?.content;
+          if (rawTxt) {
+            const parsed = JSON.parse(rawTxt);
+            await ingestRegistryObj(parsed);
           }
         }
+      } catch {}
+
+      // 2) Repli registre Gist brut (si quota anonyme API GitHub atteint)
+      if (!candidates.length) {
+        try {
+          const regCtrl = new AbortController();
+          const rt = setTimeout(() => { try { regCtrl.abort(); } catch {} }, 4000);
+          const rr = await fetch(`${DYNAMIC_GATEWAY_REGISTRY_URL}?t=${Date.now()}`, { signal: regCtrl.signal, cache: "no-store" });
+          clearTimeout(rt);
+          if (rr.ok) {
+            const reg = await rr.json().catch(() => null);
+            await ingestRegistryObj(reg);
+          }
+        } catch {}
       }
-    } catch {}
 
-    if (!candidates.includes(CLOUD_REMUX_URL)) candidates.push(CLOUD_REMUX_URL);
-
-    for (const cand of candidates) {
-      const hit = await probeSingleCloudCandidate(cand, 4500);
-      if (hit) {
-        const d = hit.data;
-        // CRITIQUE : ne JAMAIS enregistrer le Worker Cloudflare Edge (`pinceflix-cf-edge`, TTS/AD uniquement sans FFmpeg /hls/start)
-        // comme passerelle vidéo ! Sinon /hls/start renvoie 404 instantanément et marque tous les flux HS sur Safari/Web !
-        if (d.service === "pinceflix-cf-edge" || (!d.fmp4Stream && !d.audioStream && !d.hevcTranscodeFallback && d.hlsRemux !== true)) {
-          if (!resolvedDynamicEdgeUrl && d.neuralTts) resolvedDynamicEdgeUrl = hit.url;
-          continue;
+      // 3) Repli version.json hébergé sur GitHub Pages
+      try {
+        const vCtrl = new AbortController();
+        const vt = setTimeout(() => { try { vCtrl.abort(); } catch {} }, 3000);
+        const vr = await fetch(`version.json?t=${Date.now()}`, { signal: vCtrl.signal, cache: "no-store" });
+        clearTimeout(vt);
+        if (vr.ok) {
+          const vj = await vr.json().catch(() => null);
+          if (vj?.cloudUrl) addCand(vj.cloudUrl);
         }
-        resolvedDynamicCloudUrl = hit.url;
-        if (!resolvedDynamicEdgeUrl && d.neuralTts) resolvedDynamicEdgeUrl = hit.url;
-        if (d.version) cloudGatewayVersion = String(d.version);
-        cloudGatewayAwakeConfirmed = true;
-        cloudGatewayHealthy = true;
-        if (d.hevcTranscodeFallback) cloudGatewaySupportsHevcTranscode = true;
-        cloudGatewayFeatures = {
-          audioStream: Boolean(d.audioStream),
-          fmp4Stream: Boolean(d.fmp4Stream),
-          probeEndpoint: Boolean(d.probeEndpoint)
-        };
-        return true;
+      } catch {}
+
+      addCand(CLOUD_REMUX_URL);
+
+      for (const cand of candidates) {
+        const hit = await probeSingleCloudCandidate(cand, 4500);
+        if (hit) {
+          const d = hit.data;
+          // CRITIQUE : ne JAMAIS enregistrer le Worker Cloudflare Edge (`pinceflix-cf-edge`, TTS/AD uniquement sans FFmpeg /hls/start)
+          // comme passerelle vidéo ! Sinon /hls/start renvoie 404 instantanément et marque tous les flux HS sur Safari/Web !
+          if (d.service === "pinceflix-cf-edge" || (!d.fmp4Stream && !d.audioStream && !d.hevcTranscodeFallback && d.hls !== true && d.hlsRemux !== true)) {
+            if (!resolvedDynamicEdgeUrl && d.neuralTts) resolvedDynamicEdgeUrl = hit.url;
+            continue;
+          }
+          resolvedDynamicCloudUrl = hit.url;
+          if (!resolvedDynamicEdgeUrl && d.neuralTts) resolvedDynamicEdgeUrl = hit.url;
+          if (d.version) cloudGatewayVersion = String(d.version);
+          cloudGatewayAwakeConfirmed = true;
+          cloudGatewayHealthy = true;
+          if (d.hevcTranscodeFallback) cloudGatewaySupportsHevcTranscode = true;
+          cloudGatewayFeatures = {
+            audioStream: Boolean(d.audioStream),
+            fmp4Stream: Boolean(d.fmp4Stream),
+            probeEndpoint: Boolean(d.probeEndpoint)
+          };
+          return true;
+        }
       }
-    }
-    resolvedDynamicCloudUrl = "";
-    cloudGatewayHealthy = false;
-    return false;
+      resolvedDynamicCloudUrl = "";
+      cloudGatewayHealthy = false;
+      return false;
+    })().finally(() => {
+      cloudGatewayWakePromise = null;
+    });
+    return cloudGatewayWakePromise;
   }
   // Réveil immédiat au chargement de la page + ping périodique tant que l'onglet est ouvert
   wakeCloudGateway(true);
@@ -12449,8 +12579,8 @@
     const gwBase = getActiveGateway();
     const isOwnGateway = Boolean(gwBase && playUrl && playUrl.startsWith(gwBase));
     try {
-      // N'activer crossOrigin="anonymous" QUE sur notre propre passerelle (évite de bloquer les .m3u8 externes sans en-tête CORS !)
-      if (isHls && isOwnGateway) {
+      // Sur Safari HLS natif, ne pas imposer crossOrigin="anonymous" (évite tout blocage CORS WebKit sur segments .ts/.m3u8 !)
+      if (isHls && isOwnGateway && !canNativeHls) {
         videoEl.crossOrigin = "anonymous";
       } else {
         videoEl.removeAttribute("crossorigin");
@@ -12473,6 +12603,7 @@
     if (isHls) {
       if (canNativeHls) {
         videoEl.src = finalUrl;
+        try { videoEl.load(); } catch {}
         releaseGuard();
         attemptVideoPlay();
         const retryPlay = () => {
@@ -12607,7 +12738,7 @@
     renderPlayerSourcesDrawer();
     mkvNotice.classList.add("hidden");
 
-    const remuxBase = getHealthyGateway();
+    let remuxBase = getHealthyGateway();
     const stDesc = `${st.name || ""} ${st.description || ""} ${st.title || ""} ${st.behaviorHints?.filename || ""}`;
     const allowHevc = opts.forceH264 ? false : canBrowserPlayHevc();
     const canMkv = canBrowserPlayMkvDirectly();
@@ -12634,6 +12765,16 @@
       && videoDirectlyDecodable
       && audioDirectlyDecodable)
       || isOldBrokenRender;
+
+    // CRITIQUE SAFARI / MKV : si le flux nécessite la passerelle (MKV sur iPhone/iPad Safari, audio AC3/DTS, HEVC)
+    // et qu'elle n'est pas encore résolue au démarrage, attendre sa découverte en direct AVANT de conclure "sans passerelle" !
+    if (!canPlayDirectInBrowser && !remuxBase) {
+      setSpinner(true, "Connexion à la passerelle vidéo…");
+      nfSubline.textContent = "Connexion à la passerelle vidéo…";
+      await wakeCloudGateway(true);
+      if (myGen !== activePlayGeneration || playerOverlay.classList.contains("hidden")) return;
+      remuxBase = getHealthyGateway();
+    }
 
     // TIER 2 : VIDÉO DIRECTE NATIVE + AUDIO HD SYNCHRONISÉ (pour MKV Dolby AC3/EAC3/DTS ou MULTI VF/VOSTFR/AD sur Chrome/Edge/Brave)
     const canPlayDualAv = !opts.forceRemux

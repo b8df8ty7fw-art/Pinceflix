@@ -66,6 +66,7 @@ enum CinephileAssistant {
         RandomStyleOption(key: "fantasy", label: "Fantastique", cinemetaGenre: "Fantasy", tmdbMovieGenre: "14", tmdbTvGenre: "10765", origLang: nil, keywords: ["fantastique", "fantasy", "magie", "sorcier", "dragon", "medieval", "conte"]),
         RandomStyleOption(key: "animation", label: "Animation", cinemetaGenre: "Animation", tmdbMovieGenre: "16", tmdbTvGenre: "16", origLang: nil, keywords: ["animation", "dessin anime", "pixar", "stop motion"]),
         RandomStyleOption(key: "anime", label: "Anime japonais", cinemetaGenre: "Animation", tmdbMovieGenre: "16", tmdbTvGenre: "16", origLang: "ja", keywords: ["anime", "manga", "ghibli", "shonen", "seinen", "otaku"]),
+        RandomStyleOption(key: "kdrama", label: "K-Drama", cinemetaGenre: "Drama", tmdbMovieGenre: "18", tmdbTvGenre: "18", origLang: "ko", keywords: ["kdrama", "k-drama", "k drama", "coreen", "coreenne", "coree", "drama coreen", "seoul"]),
         RandomStyleOption(key: "romance", label: "Romance", cinemetaGenre: "Romance", tmdbMovieGenre: "10749", tmdbTvGenre: "10749", origLang: nil, keywords: ["romance", "amour", "romantique", "couple", "passion"]),
         RandomStyleOption(key: "war", label: "Guerre", cinemetaGenre: "War", tmdbMovieGenre: "10752", tmdbTvGenre: "10768", origLang: nil, keywords: ["guerre", "militaire", "soldat", "bataille", "vietnam"]),
         RandomStyleOption(key: "history", label: "Histoire", cinemetaGenre: "History", tmdbMovieGenre: "36", tmdbTvGenre: "36", origLang: nil, keywords: ["histoire", "historique", "epoque", "biopic", "antiquite"]),
@@ -102,6 +103,7 @@ enum CinephileAssistant {
         let blob = (item.genres ?? []).map { fold($0) }.joined(separator: " ")
         if blob.isEmpty { return true }
         if styleKey == "anime" { return blob.contains("anim") }
+        if styleKey == "kdrama" { return blob.contains("kdrama") || blob.contains("coree") || blob.contains("drame") || blob.contains("drama") }
         let fr = fold(opt.label)
         let en = fold(opt.cinemetaGenre ?? "")
         return blob.contains(fr) || (!en.isEmpty && blob.contains(en)) || opt.keywords.prefix(3).contains { blob.contains($0) }
@@ -142,7 +144,60 @@ enum CinephileAssistant {
         CinephileVaultItem(id: "tt5753856", type: "series", name: "Dark", year: 2017, runtime: 55, styles: ["scifi", "mystery", "thriller", "drama"], rating: "8.7", classic: false, niche: false, lang: "de", director: "Baran bo Odar", pitch: "Dans une petite ville allemande bordée par une centrale, la disparition d'un enfant révèle un labyrinthe familial sur plusieurs générations d'une rigueur fascinante."),
         CinephileVaultItem(id: "tt0213338", type: "series", name: "Cowboy Bebop", year: 1998, runtime: 25, styles: ["anime", "animation", "scifi", "action", "western"], rating: "8.9", classic: true, niche: false, lang: "ja", director: "Shin'ichirō Watanabe", pitch: "Chasseurs de primes désabusés, jazz incandescent et mélancolie spatiale : un classique indémodable de l'animation japonaise en 26 épisodes nerveux."),
         CinephileVaultItem(id: "tt0436992", type: "series", name: "Les Contes de la crypte", year: 1989, runtime: 28, styles: ["horror", "comedy", "mystery"], rating: "8.0", classic: true, niche: true, lang: "en", director: "Walter Hill", pitch: "Des histoires d'épouvante courtes, malicieuses et délicieusement rétro de moins de 30 minutes, réalisées par de grands noms du cinéma de genre."),
-        CinephileVaultItem(id: "tt0052520", type: "series", name: "La Quatrième Dimension", year: 1959, runtime: 25, styles: ["scifi", "horror", "mystery", "fantasy"], rating: "9.1", classic: true, niche: false, lang: "en", director: "Rod Serling", pitch: "Des récits courts de 25 minutes à la chute inoubliable, entre fantastique, science-fiction et satire humaine : la matrice de toute la fiction étrange moderne.")
+        CinephileVaultItem(id: "tt0052520", type: "series", name: "La Quatrième Dimension", year: 1959, runtime: 25, styles: ["scifi", "horror", "mystery", "fantasy"], rating: "9.1", classic: true, niche: false, lang: "en", director: "Rod Serling", pitch: "Des récits courts de 25 minutes à la chute inoubliable, entre fantastique, science-fiction et satire humaine : la matrice de toute la fiction étrange moderne."),
+        CinephileVaultItem(id: "tt10850932", type: "series", name: "Crash Landing on You", year: 2019, runtime: 70, styles: ["kdrama", "romance", "comedy", "drama"], rating: "8.7", classic: false, niche: false, lang: "ko", director: "Lee Jeong-hyo", pitch: "Une héritière sud-coréenne atterrit en parapente au-delà de la frontière nord-coréenne et croise un officier intègre : l'un des K-Dramas les plus drôles, tendres et addictifs jamais écrits."),
+        CinephileVaultItem(id: "tt5994364", type: "series", name: "Goblin", year: 2016, runtime: 75, styles: ["kdrama", "fantasy", "romance", "drama"], rating: "8.6", classic: false, niche: false, lang: "ko", director: "Lee Eung-bok", pitch: "Un général immortel cherche celle qui pourra briser sa malédiction dans un Séoul hivernal magnifique : réalisation cinématographique, humour complice et émotion intense."),
+        CinephileVaultItem(id: "tt5332206", type: "series", name: "Signal", year: 2016, runtime: 65, styles: ["kdrama", "crime", "thriller", "mystery", "scifi"], rating: "8.5", classic: false, niche: true, lang: "ko", director: "Kim Won-seok", pitch: "Un talkie-walkie relie un profileur d'aujourd'hui à un inspecteur de 1989 pour résoudre ensemble des affaires oubliées : un thriller coréen d'une maîtrise absolue."),
+        CinephileVaultItem(id: "tt6461346", type: "series", name: "Stranger", year: 2017, runtime: 65, styles: ["kdrama", "crime", "thriller", "mystery", "drama"], rating: "8.5", classic: false, niche: true, lang: "ko", director: "Ahn Gil-ho", pitch: "Un procureur dépourvu d'émotions et une inspectrice chaleureuse démontent une corruption tentaculaire : un polar coréen ciselé sans temps mort."),
+        CinephileVaultItem(id: "tt7923710", type: "series", name: "My Mister", year: 2018, runtime: 70, styles: ["kdrama", "drama"], rating: "9.1", classic: false, niche: true, lang: "ko", director: "Kim Won-seok", pitch: "Deux âmes cabossées par la vie se soutiennent en silence dans les rues nocturnes de Séoul : un chef-d'œuvre humaniste bouleversant."),
+        CinephileVaultItem(id: "tt6611916", type: "series", name: "Kingdom", year: 2019, runtime: 50, styles: ["kdrama", "horror", "action", "history", "thriller"], rating: "8.3", classic: false, niche: false, lang: "ko", director: "Kim Seong-hun", pitch: "Intrigues de cour dans la Corée médiévale Joseon et épidémie foudroyante : visuellement somptueux, tendu et en épisodes nerveux de 50 minutes."),
+        CinephileVaultItem(id: "tt11691684", type: "series", name: "Flower of Evil", year: 2020, runtime: 65, styles: ["kdrama", "thriller", "crime", "romance", "mystery"], rating: "8.6", classic: false, niche: true, lang: "ko", director: "Kim Cheol-kyu", pitch: "Une inspectrice enquête sur une vieille affaire de meurtre et découvre que son mari modèle cache un passé trouble : un suspense haletant à chaque épisode.")
+    ]
+
+    private static let kdramaSeriesPool: [(String, String, String, String)] = [
+        ("tt10919420", "Squid Game", "2021", "8.0"),
+        ("tt10850932", "Crash Landing on You", "2019", "8.7"),
+        ("tt5994364", "Goblin", "2016", "8.6"),
+        ("tt13433812", "Vincenzo", "2021", "8.4"),
+        ("tt6611916", "Kingdom", "2019", "8.3"),
+        ("tt14169960", "All of Us Are Dead", "2022", "7.5"),
+        ("tt21344706", "The Glory", "2022", "8.1"),
+        ("tt24640580", "Moving", "2023", "8.4"),
+        ("tt11239552", "Itaewon Class", "2020", "8.2"),
+        ("tt5332206", "Signal", "2016", "8.5"),
+        ("tt6461346", "Stranger", "2017", "8.5"),
+        ("tt11691684", "Flower of Evil", "2020", "8.6"),
+        ("tt11612120", "Sweet Home", "2020", "7.3"),
+        ("tt7923710", "My Mister", "2018", "9.1"),
+        ("tt5182866", "Reply 1988", "2015", "9.1"),
+        ("tt4925000", "Descendants of the Sun", "2016", "8.2"),
+        ("tt10220588", "Hotel Del Luna", "2019", "8.2"),
+        ("tt17513352", "Twenty-Five Twenty-One", "2022", "8.6"),
+        ("tt20869502", "Extraordinary Attorney Woo", "2022", "8.7"),
+        ("tt20859920", "Alchemy of Souls", "2022", "8.7"),
+        ("tt20234568", "Weak Hero Class 1", "2022", "8.5"),
+        ("tt7094780", "Mr. Sunshine", "2018", "8.7"),
+        ("tt13016388", "My Name", "2021", "7.8"),
+        ("tt12451520", "It's Okay to Not Be Okay", "2020", "8.6")
+    ]
+
+    private static let kdramaMoviesPool: [(String, String, String, String)] = [
+        ("tt6751668", "Parasite", "2019", "8.5"),
+        ("tt0364569", "Oldboy", "2003", "8.3"),
+        ("tt5700672", "Dernier Train pour Busan", "2016", "7.6"),
+        ("tt0353969", "Memories of Murder", "2003", "8.1"),
+        ("tt4016934", "Mademoiselle", "2016", "8.1"),
+        ("tt12477480", "Decision to Leave", "2022", "7.3"),
+        ("tt7282468", "Burning", "2018", "7.5"),
+        ("tt5215952", "The Strangers (The Wailing)", "2016", "7.4"),
+        ("tt1588170", "J'ai rencontré le Diable", "2010", "7.8"),
+        ("tt6878038", "A Taxi Driver", "2017", "7.9"),
+        ("tt1190539", "The Chaser", "2008", "7.8"),
+        ("tt1216496", "Mother", "2009", "7.8"),
+        ("tt13238346", "Past Lives", "2023", "7.8"),
+        ("tt1527788", "The Man from Nowhere", "2010", "7.7"),
+        ("tt0468492", "The Host", "2006", "7.1"),
+        ("tt0386064", "Frères de sang", "2004", "8.0")
     ]
 
     static func parseFrenchVoiceQuery(_ rawText: String, previous: CinephileQueryContext, defaultType: String) -> CinephileQueryContext {
@@ -261,8 +316,25 @@ enum CinephileAssistant {
         let skipRated = Int.random(in: 0...28) * 20
         let encGenre = cmGenre.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? cmGenre
 
-        async let a = parseCinemeta(await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/catalog/\(type)/top/genre=\(encGenre)&skip=\(skip1).json"), type: type)
-        async let b = parseCinemeta(await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/catalog/\(type)/top/genre=\(encGenre)&skip=\(skip2).json"), type: type)
+        async let a: [MetaPreview] = {
+            if styleKey == "kdrama" {
+                let src = (type == "series") ? kdramaSeriesPool : kdramaMoviesPool
+                return src.map { (id, name, yr, rating) in
+                    MetaPreview(
+                        id: id, type: type, name: name,
+                        poster: "https://images.metahub.space/poster/medium/\(id)/img",
+                        background: "https://images.metahub.space/background/medium/\(id)/img",
+                        description: nil, releaseInfo: yr, imdbRating: rating,
+                        genres: ["K-Drama", "Drame"]
+                    )
+                }
+            }
+            return parseCinemeta(await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/catalog/\(type)/top/genre=\(encGenre)&skip=\(skip1).json"), type: type)
+        }()
+        async let b: [MetaPreview] = {
+            guard styleKey != "kdrama" else { return [] }
+            return parseCinemeta(await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/catalog/\(type)/top/genre=\(encGenre)&skip=\(skip2).json"), type: type)
+        }()
         async let c: [MetaPreview] = {
             guard styleKey == "all" else { return [] }
             return parseCinemeta(await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/catalog/\(type)/imdbRating/skip=\(skipRated).json"), type: type)
