@@ -2,6 +2,7 @@ package com.pinceflix.app.ui
 
 import android.media.MediaPlayer
 import android.net.Uri
+import android.view.TextureView
 import android.view.ViewGroup
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -78,13 +79,9 @@ fun IntroScreen(appState: AppState, onFinish: () -> Unit) {
 @Composable
 private fun PirateFlixVideoIntroScreen(appState: AppState, onFinish: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var finished by remember { mutableStateOf(false) }
-    val finishNow = {
-        if (!finished) {
-            finished = true
-            onFinish()
-        }
-    }
+    var aspectRatio by remember { mutableFloatStateOf(16f / 9f) }
     val voiceIndex = remember { appState.pickNextPirateIntroRawIndex() }
     val rawResId = remember(voiceIndex) {
         when (voiceIndex) {
@@ -103,13 +100,35 @@ private fun PirateFlixVideoIntroScreen(appState: AppState, onFinish: () -> Unit)
             prepare()
         }
     }
+    val finishWithFade: () -> Unit = {
+        if (!finished) {
+            finished = true
+            // Fondu sonore doux synchronisé avec le fondu visuel 820 ms (zéro coupure audio brutale)
+            scope.launch {
+                val startVol = exoPlayer.volume
+                if (startVol > 0.01f) {
+                    val steps = 12
+                    for (i in 1..steps) {
+                        runCatching { exoPlayer.volume = (startVol * (1f - i.toFloat() / steps)).coerceAtLeast(0f) }
+                        delay(38L)
+                    }
+                }
+            }
+            onFinish()
+        }
+    }
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    aspectRatio = (videoSize.width.toFloat() * videoSize.pixelWidthHeightRatio) / videoSize.height.toFloat()
+                }
+            }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) finishNow()
+                if (playbackState == Player.STATE_ENDED) finishWithFade()
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                finishNow()
+                finishWithFade()
             }
         }
         exoPlayer.addListener(listener)
@@ -119,9 +138,21 @@ private fun PirateFlixVideoIntroScreen(appState: AppState, onFinish: () -> Unit)
             runCatching { exoPlayer.release() }
         }
     }
+    // Amorcer le fondu enchaîné ~720 ms avant la fin réelle de la vidéo pour une transition 100 % fluide
+    LaunchedEffect(exoPlayer) {
+        while (!finished) {
+            delay(50L)
+            val dur = exoPlayer.duration
+            val pos = exoPlayer.currentPosition
+            if (dur > 1500L && pos >= 0L && (dur - pos) <= 720L) {
+                finishWithFade()
+                break
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         delay(11_800L)
-        finishNow()
+        finishWithFade()
     }
     val skipInteraction = remember { MutableInteractionSource() }
     val tvFocusReq = remember { FocusRequester() }
@@ -138,26 +169,38 @@ private fun PirateFlixVideoIntroScreen(appState: AppState, onFinish: () -> Unit)
             .focusRequester(tvFocusReq)
             .focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.DirectionCenter || ev.key == Key.Enter)) {
-                    finishNow()
+                if (ev.type == KeyEventType.KeyDown && (
+                        ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter || ev.key == Key.Spacebar
+                    )) {
+                    finishWithFade()
                     true
                 } else false
             }
-            .then(if (!appState.isTV) Modifier.clickable(interactionSource = skipInteraction, indication = null) { finishNow() } else Modifier),
+            .clickable(interactionSource = skipInteraction, indication = null) { finishWithFade() },
         contentAlignment = Alignment.Center
     ) {
+        // TextureView (et non SurfaceView) pour supporter nativement le fondu alpha/scale GPU Jetpack Compose !
         AndroidView(
             factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                AspectRatioFrameLayout(ctx).apply {
+                    setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                    setAspectRatio(aspectRatio)
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
+                    val tv = TextureView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                    addView(tv)
+                    exoPlayer.setVideoTextureView(tv)
                 }
+            },
+            update = { frame ->
+                frame.setAspectRatio(aspectRatio)
             },
             modifier = Modifier.fillMaxSize()
         )
@@ -167,18 +210,30 @@ private fun PirateFlixVideoIntroScreen(appState: AppState, onFinish: () -> Unit)
 @Composable
 private fun PinceflixClassicIntroScreen(appState: AppState, onFinish: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var phase by remember { mutableIntStateOf(0) }
     var finished by remember { mutableStateOf(false) }
+
+    // Audio préparé STRICTEMENT sur Dispatchers.IO pour ne jamais bloquer la 1re frame de l'animation !
+    val mediaPlayerRef = remember { mutableStateOf<MediaPlayer?>(null) }
 
     val finishNow = {
         if (!finished) {
             finished = true
+            val mp = mediaPlayerRef.value
+            if (mp != null) {
+                scope.launch {
+                    val steps = 10
+                    for (i in 1..steps) {
+                        val v = (1f - i.toFloat() / steps).coerceAtLeast(0f)
+                        runCatching { mp.setVolume(v, v) }
+                        delay(35L)
+                    }
+                }
+            }
             onFinish()
         }
     }
-
-    // Audio préparé STRICTEMENT sur Dispatchers.IO pour ne jamais bloquer la 1re frame de l'animation !
-    val mediaPlayerRef = remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(Unit) {
         onDispose {
             val mp = mediaPlayerRef.value
@@ -278,12 +333,14 @@ private fun PinceflixClassicIntroScreen(appState: AppState, onFinish: () -> Unit
             .focusRequester(classicTvFocusReq)
             .focusable()
             .onPreviewKeyEvent { ev ->
-                if (ev.type == KeyEventType.KeyDown && (ev.key == Key.DirectionCenter || ev.key == Key.Enter)) {
+                if (ev.type == KeyEventType.KeyDown && (
+                        ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter || ev.key == Key.Spacebar
+                    )) {
                     finishNow()
                     true
                 } else false
             }
-            .then(if (!appState.isTV) Modifier.clickable(interactionSource = classicSkipInteraction, indication = null) { finishNow() } else Modifier),
+            .clickable(interactionSource = classicSkipInteraction, indication = null) { finishNow() },
         contentAlignment = Alignment.Center
     ) {
         // Spectre lumineux multicolore façon Netflix rendu sur un seul calque GPU (60 ips fluide en 4K)

@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "5.3.3",
+          "date": "2026-12-31",
+          "localizedDescription": "v5.3.3 : Transition cinéma en fondu enchaîné fluide (image + son) depuis toutes les introductions (PirateFlix & Pinceflix) vers l'application sans coupure sèche, et passage discret de l'intro par tap/clic ou touche OK sans aucun texte ni bouton « Passer » visible.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "5.3.2",
           "date": "2026-12-31",
           "localizedDescription": "v5.3.2 : Bouclier anti-métadonnées d'erreur AIOStreams/addon (fin définitive des titres « [❌] AIOStreams - Noplay - Error » et synopsis « ratelimit überschritten »), bascule automatique sur TMDB Public FR & Cinemeta pour toujours afficher le vrai titre, le synopsis FR, les épisodes et le bon intitulé dans « Parce que vous avez regardé ».",

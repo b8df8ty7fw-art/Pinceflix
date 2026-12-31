@@ -469,6 +469,8 @@ struct PinceflixApp: App {
                         #endif
                     }
                     .opacity(pickerVisible ? 0.0 : 1.0)
+                    .scaleEffect(appState.showIntroNow ? 1.018 : 1.0)
+                    .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.85), value: appState.showIntroNow)
                     .allowsHitTesting(!pickerVisible)
                     .disabled(pickerVisible)
                     .accessibilityHidden(pickerVisible)
@@ -487,12 +489,12 @@ struct PinceflixApp: App {
 
                 if appState.showIntroNow {
                     IntroView {
-                        withAnimation(.easeOut(duration: 0.25)) {
+                        withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.85)) {
                             appState.showIntroNow = false
                             appState.recordUserActivity()
                         }
                     }
-                    .transition(.opacity)
+                    .transition(.opacity.combined(with: .scale(scale: 1.035)))
                     .zIndex(10)
                 }
 

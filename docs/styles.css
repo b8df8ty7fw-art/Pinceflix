@@ -1525,6 +1525,22 @@ html[data-poster-size="large"] { --poster-w: 132px; }
   position: fixed; inset: 0; z-index: 200; background: #000;
   display: flex; align-items: center; justify-content: center; overflow: hidden;
   perspective: 1000px;
+  cursor: pointer;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1), transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.intro-overlay.is-fading-out {
+  opacity: 0;
+  transform: scale(1.035);
+  pointer-events: none;
+}
+.intro-overlay.is-fading-out-fast {
+  opacity: 0;
+  transform: scale(1.025);
+  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
 }
 .intro-logo-wrap {
   position: relative; z-index: 3;
@@ -3306,6 +3322,32 @@ html[data-theme="pirateflix"] .brand-logo {
   justify-content: center;
   overflow: hidden;
   cursor: pointer;
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1), transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.pirate-intro-overlay.is-fading-out {
+  opacity: 0;
+  transform: scale(1.035);
+  pointer-events: none;
+}
+.pirate-intro-overlay.is-fading-out-fast {
+  opacity: 0;
+  transform: scale(1.025);
+  transition: opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.app-shell.intro-entering {
+  opacity: 0;
+  transform: scale(1.018);
+  transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1), transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.app-shell.intro-revealed {
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1), transform 0.85s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .pirate-intro-video {
   width: 100%;

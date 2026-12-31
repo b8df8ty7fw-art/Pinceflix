@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import CoreMedia
 import UIKit
 
 enum IntroSoundMode: String, Codable, CaseIterable, Identifiable {
@@ -119,6 +120,7 @@ private struct PirateFlixVideoIntroView: View {
 
     @State private var player: AVPlayer? = nil
     @State private var endObserver: NSObjectProtocol? = nil
+    @State private var timeObserver: Any? = nil
     @State private var finished = false
     #if os(tvOS)
     @FocusState private var okSkipFocused: Bool
@@ -132,7 +134,7 @@ private struct PirateFlixVideoIntroView: View {
                     .ignoresSafeArea()
             }
             #if os(tvOS)
-            // Ancre invisible sans texte : seul l'appui sur OK de la télécommande saute l'intro proprement
+            // Ancre invisible sans texte : seul l'appui sur OK de la télécommande saute l'intro proprement en fondu
             Button(action: completeNow) {
                 Color.clear
                     .frame(width: 2, height: 2)
@@ -164,6 +166,16 @@ private struct PirateFlixVideoIntroView: View {
             p.isMuted = (appState.introSoundMode == .mute)
             p.volume = 1.0
             player = p
+            // Amorcer le fondu enchaîné ~0.72 s avant la fin de la vidéo pour une entrée cinéma 100 % fluide
+            let interval = CMTime(seconds: 0.05, preferredTimescale: 600)
+            timeObserver = p.addPeriodicTimeObserver(forInterval: interval, queue: .main) { currentTime in
+                guard !finished else { return }
+                let dur = item.duration.seconds
+                let cur = currentTime.seconds
+                if dur.isFinite && dur > 1.5 && cur.isFinite && (dur - cur) <= 0.72 {
+                    completeNow()
+                }
+            }
             endObserver = NotificationCenter.default.addObserver(
                 forName: .AVPlayerItemDidPlayToEndTime,
                 object: item,
@@ -185,6 +197,10 @@ private struct PirateFlixVideoIntroView: View {
     }
 
     private func cleanup() {
+        if let obs = timeObserver, let p = player {
+            p.removeTimeObserver(obs)
+            timeObserver = nil
+        }
         if let obs = endObserver {
             NotificationCenter.default.removeObserver(obs)
             endObserver = nil
@@ -194,10 +210,23 @@ private struct PirateFlixVideoIntroView: View {
         player = nil
     }
 
+    private func fadeOutPlayerAudio(_ p: AVPlayer?) {
+        guard let p, !p.isMuted, p.volume > 0.01 else { return }
+        let startVol = p.volume
+        Task { @MainActor in
+            let steps = 12
+            for i in 1...steps {
+                p.volume = max(0, startVol * (1.0 - Float(i) / Float(steps)))
+                try? await Task.sleep(nanoseconds: 38_000_000)
+            }
+        }
+    }
+
     private func completeNow() {
         guard !finished else { return }
         finished = true
-        cleanup()
+        // Ne PAS détruire la couche vidéo avant la fin du fondu SwiftUI (évite le flash noir sec !) — cleanup() se fait dans onDisappear.
+        fadeOutPlayerAudio(player)
         onFinish()
     }
 }
@@ -387,6 +416,7 @@ private struct PinceflixClassicIntroView: View {
     private func completeIntro() {
         guard !finished else { return }
         finished = true
+        audioPlayer?.setVolume(0, fadeDuration: 0.42)
         onFinish()
     }
 

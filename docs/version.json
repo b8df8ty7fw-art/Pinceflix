@@ -1,8 +1,8 @@
 {
-  "version": "5.3.2",
-  "build": 179,
+  "version": "5.3.3",
+  "build": 180,
   "releaseDate": "2026-12-31",
-  "notes": "v5.3.2 — Bouclier anti-métadonnées d'erreur AIOStreams/addon sur toutes les plateformes : rejet automatique des fiches d'erreur (ex. « [❌] AIOStreams - Noplay - Error », « ratelimit überschritten »), bascule transparente sur TMDB Public FR & Cinemeta pour récupérer titre réel, synopsis FR et liste complète des épisodes, et titre exact garanti dans « Parce que vous avez regardé ».",
+  "notes": "v5.3.3 — Transition cinéma en fondu enchaîné fluide (visuel + audio) depuis toutes les introductions (PirateFlix & Pinceflix) vers l'application sans coupure sèche, et possibilité de passer l'intro d'un tap/clic à l'écran ou via la touche OK de la télécommande sans aucun bouton ni texte visible à l'écran.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

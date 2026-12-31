@@ -201,35 +201,54 @@ private fun PinceflixRoot(appState: AppState) {
         }
     }
 
-    val hasFullscreenOverlay = appState.showProfilePicker ||
+    val hasFullscreenOverlay = appState.showIntroNow ||
+        appState.showProfilePicker ||
         appState.activePlayback != null ||
         appState.activeDetailPreview != null ||
         appState.activePerson != null ||
         appState.activeCollectionRow != null
 
+    val shellIntroAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (appState.showIntroNow) 0f else 1f,
+        animationSpec = androidx.compose.animation.core.tween(
+            durationMillis = 820,
+            easing = androidx.compose.animation.core.FastOutSlowInEasing
+        ),
+        label = "shellIntroAlpha"
+    )
+    val shellIntroScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (appState.showIntroNow) 1.018f else 1f,
+        animationSpec = androidx.compose.animation.core.tween(
+            durationMillis = 820,
+            easing = androidx.compose.animation.core.FastOutSlowInEasing
+        ),
+        label = "shellIntroScale"
+    )
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (appState.showIntroNow) Color.Black else Color(0xFF0A0A0F))
+            .background(Color(0xFF0A0A0F))
     ) {
-        if (appState.showIntroNow) {
-            IntroScreen(appState = appState) {
-                appState.showIntroNow = false
+        // Garder MainShell monté en arrière-plan dès le lancement :
+        // 1) permet un fondu enchaîné cinéma fluide depuis l'intro vers l'accueil sans coupure sèche ;
+        // 2) en quittant un film, une fiche détail ou une collection, on retrouve EXACTEMENT la ligne et l'affiche précise !
+        if (appState.activeProfile != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = shellIntroAlpha
+                        scaleX = shellIntroScale
+                        scaleY = shellIntroScale
+                    }
+                    .focusProperties { canFocus = !hasFullscreenOverlay }
+            ) {
+                MainShell(appState = appState, isOccluded = hasFullscreenOverlay)
             }
-        } else {
-            // Garder MainShell monté en arrière-plan tant qu'un profil est actif :
-            // en quittant un film, une fiche détail ou une collection, on retrouve EXACTEMENT
-            // la ligne (ex. Films K-Drama), le scroll horizontal/vertical et l'affiche précise !
-            if (appState.activeProfile != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .focusProperties { canFocus = !hasFullscreenOverlay }
-                ) {
-                    MainShell(appState = appState, isOccluded = hasFullscreenOverlay)
-                }
-            }
+        }
 
+        if (!appState.showIntroNow) {
             when {
                 appState.showProfilePicker || appState.activeProfile == null -> {
                     Box(Modifier.fillMaxSize().background(Color(0xFF0A0A0F))) {
@@ -285,6 +304,21 @@ private fun PinceflixRoot(appState: AppState) {
                         TouchEdgeExitZones(isTV = appState.isTV, onClose = { appState.closeCollection() })
                     }
                 }
+            }
+        }
+
+        androidx.compose.animation.AnimatedVisibility(
+            visible = appState.showIntroNow,
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)),
+            exit = androidx.compose.animation.fadeOut(
+                androidx.compose.animation.core.tween(820, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            ) + androidx.compose.animation.scaleOut(
+                targetScale = 1.035f,
+                animationSpec = androidx.compose.animation.core.tween(820, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+            )
+        ) {
+            IntroScreen(appState = appState) {
+                appState.showIntroNow = false
             }
         }
         if (appState.showScreensaverNow && appState.activePlayback == null && !appState.showIntroNow && !appState.activeProfileIsTvMode) {

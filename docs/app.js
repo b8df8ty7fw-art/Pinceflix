@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.3.2";
+  const APP_VERSION = "5.3.3";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -15466,9 +15466,40 @@
     hit(now + 0.38, 220, 207.6, 1.5, 0.14, "sine");
   }
 
+  function fadeOutMediaVolume(el, durationMs = 450) {
+    if (!el || el.muted) return;
+    const startVol = Number.isFinite(el.volume) ? el.volume : 1;
+    if (startVol <= 0.01) return;
+    const t0 = performance.now();
+    const step = () => {
+      const p = Math.min(1, (performance.now() - t0) / Math.max(80, durationMs));
+      try { el.volume = Math.max(0, startVol * (1 - p)); } catch {}
+      if (p < 1 && !el.paused) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  function isIntroSkipKey(ev) {
+    const k = ev?.key || "";
+    const code = ev?.code || "";
+    return k === "Enter" || k === " " || k === "Spacebar" || k === "Select" || code === "Enter" || code === "NumpadEnter" || code === "Space";
+  }
+
   function runIntro(onDone) {
     clearTimeout(introTimer);
     releaseIntroAudio();
+
+    const prepAppCrossfade = () => {
+      appShell.classList.remove("intro-revealed");
+      appShell.classList.add("intro-entering");
+    };
+    const revealAppCrossfade = (fadeMs) => {
+      requestAnimationFrame(() => {
+        appShell.classList.remove("intro-entering");
+        appShell.classList.add("intro-revealed");
+        setTimeout(() => appShell.classList.remove("intro-revealed"), fadeMs + 120);
+      });
+    };
 
     if (getActiveAppTheme() === "pirateflix") {
       const pov = document.getElementById("pirate-intro-overlay");
@@ -15476,36 +15507,57 @@
       if (!pov || !pv) { if (onDone) onDone(); return; }
       const voiceIdx = pickRandomPirateIntroIndex();
       let settled = false;
-      const finishPirate = () => {
+      const finishPirate = (userSkipped = false) => {
         if (settled) return;
         settled = true;
         clearTimeout(introTimer);
-        releaseIntroAudio();
-        pov.classList.add("hidden");
+        pv.ontimeupdate = null;
+        pv.onended = null;
+        pv.onerror = null;
         pov.onclick = null;
-        if (onDone) onDone();
+        if (pirateIntroKeyHandler) {
+          window.removeEventListener("keydown", pirateIntroKeyHandler, true);
+          pirateIntroKeyHandler = null;
+        }
+        const fadeMs = userSkipped ? 420 : 850;
+        fadeOutMediaVolume(pv, Math.min(fadeMs, 520));
+        pov.classList.add(userSkipped ? "is-fading-out-fast" : "is-fading-out");
+        revealAppCrossfade(fadeMs);
+        setTimeout(() => {
+          releaseIntroAudio();
+          pov.classList.add("hidden");
+          pov.classList.remove("is-fading-out", "is-fading-out-fast");
+          if (onDone) onDone();
+        }, fadeMs);
       };
-      pov.classList.remove("hidden");
+      prepAppCrossfade();
+      pov.classList.remove("hidden", "is-fading-out", "is-fading-out-fast");
       pv.muted = (state.settings.introSound === "mute");
       pv.volume = 1.0;
       pv.src = `intro-pirate-${voiceIdx}.mp4?v=${APP_VERSION}`;
       pv.currentTime = 0;
-      pv.onended = finishPirate;
-      pv.onerror = finishPirate;
-      pov.onclick = finishPirate;
+      // Amorcer le fondu enchaîné ~0.72 s avant la toute fin de la vidéo pour une entrée 100 % fluide sans coupure sèche !
+      pv.ontimeupdate = () => {
+        if (!settled && Number.isFinite(pv.duration) && pv.duration > 1.5 && (pv.duration - pv.currentTime) <= 0.72) {
+          finishPirate(false);
+        }
+      };
+      pv.onended = () => finishPirate(false);
+      pv.onerror = () => finishPirate(true);
+      pov.onclick = () => finishPirate(true);
       pirateIntroKeyHandler = (ev) => {
-        if (ev.key === "Enter") {
+        if (isIntroSkipKey(ev)) {
           ev.preventDefault();
           ev.stopPropagation();
-          finishPirate();
+          finishPirate(true);
         }
       };
       window.addEventListener("keydown", pirateIntroKeyHandler, true);
-      introTimer = setTimeout(finishPirate, 11800);
+      introTimer = setTimeout(() => finishPirate(false), 11800);
       pv.play().catch(() => {
         // Fallback muet si autoplay bloqué sur un navigateur strict
         pv.muted = true;
-        pv.play().catch(finishPirate);
+        pv.play().catch(() => finishPirate(true));
       });
       return;
     }
@@ -15514,32 +15566,48 @@
     if (!cur) { if (onDone) onDone(); return; }
     const clone = cur.cloneNode(true);
     cur.parentNode.replaceChild(clone, cur);
-    clone.classList.remove("hidden");
+    prepAppCrossfade();
+    clone.classList.remove("hidden", "is-fading-out", "is-fading-out-fast");
 
     let classicDone = false;
-    const finish = () => {
+    const finish = (userSkipped = false) => {
       if (classicDone) return;
       classicDone = true;
       clearTimeout(introTimer);
-      releaseIntroAudio();
+      if (pirateIntroKeyHandler) {
+        window.removeEventListener("keydown", pirateIntroKeyHandler, true);
+        pirateIntroKeyHandler = null;
+      }
       const ov = document.getElementById("intro-overlay");
+      const audioEl = document.getElementById("intro-audio-el");
+      const fadeMs = userSkipped ? 420 : 850;
+      if (audioEl) fadeOutMediaVolume(audioEl, Math.min(fadeMs, 420));
       if (ov) {
         ov.onclick = null;
-        ov.classList.add("hidden");
+        ov.classList.add(userSkipped ? "is-fading-out-fast" : "is-fading-out");
       }
-      if (onDone) onDone();
+      revealAppCrossfade(fadeMs);
+      setTimeout(() => {
+        releaseIntroAudio();
+        const ovEnd = document.getElementById("intro-overlay");
+        if (ovEnd) {
+          ovEnd.classList.add("hidden");
+          ovEnd.classList.remove("is-fading-out", "is-fading-out-fast");
+        }
+        if (onDone) onDone();
+      }, fadeMs);
     };
-    clone.onclick = finish;
+    clone.onclick = () => finish(true);
     pirateIntroKeyHandler = (ev) => {
-      if (ev.key === "Enter") {
+      if (isIntroSkipKey(ev)) {
         ev.preventDefault();
         ev.stopPropagation();
-        finish();
+        finish(true);
       }
     };
     window.addEventListener("keydown", pirateIntroKeyHandler, true);
 
-    introTimer = setTimeout(finish, 2650);
+    introTimer = setTimeout(() => finish(false), 2150);
     const mode = state.settings.introSound || "custom";
     if (mode === "mute") return;
 
