@@ -971,10 +971,10 @@ html[data-poster-size="large"] { --poster-w: 132px; }
 #tab-random:not(.hidden) {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 122px - var(--safe-top) - var(--safe-bottom));
-  min-height: 460px;
+  height: calc(100dvh - 146px - var(--safe-top) - var(--safe-bottom));
+  min-height: 440px;
   overflow: hidden;
-  padding-bottom: 4px;
+  padding-bottom: 2px;
 }
 .random-header {
   padding: 2px 14px 6px;
@@ -1317,8 +1317,17 @@ html[data-poster-size="large"] { --poster-w: 132px; }
   .random-actions.has-ai-actions {
     grid-template-columns: 1fr 1fr 40px 40px;
   }
+  .random-actions.has-ai-actions #random-open-btn,
+  .random-actions.has-ai-actions #random-fav-btn,
+  .random-actions.has-ai-actions #random-like-btn,
+  .random-actions.has-ai-actions #random-dislike-btn {
+    order: 1;
+  }
   .random-actions.has-ai-actions #random-ai-reply-btn {
+    order: 2;
     grid-column: 1 / -1;
+    min-height: 34px;
+    padding: 7px 10px !important;
   }
 }
 @media (min-width: 760px) {
