@@ -133,7 +133,7 @@ struct AlphanemaView: View {
             VStack(alignment: .leading, spacing: 12) {
                 #if os(iOS)
                 HStack {
-                    PinceflixBrandView(height: 26)
+                    PirateFlixBrandView(height: 26)
                     Spacer()
                     TopBarProfileButton()
                 }
@@ -208,7 +208,7 @@ struct AlphanemaView: View {
                             #if os(tvOS)
                             .focused($focusedLetter, equals: ltr)
                             #endif
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: isSel, horizontalPadding: isTV ? 14 : 11, verticalPadding: isTV ? 8 : 6))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: isSel, horizontalPadding: isTV ? 14 : 11, verticalPadding: isTV ? 8 : 6))
                         }
                     }
                     .padding(.horizontal, hPad)
@@ -287,7 +287,7 @@ struct AlphanemaView: View {
                                     .id(entry.id)
                                     #if os(tvOS)
                                     .focused($focusedDirectorId, equals: entry.id)
-                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                    .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                                     .onMoveCommand { dir in
                                         if dir == .up && idx == 0 {
                                             focusedLetter = selectedLetter

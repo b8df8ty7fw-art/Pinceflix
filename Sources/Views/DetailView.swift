@@ -302,7 +302,7 @@ struct DetailView: View {
                                         }
                                         .font(isTV ? .headline.bold() : .subheadline.bold())
                                     }
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, cornerRadius: 10, horizontalPadding: isTV ? 34 : 24, verticalPadding: isTV ? 16 : 12))
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true, cornerRadius: 10, horizontalPadding: isTV ? 34 : 24, verticalPadding: isTV ? 16 : 12))
                                     .focused($isPlayButtonFocused)
                                     .accessibilityLabel(playButtonTitle)
                                     .contextMenu {
@@ -335,7 +335,7 @@ struct DetailView: View {
                                         Label("Ma liste", systemImage: appState.isFavorite(preview) ? "checkmark" : "plus")
                                             .font(isTV ? .headline.bold() : .subheadline.bold())
                                     }
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isFavorite(preview), unfocusedBackground: Color.white.opacity(0.2), cornerRadius: 10, horizontalPadding: isTV ? 24 : 18, verticalPadding: isTV ? 16 : 12))
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.isFavorite(preview), unfocusedBackground: Color.white.opacity(0.2), cornerRadius: 10, horizontalPadding: isTV ? 24 : 18, verticalPadding: isTV ? 16 : 12))
 
                                     Button {
                                         appState.setRating(.liked, for: enrichedPreview)
@@ -343,7 +343,7 @@ struct DetailView: View {
                                         Image(systemName: appState.isLiked(preview) ? "hand.thumbsup.fill" : "hand.thumbsup")
                                             .font(isTV ? .headline.bold() : .subheadline.bold())
                                     }
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isLiked(preview), accentColor: Color.green.opacity(0.85), unfocusedBackground: Color.white.opacity(0.18), cornerRadius: 10, horizontalPadding: isTV ? 20 : 14, verticalPadding: isTV ? 16 : 12))
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.isLiked(preview), accentColor: Color.green.opacity(0.85), unfocusedBackground: Color.white.opacity(0.18), cornerRadius: 10, horizontalPadding: isTV ? 20 : 14, verticalPadding: isTV ? 16 : 12))
                                     .accessibilityLabel(appState.isLiked(preview) ? "J'aime actif — appuyez pour retirer" : "J'aime ce titre")
 
                                     Button {
@@ -352,7 +352,7 @@ struct DetailView: View {
                                         Image(systemName: appState.isDisliked(preview) ? "hand.thumbsdown.fill" : "hand.thumbsdown")
                                             .font(isTV ? .headline.bold() : .subheadline.bold())
                                     }
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isDisliked(preview), accentColor: Color.red.opacity(0.85), unfocusedBackground: Color.white.opacity(0.18), cornerRadius: 10, horizontalPadding: isTV ? 20 : 14, verticalPadding: isTV ? 16 : 12))
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.isDisliked(preview), accentColor: Color.red.opacity(0.85), unfocusedBackground: Color.white.opacity(0.18), cornerRadius: 10, horizontalPadding: isTV ? 20 : 14, verticalPadding: isTV ? 16 : 12))
                                     .accessibilityLabel(appState.isDisliked(preview) ? "Je n'aime pas actif — appuyez pour retirer" : "Je n'aime pas ce titre")
 
                                     Button {
@@ -364,7 +364,7 @@ struct DetailView: View {
                                         )
                                         .font(isTV ? .headline.bold() : .subheadline.bold())
                                     }
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, unfocusedBackground: Color.white.opacity(0.18), cornerRadius: 10, horizontalPadding: isTV ? 22 : 16, verticalPadding: isTV ? 16 : 12))
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, unfocusedBackground: Color.white.opacity(0.18), cornerRadius: 10, horizontalPadding: isTV ? 22 : 16, verticalPadding: isTV ? 16 : 12))
 
                                     Button {
                                         withAnimation { showSourcesSection.toggle() }
@@ -372,7 +372,7 @@ struct DetailView: View {
                                         Label("Sources (\(playableStreams.count))", systemImage: "slider.horizontal.3")
                                             .font(isTV ? .headline.bold() : .subheadline.bold())
                                     }
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: showSourcesSection, unfocusedBackground: Color.white.opacity(0.16), cornerRadius: 10, horizontalPadding: isTV ? 22 : 16, verticalPadding: isTV ? 16 : 12))
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: showSourcesSection, unfocusedBackground: Color.white.opacity(0.16), cornerRadius: 10, horizontalPadding: isTV ? 22 : 16, verticalPadding: isTV ? 16 : 12))
 
                                     Button {
                                         withAnimation { showSubsSection.toggle() }
@@ -380,7 +380,7 @@ struct DetailView: View {
                                         Label("ST (\(subtitles.filter(\.isFrench).count) FR)", systemImage: "captions.bubble.fill")
                                             .font(isTV ? .headline.bold() : .subheadline.bold())
                                     }
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: showSubsSection, unfocusedBackground: Color.white.opacity(0.16), cornerRadius: 10, horizontalPadding: isTV ? 22 : 16, verticalPadding: isTV ? 16 : 12))
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: showSubsSection, unfocusedBackground: Color.white.opacity(0.16), cornerRadius: 10, horizontalPadding: isTV ? 22 : 16, verticalPadding: isTV ? 16 : 12))
 
                                     #if !os(tvOS)
                                     Menu {
@@ -696,7 +696,7 @@ struct DetailView: View {
                                             CastAvatarCardView(member: member, isTV: isTV)
                                         }
                                         #if os(tvOS)
-                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 16))
+                                        .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 16))
                                         #else
                                         .buttonStyle(.plain)
                                         #endif
@@ -742,7 +742,7 @@ struct DetailView: View {
                                                     .font(.subheadline.bold())
                                             }
                                             .id(season)
-                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: selectedSeason == season, horizontalPadding: 18, verticalPadding: 10))
+                                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: selectedSeason == season, horizontalPadding: 18, verticalPadding: 10))
                                             .contextMenu {
                                                 let canonId = detail?.imdb_id ?? detail?.id ?? preview.id
                                                 let sEps = sortedAllEpisodes.filter { ($0.season ?? 1) == season }
@@ -940,11 +940,11 @@ struct DetailView: View {
                                 HStack(spacing: 10) {
                                     ForEach([("all", "Toutes langues"), ("vf", "VF"), ("vostfr", "VOSTFR")], id: \.0) { id, lbl in
                                         Button(lbl) { srcLangFilter = id }
-                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: srcLangFilter == id, horizontalPadding: 14, verticalPadding: 8))
+                                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: srcLangFilter == id, horizontalPadding: 14, verticalPadding: 8))
                                     }
                                     ForEach([("all", "Toutes qualités"), ("2160", "4K"), ("1080", "1080p"), ("720", "720p")], id: \.0) { id, lbl in
                                         Button(lbl) { srcQualFilter = id }
-                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: srcQualFilter == id, horizontalPadding: 14, verticalPadding: 8))
+                                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: srcQualFilter == id, horizontalPadding: 14, verticalPadding: 8))
                                     }
                                 }
                                 .padding(.horizontal)
@@ -1006,7 +1006,7 @@ struct DetailView: View {
                                             }
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                         }
-                                        .buttonStyle(PinceflixFocusRowButtonStyle(isSelected: isLast))
+                                        .buttonStyle(PirateFlixFocusRowButtonStyle(isSelected: isLast))
                                         .padding(.horizontal)
                                     }
                                 }
@@ -1080,7 +1080,7 @@ struct DetailView: View {
                             PosterCardView(item: rec)
                         }
                         #if os(tvOS)
-                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                        .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                         #else
                         .buttonStyle(.plain)
                         #endif
@@ -1219,7 +1219,7 @@ struct DetailView: View {
                 .frame(width: cardW, alignment: .leading)
             }
             #if os(tvOS)
-            .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 12))
+            .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 12))
             #else
             .buttonStyle(.plain)
             #endif
@@ -1907,7 +1907,7 @@ struct PlayerScreen: View {
                             .font(isPlayerTV ? .callout.bold() : .subheadline.bold())
                     }
                     #if os(tvOS)
-                    .buttonStyle(PinceflixFocusPillButtonStyle(
+                    .buttonStyle(PirateFlixFocusPillButtonStyle(
                         isSelected: false,
                         horizontalPadding: 24,
                         verticalPadding: 12
@@ -1989,7 +1989,7 @@ struct PlayerScreen: View {
                     }
                 }
             }
-            .buttonStyle(PinceflixFocusRowButtonStyle(isSelected: activeLanguageMode == .vostfr))
+            .buttonStyle(PirateFlixFocusRowButtonStyle(isSelected: activeLanguageMode == .vostfr))
 
             Button {
                 avSheetFallbackNotice = nil
@@ -2010,7 +2010,7 @@ struct PlayerScreen: View {
                     }
                 }
             }
-            .buttonStyle(PinceflixFocusRowButtonStyle(isSelected: activeLanguageMode == .vf))
+            .buttonStyle(PirateFlixFocusRowButtonStyle(isSelected: activeLanguageMode == .vf))
 
             Text("PISTES AUDIO DU FLUX (\(vlc.audioTracks.count))")
                 .font(.caption.weight(.black))
@@ -2040,7 +2040,7 @@ struct PlayerScreen: View {
                             }
                         }
                     }
-                    .buttonStyle(PinceflixFocusRowButtonStyle(isSelected: isCur))
+                    .buttonStyle(PirateFlixFocusRowButtonStyle(isSelected: isCur))
                 }
             }
 
@@ -2058,7 +2058,7 @@ struct PlayerScreen: View {
                         Image(systemName: "chevron.right")
                     }
                 }
-                .buttonStyle(PinceflixFocusRowButtonStyle(isSelected: false))
+                .buttonStyle(PirateFlixFocusRowButtonStyle(isSelected: false))
                 .padding(.top, 6)
             }
         }
@@ -2096,7 +2096,7 @@ struct PlayerScreen: View {
                         .font(.caption.bold())
                 }
             }
-            .buttonStyle(PinceflixFocusRowButtonStyle(
+            .buttonStyle(PirateFlixFocusRowButtonStyle(
                 isSelected: subtitleController.isReadingEnabled,
                 accentColor: Color.green.opacity(0.82)
             ))
@@ -2129,7 +2129,7 @@ struct PlayerScreen: View {
                             .foregroundStyle(.white.opacity(0.7))
                     }
                 }
-                .buttonStyle(PinceflixFocusRowButtonStyle(isSelected: false))
+                .buttonStyle(PirateFlixFocusRowButtonStyle(isSelected: false))
 
                 Text("VOLUME VOIX / ANIMÉ : \(Int((appState.neuralTtsVolume * 100).rounded())) %")
                     .font(.caption.weight(.black))
@@ -2146,7 +2146,7 @@ struct PlayerScreen: View {
                             subtitleController.applyNeuralVolume(v)
                             presentLangToast("Volume voix : \(Int((v * 100).rounded())) %")
                         }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: sel, horizontalPadding: isPlayerTV ? 12 : 8, verticalPadding: 6))
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: sel, horizontalPadding: isPlayerTV ? 12 : 8, verticalPadding: 6))
                     }
                 }
 
@@ -2173,7 +2173,7 @@ struct PlayerScreen: View {
                             )
                             presentLangToast("Vitesse voix : \(String(format: "%.2fx", rt))")
                         }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: sel, horizontalPadding: isPlayerTV ? 12 : 8, verticalPadding: 6))
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: sel, horizontalPadding: isPlayerTV ? 12 : 8, verticalPadding: 6))
                     }
                 }
             }
@@ -2196,7 +2196,7 @@ struct PlayerScreen: View {
                             Text(label)
                                 .font(isPlayerTV ? .callout.bold() : .caption.bold())
                         }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(
                             isSelected: selected,
                             cornerRadius: 12,
                             horizontalPadding: isPlayerTV ? 18 : 12,
@@ -2224,7 +2224,7 @@ struct PlayerScreen: View {
                             Text(label)
                                 .font(isPlayerTV ? .callout.bold() : .caption.bold())
                         }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(
                             isSelected: selected,
                             cornerRadius: 12,
                             horizontalPadding: isPlayerTV ? 16 : 10,
@@ -2251,7 +2251,7 @@ struct PlayerScreen: View {
                             Text(label)
                                 .font(isPlayerTV ? .callout.bold() : .caption.bold())
                         }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(
                             isSelected: selected,
                             cornerRadius: 12,
                             horizontalPadding: isPlayerTV ? 14 : 9,
@@ -2276,7 +2276,7 @@ struct PlayerScreen: View {
                             Text(delta == 0 ? "0s" : String(format: "%+.1fs", delta))
                                 .font(isPlayerTV ? .callout.bold() : .caption.bold())
                         }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(
                             isSelected: delta == 0 && abs(subtitleController.timeOffset) < 0.05,
                             cornerRadius: 12,
                             horizontalPadding: isPlayerTV ? 16 : 10,
@@ -2311,7 +2311,7 @@ struct PlayerScreen: View {
                     if subsOff { Image(systemName: "checkmark") }
                 }
             }
-            .buttonStyle(PinceflixFocusRowButtonStyle(isSelected: subsOff))
+            .buttonStyle(PirateFlixFocusRowButtonStyle(isSelected: subsOff))
 
             ForEach(subtitleController.nativeMKVTracks) { mkvSub in
                 let isCur = subtitleController.selectedNativeMKVTrackNumber == mkvSub.trackNumber
@@ -2332,7 +2332,7 @@ struct PlayerScreen: View {
                         if isCur { Image(systemName: "checkmark") }
                     }
                 }
-                .buttonStyle(PinceflixFocusRowButtonStyle(isSelected: isCur))
+                .buttonStyle(PirateFlixFocusRowButtonStyle(isSelected: isCur))
             }
 
             ForEach(Array(activeSubtitles.filter(\.isFrench).prefix(6).enumerated()), id: \.offset) { idx, extSub in
@@ -2354,7 +2354,7 @@ struct PlayerScreen: View {
                         if isCur { Image(systemName: "checkmark") }
                     }
                 }
-                .buttonStyle(PinceflixFocusRowButtonStyle(isSelected: isCur))
+                .buttonStyle(PirateFlixFocusRowButtonStyle(isSelected: isCur))
             }
         }
     }
@@ -2388,7 +2388,7 @@ struct PlayerScreen: View {
                                 .font(isPlayerTV ? .callout.bold() : .subheadline.bold())
                         }
                         #if os(tvOS)
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 18, verticalPadding: 12))
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 18, verticalPadding: 12))
                         #else
                         .buttonStyle(.borderedProminent)
                         .tint(Color.white.opacity(0.22))
@@ -2403,7 +2403,7 @@ struct PlayerScreen: View {
                                 .font(isPlayerTV ? .callout.bold() : .subheadline.bold())
                         }
                         #if os(tvOS)
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 22, verticalPadding: 12))
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true, horizontalPadding: 22, verticalPadding: 12))
                         #else
                         .buttonStyle(.borderedProminent)
                         .tint(.red)
@@ -2416,7 +2416,7 @@ struct PlayerScreen: View {
                             .font(isPlayerTV ? .callout.bold() : .subheadline.bold())
                     }
                     #if os(tvOS)
-                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 22, verticalPadding: 12))
+                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 22, verticalPadding: 12))
                     #else
                     .buttonStyle(.borderedProminent)
                     .tint(Color.white.opacity(0.18))
@@ -2474,7 +2474,7 @@ struct PlayerScreen: View {
                                     }
                                 }
                             }
-                            .buttonStyle(PinceflixFocusRowButtonStyle(isSelected: isCur))
+                            .buttonStyle(PirateFlixFocusRowButtonStyle(isSelected: isCur))
                         }
                     }
                     .padding(.horizontal, isPlayerTV ? 48 : 20)
@@ -2910,7 +2910,7 @@ struct PlayerScreen: View {
                                             .font(.caption2.weight(.bold))
                                     }
                                 }
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 18, verticalPadding: 10))
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true, horizontalPadding: 18, verticalPadding: 10))
                                 .accessibilityLabel("Mode actuel \(activeLanguageMode.shortLabel). Appuyez pour passer en \(activeLanguageMode == .vf ? "VOSTFR" : "VF")")
 
                                 // Bouton 1 clic « AD : ON / OFF » (Audiodescription FR automatique)
@@ -2925,7 +2925,7 @@ struct PlayerScreen: View {
                                             .font(.caption2.weight(.bold))
                                     }
                                 }
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: activeAudioDescMode, accentColor: .blue, horizontalPadding: 16, verticalPadding: 10))
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: activeAudioDescMode, accentColor: .blue, horizontalPadding: 16, verticalPadding: 10))
                                 .accessibilityLabel(activeAudioDescMode ? "Audiodescription française activée. Appuyez pour désactiver." : "Audiodescription française désactivée. Appuyez pour rechercher et activer l'audiodescription.")
 
                                 // Bouton 1 clic « Voix ST : ON / OFF » mémorisé par profil (d'office ON pour Yanis, coupable en 1 clic pour un proche !)
@@ -2946,7 +2946,7 @@ struct PlayerScreen: View {
                                                 .font(.caption2.weight(.bold))
                                         }
                                     }
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: subtitleController.isReadingEnabled, accentColor: .purple, horizontalPadding: 16, verticalPadding: 10))
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: subtitleController.isReadingEnabled, accentColor: .purple, horizontalPadding: 16, verticalPadding: 10))
                                     .accessibilityLabel(subtitleController.isReadingEnabled ? "Lecture vocale des sous-titres activée. Appuyez pour couper." : "Lecture vocale des sous-titres coupée. Appuyez pour activer.")
                                 }
 
@@ -2962,7 +2962,7 @@ struct PlayerScreen: View {
                                             .font(.caption2.weight(.semibold))
                                     }
                                 }
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 16, verticalPadding: 10))
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 16, verticalPadding: 10))
                                 .accessibilityLabel("Audio et sous-titres manuels style Netflix")
 
                                 if let nextEp = nextEpisode {
@@ -2976,7 +2976,7 @@ struct PlayerScreen: View {
                                                 .font(.caption2.weight(.semibold))
                                         }
                                     }
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 16, verticalPadding: 10))
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 16, verticalPadding: 10))
                                 }
 
                                 if activeStreams.count > 1 {
@@ -2990,7 +2990,7 @@ struct PlayerScreen: View {
                                                 .font(.caption2.weight(.semibold))
                                         }
                                     }
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 16, verticalPadding: 10))
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 16, verticalPadding: 10))
                                 }
 
                                 #if os(tvOS)
@@ -3000,7 +3000,7 @@ struct PlayerScreen: View {
                                     Label("Masquer", systemImage: "eye.slash")
                                         .font(.caption.bold())
                                 }
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 16, verticalPadding: 10))
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 16, verticalPadding: 10))
                                 #endif
                             }
                             .padding(.horizontal, 12)
@@ -3036,7 +3036,7 @@ struct PlayerScreen: View {
                             #endif
                         }
                         #if os(tvOS)
-                        .buttonStyle(PinceflixFocusPillButtonStyle(
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(
                             isSelected: true,
                             accentColor: AppBrandTheme.accent,
                             cornerRadius: 12,
@@ -3144,7 +3144,7 @@ struct PlayerScreen: View {
                                     #endif
                                 }
                                 #if os(tvOS)
-                                .buttonStyle(PinceflixFocusPillButtonStyle(
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(
                                     isSelected: true,
                                     accentColor: AppBrandTheme.accent,
                                     cornerRadius: 14,
@@ -3170,7 +3170,7 @@ struct PlayerScreen: View {
                                         #endif
                                 }
                                 #if os(tvOS)
-                                .buttonStyle(PinceflixFocusPillButtonStyle(
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(
                                     isSelected: false,
                                     cornerRadius: 14,
                                     horizontalPadding: 28,
@@ -3197,7 +3197,7 @@ struct PlayerScreen: View {
                                         #endif
                                 }
                                 #if os(tvOS)
-                                .buttonStyle(PinceflixFocusPillButtonStyle(
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(
                                     isSelected: appState.isLiked(request.preview),
                                     accentColor: Color.green.opacity(0.85),
                                     cornerRadius: 999,
@@ -3222,7 +3222,7 @@ struct PlayerScreen: View {
                                         #endif
                                 }
                                 #if os(tvOS)
-                                .buttonStyle(PinceflixFocusPillButtonStyle(
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(
                                     isSelected: appState.isDisliked(request.preview),
                                     accentColor: Color.red.opacity(0.85),
                                     cornerRadius: 999,
@@ -3291,7 +3291,7 @@ struct PlayerScreen: View {
                                         #endif
                                     }
                                     #if os(tvOS)
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(
                                         isSelected: true,
                                         accentColor: AppBrandTheme.accent,
                                         cornerRadius: 12,
@@ -3317,7 +3317,7 @@ struct PlayerScreen: View {
                                             #endif
                                     }
                                     #if os(tvOS)
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(
                                         isSelected: false,
                                         cornerRadius: 12,
                                         horizontalPadding: 20,
@@ -3341,7 +3341,7 @@ struct PlayerScreen: View {
                                             #endif
                                     }
                                     #if os(tvOS)
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(
                                         isSelected: false,
                                         cornerRadius: 12,
                                         horizontalPadding: 20,
@@ -3441,7 +3441,7 @@ struct PlayerScreen: View {
                                         #endif
                                 }
                                 #if os(tvOS)
-                                .buttonStyle(PinceflixFocusPillButtonStyle(
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(
                                     isSelected: appState.isLiked(request.preview),
                                     accentColor: Color.green.opacity(0.85),
                                     cornerRadius: 12,
@@ -3467,7 +3467,7 @@ struct PlayerScreen: View {
                                         #endif
                                 }
                                 #if os(tvOS)
-                                .buttonStyle(PinceflixFocusPillButtonStyle(
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(
                                     isSelected: appState.isDisliked(request.preview),
                                     accentColor: Color.red.opacity(0.85),
                                     cornerRadius: 12,
@@ -3494,7 +3494,7 @@ struct PlayerScreen: View {
                                     #endif
                             }
                             #if os(tvOS)
-                            .buttonStyle(PinceflixFocusPillButtonStyle(
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(
                                 isSelected: false,
                                 cornerRadius: 12,
                                 horizontalPadding: 22,
@@ -3518,7 +3518,7 @@ struct PlayerScreen: View {
                                     #endif
                             }
                             #if os(tvOS)
-                            .buttonStyle(PinceflixFocusPillButtonStyle(
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(
                                 isSelected: true,
                                 accentColor: AppBrandTheme.accent,
                                 cornerRadius: 12,
@@ -3544,7 +3544,7 @@ struct PlayerScreen: View {
                                             PosterCardView(item: sug)
                                         }
                                         #if os(tvOS)
-                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 12))
+                                        .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 12))
                                         #else
                                         .buttonStyle(.plain)
                                         #endif
@@ -4490,7 +4490,7 @@ struct PlayerScreen: View {
                                 .foregroundStyle(.white)
                         }
                         #if os(tvOS)
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 9))
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 9))
                         #else
                         .buttonStyle(.plain)
                         .padding(.horizontal, 10)
@@ -4511,7 +4511,7 @@ struct PlayerScreen: View {
                                     .frame(width: isPlayerTV ? 46 : 38, height: isPlayerTV ? 46 : 38)
                             }
                             #if os(tvOS)
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, cornerRadius: 999, horizontalPadding: 8, verticalPadding: 8))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, cornerRadius: 999, horizontalPadding: 8, verticalPadding: 8))
                             #else
                             .buttonStyle(.plain)
                             .background(Color.white.opacity(0.14))
@@ -4531,7 +4531,7 @@ struct PlayerScreen: View {
                             }
                             #if os(tvOS)
                             .focused($playButtonFocused)
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, accentColor: .white, cornerRadius: 999, horizontalPadding: 4, verticalPadding: 4))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true, accentColor: .white, cornerRadius: 999, horizontalPadding: 4, verticalPadding: 4))
                             #else
                             .buttonStyle(.plain)
                             #endif
@@ -4545,7 +4545,7 @@ struct PlayerScreen: View {
                                     .frame(width: isPlayerTV ? 46 : 38, height: isPlayerTV ? 46 : 38)
                             }
                             #if os(tvOS)
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, cornerRadius: 999, horizontalPadding: 8, verticalPadding: 8))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, cornerRadius: 999, horizontalPadding: 8, verticalPadding: 8))
                             #else
                             .buttonStyle(.plain)
                             .background(Color.white.opacity(0.14))
@@ -4566,7 +4566,7 @@ struct PlayerScreen: View {
                             .foregroundStyle(.white)
                         }
                         #if os(tvOS)
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 9))
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 9))
                         #else
                         .buttonStyle(.plain)
                         .padding(.horizontal, 10)
@@ -4684,7 +4684,7 @@ struct PlayerScreen: View {
             #endif
         }
         #if os(tvOS)
-        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: selected, accentColor: accent, horizontalPadding: 14, verticalPadding: 8))
+        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: selected, accentColor: accent, horizontalPadding: 14, verticalPadding: 8))
         #else
         .buttonStyle(.plain)
         #endif
@@ -6086,7 +6086,7 @@ struct PersonDetailView: View {
                                             }
                                         }
                                         #if os(tvOS)
-                                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 6))
+                                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 6))
                                         #else
                                         .font(.caption.bold())
                                         .foregroundStyle(AppBrandTheme.accent)
@@ -6124,26 +6124,26 @@ struct PersonDetailView: View {
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 10) {
                                     Button("Tout (\(buckets.totalDirectedCount))") { filter = "all" }
-                                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "all", horizontalPadding: 15, verticalPadding: 8))
+                                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: filter == "all", horizontalPadding: 15, verticalPadding: 8))
                                     if !buckets.features.isEmpty {
                                         Button("Longs-métrages (\(buckets.features.count))") { filter = "features" }
-                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "features", horizontalPadding: 15, verticalPadding: 8))
+                                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: filter == "features", horizontalPadding: 15, verticalPadding: 8))
                                     }
                                     if !buckets.mediums.isEmpty {
                                         Button("Moyens-métrages (\(buckets.mediums.count))") { filter = "mediums" }
-                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "mediums", horizontalPadding: 15, verticalPadding: 8))
+                                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: filter == "mediums", horizontalPadding: 15, verticalPadding: 8))
                                     }
                                     if !buckets.shorts.isEmpty {
                                         Button("Courts-métrages (\(buckets.shorts.count))") { filter = "shorts" }
-                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "shorts", horizontalPadding: 15, verticalPadding: 8))
+                                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: filter == "shorts", horizontalPadding: 15, verticalPadding: 8))
                                     }
                                     if !buckets.series.isEmpty {
                                         Button("Séries (\(buckets.series.count))") { filter = "series" }
-                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "series", horizontalPadding: 15, verticalPadding: 8))
+                                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: filter == "series", horizontalPadding: 15, verticalPadding: 8))
                                     }
                                     if !buckets.sagas.isEmpty {
                                         Button("Sagas (\(buckets.sagas.count))") { filter = "sagas" }
-                                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "sagas", horizontalPadding: 15, verticalPadding: 8))
+                                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: filter == "sagas", horizontalPadding: 15, verticalPadding: 8))
                                     }
                                 }
                                 .padding(.horizontal, isTV ? 42 : 16)
@@ -6194,11 +6194,11 @@ struct PersonDetailView: View {
                             if !allCredits.isEmpty {
                                 HStack(spacing: 10) {
                                     Button("Tout (\(allCredits.count))") { filter = "all" }
-                                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "all", horizontalPadding: 16, verticalPadding: 8))
+                                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: filter == "all", horizontalPadding: 16, verticalPadding: 8))
                                     Button("Films (\(movieCount))") { filter = "movie" }
-                                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "movie", horizontalPadding: 16, verticalPadding: 8))
+                                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: filter == "movie", horizontalPadding: 16, verticalPadding: 8))
                                     Button("Séries (\(seriesCount))") { filter = "series" }
-                                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == "series", horizontalPadding: 16, verticalPadding: 8))
+                                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: filter == "series", horizontalPadding: 16, verticalPadding: 8))
                                 }
                                 .padding(.horizontal, isTV ? 42 : 16)
 
@@ -6266,7 +6266,7 @@ struct PersonDetailView: View {
                     PosterCardView(item: credit.preview, subtitleNote: note.isEmpty ? nil : note)
                 }
                 #if os(tvOS)
-                .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                 #else
                 .buttonStyle(.plain)
                 #endif

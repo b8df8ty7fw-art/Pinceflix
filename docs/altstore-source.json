@@ -1,22 +1,30 @@
 {
-  "name": "Pinceflix Official Source",
+  "name": "PirateFlix Official Source",
   "identifier": "com.yanis.pinceflix.source",
-  "subtitle": "Pinceflix pour iPhone, iPad & Mac (VLCKit MKV + VoiceOver)",
-  "description": "Source officielle AltStore / SideStore pour installer et mettre à jour Pinceflix sur iPhone, iPad et Mac.",
+  "subtitle": "PirateFlix pour iPhone, iPad & Mac (VLCKit MKV + VoiceOver)",
+  "description": "Source officielle AltStore / SideStore pour installer et mettre à jour PirateFlix sur iPhone, iPad et Mac (thème Pinceflix disponible en option).",
   "iconURL": "https://b8df8ty7fw-art.github.io/Pinceflix/icon-1024.png",
   "website": "https://b8df8ty7fw-art.github.io/Pinceflix/",
-  "tintColor": "#E50914",
+  "tintColor": "#3B82A6",
   "apps": [
     {
-      "name": "Pinceflix",
+      "name": "PirateFlix",
       "bundleIdentifier": "com.yanis.pinceflix.ios",
-      "developerName": "Pinceflix",
+      "developerName": "PirateFlix",
       "subtitle": "Streaming AIOStreams MKV natif (VLCKit) + VF/VOSTFR VoiceOver",
-      "localizedDescription": "Client AIOStreams / Stremio natif Pinceflix pour iPhone, iPad et Mac avec lecteur VLCKit (100 % MKV, 4K HDR), mode 2 choix VF / VOSTFR universel et lecture vocale VoiceOver.",
+      "localizedDescription": "Client AIOStreams / Stremio natif PirateFlix pour iPhone, iPad et Mac avec lecteur VLCKit (100 % MKV, 4K HDR), mode 2 choix VF / VOSTFR universel, CinéChat IA et lecture vocale VoiceOver (thème Pinceflix conservé en option).",
       "iconURL": "https://b8df8ty7fw-art.github.io/Pinceflix/icon-1024.png",
-      "tintColor": "#E50914",
+      "tintColor": "#3B82A6",
       "category": "entertainment",
       "versions": [
+        {
+          "version": "6.0.0",
+          "date": "2026-12-31",
+          "localizedDescription": "v6.0.0 : Migration complète vers PirateFlix (nom, logos navire, icônes, exécutables et code source natif sur toutes les plateformes), avec le thème classique Pinceflix toujours disponible en option dans Réglages.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
         {
           "version": "5.5.0",
           "date": "2026-12-31",

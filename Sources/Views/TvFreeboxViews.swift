@@ -336,7 +336,7 @@ struct TvFreeboxHomeView: View {
         .alert("Mise à jour Apple TV v\(appState.availableUpdateVersion ?? "")", isPresented: $showTvUpdateInfo) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Pour installer Pinceflix v\(appState.availableUpdateVersion ?? "") sur Apple TV, ouvrez Sideloadly ou Xcode sur votre Mac/PC avec le fichier Pinceflix-tvOS.ipa de la dernière release GitHub.")
+            Text("Pour installer PirateFlix v\(appState.availableUpdateVersion ?? "") sur Apple TV, ouvrez ATVLoadly, Sideloadly ou Xcode sur votre Mac/PC avec le fichier PirateFlix-tvOS.ipa de la dernière release GitHub.")
         }
     }
 
@@ -367,7 +367,7 @@ struct TvFreeboxHomeView: View {
                 }
             }
 
-            Text("Pinceflix TV — \(appState.activeProfile?.name ?? "Chaînes TV")")
+            Text("PirateFlix TV — \(appState.activeProfile?.name ?? "Chaînes TV")")
                 .font(.title2.weight(.black))
                 .foregroundStyle(.white)
 
@@ -384,7 +384,7 @@ struct TvFreeboxHomeView: View {
                             .font(.subheadline.bold())
                     }
                     #if os(tvOS)
-                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true))
+                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true))
                     #else
                     .buttonStyle(.borderedProminent)
                     .tint(AppBrandTheme.accent)
@@ -399,7 +399,7 @@ struct TvFreeboxHomeView: View {
                         .font(.subheadline.weight(.semibold))
                 }
                 #if os(tvOS)
-                .buttonStyle(PinceflixFocusPillButtonStyle())
+                .buttonStyle(PirateFlixFocusPillButtonStyle())
                 #else
                 .buttonStyle(.bordered)
                 .tint(.white.opacity(0.85))
@@ -459,7 +459,7 @@ struct TvFreeboxHomeView: View {
                         } label: {
                             Text(disc).font(.caption.bold())
                         }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: isSel, horizontalPadding: 14, verticalPadding: 7))
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: isSel, horizontalPadding: 14, verticalPadding: 7))
                     }
                 }
                 .padding(.vertical, 2)
@@ -482,13 +482,13 @@ struct TvFreeboxHomeView: View {
                 Text(label).font(.callout.bold())
             }
         }
-        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: isSel, horizontalPadding: 16, verticalPadding: 9))
+        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: isSel, horizontalPadding: 16, verticalPadding: 9))
     }
 
     @ViewBuilder
     private func updateBanner(version: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Mise à jour Pinceflix v\(version) disponible")
+            Text("Mise à jour PirateFlix v\(version) disponible")
                 .font(.headline.bold())
                 .foregroundStyle(.white)
             HStack(spacing: 12) {
@@ -505,7 +505,7 @@ struct TvFreeboxHomeView: View {
                         .font(.subheadline.bold())
                 }
                 #if os(tvOS)
-                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true))
+                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true))
                 #else
                 .buttonStyle(.borderedProminent)
                 .tint(AppBrandTheme.accent)
@@ -515,7 +515,7 @@ struct TvFreeboxHomeView: View {
                     appState.updateDismissedForSession = true
                 }
                 #if os(tvOS)
-                .buttonStyle(PinceflixFocusPillButtonStyle())
+                .buttonStyle(PirateFlixFocusPillButtonStyle())
                 #else
                 .buttonStyle(.bordered)
                 #endif
@@ -634,7 +634,7 @@ struct TvSearchView: View {
                     if !appState.tvSearchQuery.isEmpty {
                         Button("Effacer") { appState.clearTvSearch() }
                             #if os(tvOS)
-                            .buttonStyle(PinceflixFocusPillButtonStyle())
+                            .buttonStyle(PirateFlixFocusPillButtonStyle())
                             #else
                             .buttonStyle(.bordered)
                             #endif
@@ -652,7 +652,7 @@ struct TvSearchView: View {
                                 Label(recent, systemImage: "clock.arrow.circlepath")
                                     .font(.caption.bold())
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(
                                 isSelected: appState.tvSearchQuery.caseInsensitiveCompare(recent) == .orderedSame,
                                 horizontalPadding: 12,
                                 verticalPadding: 6
@@ -665,7 +665,7 @@ struct TvSearchView: View {
                             } label: {
                                 Text(tag).font(.caption.bold())
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(
                                 isSelected: appState.tvSearchQuery.caseInsensitiveCompare(tag) == .orderedSame,
                                 horizontalPadding: 12,
                                 verticalPadding: 6

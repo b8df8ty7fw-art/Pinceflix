@@ -109,7 +109,7 @@ struct RandomPickerView: View {
                             .onMoveCommand { dir in
                                 if dir == .down { tvFocus = aiMode ? .dictation : (pickedItem != nil ? .watch : nil) }
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == f, horizontalPadding: 18, verticalPadding: 10))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: filter == f, horizontalPadding: 18, verticalPadding: 10))
                         }
 
                         Button {
@@ -123,7 +123,7 @@ struct RandomPickerView: View {
                         .onMoveCommand { dir in
                             if dir == .down { tvFocus = pickedItem != nil ? .watch : nil }
                         }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: selectedStyleKey != "all", horizontalPadding: 18, verticalPadding: 10))
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: selectedStyleKey != "all", horizontalPadding: 18, verticalPadding: 10))
                     }
 
                     Spacer(minLength: 10)
@@ -139,7 +139,7 @@ struct RandomPickerView: View {
                     .onMoveCommand { dir in
                         if dir == .down { tvFocus = aiMode ? .dictation : (pickedItem != nil ? .watch : nil) }
                     }
-                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 22, verticalPadding: 11))
+                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true, horizontalPadding: 22, verticalPadding: 11))
                 }
                 .padding(.horizontal, 44)
                 .focusSection()
@@ -176,7 +176,7 @@ struct RandomPickerView: View {
                                     .font(.callout.bold())
                             }
                             .focused($tvFocus, equals: .voiceToggle)
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: voice.isSpeaking, horizontalPadding: 18, verticalPadding: 11))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: voice.isSpeaking, horizontalPadding: 18, verticalPadding: 11))
                         }
                     }
                     .padding(.horizontal, 44)
@@ -405,7 +405,7 @@ struct RandomPickerView: View {
                                     .font(.headline.bold())
                                     .frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: selectedStyleKey == opt.key, horizontalPadding: 20, verticalPadding: 14))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: selectedStyleKey == opt.key, horizontalPadding: 20, verticalPadding: 14))
                         }
                     }
                     .padding(40)
@@ -506,7 +506,7 @@ struct RandomPickerView: View {
                             .onMoveCommand { dir in
                                 if dir == .up { tvFocus = aiMode ? .dictation : .movie }
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, accentColor: AppBrandTheme.accent, cornerRadius: 12, horizontalPadding: 26, verticalPadding: 15))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true, accentColor: AppBrandTheme.accent, cornerRadius: 12, horizontalPadding: 26, verticalPadding: 15))
 
                             Button {
                                 appState.toggleFavorite(item)
@@ -518,7 +518,7 @@ struct RandomPickerView: View {
                             .onMoveCommand { dir in
                                 if dir == .up { tvFocus = aiMode ? .dictation : .movie }
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isFavorite(item), cornerRadius: 12, horizontalPadding: 22, verticalPadding: 15))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.isFavorite(item), cornerRadius: 12, horizontalPadding: 22, verticalPadding: 15))
 
                             Button {
                                 appState.setRating(.liked, for: item)
@@ -530,7 +530,7 @@ struct RandomPickerView: View {
                             .onMoveCommand { dir in
                                 if dir == .up { tvFocus = aiMode ? .dictation : .movie }
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isLiked(item), accentColor: Color.green.opacity(0.85), cornerRadius: 12, horizontalPadding: 18, verticalPadding: 15))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.isLiked(item), accentColor: Color.green.opacity(0.85), cornerRadius: 12, horizontalPadding: 18, verticalPadding: 15))
                             .accessibilityLabel(appState.isLiked(item) ? "Retirer J'aime" : "J'aime ce titre")
 
                             Button {
@@ -544,7 +544,7 @@ struct RandomPickerView: View {
                             .onMoveCommand { dir in
                                 if dir == .up { tvFocus = aiMode ? .dictation : .movie }
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isDisliked(item), accentColor: Color.red.opacity(0.85), cornerRadius: 12, horizontalPadding: 18, verticalPadding: 15))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.isDisliked(item), accentColor: Color.red.opacity(0.85), cornerRadius: 12, horizontalPadding: 18, verticalPadding: 15))
                             .accessibilityLabel("Je n'aime pas, passer à une autre proposition")
                         }
                     } else {

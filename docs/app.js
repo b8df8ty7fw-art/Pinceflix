@@ -78,7 +78,7 @@
     tvLast: "pinceflix_tv_last_channel_v1"
   };
 
-  // Migration transparente unique des anciennes clés locales vers Pinceflix (zéro perte de profil/historique)
+  // Migration transparente unique des anciennes clés locales vers PirateFlix (zéro perte de profil/historique)
   (() => {
     const legacyPrefix = ["not", "flix_pwa_"].join("");
     [["profiles", "profiles_v1"], ["activeId", "active_v1"], ["favs", "favs_v1"], ["history", "history_v1"], ["settings", "settings_v1"]].forEach(([k, suffix]) => {
@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.5.0";
+  const APP_VERSION = "6.0.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -3118,7 +3118,7 @@
 
   function renderProfileScreen(force = false) {
     const hasProfiles = state.profiles.length > 0;
-    profileTitle.textContent = !hasProfiles ? "Bienvenue sur Pinceflix" : (state.manageMode ? "Gérer les profils" : "Qui est-ce ?");
+    profileTitle.textContent = !hasProfiles ? "Bienvenue sur PirateFlix" : (state.manageMode ? "Gérer les profils" : "Qui est-ce ?");
     btnToggleManage.textContent = state.manageMode ? "Terminé" : "Modifier";
     btnToggleManage.setAttribute("aria-pressed", String(state.manageMode));
     btnToggleManage.classList.toggle("hidden", !hasProfiles);
@@ -5381,7 +5381,7 @@
             <span class="tv-clock">${frenchChannels.length} chaîne${frenchChannels.length > 1 ? "s" : ""} FR</span>
             ${hasEpg ? `<span class="tv-clock" style="color:#4ade80;font-weight:800">• Guide EPG actif</span>` : ""}
           </div>
-          <h1 class="tv-header-title">Pinceflix TV — ${escapeHtml(p?.name || "Chaînes TV")}</h1>
+          <h1 class="tv-header-title">PirateFlix TV — ${escapeHtml(p?.name || "Chaînes TV")}</h1>
           <div class="tv-header-sub">Chaînes françaises prioritaires, sports par discipline, guide TV EPG et retour en arrière • Maintenez sur une chaîne pour l'ajouter aux Favoris TV.</div>
         </div>
         <div class="tv-header-actions">
@@ -10236,7 +10236,7 @@
             document.head.appendChild(lnk);
           }
         } catch {}
-        if (window.PINCEFLIX_DESKTOP && window.chrome?.webview) {
+        if ((window.PIRATEFLIX_DESKTOP || window.PINCEFLIX_DESKTOP) && window.chrome?.webview) {
           window.chrome.webview.postMessage({ type: "prewarmDirectUrl", url: topUrl });
         }
         if (hasRemux) {
@@ -10463,8 +10463,8 @@
     try {
       if (!("mediaSession" in navigator)) return;
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: state.activeMediaTitle || "Pinceflix",
-        artist: "Pinceflix"
+        title: state.activeMediaTitle || "PirateFlix",
+        artist: "PirateFlix"
       });
       navigator.mediaSession.setActionHandler("play", () => {
         if (videoEl.paused && !playerOverlay.classList.contains("hidden")) togglePlayPauseClean();
@@ -12943,7 +12943,7 @@
     if (state.settings.defaultPlayer === "infuse") { window.location.href = links.infuse; return; }
 
     // Application Windows PC native : lecture directe via LibVLC matériel (4K/MKV/HEVC/AC3/DTS/TV en direct)
-    if (window.PINCEFLIX_DESKTOP?.hasNativeVlc && window.chrome?.webview && state.settings.defaultPlayer === "auto") {
+    if ((window.PIRATEFLIX_DESKTOP || window.PINCEFLIX_DESKTOP)?.hasNativeVlc && window.chrome?.webview && state.settings.defaultPlayer === "auto") {
       const safeNativeStreams = (streams || []).filter(s => isSafeDirectStream(s, state.isLiveTvPlayback));
       if (safeNativeStreams.length) {
         const mappedStreams = safeNativeStreams.map(s => ({
@@ -12978,7 +12978,7 @@
         window.chrome.webview.postMessage({
           type: "nativePlay",
           payload: {
-            title: String(title || "Pinceflix"),
+            title: String(title || "PirateFlix"),
             startIndex: mappedIdx,
             startSeconds: resumeSeconds >= 5 ? Number(resumeSeconds) : 0,
             langMode: state.activeLangMode || "vf",
@@ -16856,7 +16856,7 @@
   async function applyAppUpdateNow(version) {
     const targetVer = version || pendingUpdateVersion || APP_VERSION;
     if (window.PINCEFLIX_DESKTOP && window.chrome?.webview) {
-      const exeUrl = pendingWindowsExeUrl || "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-Windows-Setup.exe";
+      const exeUrl = pendingWindowsExeUrl || "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-Windows-Setup.exe";
       window.chrome.webview.postMessage({
         type: "installWindowsUpdate",
         url: exeUrl,
@@ -16897,7 +16897,7 @@
   async function checkForAppUpdate(applyImmediately = false) {
     const statusEl = document.getElementById("update-status");
     const checkBtn = document.getElementById("btn-check-update");
-    const installedVer = (window.PINCEFLIX_DESKTOP && window.PINCEFLIX_DESKTOP.version) ? window.PINCEFLIX_DESKTOP.version : APP_VERSION;
+    const installedVer = ((window.PIRATEFLIX_DESKTOP || window.PINCEFLIX_DESKTOP) && (window.PIRATEFLIX_DESKTOP || window.PINCEFLIX_DESKTOP).version) ? (window.PIRATEFLIX_DESKTOP || window.PINCEFLIX_DESKTOP).version : APP_VERSION;
     if (statusEl) statusEl.textContent = `Version actuelle : v${installedVer} — Vérification en cours...`;
     if (checkBtn) checkBtn.textContent = "Vérification en cours...";
     try {
@@ -17043,7 +17043,7 @@
   if (setAutoNextEp) setAutoNextEp.addEventListener("change", () => { state.settings.autoPlayNextEpisode = setAutoNextEp.checked; saveState(); });
   if (setAutoShortEp) setAutoShortEp.addEventListener("change", () => { state.settings.autoPlayShortEpisodes = setAutoShortEp.checked; saveState(); });
 
-  // Navigation par catégories dans Mon Pinceflix (2 colonnes + raccourcis clavier/télécommande sans remonter en haut)
+  // Navigation par catégories dans Mon PirateFlix (2 colonnes + raccourcis clavier/télécommande sans remonter en haut)
   function openSettingsCategory(cat) {
     document.querySelectorAll(".settings-cat-btn").forEach(b => b.classList.toggle("active", b.dataset.scat === cat));
     document.querySelectorAll(".settings-cat-panel").forEach(p => p.classList.toggle("hidden", p.dataset.spanel !== cat));
@@ -17812,7 +17812,7 @@
     return out;
   }
 
-  async function nuvioPullAllPinceflixProfileConfigs(profileIndices) {
+  async function nuvioPullAllPirateFlixProfileConfigs(profileIndices) {
     const out = new Map();
     const tok = await getNuvioToken();
     if (!tok) return out;
@@ -17872,7 +17872,7 @@
     return out;
   }
 
-  async function nuvioPushPinceflixProfileConfig(profIdx, cfg) {
+  async function nuvioPushPirateFlixProfileConfig(profIdx, cfg) {
     let ok = false;
     let existingRoot = {};
     try {
@@ -18042,7 +18042,7 @@
     }
     const exec = () => {
       webProfileConfigPushTimers.delete(profIdx);
-      nuvioPushPinceflixProfileConfig(profIdx, snapshot).catch(() => {});
+      nuvioPushPirateFlixProfileConfig(profIdx, snapshot).catch(() => {});
     };
     if (immediate) exec();
     else webProfileConfigPushTimers.set(profIdx, setTimeout(exec, 750));
@@ -18264,7 +18264,7 @@
     if (!loadNuvioSession()) return;
     const nuvioProfs = state.profiles.filter(p => p.nuvioProfileIndex != null);
     if (!nuvioProfs.length) return;
-    const remoteMap = await nuvioPullAllPinceflixProfileConfigs(nuvioProfs.map(p => p.nuvioProfileIndex));
+    const remoteMap = await nuvioPullAllPirateFlixProfileConfigs(nuvioProfs.map(p => p.nuvioProfileIndex));
     for (const prof of nuvioProfs) {
       const idx = prof.nuvioProfileIndex;
       const remote = remoteMap.get(idx);
@@ -18288,16 +18288,16 @@
           if (needsBackfill || localTs > remoteTs) {
             const pushTs = Math.max(Date.now(), remoteTs + 1);
             setWebProfileCfgTs(prof, pushTs);
-            nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs)).catch(() => {});
+            nuvioPushPirateFlixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs)).catch(() => {});
           }
         } else if (localTs > remoteTs || localTvTs > remoteTvTs) {
           const pushTs = Math.max(localTs, localTvTs);
-          nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs)).catch(() => {});
+          nuvioPushPirateFlixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs)).catch(() => {});
         }
       } else if (localTs > 0 || localTvTs > 0 || hasLocalCustom) {
         const pushTs = Math.max(localTs, localTvTs) || Date.now();
         setWebProfileCfgTs(prof, pushTs);
-        nuvioPushPinceflixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs)).catch(() => {});
+        nuvioPushPirateFlixProfileConfig(idx, buildWebProfileConfigPayload(prof, pushTs)).catch(() => {});
       }
     }
     updateActiveAvatarBtn();
@@ -18374,7 +18374,7 @@
       const dRes = await fetch(`${NUVIO_URL}/rest/v1/rpc/start_device_login_session`, {
         method: "POST",
         headers: { "apikey": NUVIO_APIKEY, "Authorization": `Bearer ${anonTok}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ p_device_nonce: nonce, p_redirect_base_url: "https://nuvio.tv/link", p_device_type: "tv", p_device_name: "Pinceflix Web" })
+        body: JSON.stringify({ p_device_nonce: nonce, p_redirect_base_url: "https://nuvio.tv/link", p_device_type: "tv", p_device_name: "PirateFlix Web" })
       });
       const rows = await dRes.json();
       const first = Array.isArray(rows) ? rows[0] : null;
@@ -18384,7 +18384,7 @@
       if (qrImg) qrImg.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=6&data=${encodeURIComponent(completeUrl)}`;
       if (qrCodeEl) qrCodeEl.textContent = first.user_code;
       if (qrLinkEl) qrLinkEl.href = completeUrl;
-      if (qrHintEl) qrHintEl.textContent = `Scannez le QR code ou cliquez le bouton ci-dessus (${first.verification_uri}), autorisez Pinceflix puis revenez ici…`;
+      if (qrHintEl) qrHintEl.textContent = `Scannez le QR code ou cliquez le bouton ci-dessus (${first.verification_uri}), autorisez PirateFlix puis revenez ici…`;
       if (qrBox) qrBox.classList.remove("hidden");
       updateNuvioUi(`QR Code prêt (${first.user_code}) — en attente d'autorisation sur Nuvio...`);
 
@@ -19802,7 +19802,7 @@
     const ov = document.createElement("div");
     ov.className = "cinema-screensaver";
     ov.setAttribute("role", "dialog");
-    ov.setAttribute("aria-label", "Écran de veille Pinceflix");
+    ov.setAttribute("aria-label", "Écran de veille PirateFlix");
     ov.innerHTML = `<div class="cinema-screensaver-scrim"></div><div id="ss-logo-wrap" class="cinema-screensaver-logo-wrap"></div>`;
     document.body.appendChild(ov);
     webScreensaverEl = ov;
@@ -19872,7 +19872,7 @@
   refreshSettingsStatusPills();
   initGatewayAutoConfig();
   // Processus inversé sur toutes les plateformes : d'abord sélection du profil (« Qui est-ce ? », pré-focalisé sur le dernier profil),
-  // puis lancement automatique de l'intro PINCEFLIX avec audio garanti (zéro bouton sous le logo) !
+  // puis lancement automatique de l'intro PIRATEFLIX avec audio garanti (zéro bouton sous le logo) !
   showProfileScreen(false);
   checkForAppUpdate(false);
   if (loadNuvioSession()) nuvioSyncAll(true).then(() => pullTrackerCredsFromNuvio()).catch(() => {});

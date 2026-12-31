@@ -118,7 +118,7 @@ struct SearchView: View {
                                     Label(term, systemImage: "clock.arrow.circlepath")
                                         .font(.caption.bold())
                                 }
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 8))
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 8))
                             }
                             Button {
                                 appState.clearRecentSearches()
@@ -126,7 +126,7 @@ struct SearchView: View {
                                 Label("Effacer", systemImage: "trash")
                                     .font(.caption.bold())
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 12, verticalPadding: 8))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 12, verticalPadding: 8))
                         }
                         .padding(.horizontal)
                     }
@@ -140,13 +140,13 @@ struct SearchView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             Button("Tout (\(appState.searchResults.count + peopleCount))") { appState.searchFilter = "all" }
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.searchFilter == "all", horizontalPadding: 16, verticalPadding: 8))
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.searchFilter == "all", horizontalPadding: 16, verticalPadding: 8))
                             Button("Films (\(movieCount))") { appState.searchFilter = "movie" }
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.searchFilter == "movie", horizontalPadding: 16, verticalPadding: 8))
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.searchFilter == "movie", horizontalPadding: 16, verticalPadding: 8))
                             Button("Séries (\(seriesCount))") { appState.searchFilter = "series" }
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.searchFilter == "series", horizontalPadding: 16, verticalPadding: 8))
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.searchFilter == "series", horizontalPadding: 16, verticalPadding: 8))
                             Button("Personnalités (\(peopleCount))") { appState.searchFilter = "people" }
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.searchFilter == "people", horizontalPadding: 16, verticalPadding: 8))
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.searchFilter == "people", horizontalPadding: 16, verticalPadding: 8))
                         }
                         .padding(.horizontal)
                     }
@@ -188,7 +188,7 @@ struct SearchView: View {
                                                 PosterCardView(item: item)
                                             }
                                             #if os(tvOS)
-                                            .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                            .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                                             #else
                                             .buttonStyle(.plain)
                                             #endif
@@ -215,7 +215,7 @@ struct SearchView: View {
                                                         CastAvatarCardView(member: person, isTV: isTV)
                                                     }
                                                     #if os(tvOS)
-                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 16))
+                                                    .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 16))
                                                     #else
                                                     .buttonStyle(.plain)
                                                     #endif

@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "PinceflixAndroid"
+rootProject.name = "PirateFlixAndroid"
 include(":app")

@@ -818,10 +818,10 @@ final class AppState: ObservableObject {
                 availableUpdateVersion = info.version
                 availableUpdateNotes = info.notes ?? ""
                 #if os(tvOS)
-                let fallbackDl = "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-tvOS.ipa"
+                let fallbackDl = "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-tvOS.ipa"
                 let rawDl = info.tvosIpaUrl
                 #else
-                let fallbackDl = "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa"
+                let fallbackDl = "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa"
                 let rawDl = info.iosIpaUrl
                 #endif
                 let safeDl = (rawDl != nil && StremioClient.isTrustedUpdateURL(rawDl)) ? rawDl! : fallbackDl
@@ -3380,9 +3380,9 @@ final class AppState: ObservableObject {
         cancelNuvioQRLogin()
         nuvioQRStatus = "Génération du QR code Nuvio..."
         #if os(tvOS)
-        let devName = "Pinceflix Apple TV"
+        let devName = "PirateFlix Apple TV"
         #else
-        let devName = "Pinceflix iOS/iPadOS"
+        let devName = "PirateFlix iOS/iPadOS"
         #endif
 
         nuvioQRPollTask = Task {
@@ -4018,7 +4018,7 @@ final class AppState: ObservableObject {
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 if Task.isCancelled { return }
             }
-            _ = await NuvioSyncService.shared.pushPinceflixProfileConfig(profileIndex: profIdx, config: snapshot)
+            _ = await NuvioSyncService.shared.pushPirateFlixProfileConfig(profileIndex: profIdx, config: snapshot)
         }
     }
 
@@ -4295,7 +4295,7 @@ final class AppState: ObservableObject {
         let nuvioProfiles = profiles.filter { $0.nuvioProfileIndex != nil }
         guard !nuvioProfiles.isEmpty else { return }
         let indices = nuvioProfiles.compactMap(\.nuvioProfileIndex)
-        let remoteMap = await NuvioSyncService.shared.pullAllPinceflixProfileConfigs(profileIndices: indices)
+        let remoteMap = await NuvioSyncService.shared.pullAllPirateFlixProfileConfigs(profileIndices: indices)
         for prof in nuvioProfiles {
             guard let idx = prof.nuvioProfileIndex else { continue }
             let localTs = getProfileConfigUpdatedAt(for: prof)
@@ -4322,18 +4322,18 @@ final class AppState: ObservableObject {
                         let pushTs = max(Int64(Date().timeIntervalSince1970 * 1000.0), remoteTs + 1)
                         setProfileConfigUpdatedAt(for: updatedProf, ts: pushTs)
                         let snapshot = buildProfileConfigDict(for: updatedProf, updatedAtMs: pushTs)
-                        _ = await NuvioSyncService.shared.pushPinceflixProfileConfig(profileIndex: idx, config: snapshot)
+                        _ = await NuvioSyncService.shared.pushPirateFlixProfileConfig(profileIndex: idx, config: snapshot)
                     }
                 } else if localTs > remoteTs || localTvTs > remoteTvTs {
                     let pushTs = max(localTs, localTvTs)
                     let snapshot = buildProfileConfigDict(for: prof, updatedAtMs: pushTs)
-                    _ = await NuvioSyncService.shared.pushPinceflixProfileConfig(profileIndex: idx, config: snapshot)
+                    _ = await NuvioSyncService.shared.pushPirateFlixProfileConfig(profileIndex: idx, config: snapshot)
                 }
             } else if localTs > 0 || hasLocalCustom {
                 let pushTs = localTs > 0 ? localTs : Int64(Date().timeIntervalSince1970 * 1000.0)
                 setProfileConfigUpdatedAt(for: prof, ts: pushTs)
                 let snapshot = buildProfileConfigDict(for: prof, updatedAtMs: pushTs)
-                _ = await NuvioSyncService.shared.pushPinceflixProfileConfig(profileIndex: idx, config: snapshot)
+                _ = await NuvioSyncService.shared.pushPirateFlixProfileConfig(profileIndex: idx, config: snapshot)
             }
         }
         persist()

@@ -32,12 +32,12 @@ jobs:
           $line = Select-String -Path 'project.yml' -Pattern 'MARKETING_VERSION:\s*"([^"]+)"' | Select-Object -First 1
           $v = $line.Matches[0].Groups[1].Value
           echo "version=$v" >> $env:GITHUB_OUTPUT
-          Write-Host "Building Pinceflix Windows v$v"
+          Write-Host "Building PirateFlix Windows v$v"
 
       - name: Bundle Web UI into wwwroot
         shell: pwsh
         run: |
-          $dest = "windows/PinceflixWindows/wwwroot"
+          $dest = "windows/PirateFlixWindows/wwwroot"
           if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           Copy-Item -Path "docs/*" -Destination $dest -Recurse -Force
@@ -47,7 +47,7 @@ jobs:
         shell: pwsh
         run: |
           $v = "${{ steps.ver.outputs.version }}"
-          dotnet publish windows/PinceflixWindows/PinceflixWindows.csproj `
+          dotnet publish windows/PirateFlixWindows/PirateFlixWindows.csproj `
             -c Release `
             -r win-x64 `
             --self-contained true `
@@ -75,13 +75,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path "windows/dist" | Out-Null
           & $iscc "/DAppVersion=$v" "windows/installer.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-Item "windows/dist/Pinceflix-Windows-Setup.exe" | Select-Object Name, Length
+          Copy-Item "windows/dist/PirateFlix-Windows-Setup.exe" "windows/dist/Pinceflix-Windows-Setup.exe" -Force
+          Get-Item "windows/dist/*.exe" | Select-Object Name, Length
 
       - name: Upload Windows Installer Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Pinceflix-Windows-Setup
-          path: windows/dist/Pinceflix-Windows-Setup.exe
+          name: PirateFlix-Windows-Setup
+          path: windows/dist/PirateFlix-Windows-Setup.exe
 
       - name: Attach Windows Installer to Latest GitHub Release
         shell: pwsh
@@ -90,13 +91,14 @@ jobs:
         run: |
           $v = "${{ steps.ver.outputs.version }}"
           $tag = "v$v"
-          $exe = "windows/dist/Pinceflix-Windows-Setup.exe"
+          $exe = "windows/dist/PirateFlix-Windows-Setup.exe"
+          $compatExe = "windows/dist/Pinceflix-Windows-Setup.exe"
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $exe --clobber
+            gh release upload $tag $exe $compatExe --clobber
           } else {
-            gh release create $tag $exe `
-              --title "Pinceflix $tag" `
-              --notes "Mise à jour Pinceflix $tag (Windows PC, Apple TV, iPhone, iPad, Mac, Android & Android TV)." `
+            gh release create $tag $exe $compatExe `
+              --title "PirateFlix $tag" `
+              --notes "Mise à jour PirateFlix $tag (Windows PC, Apple TV, iPhone, iPad, Mac, Android & Android TV — thème Pinceflix toujours disponible en option)." `
               --latest
           }

@@ -364,7 +364,7 @@ struct HomeView: View {
                 #if os(iOS)
                 // Sur iPhone / iPad / Mac : barre supérieure persistante avec avatar profil tout en haut à droite
                 HStack {
-                    PinceflixBrandView(height: 28)
+                    PirateFlixBrandView(height: 28)
                     Spacer()
                     TopBarProfileButton()
                 }
@@ -466,7 +466,7 @@ struct HomeView: View {
                                                     .id(cardId)
                                                     #if os(tvOS)
                                                     .focused($focusedHomeCardId, equals: cardId)
-                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                                    .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                                                     #else
                                                     .buttonStyle(.plain)
                                                     #endif
@@ -507,7 +507,7 @@ struct HomeView: View {
                                                     .id(cardId)
                                                     #if os(tvOS)
                                                     .focused($focusedHomeCardId, equals: cardId)
-                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                                    .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                                                     #else
                                                     .buttonStyle(.plain)
                                                     #endif
@@ -555,7 +555,7 @@ struct HomeView: View {
                                                     .id(cardId)
                                                     #if os(tvOS)
                                                     .focused($focusedHomeCardId, equals: cardId)
-                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                                    .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                                                     #else
                                                     .buttonStyle(.plain)
                                                     #endif
@@ -602,7 +602,7 @@ struct HomeView: View {
                                                     .id(cardId)
                                                     #if os(tvOS)
                                                     .focused($focusedHomeCardId, equals: cardId)
-                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                                    .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                                                     #else
                                                     .buttonStyle(.plain)
                                                     #endif
@@ -654,7 +654,7 @@ struct HomeView: View {
                                                         .id(cardId)
                                                         #if os(tvOS)
                                                         .focused($focusedHomeCardId, equals: cardId)
-                                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                                        .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                                                         #else
                                                         .buttonStyle(.plain)
                                                         #endif
@@ -669,7 +669,7 @@ struct HomeView: View {
                                                     .id(moreCardId)
                                                     #if os(tvOS)
                                                     .focused($focusedHomeCardId, equals: moreCardId)
-                                                    .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                                    .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                                                     #else
                                                     .buttonStyle(.plain)
                                                     #endif
@@ -801,7 +801,7 @@ struct HomeView: View {
             .alert("Mise à jour \(appState.brandName) v\(appState.availableUpdateVersion ?? "")", isPresented: $showTvUpdateInfo) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("La nouvelle version v\(appState.availableUpdateVersion ?? "") est disponible.\n\n\(appState.availableUpdateNotes)\n\nInstallez la mise à jour depuis SideStore / AltStore ou GitHub Releases (Pinceflix-tvOS.ipa).")
+                Text("La nouvelle version v\(appState.availableUpdateVersion ?? "") est disponible.\n\n\(appState.availableUpdateNotes)\n\nInstallez la mise à jour depuis SideStore / AltStore ou GitHub Releases (PirateFlix-tvOS.ipa).")
             }
     }
 
@@ -869,7 +869,7 @@ struct HomeView: View {
                             .id(cardId)
                             #if os(tvOS)
                             .focused($focusedHomeCardId, equals: cardId)
-                            .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                            .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                             #else
                             .buttonStyle(.plain)
                             #endif
@@ -969,7 +969,7 @@ struct HomeView: View {
                                 .id(cardId)
                                 #if os(tvOS)
                                 .focused($focusedHomeCardId, equals: cardId)
-                                .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                                 #else
                                 .buttonStyle(.plain)
                                 #endif
@@ -1053,7 +1053,7 @@ struct HomeView: View {
                 }
                 #if os(tvOS)
                 .focused($heroFocusTarget, equals: "update")
-                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true))
+                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true))
                 #else
                 .buttonStyle(.borderedProminent)
                 .tint(AppBrandTheme.accent)
@@ -1074,7 +1074,7 @@ struct HomeView: View {
                 }
                 #if os(tvOS)
                 .focused($heroFocusTarget, equals: "update_later")
-                .buttonStyle(PinceflixFocusPillButtonStyle())
+                .buttonStyle(PirateFlixFocusPillButtonStyle())
                 #else
                 .buttonStyle(.bordered)
                 .tint(.white.opacity(0.85))
@@ -1257,7 +1257,7 @@ struct HomeView: View {
                         }
                     }
                     #endif
-                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, cornerRadius: 10, horizontalPadding: isTV ? 34 : 22, verticalPadding: isTV ? 16 : 12))
+                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true, cornerRadius: 10, horizontalPadding: isTV ? 34 : 22, verticalPadding: isTV ? 16 : 12))
 
                     Button {
                         appState.toggleFavorite(item)
@@ -1279,7 +1279,7 @@ struct HomeView: View {
                         }
                     }
                     #endif
-                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isFavorite(item), unfocusedBackground: Color.white.opacity(0.22), cornerRadius: 10, horizontalPadding: isTV ? 28 : 20, verticalPadding: isTV ? 16 : 12))
+                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.isFavorite(item), unfocusedBackground: Color.white.opacity(0.22), cornerRadius: 10, horizontalPadding: isTV ? 28 : 20, verticalPadding: isTV ? 16 : 12))
                 }
                 .padding(.top, 4)
             }

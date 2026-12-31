@@ -43,24 +43,25 @@ jobs:
               -alias pinceflix \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass pinceflix2026 -keypass pinceflix2026 \
-              -dname "CN=Pinceflix, OU=App, O=Pinceflix, L=Paris, ST=IDF, C=FR"
+              -dname "CN=PirateFlix, OU=App, O=PirateFlix, L=Paris, ST=IDF, C=FR"
           fi
 
       - name: Build Signed Release APK (Android & Android TV)
         working-directory: android
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Prepare APK Artifact
+      - name: Prepare APK Artifacts
         run: |
           mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/PirateFlix-Android-TV-Mobile.apk
           cp android/app/build/outputs/apk/release/app-release.apk dist/Pinceflix-Android-TV-Mobile.apk
-          ls -lh dist/Pinceflix-Android-TV-Mobile.apk
+          ls -lh dist/*.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Pinceflix-Android-APK
-          path: dist/Pinceflix-Android-TV-Mobile.apk
+          name: PirateFlix-Android-APK
+          path: dist/PirateFlix-Android-TV-Mobile.apk
 
       - name: Attach APK to Latest GitHub Release
         env:
@@ -69,10 +70,10 @@ jobs:
           VERSION=$(grep 'MARKETING_VERSION:' project.yml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           TAG="v${VERSION}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/Pinceflix-Android-TV-Mobile.apk --clobber
+            gh release upload "$TAG" dist/PirateFlix-Android-TV-Mobile.apk dist/Pinceflix-Android-TV-Mobile.apk --clobber
           else
-            gh release create "$TAG" dist/Pinceflix-Android-TV-Mobile.apk \
-              --title "Pinceflix $TAG" \
-              --notes "Mise à jour Pinceflix $TAG (Apple TV, iPhone, iPad, Mac, Android & Android TV)." \
+            gh release create "$TAG" dist/PirateFlix-Android-TV-Mobile.apk dist/Pinceflix-Android-TV-Mobile.apk \
+              --title "PirateFlix $TAG" \
+              --notes "Mise à jour PirateFlix $TAG (Windows PC, Apple TV, iPhone, iPad, Mac, Android & Android TV)." \
               --latest
           fi

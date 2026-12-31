@@ -52,11 +52,11 @@ struct FavoritesView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 10) {
                         Button("Tout (\(appState.favorites.count))") { favFilter = "all" }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: favFilter == "all", horizontalPadding: 16, verticalPadding: 8))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: favFilter == "all", horizontalPadding: 16, verticalPadding: 8))
                         Button("Films (\(movieCount))") { favFilter = "movie" }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: favFilter == "movie", horizontalPadding: 16, verticalPadding: 8))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: favFilter == "movie", horizontalPadding: 16, verticalPadding: 8))
                         Button("Séries (\(seriesCount))") { favFilter = "series" }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: favFilter == "series", horizontalPadding: 16, verticalPadding: 8))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: favFilter == "series", horizontalPadding: 16, verticalPadding: 8))
                         Spacer()
                     }
                     .padding(.horizontal)
@@ -82,7 +82,7 @@ struct FavoritesView: View {
                                                 PosterCardView(item: item)
                                             }
                                             #if os(tvOS)
-                                            .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 12))
+                                            .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 12))
                                             #else
                                             .buttonStyle(.plain)
                                             #endif
@@ -265,7 +265,7 @@ struct SettingsView: View {
         #else
         NavigationStack {
             splitColumnsBody
-                .navigationTitle("Mon Pinceflix")
+                .navigationTitle("Mon PirateFlix")
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         TopBarProfileButton(compact: true)
@@ -311,7 +311,7 @@ struct SettingsView: View {
                                     .opacity(0.65)
                             }
                         }
-                        .buttonStyle(PinceflixFocusRowButtonStyle(isSelected: isSelected))
+                        .buttonStyle(PirateFlixFocusRowButtonStyle(isSelected: isSelected))
                         #if os(tvOS)
                         .focused($focusedSidebarCat, equals: cat)
                         #endif
@@ -419,7 +419,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            .navigationTitle("Mon Pinceflix")
+            .navigationTitle("Mon PirateFlix")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     TopBarProfileButton(compact: true)
@@ -436,7 +436,7 @@ struct SettingsView: View {
                 Circle()
                     .fill(AppBrandTheme.accent)
                     .frame(width: 10, height: 10)
-                Text(appState.activeProfile?.name ?? "Pinceflix")
+                Text(appState.activeProfile?.name ?? "PirateFlix")
                     .font(.headline.bold())
                     .foregroundStyle(.white)
                 Spacer()
@@ -531,7 +531,7 @@ struct SettingsView: View {
                     } label: {
                         Label("QR Code (Prioritaire)", systemImage: "qrcode")
                     }
-                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: nuvioLoginMode == "qr", horizontalPadding: 14, verticalPadding: 8))
+                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: nuvioLoginMode == "qr", horizontalPadding: 14, verticalPadding: 8))
 
                     Button {
                         nuvioLoginMode = "email"
@@ -539,7 +539,7 @@ struct SettingsView: View {
                     } label: {
                         Label("E-mail & mot de passe", systemImage: "envelope.fill")
                     }
-                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: nuvioLoginMode == "email", horizontalPadding: 14, verticalPadding: 8))
+                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: nuvioLoginMode == "email", horizontalPadding: 14, verticalPadding: 8))
                 }
                 #else
                 Picker("Méthode de connexion", selection: $nuvioLoginMode) {
@@ -745,7 +745,7 @@ struct SettingsView: View {
                 }
             Text(appState.autoPlayNextEpisode
                  ? "Activé : un compte à rebours de 10 secondes lance automatiquement l'épisode suivant sur toutes les séries."
-                 : "Désactivé (recommandé pour les épisodes longs) : à la fin d'un épisode, Pinceflix affiche « Lancer l'épisode suivant » ou « Revenir à l'accueil ».")
+                 : "Désactivé (recommandé pour les épisodes longs) : à la fin d'un épisode, PirateFlix affiche « Lancer l'épisode suivant » ou « Revenir à l'accueil ».")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -1242,7 +1242,7 @@ struct SettingsView: View {
     // 6) GUIDE RAPIDE & MISES À JOUR
     @ViewBuilder
     private var systemAndGuideSections: some View {
-        Section("Mises à jour de Pinceflix") {
+        Section("Mises à jour de PirateFlix") {
             Text(updateService.statusText.isEmpty ? "Version installée : v\(updateService.currentVersion)" : updateService.statusText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -1266,7 +1266,7 @@ struct SettingsView: View {
             }
         }
 
-        Section("Guide rapide de configuration Pinceflix") {
+        Section("Guide rapide de configuration PirateFlix") {
             guideRow(
                 title: "1. Synchronisation multi-appareils",
                 detail: "Ouvrez « Comptes & Synchro » : scannez le QR Code Nuvio pour importer automatiquement vos profils, vos catalogues et votre historique. Liez Trakt et/ou Simkl par QR Code pour retrouver votre suivi sur tous vos appareils."
@@ -1277,7 +1277,7 @@ struct SettingsView: View {
             )
             guideRow(
                 title: "3. Son optimisé au casque / AirPods",
-                detail: "En mode Auto, Pinceflix détecte automatiquement vos AirPods ou votre casque Bluetooth et active le downmix stéréo voix claires (sans compression mains-libres)."
+                detail: "En mode Auto, PirateFlix détecte automatiquement vos AirPods ou votre casque Bluetooth et active le downmix stéréo voix claires (sans compression mains-libres)."
             )
             guideRow(
                 title: "4. Passer Intro/Outro & Fin d'épisode",

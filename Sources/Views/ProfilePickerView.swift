@@ -198,7 +198,7 @@ struct ProfilePickerView: View {
 
                 VStack(spacing: 28) {
                     HStack {
-                        PinceflixBrandView(height: 26)
+                        PirateFlixBrandView(height: 26)
                         Spacer()
                         #if os(iOS)
                         Button(isManaging ? "Terminé" : "Modifier") {
@@ -261,7 +261,7 @@ struct ProfilePickerView: View {
                                 Text(isManaging ? "Terminé" : "Gérer les profils")
                                     .font(.headline.bold())
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: isManaging, horizontalPadding: 24, verticalPadding: 13))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: isManaging, horizontalPadding: 24, verticalPadding: 13))
                         }
 
                         Button {
@@ -273,7 +273,7 @@ struct ProfilePickerView: View {
                             )
                             .font(.headline.bold())
                         }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, accentColor: appState.nuvioEmail != nil ? .green : AppBrandTheme.accent, horizontalPadding: 24, verticalPadding: 13))
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true, accentColor: appState.nuvioEmail != nil ? .green : AppBrandTheme.accent, horizontalPadding: 24, verticalPadding: 13))
                     }
                     #if os(tvOS)
                     .focusSection()
@@ -555,7 +555,7 @@ struct ProfilePickerView: View {
                                     } label: {
                                         Label("QR Code (Prioritaire)", systemImage: "qrcode")
                                     }
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: nuvioLoginMode == "qr", horizontalPadding: 16, verticalPadding: 10))
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: nuvioLoginMode == "qr", horizontalPadding: 16, verticalPadding: 10))
 
                                     Button {
                                         nuvioLoginMode = "email"
@@ -563,7 +563,7 @@ struct ProfilePickerView: View {
                                     } label: {
                                         Label("E-mail & mot de passe", systemImage: "envelope.fill")
                                     }
-                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: nuvioLoginMode == "email", horizontalPadding: 16, verticalPadding: 10))
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: nuvioLoginMode == "email", horizontalPadding: 16, verticalPadding: 10))
                                 }
                                 #else
                                 Picker("Méthode de connexion", selection: $nuvioLoginMode) {
@@ -826,7 +826,7 @@ struct ProfilePickerView: View {
             }
             .id(profile.id)
             #if os(tvOS)
-            .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 20))
+            .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 20))
             .focused($focusedProfileId, equals: profile.id)
             #else
             .buttonStyle(.plain)
@@ -853,7 +853,7 @@ struct ProfilePickerView: View {
             }
         }
         #if os(tvOS)
-        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: avatarSize * 0.12))
+        .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: avatarSize * 0.12))
         #else
         .buttonStyle(.plain)
         #endif

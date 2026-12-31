@@ -4,7 +4,7 @@ import SwiftUI
 /// - Quand l'élément reçoit le curseur (`isFocused`) : fond BLANC PUR + texte/icône NOIR PUR + halo lumineux + zoom 1.07x.
 /// - Quand sélectionné mais SANS le curseur : fond rouge Pinceflix + texte blanc (la bulle blanche suit EXCLUSIVEMENT le curseur !).
 /// - Quand inactif et sans curseur : fond sombre subtil + texte blanc.
-struct PinceflixFocusPillButtonStyle: ButtonStyle {
+struct PirateFlixFocusPillButtonStyle: ButtonStyle {
     var isSelected: Bool = false
     var accentColor: Color = AppBrandTheme.accent
     var unfocusedBackground: Color = Color.white.opacity(0.13)
@@ -61,7 +61,7 @@ struct PinceflixFocusPillButtonStyle: ButtonStyle {
 }
 
 /// Cadre de focus BLANC PUR haute-visibilité pour les affiches, vignettes d'épisodes et cartes profils.
-struct PinceflixFocusCardButtonStyle: ButtonStyle {
+struct PirateFlixFocusCardButtonStyle: ButtonStyle {
     var cornerRadius: CGFloat = 12
     var scaleOnFocus: CGFloat = 1.045
 
@@ -94,7 +94,7 @@ struct PinceflixFocusCardButtonStyle: ButtonStyle {
 }
 
 /// Ligne/catégorie cliquable avec bulle BLANCHE MOBILE au focus (Réglages, listes de choix).
-struct PinceflixFocusRowButtonStyle: ButtonStyle {
+struct PirateFlixFocusRowButtonStyle: ButtonStyle {
     var isSelected: Bool = false
     var accentColor: Color = AppBrandTheme.accent
     var cornerRadius: CGFloat = 14
@@ -133,7 +133,7 @@ struct PinceflixFocusRowButtonStyle: ButtonStyle {
 }
 
 /// Bouton profil en haut à droite avec bulle BLANCHE MOBILE au focus.
-struct PinceflixFocusProfileChipStyle: ButtonStyle {
+struct PirateFlixFocusProfileChipStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         ChipBody(configuration: configuration)
     }

@@ -1,5 +1,5 @@
 """
-Serveur Apple HLS Multi-Audio PINCEFLIX v3.0 (Local PC + Cloud Gratuit Hugging Face / Render / Koyeb) :
+Serveur Apple HLS Multi-Audio PIRATEFLIX v6.0 (Local PC + Cloud Gratuit Hugging Face / Render / Koyeb) :
 - Vrai Multi-Audio Apple HLS (master.m3u8 + #EXT-X-MEDIA:TYPE=AUDIO) : jusqu'à 4 pistes audio (VF / Japonais VO / Anglais...)
   multiplexées en fMP4 dans un seul processus ffmpeg => bascule audio INSTANTANÉE (< 0,2 s) sur Safari iOS/iPadOS/Mac & hls.js !
 - Repli automatique singleAudio=1 si demandé par le client ou si ffmpeg échoue sur un codec exotique.
@@ -2358,7 +2358,7 @@ if __name__ == "__main__":
     ip = get_lan_ip()
     port = int(os.environ.get("PORT", os.environ.get("PINCEFLIX_PORT", "8787")))
     log("=" * 72)
-    log(f"Moteur Apple HLS Multi-Audio PINCEFLIX v3.9.0 (master.m3u8 + prewarm + Cloud RAM Guard + MKV VoiceOver) port {port}")
+    log(f"Moteur Apple HLS Multi-Audio PIRATEFLIX v6.0.0 (master.m3u8 + prewarm + CinéChat + Trailers + MKV VoiceOver) port {port}")
     log(f"  - Accès PC (Bureau)       : http://127.0.0.1:{port}/")
     log(f"  - Accès Wi-Fi iPhone/iPad : http://{ip}:{port}/")
     log("=" * 72)

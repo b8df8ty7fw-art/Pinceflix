@@ -16,13 +16,13 @@
   <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="manifest" href="manifest.webmanifest?v=5.5.0" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=5.5.0" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=5.5.0" />
-  <link rel="stylesheet" href="styles.css?v=5.5.0" />
+  <link rel="manifest" href="manifest.webmanifest?v=6.0.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=6.0.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=6.0.0" />
+  <link rel="stylesheet" href="styles.css?v=6.0.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=5.5.0" preload="none"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=6.0.0" preload="none"></audio>
   <!-- Ancre technique hors-écran (strictement masquée à VoiceOver / TalkBack) -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-hidden="true"></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -35,8 +35,8 @@
     <video id="pirate-intro-video" class="pirate-intro-video" playsinline webkit-playsinline preload="metadata"></video>
   </div>
 
-  <!-- INTRO CINÉMATIQUE PINCEFLIX (LOGO COMPLET -> RESSERREMENT -> ZOOM PINCE P) -->
-  <div id="intro-overlay" class="intro-overlay hidden" role="dialog" aria-label="Introduction Pinceflix">
+  <!-- INTRO CINÉMATIQUE PIRATEFLIX (PAR DÉFAUT) + PINCEFLIX (THÈME OPTIONNEL) -->
+  <div id="intro-overlay" class="intro-overlay hidden" role="dialog" aria-label="Introduction PirateFlix">
     <div class="intro-ribbons" aria-hidden="true">
       <span class="ribbon c1"></span><span class="ribbon c2"></span><span class="ribbon c3"></span>
       <span class="ribbon c4"></span><span class="ribbon c5"></span><span class="ribbon c6"></span>
@@ -53,7 +53,7 @@
   <!-- ÉCRAN DE SÉLECTION DE PROFIL ("Qui est-ce ?") -->
   <section id="profile-screen" class="profile-screen" aria-label="Choix du profil">
     <header class="profile-header">
-      <div class="brand-logo" aria-label="Pinceflix"><img class="brand-claw" src="pince-claw.png" alt="" aria-hidden="true" width="28" height="33" decoding="async" /><span>INCEFLIX</span></div>
+      <div class="brand-logo" aria-label="PirateFlix"><img class="brand-pirate-img" src="pirateflix-logo.jpg?v=6.0.0" alt="" aria-hidden="true" width="44" height="28" decoding="async" /><span>PIRATEFLIX</span></div>
       <h1 id="profile-screen-title">Qui est-ce ?</h1>
       <button id="btn-toggle-manage" class="btn-ghost" type="button" aria-pressed="false">Modifier</button>
     </header>
@@ -139,7 +139,7 @@
   <!-- APPLICATION PRINCIPALE -->
   <div id="app-shell" class="app-shell hidden">
     <header class="top-bar">
-      <div class="brand-logo" aria-label="Pinceflix"><img class="brand-claw" src="pince-claw.png" alt="" aria-hidden="true" /><span>INCEFLIX</span></div>
+      <div class="brand-logo" aria-label="PirateFlix"><img class="brand-pirate-img" src="pirateflix-logo.jpg?v=6.0.0" alt="" aria-hidden="true" /><span>PIRATEFLIX</span></div>
       <nav class="top-nav" aria-label="Navigation principale">
         <button class="nav-btn active" data-tab="home" type="button">Accueil</button>
         <button class="nav-btn" data-tab="mylist" type="button">Ma liste</button>
@@ -148,7 +148,7 @@
         <button class="nav-btn" data-tab="random" type="button">Au hasard</button>
         <button class="nav-btn" data-tab="cinechat" type="button">CinéChat</button>
         <button class="nav-btn" data-tab="alphanema" type="button">Alphanéma</button>
-        <button class="nav-btn" data-tab="settings" type="button">Mon Pinceflix</button>
+        <button class="nav-btn" data-tab="settings" type="button">Mon PirateFlix</button>
       </nav>
       <button id="btn-switch-profile" class="active-avatar-btn" type="button" aria-label="Changer de profil"></button>
     </header>
@@ -158,7 +158,7 @@
       <section id="tab-home" class="tab-panel">
         <div id="home-update-banner" class="home-update-banner hidden" role="region" aria-label="Mise à jour disponible">
           <div class="home-update-info">
-            <div id="home-update-title" class="home-update-title">Mise à jour Pinceflix disponible</div>
+            <div id="home-update-title" class="home-update-title">Mise à jour PirateFlix disponible</div>
             <div id="home-update-notes" class="home-update-notes"></div>
           </div>
           <div class="home-update-actions">
@@ -345,13 +345,13 @@
         <div id="alphanema-list" class="alphanema-list" role="list"></div>
       </section>
 
-      <!-- ONGLET MON PINCEFLIX (RÉGLAGES REFONDUS 2 COLONNES + BULLE BLANCHE) -->
+      <!-- ONGLET MON PIRATEFLIX (RÉGLAGES REFONDUS 2 COLONNES + BULLE BLANCHE) -->
       <section id="tab-settings" class="tab-panel hidden">
         <div class="settings-split-layout">
           <aside class="settings-sidebar">
             <div class="settings-summary-card">
               <div class="settings-summary-top">
-                <strong id="settings-profile-info">Pinceflix</strong>
+                <strong id="settings-profile-info">PirateFlix</strong>
                 <span class="settings-ver-badge">v3.55.0</span>
               </div>
               <div class="settings-pills-row">
@@ -498,7 +498,7 @@
                 <img id="nuvio-qr-img" src="" alt="QR Code connexion Nuvio" style="width:200px;height:200px;background:#fff;padding:10px;border-radius:14px" />
                 <div id="nuvio-qr-code" style="font-size:28px;font-weight:900;letter-spacing:5px;font-family:monospace"></div>
                 <a id="nuvio-qr-link" class="btn-primary" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Ouvrir nuvio.tv/link sur cet appareil</a>
-                <div id="nuvio-qr-hint" class="status-text" style="padding:0;text-align:center">Scannez le QR code ou cliquez le bouton ci-dessus puis revenez sur Pinceflix.</div>
+                <div id="nuvio-qr-hint" class="status-text" style="padding:0;text-align:center">Scannez le QR code ou cliquez le bouton ci-dessus puis revenez sur PirateFlix.</div>
               </div>
               <div class="modal-actions">
                 <button id="btn-nuvio-qr" class="btn-primary" type="button">📱 Afficher le QR Code Nuvio</button>
@@ -528,7 +528,7 @@
               <img id="trakt-qr-img" src="" alt="QR Code connexion Trakt" style="width:200px;height:200px;background:#fff;padding:10px;border-radius:14px" />
               <div id="trakt-qr-code" style="font-size:28px;font-weight:900;letter-spacing:5px;font-family:monospace"></div>
               <a id="trakt-qr-link" class="btn-secondary" href="#" target="_blank" rel="noopener noreferrer">Ouvrir trakt.tv/activate</a>
-              <div id="trakt-qr-hint" class="status-text" style="padding:0;text-align:center">Scannez le QR code avec votre téléphone puis autorisez Pinceflix…</div>
+              <div id="trakt-qr-hint" class="status-text" style="padding:0;text-align:center">Scannez le QR code avec votre téléphone puis autorisez PirateFlix…</div>
             </div>
             <div id="trakt-cred-fields">
               <label class="field-label" for="input-trakt-id">Trakt Client ID (trakt.tv/oauth/applications)</label>
@@ -663,7 +663,7 @@
               <div id="settings-avatar-preview" class="avatar-preview-box" style="background:#b91c1c"></div>
               <div class="avatar-preview-actions">
                 <strong id="settings-avatar-name">Profil actif</strong>
-                <div class="status-text" style="padding:0;color:#4ade80">Profil enregistré : rouvert automatiquement au lancement de Pinceflix.</div>
+                <div class="status-text" style="padding:0;color:#4ade80">Profil enregistré : rouvert automatiquement au lancement de PirateFlix.</div>
               </div>
             </div>
             <input id="input-settings-photo" type="file" accept="image/*" class="hidden" />
@@ -722,7 +722,7 @@
         <div class="settings-cat-panel hidden" data-spanel="server">
           <h2 class="section-heading">Passerelle MKV → Safari (Cloud 24/7 ou PC local)</h2>
           <div class="settings-card">
-            <div class="status-text" style="padding:0 0 8px">Permet à Safari iOS/iPadOS/Mac de lire les fichiers MKV multi-pistes sans application externe. Le serveur Cloud Pinceflix est configuré automatiquement.</div>
+            <div class="status-text" style="padding:0 0 8px">Permet à Safari iOS/iPadOS/Mac de lire les fichiers MKV multi-pistes sans application externe. Le serveur Cloud PirateFlix est configuré automatiquement.</div>
             <label class="field-label" for="set-remux">URL de la passerelle MKV</label>
             <input id="set-remux" class="input" type="url" placeholder="https://pinceflix-hls-v3.onrender.com" />
             <div class="modal-actions">
@@ -743,7 +743,7 @@
             </div>
           </div>
 
-          <h2 class="section-heading">Guide rapide de configuration Pinceflix</h2>
+          <h2 class="section-heading">Guide rapide de configuration PirateFlix</h2>
           <div class="settings-card">
             <div class="settings-guide-item"><strong>1. Comptes &amp; Synchro :</strong> Scannez le QR Code Nuvio pour importer automatiquement vos profils, catalogues et historique. Liez Trakt et/ou Simkl par QR Code pour un suivi multi-appareils complet.</div>
             <div class="settings-guide-item"><strong>2. VF / VOSTFR &amp; Voix HD :</strong> Basculez en 1 clic entre VF, VOSTFR et Audiodescription FR (AD), avec voix française HD réglable (13 voix, volume, vitesse).</div>
@@ -1172,6 +1172,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=5.5.0" defer></script>
+  <script src="app.js?v=6.0.0" defer></script>
 </body>
 </html>

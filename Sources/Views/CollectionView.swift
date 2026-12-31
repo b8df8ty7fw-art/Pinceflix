@@ -70,7 +70,7 @@ struct CollectionView: View {
                                         .font(.caption.bold())
                                 }
                                 #if os(tvOS)
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 8))
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 8))
                                 #else
                                 .buttonStyle(.bordered)
                                 .tint(.white.opacity(0.85))
@@ -91,7 +91,7 @@ struct CollectionView: View {
                                 .id(item.uniqueKey)
                                 #if os(tvOS)
                                 .focused($focusedItemKey, equals: item.uniqueKey)
-                                .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 10))
+                                .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
                                 #else
                                 .buttonStyle(.plain)
                                 #endif
@@ -124,7 +124,7 @@ struct CollectionView: View {
                                         .font(.subheadline.bold())
                                 }
                                 #if os(tvOS)
-                                .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 20, verticalPadding: 12))
+                                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true, horizontalPadding: 20, verticalPadding: 12))
                                 #else
                                 .buttonStyle(.borderedProminent)
                                 .tint(AppBrandTheme.accent)

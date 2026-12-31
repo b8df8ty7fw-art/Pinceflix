@@ -717,7 +717,7 @@ struct CalendarView: View {
                             .font(.caption.bold())
                     }
                     #if os(tvOS)
-                    .buttonStyle(PinceflixFocusPillButtonStyle(horizontalPadding: 14, verticalPadding: 7))
+                    .buttonStyle(PirateFlixFocusPillButtonStyle(horizontalPadding: 14, verticalPadding: 7))
                     #else
                     .buttonStyle(.bordered)
                     .tint(.white.opacity(0.85))
@@ -809,7 +809,7 @@ struct CalendarView: View {
                                         .id(entry.id)
                                         #if os(tvOS)
                                         .focused($focusedCalEntryId, equals: entry.id)
-                                        .buttonStyle(PinceflixFocusCardButtonStyle(cornerRadius: 12, scaleOnFocus: 1.015))
+                                        .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 12, scaleOnFocus: 1.015))
                                         #else
                                         .buttonStyle(.plain)
                                         #endif
@@ -872,7 +872,7 @@ struct CalendarView: View {
         Button { filter = id } label: {
             Label(label, systemImage: icon).font(.caption.bold())
         }
-        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == id, horizontalPadding: 12, verticalPadding: 6))
+        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: filter == id, horizontalPadding: 12, verticalPadding: 6))
     }
 
     @ViewBuilder

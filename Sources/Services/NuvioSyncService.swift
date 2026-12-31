@@ -881,7 +881,7 @@ final class NuvioSyncService {
         return nil
     }
 
-    func pullPinceflixProfileConfig(profileIndex: Int) async -> [String: Any]? {
+    func pullPirateFlixProfileConfig(profileIndex: Int) async -> [String: Any]? {
         guard let root = await pullRawSettingsBlob(profileIndex: profileIndex) else { return nil }
         return root["pinceflix_v1"] as? [String: Any]
     }
@@ -938,7 +938,7 @@ final class NuvioSyncService {
         return out
     }
 
-    func pullAllPinceflixProfileConfigs(profileIndices: [Int]) async -> [Int: [String: Any]] {
+    func pullAllPirateFlixProfileConfigs(profileIndices: [Int]) async -> [Int: [String: Any]] {
         var out: [Int: [String: Any]] = [:]
         if let token = try? await validAccessToken(),
            let url = URL(string: "\(baseURL)/rest/v1/profile_settings_blobs?select=profile_id,settings_json,updated_at&platform=eq.tv") {
@@ -960,7 +960,7 @@ final class NuvioSyncService {
             }
         }
         for pid in Set(profileIndices) where out[pid] == nil {
-            if let cfg = await pullPinceflixProfileConfig(profileIndex: pid) {
+            if let cfg = await pullPirateFlixProfileConfig(profileIndex: pid) {
                 out[pid] = cfg
             }
         }
@@ -999,7 +999,7 @@ final class NuvioSyncService {
     }
 
     @discardableResult
-    func pushPinceflixProfileConfig(profileIndex: Int, config: [String: Any]) async -> Bool {
+    func pushPirateFlixProfileConfig(profileIndex: Int, config: [String: Any]) async -> Bool {
         var existingRoot = await pullRawSettingsBlob(profileIndex: profileIndex) ?? [:]
         existingRoot["pinceflix_v1"] = config
         let payload: [String: Any] = [

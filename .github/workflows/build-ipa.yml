@@ -24,8 +24,8 @@ jobs:
       - name: Build iOS / iPadOS / macOS (.ipa)
         run: |
           xcodebuild \
-            -project Pinceflix.xcodeproj \
-            -scheme Pinceflix-iOS \
+            -project PirateFlix.xcodeproj \
+            -scheme PirateFlix-iOS \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build/ios \
@@ -34,14 +34,15 @@ jobs:
             CODE_SIGNING_IDENTITY="" \
             build
           mkdir -p dist/ios/Payload
-          cp -R build/ios/Build/Products/Release-iphoneos/Pinceflix.app dist/ios/Payload/
-          (cd dist/ios && zip -qr ../Pinceflix-iOS-iPadOS-macOS.ipa Payload)
+          cp -R build/ios/Build/Products/Release-iphoneos/PirateFlix.app dist/ios/Payload/
+          (cd dist/ios && zip -qr ../PirateFlix-iOS-iPadOS-macOS.ipa Payload)
+          cp dist/PirateFlix-iOS-iPadOS-macOS.ipa dist/Pinceflix-iOS-iPadOS-macOS.ipa
 
       - name: Build tvOS (.ipa)
         run: |
           xcodebuild \
-            -project Pinceflix.xcodeproj \
-            -scheme Pinceflix-tvOS \
+            -project PirateFlix.xcodeproj \
+            -scheme PirateFlix-tvOS \
             -configuration Release \
             -sdk appletvos \
             -derivedDataPath build/tvos \
@@ -50,16 +51,17 @@ jobs:
             CODE_SIGNING_IDENTITY="" \
             build
           mkdir -p dist/tvos/Payload
-          cp -R build/tvos/Build/Products/Release-appletvos/Pinceflix.app dist/tvos/Payload/
-          (cd dist/tvos && zip -qr ../Pinceflix-tvOS.ipa Payload)
+          cp -R build/tvos/Build/Products/Release-appletvos/PirateFlix.app dist/tvos/Payload/
+          (cd dist/tvos && zip -qr ../PirateFlix-tvOS.ipa Payload)
+          cp dist/PirateFlix-tvOS.ipa dist/Pinceflix-tvOS.ipa
 
       - name: Upload IPA Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Pinceflix-IPAs
+          name: PirateFlix-IPAs
           path: |
-            dist/Pinceflix-iOS-iPadOS-macOS.ipa
-            dist/Pinceflix-tvOS.ipa
+            dist/PirateFlix-iOS-iPadOS-macOS.ipa
+            dist/PirateFlix-tvOS.ipa
 
       - name: Publish Latest GitHub Release with IPAs
         env:
@@ -69,11 +71,11 @@ jobs:
           TAG="v${VERSION}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
-              --title "Pinceflix $TAG" \
-              --notes "Mise à jour automatique Pinceflix $TAG (Apple TV, iPhone, iPad et Mac)." \
+              --title "PirateFlix $TAG" \
+              --notes "Mise à jour automatique PirateFlix $TAG (Apple TV, iPhone, iPad, Mac, Windows, Android & Android TV)." \
               --latest || true
           fi
-          for FILE in dist/Pinceflix-iOS-iPadOS-macOS.ipa dist/Pinceflix-tvOS.ipa; do
+          for FILE in dist/PirateFlix-iOS-iPadOS-macOS.ipa dist/PirateFlix-tvOS.ipa dist/Pinceflix-iOS-iPadOS-macOS.ipa dist/Pinceflix-tvOS.ipa; do
             NAME=$(basename "$FILE")
             gh release upload "$TAG" "$FILE" --clobber || {
               echo "Vérification si $NAME est déjà présent suite à un retry réseau..."

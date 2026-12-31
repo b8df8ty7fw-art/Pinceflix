@@ -1,5 +1,5 @@
 """
-Daemon Windows silencieux Pinceflix Turbo + Tunnel HTTPS Cloudflare illimité.
+Daemon Windows silencieux PirateFlix Turbo + Tunnel HTTPS Cloudflare illimité.
 1. S'assure que start_remuxer.py (port 8787 avec av + imageio-ffmpeg + edge-tts) tourne.
 2. Lance cloudflared tunnel --url http://127.0.0.1:8787 (bande passante illimitée, 0 €).
 3. Met à jour automatiquement le registre GitHub Gist pinceflix-gateway.json (UTF-8 sans BOM)

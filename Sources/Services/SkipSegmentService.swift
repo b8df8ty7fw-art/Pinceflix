@@ -131,7 +131,7 @@ final class SkipSegmentService {
         guard let url = comps?.url else { return [] }
 
         var req = URLRequest(url: url)
-        req.setValue("Pinceflix/3.10.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/6.10.0", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await session.data(for: req),
               let status = (resp as? HTTPURLResponse)?.statusCode, (200...299).contains(status),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
@@ -182,7 +182,7 @@ final class SkipSegmentService {
         let urlStr = "https://api.aniskip.com/v2/skip-times/\(malId)/\(ep)?types=op&types=ed&types=recap&episodeLength=\(epLen)"
         guard let url = URL(string: urlStr) else { return [] }
         var req = URLRequest(url: url)
-        req.setValue("Pinceflix/3.10.0", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/6.10.0", forHTTPHeaderField: "User-Agent")
 
         guard let (data, resp) = try? await session.data(for: req),
               let status = (resp as? HTTPURLResponse)?.statusCode, (200...299).contains(status),

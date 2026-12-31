@@ -458,7 +458,7 @@ final class SubtitleVoiceController: ObservableObject {
         configureAudioSession()
         lastSpokenText = ""
         lastSpokenAt = .distantPast
-        speak("Bonjour, la voix française HD Pinceflix est prête.", force: true)
+        speak("Bonjour, la voix française HD PirateFlix est prête.", force: true)
     }
 
     func stopSpeaking() {

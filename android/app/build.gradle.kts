@@ -5,15 +5,15 @@ plugins {
 }
 
 android {
-    namespace = "com.pinceflix.app"
+    namespace = "com.pirateflix.app"
     compileSdk = 35
 
     defaultConfig {
         applicationId = "com.pinceflix.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 184
-        versionName = "5.5.0"
+        versionCode = 185
+        versionName = "6.0.0"
         resourceConfigurations += listOf("fr")
     }
 

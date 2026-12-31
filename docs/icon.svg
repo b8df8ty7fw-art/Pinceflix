@@ -1,4 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0B0B0F"/>
-  <text x="256" y="345" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-weight="900" font-size="305" fill="#E50914">P</text>
+  <defs>
+    <linearGradient id="pfOcean" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1622"/>
+      <stop offset="100%" stop-color="#060B11"/>
+    </linearGradient>
+    <linearGradient id="pfSteel" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="100%" stop-color="#2E7499"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#pfOcean)"/>
+  <circle cx="256" cy="256" r="210" fill="none" stroke="url(#pfSteel)" stroke-width="14" opacity="0.85"/>
+  <text x="256" y="328" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-weight="900" font-size="250" fill="url(#pfSteel)">PF</text>
 </svg>

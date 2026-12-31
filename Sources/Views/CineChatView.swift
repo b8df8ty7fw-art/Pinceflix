@@ -77,7 +77,7 @@ struct CineChatView: View {
                             .font(.callout.bold())
                     }
                     .focused($tvFocus, equals: .autoVoice)
-                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.cinechatAutoVoice, horizontalPadding: 18, verticalPadding: 10))
+                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.cinechatAutoVoice, horizontalPadding: 18, verticalPadding: 10))
 
                     Button {
                         guard !isLoading else { return }
@@ -87,7 +87,7 @@ struct CineChatView: View {
                             .font(.callout.bold())
                     }
                     .focused($tvFocus, equals: .another)
-                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 20, verticalPadding: 10))
+                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true, horizontalPadding: 20, verticalPadding: 10))
                 }
                 .padding(.horizontal, 44)
                 .focusSection()
@@ -122,7 +122,7 @@ struct CineChatView: View {
                                 .font(.callout.bold())
                         }
                         .focused($tvFocus, equals: .voiceToggle)
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: voice.isSpeaking, horizontalPadding: 18, verticalPadding: 10))
+                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: voice.isSpeaking, horizontalPadding: 18, verticalPadding: 10))
                     }
                 }
                 .padding(.horizontal, 44)
@@ -472,7 +472,7 @@ struct CineChatView: View {
                                 Label("Regarder", systemImage: "play.fill").font(.callout.bold())
                             }
                             .focused($tvFocus, equals: .watch)
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 24, verticalPadding: 12))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true, horizontalPadding: 24, verticalPadding: 12))
 
                             Button {
                                 appState.toggleFavorite(item)
@@ -481,7 +481,7 @@ struct CineChatView: View {
                                     .font(.callout.bold())
                             }
                             .focused($tvFocus, equals: .fav)
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isFavorite(item), horizontalPadding: 20, verticalPadding: 12))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.isFavorite(item), horizontalPadding: 20, verticalPadding: 12))
 
                             Button {
                                 appState.setRating(.liked, for: item)
@@ -489,7 +489,7 @@ struct CineChatView: View {
                                 Image(systemName: appState.isLiked(item) ? "hand.thumbsup.fill" : "hand.thumbsup")
                             }
                             .focused($tvFocus, equals: .like)
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isLiked(item), accentColor: .green, horizontalPadding: 18, verticalPadding: 12))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.isLiked(item), accentColor: .green, horizontalPadding: 18, verticalPadding: 12))
 
                             Button {
                                 appState.setRating(.disliked, for: item)
@@ -498,7 +498,7 @@ struct CineChatView: View {
                                 Image(systemName: appState.isDisliked(item) ? "hand.thumbsdown.fill" : "hand.thumbsdown")
                             }
                             .focused($tvFocus, equals: .dislike)
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isDisliked(item), accentColor: .red, horizontalPadding: 18, verticalPadding: 12))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.isDisliked(item), accentColor: .red, horizontalPadding: 18, verticalPadding: 12))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -515,11 +515,11 @@ struct CineChatView: View {
                         .foregroundStyle(.white.opacity(0.76))
                     HStack(spacing: 14) {
                         Button("👻 Horreur < 2h niche") { Task { await runAiQuery("Film d'horreur de moins de 2h classique et de niche") } }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 18, verticalPadding: 12))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 18, verticalPadding: 12))
                         Button("🔪 Thriller coréen") { Task { await runAiQuery("Thriller coréen tendu et captivant") } }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 18, verticalPadding: 12))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 18, verticalPadding: 12))
                         Button("🚀 Série SF culte") { Task { await runAiQuery("Série de science-fiction culte") } }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 18, verticalPadding: 12))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 18, verticalPadding: 12))
                     }
                 }
                 .padding(32)

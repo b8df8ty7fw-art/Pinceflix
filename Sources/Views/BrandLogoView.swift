@@ -124,7 +124,7 @@ struct CachedAsyncImage<Placeholder: View>: View {
     }
 }
 
-struct PinceflixBrandView: View {
+struct PirateFlixBrandView: View {
     @EnvironmentObject var appState: AppState
     var height: CGFloat = 28
 
@@ -214,7 +214,7 @@ struct TopBarProfileButton: View {
                     }
                 }
             }
-            .buttonStyle(PinceflixFocusProfileChipStyle())
+            .buttonStyle(PirateFlixFocusProfileChipStyle())
             .accessibilityLabel("Profil actif : \(prof.name). Changer de profil")
         }
     }

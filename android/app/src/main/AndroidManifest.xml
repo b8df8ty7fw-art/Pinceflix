@@ -42,7 +42,7 @@
         android:label="PirateFlix"
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
-        android:theme="@style/Theme.Pinceflix">
+        android:theme="@style/Theme.PirateFlix">
 
         <activity
             android:name=".MainActivity"
@@ -53,7 +53,7 @@
             android:logo="@drawable/tv_banner"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode|density"
-            android:theme="@style/Theme.Pinceflix">
+            android:theme="@style/Theme.PirateFlix">
 
             <!-- Lanceur standard Téléphone & Tablette Android -->
             <intent-filter>

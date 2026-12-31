@@ -171,7 +171,7 @@ final class TrackerSyncService {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("2", forHTTPHeaderField: "trakt-api-version")
         req.setValue(cid, forHTTPHeaderField: "trakt-api-key")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
         req.httpBody = try JSONSerialization.data(withJSONObject: ["client_id": cid])
 
         let (data, resp) = try await urlSession.data(for: req)
@@ -226,7 +226,7 @@ final class TrackerSyncService {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("2", forHTTPHeaderField: "trakt-api-version")
         req.setValue(cid, forHTTPHeaderField: "trakt-api-key")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
         req.httpBody = try? JSONSerialization.data(withJSONObject: [
             "code": qr.deviceCode,
             "client_id": cid,
@@ -318,7 +318,7 @@ final class TrackerSyncService {
         req.setValue("2", forHTTPHeaderField: "trakt-api-version")
         req.setValue(clientId, forHTTPHeaderField: "trakt-api-key")
         req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
         guard let (data, resp) = try? await urlSession.data(for: req),
               let status = (resp as? HTTPURLResponse)?.statusCode, (200...299).contains(status),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -344,7 +344,7 @@ final class TrackerSyncService {
         req.setValue("2", forHTTPHeaderField: "trakt-api-version")
         req.setValue(cid, forHTTPHeaderField: "trakt-api-key")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
 
         guard let (data, resp) = try? await urlSession.data(for: req),
               let status = (resp as? HTTPURLResponse)?.statusCode, (200...299).contains(status),
@@ -407,7 +407,7 @@ final class TrackerSyncService {
         req.setValue("2", forHTTPHeaderField: "trakt-api-version")
         req.setValue(cid, forHTTPHeaderField: "trakt-api-key")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
 
         guard let (data, resp) = try? await urlSession.data(for: req),
               let status = (resp as? HTTPURLResponse)?.statusCode, (200...299).contains(status),
@@ -478,7 +478,7 @@ final class TrackerSyncService {
         req.setValue("2", forHTTPHeaderField: "trakt-api-version")
         req.setValue(cid, forHTTPHeaderField: "trakt-api-key")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
         _ = try? await urlSession.data(for: req)
     }
@@ -507,7 +507,7 @@ final class TrackerSyncService {
         req.setValue("2", forHTTPHeaderField: "trakt-api-version")
         req.setValue(cid, forHTTPHeaderField: "trakt-api-key")
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
         _ = try? await urlSession.data(for: req)
     }
@@ -551,7 +551,7 @@ final class TrackerSyncService {
             v2Req.setValue("no-cache, no-store", forHTTPHeaderField: "Cache-Control")
             v2Req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             v2Req.setValue("application/json", forHTTPHeaderField: "Accept")
-            v2Req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+            v2Req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
             v2Req.httpBody = formEncodedBody([
                 "client_id": cid,
                 "scope": "media:read media:write"
@@ -597,7 +597,7 @@ final class TrackerSyncService {
         req.httpMethod = "GET"
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("no-cache, no-store", forHTTPHeaderField: "Cache-Control")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
 
         let (data, resp) = try await urlSession.data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -646,7 +646,7 @@ final class TrackerSyncService {
             req.setValue("no-cache, no-store", forHTTPHeaderField: "Cache-Control")
             req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             req.setValue("application/json", forHTTPHeaderField: "Accept")
-            req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+            req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
             req.httpBody = formEncodedBody([
                 "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
                 "client_id": cid,
@@ -688,7 +688,7 @@ final class TrackerSyncService {
         req.httpMethod = "GET"
         req.cachePolicy = .reloadIgnoringLocalCacheData
         req.setValue("no-cache, no-store", forHTTPHeaderField: "Cache-Control")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
 
         guard let (data, resp) = try? await urlSession.data(for: req),
               let status = (resp as? HTTPURLResponse)?.statusCode else {
@@ -723,7 +723,7 @@ final class TrackerSyncService {
             req.httpMethod = "POST"
             req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
             req.setValue("application/json", forHTTPHeaderField: "Accept")
-            req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+            req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
             req.httpBody = formEncodedBody([
                 "grant_type": "refresh_token",
                 "client_id": clientId,
@@ -753,7 +753,7 @@ final class TrackerSyncService {
         req.setValue(clientId, forHTTPHeaderField: "simkl-api-key")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
         req.httpBody = Data("{}".utf8)
         guard let (data, resp) = try? await urlSession.data(for: req),
               let status = (resp as? HTTPURLResponse)?.statusCode, (200...299).contains(status),
@@ -776,7 +776,7 @@ final class TrackerSyncService {
         req.httpMethod = "GET"
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue(cid, forHTTPHeaderField: "simkl-api-key")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
 
         guard let (data, resp) = try? await urlSession.data(for: req),
               let status = (resp as? HTTPURLResponse)?.statusCode, (200...299).contains(status),
@@ -843,7 +843,7 @@ final class TrackerSyncService {
         req.httpMethod = "GET"
         req.setValue("Bearer \(sess.accessToken)", forHTTPHeaderField: "Authorization")
         req.setValue(cid, forHTTPHeaderField: "simkl-api-key")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
 
         guard let (data, resp) = try? await urlSession.data(for: req),
               let status = (resp as? HTTPURLResponse)?.statusCode, (200...299).contains(status),
@@ -915,7 +915,7 @@ final class TrackerSyncService {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer \(sess.accessToken)", forHTTPHeaderField: "Authorization")
         req.setValue(cid, forHTTPHeaderField: "simkl-api-key")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
         _ = try? await urlSession.data(for: req)
     }
@@ -938,7 +938,7 @@ final class TrackerSyncService {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer \(sess.accessToken)", forHTTPHeaderField: "Authorization")
         req.setValue(cid, forHTTPHeaderField: "simkl-api-key")
-        req.setValue("Pinceflix/\(appVersion)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/\(appVersion)", forHTTPHeaderField: "User-Agent")
         req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
         _ = try? await urlSession.data(for: req)
     }

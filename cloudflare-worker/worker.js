@@ -1,5 +1,5 @@
 /**
- * Pinceflix Cloud Edge Gateway — Cloudflare Worker
+ * PirateFlix Cloud Edge Gateway — Cloudflare Worker
  * 100 % Gratuit • Bande passante ILLIMITÉE • 100 000 req/jour • 0 ms cold start 24h/24
  *
  * Routes :
