@@ -291,7 +291,7 @@ object CinephileAssistant {
     suspend fun findRecommendation(
         ctx: CinephileQueryContext,
         apiKey: String?,
-        baseUrl: String,
+        baseUrl: String?,
         excludedIds: Set<String>,
         excludedTitles: Set<String>,
         kidsMode: Boolean
