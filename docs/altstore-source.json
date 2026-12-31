@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "5.3.2",
+          "date": "2026-12-31",
+          "localizedDescription": "v5.3.2 : Bouclier anti-métadonnées d'erreur AIOStreams/addon (fin définitive des titres « [❌] AIOStreams - Noplay - Error » et synopsis « ratelimit überschritten »), bascule automatique sur TMDB Public FR & Cinemeta pour toujours afficher le vrai titre, le synopsis FR, les épisodes et le bon intitulé dans « Parce que vous avez regardé ».",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "5.3.1",
           "date": "2026-12-31",
           "localizedDescription": "v5.3.1 : Correctif complet du lecteur vidéo Web App / Safari iOS (passerelle HTTPS HLS 24/7 + découverte instantanée sans cache CDN + attente automatique avant lecture MKV) et ajout du genre K-Drama dans « Au hasard » et l'Assistant Cinéphile IA (21 styles) sur toutes les plateformes.",

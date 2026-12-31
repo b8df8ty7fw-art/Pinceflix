@@ -1022,7 +1022,13 @@ struct DetailView: View {
 
     @ViewBuilder
     private var becauseYouWatchedSection: some View {
-        let recTitle = (detail?.name.isEmpty == false ? detail?.name : nil) ?? preview.name
+        let rawDetailName = detail?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let rawPrevName = preview.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let recTitle: String = {
+            if !rawDetailName.isEmpty && !StremioClient.isPoisonedAddonTitle(rawDetailName) { return rawDetailName }
+            if !rawPrevName.isEmpty && !StremioClient.isPoisonedAddonTitle(rawPrevName) { return rawPrevName }
+            return "ce titre"
+        }()
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "sparkles")
@@ -1408,7 +1414,9 @@ struct DetailView: View {
         resolvedTmdbId = enriched.tmdbId
         streamLookupId = enriched.streamId
         resolvedStreamBaseId = enriched.streamId
-        appState.updateHistoryItemPreview(enrichedPreview)
+        if !StremioClient.isPoisonedAddonTitle(enrichedPreview.name) {
+            appState.updateHistoryItemPreview(enrichedPreview)
+        }
 
         let creditsItem = enrichedPreview
         let creditsApiKey = appState.effectiveTmdbApiKey

@@ -1607,6 +1607,29 @@ object StremioClient {
         out
     }
 
+    private val POISON_TITLE_REGEX = Regex(
+        """(\b(?:aiostreams|noplay|stremthru|mediafusion|torrentio|elfhosted|ratelimit|rate[\s_-]*limit|überschritten|uberschritten|too\s+many\s+requests|quota\s+exceeded|addon\s+error|service\s+unavailable|bad\s+gateway|gateway\s+timeout)\b|^\[\s*(?:error|err|erreur|warning|warn|⚠️)\s*\]|\s+[-–—]\s+(?:error|erreur|failed|timeout|unavailable)\s*$)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val POISON_DESC_REGEX = Regex(
+        """\b(?:ratelimit|rate[\s_-]*limit|überschritten|uberschritten|too\s+many\s+requests|quota\s+exceeded|aiostreams|noplay|addon\s+error|failed\s+to\s+fetch|service\s+unavailable|bad\s+gateway|gateway\s+timeout|http\s*(?:429|500|502|503|504)|please\s+try\s+again\s+later)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun isPoisonedAddonTitle(raw: String?): Boolean {
+        val s = raw?.trim().orEmpty()
+        if (s.isEmpty()) return false
+        if (s.contains("❌") || s.contains("⛔") || s.contains("🚫")) return true
+        return POISON_TITLE_REGEX.containsMatchIn(s)
+    }
+
+    fun isPoisonedAddonDescription(raw: String?): Boolean {
+        val s = raw?.trim().orEmpty()
+        if (s.isEmpty() || s.length > 340) return false
+        if (s.contains("❌") || s.contains("⛔") || s.contains("🚫")) return true
+        return POISON_DESC_REGEX.containsMatchIn(s)
+    }
+
     private fun parseMetasArray(jsonText: String, defaultType: String): List<MetaPreview> = try {
         val arr = JSONObject(jsonText).optJSONArray("metas") ?: return emptyList()
         val list = mutableListOf<MetaPreview>()
@@ -1614,6 +1637,10 @@ object StremioClient {
             val o = arr.optJSONObject(i) ?: continue
             val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
             val type = o.optString("type").takeIf { it.isNotBlank() } ?: defaultType
+            val rawName = o.optString("name", id)
+            if (isPoisonedAddonTitle(rawName)) continue
+            val rawDesc = o.optString("description").takeIf { it.isNotBlank() }
+            val cleanDesc = if (isPoisonedAddonDescription(rawDesc)) null else rawDesc
             val genres = mutableListOf<String>()
             val ga = o.optJSONArray("genres") ?: JSONArray()
             for (j in 0 until ga.length()) ga.optString(j).takeIf { it.isNotBlank() }?.let(genres::add)
@@ -1621,10 +1648,10 @@ object StremioClient {
                 MetaPreview(
                     id = id,
                     type = type,
-                    name = o.optString("name", id),
+                    name = rawName,
                     poster = o.optString("poster").takeIf { it.isNotBlank() },
                     background = o.optString("background").takeIf { it.isNotBlank() },
-                    description = o.optString("description").takeIf { it.isNotBlank() },
+                    description = cleanDesc,
                     releaseInfo = o.optString("releaseInfo").takeIf { it.isNotBlank() },
                     imdbRating = o.optString("imdbRating").takeIf { it.isNotBlank() },
                     genres = translateGenres(genres),
@@ -1639,6 +1666,8 @@ object StremioClient {
         val m = JSONObject(jsonText).optJSONObject("meta") ?: return null
         val id = m.optString("id").takeIf { it.isNotBlank() } ?: fallbackId
         val type = m.optString("type").takeIf { it.isNotBlank() } ?: fallbackType
+        val parsedName = m.optString("name", id)
+        val rawDesc = m.optString("description").takeIf { it.isNotBlank() }
         val genres = mutableListOf<String>()
         val ga = m.optJSONArray("genres") ?: JSONArray()
         for (j in 0 until ga.length()) ga.optString(j).takeIf { it.isNotBlank() }?.let(genres::add)
@@ -1660,6 +1689,12 @@ object StremioClient {
                 )
             )
         }
+        // Rejeter toute fiche d'erreur renvoyée par un addon (ex. "[❌] AIOStreams - Noplay - Error" / "ratelimit überschritten")
+        // afin de basculer immédiatement sur TMDB Public FR / Cinemeta !
+        if (isPoisonedAddonTitle(parsedName) || (videos.isEmpty() && isPoisonedAddonDescription(rawDesc))) {
+            return null
+        }
+        val cleanDesc = if (isPoisonedAddonDescription(rawDesc)) null else rawDesc
         val inferredOrig = inferOriginalLanguage(
             m.optString("original_language").takeIf { it.isNotBlank() },
             m.optString("country").takeIf { it.isNotBlank() },
@@ -1670,10 +1705,10 @@ object StremioClient {
         MetaDetail(
             id = id,
             type = type,
-            name = m.optString("name", id),
+            name = parsedName,
             poster = m.optString("poster").takeIf { it.isNotBlank() },
             background = m.optString("background").takeIf { it.isNotBlank() },
-            description = m.optString("description").takeIf { it.isNotBlank() },
+            description = cleanDesc,
             releaseInfo = rawRel,
             imdbRating = m.optString("imdbRating").takeIf { it.isNotBlank() },
             genres = translateGenres(genres),

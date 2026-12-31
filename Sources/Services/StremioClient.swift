@@ -122,6 +122,44 @@ final class StremioClient {
         return try await fetch(full)
     }
 
+    /// Détecte tout titre/synopsis d'erreur injecté par un addon (ex. « [❌] AIOStreams - Noplay - Error », « ratelimit überschritten »).
+    static func isPoisonedAddonTitle(_ raw: String?) -> Bool {
+        let s = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return false }
+        if s.contains("❌") || s.contains("⛔") || s.contains("🚫") { return true }
+        let low = s.lowercased()
+        let badTokens = [
+            "aiostreams", "noplay", "stremthru", "mediafusion", "torrentio", "elfhosted",
+            "ratelimit", "rate limit", "rate_limit", "überschritten", "uberschritten",
+            "too many requests", "quota exceeded", "addon error", "service unavailable",
+            "bad gateway", "gateway timeout", "[error]", "[err]", "[erreur]"
+        ]
+        if badTokens.contains(where: { low.contains($0) }) { return true }
+        if low.hasSuffix(" - error") || low.hasSuffix(" - erreur") || low.hasSuffix(" - failed") { return true }
+        return false
+    }
+
+    static func isPoisonedAddonDescription(_ raw: String?) -> Bool {
+        let s = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty, s.count <= 340 else { return false }
+        if s.contains("❌") || s.contains("⛔") || s.contains("🚫") { return true }
+        let low = s.lowercased()
+        let badTokens = [
+            "ratelimit", "rate limit", "rate_limit", "überschritten", "uberschritten",
+            "too many requests", "quota exceeded", "aiostreams", "noplay", "addon error",
+            "failed to fetch", "service unavailable", "bad gateway", "gateway timeout",
+            "http 429", "http 502", "http 503", "http 504", "please try again later"
+        ]
+        return badTokens.contains(where: { low.contains($0) })
+    }
+
+    static func isPoisonedAddonMeta(_ meta: MetaDetail?) -> Bool {
+        guard let meta else { return true }
+        if isPoisonedAddonTitle(meta.name) { return true }
+        if (meta.videos?.isEmpty ?? true) && isPoisonedAddonDescription(meta.description) { return true }
+        return false
+    }
+
     func fetchCatalog(base: String, type: String, catalogId: String, search: String? = nil) async throws -> [MetaPreview] {
         let encodedId = catalogId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? catalogId
         let url: String
@@ -132,16 +170,29 @@ final class StremioClient {
             url = "\(base)/catalog/\(type)/\(encodedId).json"
         }
         let resp: CatalogResponse = try await fetch(url)
-        return resp.metas ?? []
+        return (resp.metas ?? []).filter { !Self.isPoisonedAddonTitle($0.name) }
     }
 
     private static let publicTmdbAddonBase = "https://tmdb.elfhosted.com/%7B%22language%22%3A%22fr-FR%22%7D"
 
     func fetchMeta(base: String, type: String, id: String) async throws -> MetaDetail? {
         let encodedId = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
-        let url = "\(base)/meta/\(type)/\(encodedId).json"
-        let resp: MetaResponse = try await fetch(url)
-        return resp.meta
+        var candidateURLs: [String] = []
+        if !base.isEmpty {
+            candidateURLs.append("\(base)/meta/\(type)/\(encodedId).json")
+        }
+        candidateURLs.append("\(Self.publicTmdbAddonBase)/meta/\(type)/\(encodedId).json")
+        if id.hasPrefix("tt") {
+            candidateURLs.append("https://v3-cinemeta.strem.io/meta/\(type)/\(encodedId).json")
+        }
+        for url in candidateURLs {
+            if let resp: MetaResponse = try? await fetch(url),
+               let meta = resp.meta,
+               !Self.isPoisonedAddonMeta(meta) {
+                return meta
+            }
+        }
+        return nil
     }
 
     /// Résolution fiable multi-sources (TMDB API FR -> AIOStreams -> TMDB Public FR -> Cinemeta)
@@ -495,13 +546,15 @@ final class StremioClient {
     // MARK: - Enrichissement TMDB en français (fr-FR) — fonctionne avec OU sans clé TMDB !
     func enrichFrench(meta: MetaDetail, apiKey: String?) async -> (detail: MetaDetail, streamId: String, tmdbId: Int?) {
         let translatedGenres = Self.translateGenres(meta.genres)
+        let sanitizedInputName = Self.isPoisonedAddonTitle(meta.name) ? "" : meta.name
+        let sanitizedInputDesc = Self.isPoisonedAddonDescription(meta.description) ? nil : meta.description
         let baseDetail = MetaDetail(
             id: meta.id,
             type: meta.type,
-            name: meta.name,
+            name: sanitizedInputName,
             poster: meta.poster,
             background: meta.background,
-            description: meta.description,
+            description: sanitizedInputDesc,
             releaseInfo: meta.releaseInfo,
             imdbRating: meta.imdbRating,
             genres: translatedGenres,
@@ -604,7 +657,7 @@ final class StremioClient {
         // 2) Résolveur public TMDB FR (`tmdb.elfhosted.com` en fr-FR, zéro clé requise) :
         // traduit titres, synopsis, genres ET titres/résumés des épisodes pour `tt...` ET `tmdb:...` !
         if meta.id.hasPrefix("tt") || meta.id.hasPrefix("tmdb:") {
-            if let pub = await fetchPublicTMDBMeta(type: meta.type, id: meta.id) {
+            if let pub = await fetchPublicTMDBMeta(type: meta.type, id: meta.id), !Self.isPoisonedAddonMeta(pub) {
                 var mergedVideos = Self.mergeFrenchEpisodes(base: baseDetail.videos, french: pub.videos)
                 let streamId = pub.imdb_id ?? meta.imdb_id ?? meta.id
                 var mergedRuntime = pub.runtime ?? baseDetail.runtime

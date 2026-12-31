@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.3.1";
+  const APP_VERSION = "5.3.2";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -1570,15 +1570,60 @@
     });
   }
 
+  // ==================== BOUCLIER ANTI-MÉTADONNÉES D'ERREUR ADDON (ex. "[❌] AIOStreams - Noplay - Error", "ratelimit überschritten") ====================
+  function isPoisonedAddonTitle(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return false;
+    if (/[❌⛔🚫]/.test(s)) return true;
+    const low = s.toLowerCase();
+    if (/\b(aiostreams|noplay|stremthru|mediafusion|torrentio|elfhosted)\b/.test(low)) return true;
+    if (/^\[\s*(?:error|err|erreur|warning|warn|⚠️)\s*\]/.test(low)) return true;
+    if (/\b(ratelimit|rate[\s_-]*limit|überschritten|uberschritten|too many requests|quota exceeded|addon error|service unavailable|bad gateway|gateway timeout)\b/.test(low)) return true;
+    if (/\s+[-–—]\s+(?:error|erreur|failed|timeout|unavailable)\s*$/i.test(s)) return true;
+    return false;
+  }
+  function isPoisonedAddonDescription(raw) {
+    const s = String(raw || "").trim();
+    if (!s || s.length > 340) return false;
+    if (/[❌⛔🚫]/.test(s)) return true;
+    const low = s.toLowerCase();
+    return /\b(ratelimit|rate[\s_-]*limit|überschritten|uberschritten|too many requests|quota exceeded|aiostreams|noplay|addon error|failed to fetch|service unavailable|bad gateway|gateway timeout|http\s*(?:429|500|502|503|504)|please try again later)\b/.test(low);
+  }
+  function isPoisonedAddonMeta(meta) {
+    if (!meta || typeof meta !== "object") return true;
+    if (isPoisonedAddonTitle(meta.name)) return true;
+    if ((!Array.isArray(meta.videos) || !meta.videos.length) && isPoisonedAddonDescription(meta.description)) return true;
+    return false;
+  }
+  function sanitizeCleanMetaTitle(primary, fallback = "") {
+    const p = String(primary || "").trim();
+    if (p && !isPoisonedAddonTitle(p) && !looksLikeRawId(p, "")) return p;
+    const f = String(fallback || "").trim();
+    if (f && !isPoisonedAddonTitle(f)) return f;
+    return p && !isPoisonedAddonTitle(p) ? p : "";
+  }
+  function sanitizeCleanMetaDescription(raw) {
+    const s = String(raw || "").trim();
+    return (!s || isPoisonedAddonDescription(s)) ? "" : s;
+  }
+
   async function enrichMetaFrench(meta) {
     const prof = activeProfile();
     const key = (prof?.tmdbKey || "").trim();
     if (!meta || !meta.id) return meta;
+    // Purge immédiate de tout titre/synopsis d'erreur addon avant enrichissement
+    const cleanInput = Object.assign({}, meta, {
+      name: isPoisonedAddonTitle(meta.name) ? "" : meta.name,
+      description: sanitizeCleanMetaDescription(meta.description)
+    });
+    meta = cleanInput;
 
     const cacheKey = `${meta.type}:${meta.id}`;
     if (tmdbCache.has(cacheKey)) {
       const cached = tmdbCache.get(cacheKey);
       return Object.assign({}, meta, cached, {
+        name: sanitizeCleanMetaTitle(cached.name, meta.name),
+        description: sanitizeCleanMetaDescription(cached.description) || sanitizeCleanMetaDescription(meta.description),
         videos: cached._frVideos ? mergeFrenchVideos(meta.videos, cached._frVideos) : meta.videos
       });
     }
@@ -1642,10 +1687,10 @@
       try {
         const res = await fetchJson(`${PUBLIC_TMDB_FR_BASE}/meta/${normType}/${encodeURIComponent(meta.id)}.json`);
         const pub = res?.meta;
-        if (pub) {
+        if (pub && !isPoisonedAddonMeta(pub)) {
           const patch = {
-            name: (pub.name && !looksLikeRawId(pub.name, meta.id)) ? pub.name : meta.name,
-            description: (pub.description || "").trim() || meta.description,
+            name: (pub.name && !looksLikeRawId(pub.name, meta.id) && !isPoisonedAddonTitle(pub.name)) ? pub.name : meta.name,
+            description: sanitizeCleanMetaDescription(pub.description) || sanitizeCleanMetaDescription(meta.description),
             genres: (pub.genres || []).length ? translateGenres(pub.genres) : translateGenres(meta.genres),
             poster: pub.poster || meta.poster,
             background: pub.background || meta.background,
@@ -1692,18 +1737,32 @@
       } catch {}
     }
 
-    const baseOut = Object.assign({}, meta, { genres: translateGenres(meta.genres), rawReleaseInfo: meta.releaseInfo || "" });
+    const baseOut = Object.assign({}, meta, {
+      name: sanitizeCleanMetaTitle(meta.name, ""),
+      description: sanitizeCleanMetaDescription(meta.description),
+      genres: translateGenres(meta.genres),
+      rawReleaseInfo: meta.releaseInfo || ""
+    });
     const fallbackImdb = String(baseOut.streamLookupId || baseOut.imdb_id || baseOut.id || "").split(":")[0];
-    if (normType === "movie" && !formatMovieRuntimeFr(baseOut.runtime) && fallbackImdb.startsWith("tt")) {
+    if (fallbackImdb.startsWith("tt") && (
+      !baseOut.name || !baseOut.description ||
+      (normType === "movie" && !formatMovieRuntimeFr(baseOut.runtime)) ||
+      (normType !== "movie" && (!baseOut.status || !Array.isArray(baseOut.videos) || !baseOut.videos.length))
+    )) {
       try {
-        const cm = await fetchJson(`https://v3-cinemeta.strem.io/meta/movie/${encodeURIComponent(fallbackImdb)}.json`, 6000);
-        if (cm?.meta?.runtime) baseOut.runtime = cm.meta.runtime;
-      } catch {}
-    } else if (normType !== "movie" && !baseOut.status && fallbackImdb.startsWith("tt")) {
-      try {
-        const cm = await fetchJson(`https://v3-cinemeta.strem.io/meta/series/${encodeURIComponent(fallbackImdb)}.json`, 6000);
-        if (cm?.meta?.status) baseOut.status = cm.meta.status;
-        if (!baseOut.rawReleaseInfo && cm?.meta?.releaseInfo) baseOut.rawReleaseInfo = cm.meta.releaseInfo;
+        const cm = await fetchJson(`https://v3-cinemeta.strem.io/meta/${normType}/${encodeURIComponent(fallbackImdb)}.json`, 6000);
+        const cmM = cm?.meta;
+        if (cmM && !isPoisonedAddonMeta(cmM)) {
+          if (!baseOut.name && cmM.name && !isPoisonedAddonTitle(cmM.name)) baseOut.name = cmM.name;
+          if (!baseOut.description && sanitizeCleanMetaDescription(cmM.description)) baseOut.description = sanitizeCleanMetaDescription(cmM.description);
+          if (cmM.runtime && !formatMovieRuntimeFr(baseOut.runtime)) baseOut.runtime = cmM.runtime;
+          if (cmM.status && !baseOut.status) baseOut.status = cmM.status;
+          if (cmM.releaseInfo && !baseOut.rawReleaseInfo) baseOut.rawReleaseInfo = cmM.releaseInfo;
+          if ((!baseOut.genres || !baseOut.genres.length) && Array.isArray(cmM.genres) && cmM.genres.length) baseOut.genres = translateGenres(cmM.genres);
+          if (normType !== "movie" && Array.isArray(cmM.videos) && cmM.videos.length && (!Array.isArray(baseOut.videos) || !baseOut.videos.length)) {
+            baseOut.videos = cmM.videos;
+          }
+        }
       } catch {}
     }
     if (baseOut.description && needsWebFrenchTranslation(baseOut.description)) {
@@ -4163,7 +4222,7 @@
           title: translateCatalogTitle(cat.name || cat.id, cat.type),
           id: cat.id,
           type: cat.type,
-          metas: (data.metas || []).slice(0, 32)
+          metas: (data.metas || []).filter(m => m && !isPoisonedAddonTitle(m.name)).slice(0, 32)
         })).catch(() => null))
       ];
 
@@ -6524,6 +6583,7 @@
     for (const r of catHits) {
       if (r.status !== "fulfilled") continue;
       for (const item of (r.value.metas || [])) {
+        if (!item || isPoisonedAddonTitle(item.name)) continue;
         const k = `${item.type}:${item.id}`;
         if (!seen.has(k)) { seen.add(k); found.push(item); }
       }
@@ -8313,22 +8373,56 @@
     detailOverlay.classList.remove("hidden");
     detailContent.innerHTML = '<div class="status-text" style="padding:32px">Chargement de la fiche en français...</div>';
 
-    let meta = preview;
+    const cleanPreviewName = sanitizeCleanMetaTitle(preview.name, "");
+    let meta = Object.assign({}, preview, {
+      name: cleanPreviewName,
+      description: sanitizeCleanMetaDescription(preview.description)
+    });
+    let gotValidPrimaryMeta = false;
     try {
       const m = await fetchJson(`${base}/meta/${preview.type}/${encodeURIComponent(preview.id)}.json`);
-      if (m && m.meta) meta = m.meta;
+      if (m && m.meta && !isPoisonedAddonMeta(m.meta)) {
+        meta = Object.assign({}, m.meta, {
+          name: sanitizeCleanMetaTitle(m.meta.name, cleanPreviewName),
+          description: sanitizeCleanMetaDescription(m.meta.description) || meta.description
+        });
+        gotValidPrimaryMeta = true;
+      }
     } catch {}
+    // Si AIOStreams renvoie une fiche d'erreur (ex. "[❌] AIOStreams - Noplay - Error" / "ratelimit überschritten"),
+    // basculer immédiatement sur Cinemeta pour récupérer titre, synopsis et liste complète d'épisodes !
+    if (!gotValidPrimaryMeta && String(preview.id || "").startsWith("tt")) {
+      try {
+        const cm = await fetchJson(`https://v3-cinemeta.strem.io/meta/${preview.type}/${encodeURIComponent(preview.id)}.json`, 7000);
+        if (cm && cm.meta && !isPoisonedAddonMeta(cm.meta)) {
+          meta = Object.assign({}, meta, cm.meta, {
+            name: sanitizeCleanMetaTitle(cm.meta.name, cleanPreviewName),
+            description: sanitizeCleanMetaDescription(cm.meta.description) || meta.description
+          });
+        }
+      } catch {}
+    }
     meta = await enrichMetaFrench(meta);
 
     // Si fiche issue de TMDB (Hero / Au hasard) sans liste d'épisodes AIOStreams, résoudre via son IMDb tt...
     if (meta.streamLookupId && meta.streamLookupId !== meta.id && (!meta.videos || !meta.videos.length)) {
       try {
         const m2 = await fetchJson(`${base}/meta/${preview.type}/${encodeURIComponent(meta.streamLookupId)}.json`);
-        if (m2 && m2.meta) {
+        if (m2 && m2.meta && !isPoisonedAddonMeta(m2.meta)) {
           meta = await enrichMetaFrench(m2.meta);
+        } else if (String(meta.streamLookupId).startsWith("tt")) {
+          const cm2 = await fetchJson(`https://v3-cinemeta.strem.io/meta/${preview.type}/${encodeURIComponent(meta.streamLookupId)}.json`, 7000);
+          if (cm2 && cm2.meta && !isPoisonedAddonMeta(cm2.meta)) {
+            meta = await enrichMetaFrench(Object.assign({}, meta, cm2.meta, {
+              name: sanitizeCleanMetaTitle(meta.name, cm2.meta.name)
+            }));
+          }
         }
       } catch {}
     }
+    // Dernier verrou absolu : ne JAMAIS laisser passer un titre/synopsis d'erreur addon dans la fiche ou « Parce que vous avez regardé » !
+    meta.name = sanitizeCleanMetaTitle(meta.name, cleanPreviewName) || preview.id;
+    meta.description = sanitizeCleanMetaDescription(meta.description);
 
     state.currentDetail = meta;
     state.currentPreview = preview;
@@ -8455,25 +8549,26 @@
       }).catch(() => {});
 
       // Charge la section « Parce que vous avez regardé [Nom] » en dessous du casting et des épisodes
+      const cleanSimilarLabel = sanitizeCleanMetaTitle(meta.name, preview.name) || "ce titre";
       const simSeed = Object.assign({}, preview, {
         id: meta.streamLookupId || meta.id || preview.id,
-        name: meta.name || preview.name,
+        name: cleanSimilarLabel,
         genres: meta.genres || preview.genres
       });
       fetchWebRecommendations(simSeed).then((recs) => {
         if (!recs.length || state.currentDetail !== meta) return;
         const kidsOnly = isProfileKidsMode();
-        const filtered = recs.filter(m => !kidsOnly || isAllowedInWebKidsMode(m)).slice(0, 18);
+        const filtered = recs.filter(m => !isPoisonedAddonTitle(m.name) && (!kidsOnly || isAllowedInWebKidsMode(m))).slice(0, 18);
         if (!filtered.length) return;
         const sec = document.getElementById("detail-similar-section");
         const titleEl = document.getElementById("detail-similar-title");
         const row = document.getElementById("detail-similar-row");
         if (sec && titleEl && row) {
-          titleEl.textContent = `✨ Parce que vous avez regardé « ${meta.name || preview.name} »`;
+          titleEl.textContent = `✨ Parce que vous avez regardé « ${cleanSimilarLabel} »`;
           row.innerHTML = "";
           filtered.forEach(m => row.appendChild(createPosterCard(m)));
           sec.classList.remove("hidden");
-          enhanceHorizontalScroller(row, meta.name || preview.name);
+          enhanceHorizontalScroller(row, cleanSimilarLabel);
         }
       }).catch(() => {});
 
@@ -16131,6 +16226,7 @@
   function needsMetaRepair(item) {
     if (!item) return true;
     if (!String(item.poster || "").trim()) return true;
+    if (isPoisonedAddonTitle(item.name)) return true;
     return looksLikeRawId(item.name, item.id);
   }
   async function resolveHistoryMeta(type, id, base) {
@@ -16172,7 +16268,7 @@
     if (base) {
       try {
         const m = await fetchJson(`${base}/meta/${normType}/${encodeURIComponent(cleanId)}.json`);
-        if (m?.meta && !looksLikeRawId(m.meta.name, cleanId) && m.meta.poster) return { ...m.meta, id: cleanId, type: normType };
+        if (m?.meta && !isPoisonedAddonMeta(m.meta) && !looksLikeRawId(m.meta.name, cleanId) && m.meta.poster) return { ...m.meta, id: cleanId, type: normType };
       } catch {}
     }
 
@@ -17903,14 +17999,14 @@
     const sNode = upsertRow("recommended-series-row", "✨ Séries pour vous", rankedSeries, mNode || anchor);
 
     // Rangée dédiée « Parce que vous avez regardé [Dernier titre] » sur l'Accueil
-    const primarySeed = (state.history || []).find(h => h?.item && !looksLikeRawMediaId(h.item.name))?.item
-      || (liked[0] ? { id: liked[0].id, type: liked[0].type, name: liked[0].name, genres: liked[0].genres } : null)
-      || (state.favs || []).find(f => f && !looksLikeRawMediaId(f.name))
+    const primarySeed = (state.history || []).find(h => h?.item && !looksLikeRawMediaId(h.item.name) && !isPoisonedAddonTitle(h.item.name))?.item
+      || (liked.find(l => l && !isPoisonedAddonTitle(l.name)) ? (() => { const l = liked.find(x => x && !isPoisonedAddonTitle(x.name)); return { id: l.id, type: l.type, name: l.name, genres: l.genres }; })() : null)
+      || (state.favs || []).find(f => f && !looksLikeRawMediaId(f.name) && !isPoisonedAddonTitle(f.name))
       || null;
-    if (primarySeed && primarySeed.name) {
+    if (primarySeed && primarySeed.name && !isPoisonedAddonTitle(primarySeed.name)) {
       try {
         const bwRaw = await fetchWebRecommendations(primarySeed);
-        const bwFiltered = bwRaw.filter(m => (!kidsOnly || isAllowedInWebKidsMode(m)) && !isDislikedItem(m)).slice(0, 18);
+        const bwFiltered = bwRaw.filter(m => !isPoisonedAddonTitle(m.name) && (!kidsOnly || isAllowedInWebKidsMode(m)) && !isDislikedItem(m)).slice(0, 18);
         upsertRow("because-watched-row", `✨ Parce que vous avez regardé « ${primarySeed.name} »`, bwFiltered, sNode || mNode || anchor);
       } catch {}
     } else {

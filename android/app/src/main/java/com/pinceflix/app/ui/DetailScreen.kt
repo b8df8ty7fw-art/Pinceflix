@@ -1300,7 +1300,9 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
 
         // Section « Parce que vous avez regardé [Nom] » (toujours montée dans l'arbre focus -> accès instantané en 1 clic Bas !)
         if (similarRecs.isNotEmpty()) {
-            val recTitle = detail?.name?.takeIf { it.isNotBlank() } ?: preview.name
+            val recTitle = detail?.name?.takeIf { it.isNotBlank() && !StremioClient.isPoisonedAddonTitle(it) }
+                ?: preview.name.takeIf { it.isNotBlank() && !StremioClient.isPoisonedAddonTitle(it) }
+                ?: "ce titre"
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.padding(top = 8.dp)

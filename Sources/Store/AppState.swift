@@ -1511,9 +1511,9 @@ final class AppState: ObservableObject {
 
         let movieSeeds = seedsFor(isMovie: true)
         let seriesSeeds = seedsFor(isMovie: false)
-        let primarySeed: MetaPreview? = watchHistory.first(where: { !Self.looksLikeRawMediaId($0.item.name) })?.item
-            ?? likedEntries.first.map { MetaPreview(id: $0.itemId, type: $0.type, name: $0.name, poster: nil, background: nil, description: nil, releaseInfo: nil, imdbRating: nil, genres: $0.genres) }
-            ?? favorites.first(where: { !Self.looksLikeRawMediaId($0.name) })
+        let primarySeed: MetaPreview? = watchHistory.first(where: { !Self.looksLikeRawMediaId($0.item.name) && !StremioClient.isPoisonedAddonTitle($0.item.name) })?.item
+            ?? likedEntries.first(where: { !StremioClient.isPoisonedAddonTitle($0.name) }).map { MetaPreview(id: $0.itemId, type: $0.type, name: $0.name, poster: nil, background: nil, description: nil, releaseInfo: nil, imdbRating: nil, genres: $0.genres) }
+            ?? favorites.first(where: { !Self.looksLikeRawMediaId($0.name) && !StremioClient.isPoisonedAddonTitle($0.name) })
 
         async let tmdbMovies: [MetaPreview] = {
             guard !movieSeeds.isEmpty else { return [] }

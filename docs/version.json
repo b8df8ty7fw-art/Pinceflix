@@ -1,8 +1,8 @@
 {
-  "version": "5.3.1",
-  "build": 178,
+  "version": "5.3.2",
+  "build": 179,
   "releaseDate": "2026-12-31",
-  "notes": "v5.3.1 — Correctif complet du lecteur vidéo Web App / Safari iOS (passerelle HTTPS FFmpeg HLS 24/7 restaurée + découverte temps réel sans cache CDN + attente automatique de la passerelle avant lecture MKV + priorité MP4 de secours) et ajout du genre K-Drama (21 styles) dans Au hasard et l'Assistant Cinéphile IA sur toutes les plateformes.",
+  "notes": "v5.3.2 — Bouclier anti-métadonnées d'erreur AIOStreams/addon sur toutes les plateformes : rejet automatique des fiches d'erreur (ex. « [❌] AIOStreams - Noplay - Error », « ratelimit überschritten »), bascule transparente sur TMDB Public FR & Cinemeta pour récupérer titre réel, synopsis FR et liste complète des épisodes, et titre exact garanti dans « Parce que vous avez regardé ».",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

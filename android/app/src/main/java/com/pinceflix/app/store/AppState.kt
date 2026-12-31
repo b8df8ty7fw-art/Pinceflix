@@ -1507,9 +1507,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
         val movieSeeds = seedsFor(isMovie = true)
         val seriesSeeds = seedsFor(isMovie = false)
         // Graine dédiée « Parce que vous avez regardé [Nom] » : dernier titre regardé/terminé, sinon dernier J'aime ou Ma liste
-        val primarySeed: MetaPreview? = watchHistory.firstOrNull { !looksLikeRawId(it.item.name) }?.item
-            ?: liked.firstOrNull()?.let { MetaPreview(it.itemId, it.type, it.name, genres = it.genres) }
-            ?: favorites.firstOrNull { !looksLikeRawId(it.name) }
+        val primarySeed: MetaPreview? = watchHistory.firstOrNull { !looksLikeRawId(it.item.name) && !StremioClient.isPoisonedAddonTitle(it.item.name) }?.item
+            ?: liked.firstOrNull { !StremioClient.isPoisonedAddonTitle(it.name) }?.let { MetaPreview(it.itemId, it.type, it.name, genres = it.genres) }
+            ?: favorites.firstOrNull { !looksLikeRawId(it.name) && !StremioClient.isPoisonedAddonTitle(it.name) }
         val (tmdbMovieRecs, tmdbSeriesRecs, primarySeedRecs) = coroutineScope {
             val mDef = async { movieSeeds.map { s -> async { StremioClient.fetchRecommendations(s, key) } }.awaitAll().flatten() }
             val sDef = async { seriesSeeds.map { s -> async { StremioClient.fetchRecommendations(s, key) } }.awaitAll().flatten() }
