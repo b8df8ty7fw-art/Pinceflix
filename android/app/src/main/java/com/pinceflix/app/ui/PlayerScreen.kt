@@ -1779,8 +1779,10 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                 val maxDur = exoPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
                                 val target = (exoPlayer.currentPosition + deltaSec * 1000L).coerceIn(0L, maxDur)
                                 exoPlayer.seekTo(target)
+                                subEngine.stopSpeaking()
+                                subEngine.resetSpokenTracking()
+                                subEngine.prefetchAround(target, useExternalSubs)
                                 currentPosMs = target
-                                subEngine.resetLastSpoken()
                                 val side = if (deltaSec < 0) "left" else "right"
                                 doubleTapSeekDeltaSec = if (doubleTapSeekSide == side) doubleTapSeekDeltaSec + deltaSec else deltaSec
                                 doubleTapSeekSide = side
