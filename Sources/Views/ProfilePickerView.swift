@@ -377,7 +377,22 @@ struct ProfilePickerView: View {
                         }
 
                         Section {
-                            DisclosureGroup("Options avancées (URL photo, Catalogues, Clé TMDB)", isExpanded: $showAdvancedSection) {
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    showAdvancedSection.toggle()
+                                }
+                            } label: {
+                                HStack {
+                                    Label("Options avancées (URL photo, Catalogues, Clé TMDB)", systemImage: "slider.horizontal.3")
+                                        .font(.subheadline.bold())
+                                    Spacer()
+                                    Image(systemName: showAdvancedSection ? "chevron.up" : "chevron.down")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+
+                            if showAdvancedSection {
                                 TextField("Lien URL d'une photo (optionnel)", text: $draftAvatarUrl)
                                     #if os(iOS)
                                     .keyboardType(.URL)
