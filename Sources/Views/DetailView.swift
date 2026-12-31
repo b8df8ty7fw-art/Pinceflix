@@ -1645,7 +1645,7 @@ struct DetailView: View {
                     episodeTitle: primary.langTag == "VF" ? "Version Française" : "Version Originale",
                     allEpisodes: [],
                     startAtSeconds: 0,
-                    originalLanguage: detail?.original_language ?? preview.originalLanguage,
+                    originalLanguage: detail?.original_language,
                     isAnimation: false,
                     canonicalContentId: lookupId,
                     isLiveTv: false,

@@ -48,12 +48,12 @@ actor TrailerResolver {
         return obj
     }
 
-    private func cleanVideoId(_ raw: String?) -> String {
+    private nonisolated func cleanVideoId(_ raw: String?) -> String {
         let s = (raw ?? "").replacingOccurrences(of: #"[^A-Za-z0-9_-]"#, with: "", options: .regularExpression)
         return String(s.prefix(16))
     }
 
-    private func extractTmdbCandidates(_ obj: [String: Any]?) -> [String] {
+    private nonisolated func extractTmdbCandidates(_ obj: [String: Any]?) -> [String] {
         guard let results = obj?["results"] as? [[String: Any]] else { return [] }
         var scored: [(Int, String)] = []
         for v in results {
@@ -78,7 +78,7 @@ actor TrailerResolver {
         return out
     }
 
-    private func extractStremioTrailers(_ obj: [String: Any]?) -> [String] {
+    private nonisolated func extractStremioTrailers(_ obj: [String: Any]?) -> [String] {
         guard let meta = obj?["meta"] as? [String: Any],
               let trailers = meta["trailers"] as? [[String: Any]] else { return [] }
         var out: [String] = []

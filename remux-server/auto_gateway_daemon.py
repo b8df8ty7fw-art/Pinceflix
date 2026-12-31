@@ -43,7 +43,7 @@ def ensure_remuxer_started():
     env = os.environ.copy()
     env["PATH"] = f"{env.get('PATH', '')};{LOCAL_BIN}"
     if UV_EXE.is_file():
-        cmd = [str(UV_EXE), "run", "--with", "av", "--with", "imageio-ffmpeg", "--with", "edge-tts", "python", "start_remuxer.py"]
+        cmd = [str(UV_EXE), "run", "--with", "av", "--with", "imageio-ffmpeg", "--with", "edge-tts", "--with", "yt-dlp", "python", "start_remuxer.py"]
     else:
         cmd = [sys.executable, "start_remuxer.py"]
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)

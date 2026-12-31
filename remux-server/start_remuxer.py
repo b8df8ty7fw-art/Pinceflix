@@ -1436,9 +1436,49 @@ def resolve_youtube_trailer_ios(video_id: str) -> dict:
             }
             TRAILER_RESOLVE_CACHE[vid] = (time.time(), res)
             return res
-        return {"ok": False, "videoId": vid, "error": f"Pas de flux HLS ({status})", "captions": captions}
+    except Exception:
+        captions = []
+        vd = {}
+
+    # Repli ultra-fiable yt-dlp (100 % des vidéos YouTube -> master HLS H.264 + AAC !)
+    try:
+        import yt_dlp
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True}) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
+        fmts = info.get("formats") or []
+        murl = next(
+            (f.get("manifest_url") for f in fmts if f.get("manifest_url") and str(f.get("vcodec") or "").startswith("avc1")),
+            None,
+        ) or next((f.get("manifest_url") for f in fmts if f.get("manifest_url")), None)
+        if murl:
+            if not captions:
+                for src_key, is_auto in (("subtitles", False), ("automatic_captions", True)):
+                    sub_map = info.get(src_key) or {}
+                    for lc in ("fr", "fr-FR", "en", "en-US"):
+                        entries = sub_map.get(lc) or []
+                        vtt_e = next((e for e in entries if e.get("ext") == "vtt" and e.get("url")), None)
+                        if vtt_e:
+                            captions.append({
+                                "lang": lc.lower(),
+                                "name": "Français" if lc.lower().startswith("fr") else lc.upper(),
+                                "isFrench": lc.lower().startswith("fr"),
+                                "isAuto": is_auto,
+                                "url": f"/trailer/captions?url={urllib.parse.quote(vtt_e['url'], safe='')}",
+                            })
+            res = {
+                "ok": True,
+                "videoId": vid,
+                "title": info.get("title") or vd.get("title") or "",
+                "duration": int(info.get("duration") or vd.get("lengthSeconds") or 0),
+                "hlsUrl": murl,
+                "proxyHlsUrl": f"/trailer/hls?url={urllib.parse.quote(murl, safe='')}",
+                "captions": captions,
+            }
+            TRAILER_RESOLVE_CACHE[vid] = (time.time(), res)
+            return res
     except Exception as e:
-        return {"ok": False, "videoId": vid, "error": str(e)}
+        log(f"[Trailer] yt-dlp fallback err ({vid}): {e}")
+    return {"ok": False, "videoId": vid, "error": "Pas de flux HLS", "captions": captions}
 
 
 def _fetch_json_quick(url: str, timeout: float = 5.5) -> dict:
@@ -1833,20 +1873,13 @@ class HLSHandler(BaseHTTPRequestHandler):
                         rewritten = rewrite_trailer_m3u8(raw_txt, target_url)
                         self.send_bytes(rewritten.encode("utf-8"), "application/vnd.apple.mpegurl", no_cache=True)
                     else:
-                        self.send_response(200)
-                        self.send_cors_headers()
-                        self.send_header("Content-Type", ct or "video/mp2t")
-                        cl = resp.headers.get("Content-Length")
-                        if cl:
-                            self.send_header("Content-Length", cl)
-                        self.send_header("Cache-Control", "public, max-age=180")
-                        self.end_headers()
-                        if self.command != "HEAD":
-                            while True:
-                                chunk = resp.read(65536)
-                                if not chunk:
-                                    break
-                                self.wfile.write(chunk)
+                        data = resp.read(16 * 1024 * 1024)
+                        self.send_bytes(
+                            data,
+                            "video/mp2t" if ("octet-stream" in ct or not ct) else ct,
+                            no_cache=False,
+                            extra_headers={"Cache-Control": "public, max-age=180"},
+                        )
             except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
                 pass
             except Exception as e:
