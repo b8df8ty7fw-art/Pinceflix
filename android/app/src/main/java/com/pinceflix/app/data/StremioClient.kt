@@ -2763,15 +2763,17 @@ object StremioClient {
 
     // ==================== CASTING, ÉQUIPE & PAGE PERSONNALITÉ / FILMOGRAPHIE FR ====================
 
-    private fun translateJobToFrench(job: String?): String {
+    fun translateJobToFrench(job: String?): String {
         val j = job?.trim()?.lowercase() ?: return "Acteur"
         return when {
-            j.contains("director") && !j.contains("art") -> "Réalisateur"
+            (j.contains("director") || j.contains("directing") || j.contains("réalisat") || j.contains("realisat")) && !j.contains("art") -> "Réalisateur"
             j.contains("creator") || j.contains("showrunner") -> "Créateur"
-            j.contains("writer") || j.contains("screenplay") || j.contains("story") -> "Scénariste"
+            j.contains("writer") || j.contains("writing") || j.contains("screenplay") || j.contains("story") -> "Scénariste"
             j.contains("voice") || j.contains("seiy") || j.contains("doubl") -> "Doubleur / Voix"
-            j.contains("producer") -> "Producteur"
-            j.contains("composer") || j.contains("music") -> "Compositeur"
+            j.contains("producer") || j.contains("production") -> "Producteur"
+            j.contains("composer") || j.contains("music") || j.contains("sound") -> "Compositeur / Son"
+            j.contains("editing") || j.contains("editor") -> "Monteur"
+            j.contains("camera") || j.contains("cinematograph") -> "Directeur photo"
             j.contains("actress") -> "Actrice"
             j.contains("acting") || j.contains("actor") || j.contains("cast") -> "Acteur"
             else -> job.trim()
@@ -3191,8 +3193,13 @@ object StremioClient {
                         if (dept.equals("Directing", ignoreCase = true)) isDirectorProfile = true
                         dept.takeIf { it.isNotBlank() }?.let { professionFr = translateJobToFrench(it) }
                         val bday = formatFrenchDate(d.optString("birthday"))
+                        val dday = formatFrenchDate(d.optString("deathday"))
                         val place = d.optString("place_of_birth").trim().takeIf { it.isNotBlank() }
-                        birthInfoFr = listOfNotNull(bday?.let { "Né(e) le $it" }, place).joinToString(" • ").takeIf { it.isNotBlank() }
+                        birthInfoFr = listOfNotNull(
+                            bday?.let { "Né(e) le $it" },
+                            dday?.let { "Décédé(e) le $it" },
+                            place
+                        ).joinToString(" • ").takeIf { it.isNotBlank() }
                         val rawBio = d.optString("biography").trim()
                         if (rawBio.isNotBlank()) bioFr = rawBio
 

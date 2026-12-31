@@ -2,6 +2,7 @@ package com.pinceflix.app.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
@@ -35,6 +36,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -1399,10 +1401,14 @@ fun PersonDetailScreen(appState: AppState, person: CastMember) {
     var profile by remember(person.id) { mutableStateOf<PersonProfile?>(null) }
     var isLoading by remember(person.id) { mutableStateOf(true) }
     var filter by remember(person.id) { mutableStateOf("all") }
+    var bioExpanded by remember(person.id) { mutableStateOf(false) }
+    var bioOverflows by remember(person.id) { mutableStateOf(false) }
     var menuItem by remember { mutableStateOf<MetaPreview?>(null) }
 
     LaunchedEffect(person.id) {
         isLoading = true
+        bioExpanded = false
+        bioOverflows = false
         profile = StremioClient.fetchPersonDetail(person, appState.effectiveTmdbApiKey)
         isLoading = false
     }
@@ -1458,69 +1464,182 @@ fun PersonDetailScreen(appState: AppState, person: CastMember) {
             state = personGridState,
             columns = GridCells.Fixed(cols),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = hPad, end = hPad, top = 16.dp, bottom = 48.dp),
+            contentPadding = PaddingValues(start = hPad, end = hPad, top = if (appState.isTV) 20.dp else 12.dp, bottom = 48.dp),
             horizontalArrangement = Arrangement.spacedBy(hSpace),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             item(span = { GridItemSpan(cols) }) {
+                val photo = profile?.photoUrl ?: person.photoUrl
+                val displayName = profile?.name ?: person.name
+                val profText = StremioClient.translateJobToFrench(
+                    (profile?.professionFr ?: person.roleFr).ifBlank { if (buckets != null) "Réalisateur" else "" }
+                )
+                val worksTotal = if (buckets != null) {
+                    buckets.features.size + buckets.mediums.size + buckets.shorts.size + buckets.series.size
+                } else allCredits.size
+
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PinceflixFocusIconButton(
-                            icon = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Retour",
-                            modifier = Modifier.focusRequester(backBtnFocus),
-                            onClick = { appState.closePerson() }
-                        )
-                        Text(
-                            if (buckets != null) "Alphanéma • Filmographie intégrale" else "Personnalité & Filmographie",
-                            color = Color.White.copy(alpha = 0.72f),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.Top) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(if (appState.isTV) 140.dp else 96.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color(0xFF1D1D28))
-                        ) {
-                            val photo = profile?.photoUrl ?: person.photoUrl
-                            if (!photo.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = photo,
-                                    contentDescription = profile?.name ?: person.name,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            } else {
-                                Text(person.name.take(1).uppercase(), color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Black)
-                            }
-                        }
-
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                profile?.name ?: person.name,
-                                color = Color.White,
-                                fontSize = if (appState.isTV) 32.sp else 22.sp,
-                                fontWeight = FontWeight.Black
+                    // En-tête cinéma style fiche film/série (safe-area + fond portrait flouté + portrait centré + pilules + bio pliable 4 lignes)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color(0xFF10131C))
+                    ) {
+                        if (!photo.isNullOrBlank()) {
+                            AsyncImage(
+                                model = photo,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .graphicsLayer { alpha = 0.24f }
                             )
-                            val profText = profile?.professionFr ?: person.roleFr
-                            if (profText.isNotBlank()) {
-                                Text(profText, color = AppBrandTheme.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                            }
-                            if (!profile?.birthInfoFr.isNullOrBlank()) {
-                                Text(profile?.birthInfoFr ?: "", color = Color.White.copy(alpha = 0.72f), fontSize = 12.sp)
-                            }
-                            if (!profile?.biographyFr.isNullOrBlank()) {
-                                Text(
-                                    profile?.biographyFr ?: "",
-                                    color = Color.White.copy(alpha = 0.88f),
-                                    fontSize = if (appState.isTV) 14.sp else 13.sp,
-                                    lineHeight = 19.sp
+                        }
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.0f to Color(0x880B0B10),
+                                        0.62f to Color(0xDD0B0B10),
+                                        1.0f to Color(0xFF0B0B10)
+                                    )
                                 )
+                        )
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = if (appState.isTV) 28.dp else 16.dp, vertical = 18.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                PinceflixFocusIconButton(
+                                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Retour",
+                                    modifier = Modifier.focusRequester(backBtnFocus),
+                                    onClick = { appState.closePerson() }
+                                )
+                                Text(
+                                    if (buckets != null) "Alphanéma • Filmographie intégrale" else "Personnalité & Filmographie",
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .width(if (appState.isTV) 156.dp else 128.dp)
+                                    .height(if (appState.isTV) 196.dp else 162.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(Color(0xFF1D2230))
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(18.dp))
+                            ) {
+                                if (!photo.isNullOrBlank()) {
+                                    AsyncImage(
+                                        model = photo,
+                                        contentDescription = displayName,
+                                        contentScale = ContentScale.Crop,
+                                        alignment = Alignment.TopCenter,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Text(displayName.take(1).uppercase(), color = Color.White, fontSize = 46.sp, fontWeight = FontWeight.Black)
+                                }
+                            }
+
+                            Text(
+                                displayName,
+                                color = Color.White,
+                                fontSize = if (appState.isTV) 32.sp else 24.sp,
+                                fontWeight = FontWeight.Black,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (profText.isNotBlank()) {
+                                    Text(
+                                        profText,
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(AppBrandTheme.accent.copy(alpha = 0.24f))
+                                            .border(1.dp, AppBrandTheme.accent.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                                    )
+                                }
+                                if (worksTotal > 0) {
+                                    Text(
+                                        "🎬 $worksTotal ${if (worksTotal > 1) "œuvres" else "œuvre"}",
+                                        color = Color.White.copy(alpha = 0.92f),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(Color.White.copy(alpha = 0.11f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(999.dp))
+                                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+
+                            if (!profile?.birthInfoFr.isNullOrBlank()) {
+                                Text(
+                                    profile?.birthInfoFr ?: "",
+                                    color = Color.White.copy(alpha = 0.72f),
+                                    fontSize = 12.sp,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
+                            }
+
+                            val bioTxt = profile?.biographyFr?.trim().orEmpty()
+                            if (bioTxt.isNotEmpty()) {
+                                Column(
+                                    horizontalAlignment = Alignment.Start,
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .widthIn(max = 760.dp)
+                                        .padding(top = 4.dp)
+                                ) {
+                                    Text(
+                                        bioTxt,
+                                        color = Color.White.copy(alpha = 0.88f),
+                                        fontSize = if (appState.isTV) 14.sp else 13.5.sp,
+                                        lineHeight = 20.sp,
+                                        maxLines = if (bioExpanded) Int.MAX_VALUE else 4,
+                                        overflow = TextOverflow.Ellipsis,
+                                        onTextLayout = { res ->
+                                            if (!bioExpanded && res.hasVisualOverflow) {
+                                                bioOverflows = true
+                                            }
+                                        }
+                                    )
+                                    if (bioOverflows || bioExpanded || bioTxt.length > 260) {
+                                        PinceflixFocusPill(
+                                            text = if (bioExpanded) "Voir moins" else "Voir plus",
+                                            selected = false,
+                                            onClick = { bioExpanded = !bioExpanded },
+                                            fontSize = 12.sp,
+                                            horizontalPadding = 12.dp,
+                                            verticalPadding = 5.dp
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

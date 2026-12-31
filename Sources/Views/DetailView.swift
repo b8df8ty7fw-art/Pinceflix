@@ -5844,6 +5844,7 @@ struct PersonDetailView: View {
     @State private var profile: PersonProfile?
     @State private var isLoading = true
     @State private var filter: String = "all"
+    @State private var bioExpanded = false
 
     private var isTV: Bool {
         #if os(tvOS)
@@ -5878,56 +5879,129 @@ struct PersonDetailView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    HStack(alignment: .top, spacing: isTV ? 28 : 16) {
-                        let photoSize: CGFloat = isTV ? 170 : 104
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 18)
-                                .fill(Color.white.opacity(0.10))
-                                .frame(width: photoSize, height: photoSize)
-                            if let photo = profile?.photoUrl ?? person.photoUrl, !photo.isEmpty {
-                                CachedAsyncImage(urlString: photo) {
-                                    Text(String(person.name.prefix(1)).uppercased())
+                    // En-tête cinéma style fiche film/série : fond portrait flouté + portrait centré sous la safe area + pilules + bio pliable 4 lignes
+                    let photo = profile?.photoUrl ?? person.photoUrl
+                    let displayName = profile?.name ?? person.name
+                    let roleTxt = StremioClient.translateJobToFrench((profile?.professionFr ?? person.roleFr).isEmpty ? "Réalisateur" : (profile?.professionFr ?? person.roleFr))
+                    let totalWorks = profile?.directorBuckets?.totalDirectedCount ?? allCredits.count
+                    let photoW: CGFloat = isTV ? 176 : 134
+                    let photoH: CGFloat = isTV ? 220 : 170
+
+                    ZStack {
+                        if let photo, !photo.isEmpty {
+                            CachedAsyncImage(urlString: photo) {
+                                Color.clear
+                            }
+                            .scaledToFill()
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .blur(radius: 26)
+                            .opacity(0.32)
+                            .clipped()
+                        }
+                        LinearGradient(
+                            stops: [
+                                .init(color: Color(red: 0.05, green: 0.05, blue: 0.07).opacity(0.35), location: 0.0),
+                                .init(color: Color(red: 0.05, green: 0.05, blue: 0.07).opacity(0.84), location: 0.65),
+                                .init(color: Color(red: 0.05, green: 0.05, blue: 0.07), location: 1.0)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+
+                        VStack(spacing: 12) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 18)
+                                    .fill(Color.white.opacity(0.10))
+                                    .frame(width: photoW, height: photoH)
+                                if let photo, !photo.isEmpty {
+                                    CachedAsyncImage(urlString: photo) {
+                                        Text(String(displayName.prefix(1)).uppercased())
+                                            .font(.largeTitle.bold())
+                                            .foregroundStyle(.white)
+                                    }
+                                    .scaledToFill()
+                                    .frame(width: photoW, height: photoH, alignment: .top)
+                                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                                } else {
+                                    Text(String(displayName.prefix(1)).uppercased())
                                         .font(.largeTitle.bold())
                                         .foregroundStyle(.white)
                                 }
-                                .frame(width: photoSize, height: photoSize)
-                                .clipShape(RoundedRectangle(cornerRadius: 18))
-                            } else {
-                                Text(String(person.name.prefix(1)).uppercased())
-                                    .font(.largeTitle.bold())
-                                    .foregroundStyle(.white)
                             }
-                        }
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18)
+                                    .stroke(Color.white.opacity(0.24), lineWidth: 1.5)
+                            )
+                            .shadow(color: .black.opacity(0.55), radius: 18, y: 10)
 
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(profile?.name ?? person.name)
-                                .font(isTV ? .largeTitle.bold() : .title2.bold())
+                            Text(displayName)
+                                .font(isTV ? .largeTitle.bold() : .title.bold())
                                 .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
 
-                            let roleTxt = profile?.professionFr ?? person.roleFr
-                            if !roleTxt.isEmpty {
-                                Text(roleTxt)
-                                    .font(.subheadline.bold())
-                                    .foregroundStyle(AppBrandTheme.accent)
+                            HStack(spacing: 8) {
+                                if !roleTxt.isEmpty {
+                                    Text(roleTxt)
+                                        .font(.caption.bold())
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 5)
+                                        .background(AppBrandTheme.accent.opacity(0.26), in: Capsule())
+                                        .overlay(Capsule().stroke(AppBrandTheme.accent.opacity(0.65), lineWidth: 1))
+                                }
+                                if totalWorks > 0 {
+                                    Text("🎬 \(totalWorks) \(totalWorks > 1 ? "œuvres" : "œuvre")")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(.white.opacity(0.92))
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 5)
+                                        .background(Color.white.opacity(0.11), in: Capsule())
+                                        .overlay(Capsule().stroke(Color.white.opacity(0.20), lineWidth: 1))
+                                }
                             }
 
                             if let birth = profile?.birthInfoFr, !birth.isEmpty {
                                 Text(birth)
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.white.opacity(0.72))
+                                    .multilineTextAlignment(.center)
                             }
 
-                            if let bio = profile?.biographyFr, !bio.isEmpty {
-                                Text(bio)
-                                    .font(isTV ? .callout : .subheadline)
-                                    .foregroundStyle(.white.opacity(0.88))
-                                    .lineSpacing(3)
+                            if let bio = profile?.biographyFr?.trimmingCharacters(in: .whitespacesAndNewlines), !bio.isEmpty {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(bio)
+                                        .font(isTV ? .callout : .subheadline)
+                                        .foregroundStyle(.white.opacity(0.88))
+                                        .lineSpacing(3)
+                                        .lineLimit(bioExpanded ? nil : 4)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                                    if bio.count > 220 || bioExpanded {
+                                        Button(bioExpanded ? "Voir moins" : "Voir plus") {
+                                            withAnimation(.easeInOut(duration: 0.22)) {
+                                                bioExpanded.toggle()
+                                            }
+                                        }
+                                        #if os(tvOS)
+                                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 6))
+                                        #else
+                                        .font(.caption.bold())
+                                        .foregroundStyle(AppBrandTheme.accent)
+                                        .buttonStyle(.plain)
+                                        #endif
+                                    }
+                                }
+                                .frame(maxWidth: 760)
+                                .padding(.top, 4)
                             }
                         }
-                        Spacer(minLength: 0)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, isTV ? 42 : 18)
+                        .padding(.top, isTV ? 36 : 24)
+                        .padding(.bottom, 16)
                     }
-                    .padding(.horizontal, isTV ? 42 : 16)
-                    .padding(.top, 16)
+                    .frame(maxWidth: .infinity)
+                    .clipped()
 
                     if isLoading {
                         HStack(spacing: 12) {
@@ -6062,6 +6136,7 @@ struct PersonDetailView: View {
         .task(id: person.id) {
             isLoading = true
             filter = "all"
+            bioExpanded = false
             profile = await StremioClient.shared.fetchPersonDetail(for: person, apiKey: appState.effectiveTmdbApiKey)
             isLoading = false
         }

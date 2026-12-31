@@ -1,8 +1,8 @@
 {
-  "version": "5.3.3",
-  "build": 180,
+  "version": "5.3.4",
+  "build": 181,
   "releaseDate": "2026-12-31",
-  "notes": "v5.3.3 — Transition cinéma en fondu enchaîné fluide (visuel + audio) depuis toutes les introductions (PirateFlix & Pinceflix) vers l'application sans coupure sèche, et possibilité de passer l'intro d'un tap/clic à l'écran ou via la touche OK de la télécommande sans aucun bouton ni texte visible à l'écran.",
+  "notes": "v5.3.4 — Refonte complète de la fiche Réalisateur / Personnalité façon fiche film/série sur toutes les plateformes : en-tête cinéma avec safe-area (portrait centré jamais masqué sous la barre d'état, fond flouté, nom, pilules Métier en français + nombre d'œuvres + dates naissance/décès/lieu) et biographie uniforme limitée à 4 lignes avec bouton « Voir plus / Voir moins ».",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "5.3.4",
+          "date": "2026-12-31",
+          "localizedDescription": "v5.3.4 : Refonte complète de la fiche Réalisateur / Personnalité style affiche cinéma sur toutes les plateformes (portrait centré sous la barre d'état, fond flouté, pilules Métier FR + nombre d'œuvres + dates naissance/décès, et biographie uniforme de 4 lignes extensible avec « Voir plus / Voir moins »).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "5.3.3",
           "date": "2026-12-31",
           "localizedDescription": "v5.3.3 : Transition cinéma en fondu enchaîné fluide (image + son) depuis toutes les introductions (PirateFlix & Pinceflix) vers l'application sans coupure sèche, et passage discret de l'intro par tap/clic ou touche OK sans aucun texte ni bouton « Passer » visible.",

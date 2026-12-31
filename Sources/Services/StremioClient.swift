@@ -3001,12 +3001,14 @@ extension StremioClient {
     static func translateJobToFrench(_ job: String?) -> String {
         let j = (job ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if j.isEmpty { return "Acteur" }
-        if j.contains("director") && !j.contains("art") { return "Réalisateur" }
+        if (j.contains("director") || j.contains("directing") || j.contains("réalisat") || j.contains("realisat")) && !j.contains("art") { return "Réalisateur" }
         if j.contains("creator") || j.contains("showrunner") { return "Créateur" }
-        if j.contains("writer") || j.contains("screenplay") || j.contains("story") { return "Scénariste" }
+        if j.contains("writer") || j.contains("writing") || j.contains("screenplay") || j.contains("story") { return "Scénariste" }
         if j.contains("voice") || j.contains("seiy") || j.contains("doubl") { return "Doubleur / Voix" }
-        if j.contains("producer") { return "Producteur" }
-        if j.contains("composer") || j.contains("music") { return "Compositeur" }
+        if j.contains("producer") || j.contains("production") { return "Producteur" }
+        if j.contains("composer") || j.contains("music") || j.contains("sound") { return "Compositeur / Son" }
+        if j.contains("editing") || j.contains("editor") { return "Monteur" }
+        if j.contains("camera") || j.contains("cinematograph") { return "Directeur photo" }
         if j.contains("actress") { return "Actrice" }
         if j.contains("acting") || j.contains("actor") || j.contains("cast") { return "Acteur" }
         return job ?? "Acteur"
@@ -3423,8 +3425,13 @@ extension StremioClient {
                         professionFr = Self.translateJobToFrench(dept)
                     }
                     let bday = Self.formatFrenchDate(d["birthday"] as? String)
+                    let dday = Self.formatFrenchDate(d["deathday"] as? String)
                     let place = (d["place_of_birth"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let bParts = [bday.map { "Né(e) le \($0)" }, (place?.isEmpty == false ? place : nil)].compactMap { $0 }
+                    let bParts = [
+                        bday.map { "Né(e) le \($0)" },
+                        dday.map { "Décédé(e) le \($0)" },
+                        (place?.isEmpty == false ? place : nil)
+                    ].compactMap { $0 }
                     if !bParts.isEmpty { birthInfoFr = bParts.joined(separator: " • ") }
                     if let b = (d["biography"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !b.isEmpty { bioFr = b }
 

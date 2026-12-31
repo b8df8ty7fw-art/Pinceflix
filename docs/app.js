@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.3.3";
+  const APP_VERSION = "5.3.4";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -1873,12 +1873,14 @@
   function translateWebJobToFr(job) {
     const j = String(job || "").trim().toLowerCase();
     if (!j) return "Acteur";
-    if (j.includes("director") && !j.includes("art")) return "Réalisateur";
+    if ((j.includes("director") || j.includes("directing") || j.includes("réalisat") || j.includes("realisat")) && !j.includes("art")) return "Réalisateur";
     if (j.includes("creator") || j.includes("showrunner")) return "Créateur";
-    if (j.includes("writer") || j.includes("screenplay") || j.includes("story")) return "Scénariste";
+    if (j.includes("writer") || j.includes("writing") || j.includes("screenplay") || j.includes("story")) return "Scénariste";
     if (j.includes("voice") || j.includes("seiy") || j.includes("doubl")) return "Doubleur / Voix";
-    if (j.includes("producer")) return "Producteur";
-    if (j.includes("composer") || j.includes("music")) return "Compositeur";
+    if (j.includes("producer") || j.includes("production")) return "Producteur";
+    if (j.includes("composer") || j.includes("music") || j.includes("sound")) return "Compositeur / Son";
+    if (j.includes("editing") || j.includes("editor")) return "Monteur";
+    if (j.includes("camera") || j.includes("cinematograph")) return "Directeur photo";
     if (j.includes("actress")) return "Actrice";
     if (j.includes("acting") || j.includes("actor") || j.includes("cast")) return "Acteur";
     return String(job).trim();
@@ -2110,7 +2112,12 @@
           if (d?.profile_path) photoUrl = `https://image.tmdb.org/t/p/w300${d.profile_path}`;
           if (d?.known_for_department) professionFr = translateWebJobToFr(d.known_for_department);
           const bday = formatFrenchDateWeb(d?.birthday);
-          birthInfoFr = [bday ? `Né(e) le ${bday}` : "", d?.place_of_birth || ""].filter(Boolean).join(" • ");
+          const dday = formatFrenchDateWeb(d?.deathday);
+          birthInfoFr = [
+            bday ? `Né(e) le ${bday}` : "",
+            dday ? `Décédé(e) le ${dday}` : "",
+            d?.place_of_birth || ""
+          ].filter(Boolean).join(" • ");
           if (d?.biography) biographyFr = String(d.biography).trim();
 
           const crewAll = Array.isArray(d?.combined_credits?.crew) ? d.combined_credits.crew : [];
@@ -2406,18 +2413,59 @@
     detailOverlay.classList.add("hidden");
     personOverlay.classList.remove("hidden");
     personOverlay.scrollTop = 0;
-    personContent.innerHTML = `
-      <div class="person-header">
-        <div class="person-photo-lg">${person.photoUrl ? `<img src="${escapeHtml(person.photoUrl)}" alt="${escapeHtml(person.name)}" />` : escapeHtml((person.name || "?").slice(0, 1).toUpperCase())}</div>
-        <div class="person-bio-col">
-          <h2 class="person-name">${escapeHtml(person.name)}</h2>
-          <div class="person-prof">${escapeHtml(person.roleFr || "Réalisateur")}</div>
-          <div class="status-text" style="padding:4px 0">Chargement de la filmographie complète et des sagas associées...</div>
+
+    const buildPersonHeroHtml = (data, worksCount = 0, loadingMsg = "", bioExpanded = false) => {
+      const pName = data.name || "Personnalité";
+      const pPhoto = data.photoUrl || "";
+      const pRole = translateWebJobToFr(data.professionFr || data.roleFr || (data.isDirectorMode ? "Réalisateur" : ""));
+      const pBirth = data.birthInfoFr || "";
+      const pBio = (data.biographyFr || "").trim();
+      const worksChip = worksCount > 0
+        ? `<span class="person-stat-pill">🎬 ${worksCount} ${worksCount > 1 ? "œuvres" : "œuvre"}</span>`
+        : "";
+      return `
+        <div class="person-hero">
+          ${pPhoto ? `<div class="person-hero-backdrop" style="background-image:url('${escapeHtml(pPhoto)}')"></div>` : ""}
+          <div class="person-hero-gradient"></div>
+          <div class="person-hero-inner">
+            <div class="person-photo-lg">${pPhoto ? `<img src="${escapeHtml(pPhoto)}" alt="${escapeHtml(pName)}" />` : escapeHtml(pName.slice(0, 1).toUpperCase())}</div>
+            <h2 class="person-name">${escapeHtml(pName)}</h2>
+            <div class="person-meta-chips">
+              ${pRole ? `<span class="person-prof-pill">${escapeHtml(pRole)}</span>` : ""}
+              ${worksChip}
+            </div>
+            ${pBirth ? `<div class="person-birth">${escapeHtml(pBirth)}</div>` : ""}
+            ${loadingMsg ? `<div class="status-text" style="padding:4px 0">${escapeHtml(loadingMsg)}</div>` : ""}
+            ${pBio ? `
+              <div class="person-bio-wrap">
+                <p id="person-bio-text" class="person-bio ${bioExpanded ? "" : "clamped"}">${escapeHtml(pBio)}</p>
+                <button id="btn-more-person-bio" class="btn-more-desc" type="button">${bioExpanded ? "Voir moins" : "Voir plus"}</button>
+              </div>` : ""}
+          </div>
         </div>
-      </div>
-    `;
+      `;
+    };
+
+    const wirePersonBioToggle = (onToggle) => {
+      const bioEl = personContent.querySelector("#person-bio-text");
+      const btnMore = personContent.querySelector("#btn-more-person-bio");
+      if (!bioEl || !btnMore) return;
+      requestAnimationFrame(() => {
+        const isClamped = bioEl.classList.contains("clamped");
+        const needsToggle = !isClamped || (bioEl.scrollHeight > bioEl.clientHeight + 2) || (bioEl.textContent || "").length > 260;
+        btnMore.classList.toggle("hidden", !needsToggle);
+      });
+      btnMore.addEventListener("click", () => {
+        const nowClamped = bioEl.classList.toggle("clamped");
+        btnMore.textContent = nowClamped ? "Voir plus" : "Voir moins";
+        if (onToggle) onToggle(!nowClamped);
+      });
+    };
+
+    personContent.innerHTML = buildPersonHeroHtml(person, 0, "Chargement de la filmographie complète et des sagas associées...", false);
     const prof = await fetchWebPersonDetail(person);
     let filter = "all";
+    let bioExpanded = false;
     const renderPerson = () => {
       const db = prof.directorBuckets;
       const all = prof.filmography || [];
@@ -2431,16 +2479,8 @@
         const totalDir = db.features.length + db.mediums.length + db.shorts.length + db.series.length;
         const visSections = filter === "all" ? sections : sections.filter(s => s.key === filter);
         personContent.innerHTML = `
-          <div class="person-header">
-            <div class="person-photo-lg">${prof.photoUrl ? `<img src="${escapeHtml(prof.photoUrl)}" alt="${escapeHtml(prof.name)}" />` : escapeHtml((prof.name || "?").slice(0, 1).toUpperCase())}</div>
-            <div class="person-bio-col">
-              <h2 class="person-name">${escapeHtml(prof.name)}</h2>
-              ${prof.professionFr ? `<div class="person-prof">${escapeHtml(prof.professionFr)}</div>` : ""}
-              ${prof.birthInfoFr ? `<div class="person-birth">${escapeHtml(prof.birthInfoFr)}</div>` : ""}
-              ${prof.biographyFr ? `<p class="person-bio">${escapeHtml(prof.biographyFr)}</p>` : ""}
-            </div>
-          </div>
-          <div style="padding:0 18px 28px">
+          ${buildPersonHeroHtml(prof, totalDir, "", bioExpanded)}
+          <div style="padding:12px 18px 28px">
             <h3 class="section-heading" style="margin:6px 0 10px">Filmographie complète (${totalDir})</h3>
             ${sections.length > 1 ? `<div class="pill-row" id="person-filter-pills" style="margin-bottom:16px">
               <button type="button" class="pill-btn ${filter === "all" ? "active" : ""}" data-pf="all">Tout (${totalDir})</button>
@@ -2450,6 +2490,7 @@
             <div id="person-director-sagas"></div>
           </div>
         `;
+        wirePersonBioToggle((exp) => { bioExpanded = exp; });
         personContent.querySelectorAll("[data-pf]").forEach(b => b.addEventListener("click", () => { filter = b.dataset.pf; renderPerson(); }));
         const secWrap = personContent.querySelector("#person-director-sections");
         if (secWrap) {
@@ -2491,16 +2532,8 @@
       const serC = all.filter(x => x.preview.type !== "movie").length;
       const vis = filter === "movie" ? all.filter(x => x.preview.type === "movie") : (filter === "series" ? all.filter(x => x.preview.type !== "movie") : all);
       personContent.innerHTML = `
-        <div class="person-header">
-          <div class="person-photo-lg">${prof.photoUrl ? `<img src="${escapeHtml(prof.photoUrl)}" alt="${escapeHtml(prof.name)}" />` : escapeHtml((prof.name || "?").slice(0, 1).toUpperCase())}</div>
-          <div class="person-bio-col">
-            <h2 class="person-name">${escapeHtml(prof.name)}</h2>
-            ${prof.professionFr ? `<div class="person-prof">${escapeHtml(prof.professionFr)}</div>` : ""}
-            ${prof.birthInfoFr ? `<div class="person-birth">${escapeHtml(prof.birthInfoFr)}</div>` : ""}
-            ${prof.biographyFr ? `<p class="person-bio">${escapeHtml(prof.biographyFr)}</p>` : ""}
-          </div>
-        </div>
-        <div style="padding:0 18px 24px">
+        ${buildPersonHeroHtml(prof, all.length, "", bioExpanded)}
+        <div style="padding:12px 18px 24px">
           <h3 class="section-heading" style="margin:6px 0 10px">Filmographie complète (${all.length})</h3>
           ${all.length ? `<div class="pill-row" id="person-filter-pills" style="margin-bottom:14px">
             <button type="button" class="pill-btn ${filter === "all" ? "active" : ""}" data-pf="all">Tout (${all.length})</button>
@@ -2509,6 +2542,7 @@
           </div><div id="person-filmog-grid" class="poster-grid"></div>` : `<div class="status-text">Aucune œuvre répertoriée pour cette personnalité.</div>`}
         </div>
       `;
+      wirePersonBioToggle((exp) => { bioExpanded = exp; });
       personContent.querySelectorAll("[data-pf]").forEach(b => b.addEventListener("click", () => { filter = b.dataset.pf; renderPerson(); }));
       const grid = personContent.querySelector("#person-filmog-grid");
       if (grid) {
