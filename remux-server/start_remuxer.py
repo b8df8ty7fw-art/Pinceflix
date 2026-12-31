@@ -1339,13 +1339,26 @@ def youtube_xml_to_vtt(xml_text: str) -> str:
 
 
 def rewrite_trailer_m3u8(raw_m3u8: str, base_url: str) -> str:
-    """Réécrit les URLs googlevideo.com dans une playlist HLS YouTube vers /trailer/hls?url=... (0 erreur CORS/IP)."""
+    """Réécrit les URLs googlevideo.com vers /trailer/hls?url=... et ne garde que H.264/AAC (avc1) si présent (évite vp09 in-TS bloqué par hls.js)."""
+    raw_lines = (raw_m3u8 or "").splitlines()
+    has_avc1 = any("avc1" in ln.lower() for ln in raw_lines if ln.startswith("#EXT-X-STREAM-INF"))
     out = []
+    skip_next_uri = False
     def _wrap(u: str) -> str:
         abs_u = urllib.parse.urljoin(base_url, u.strip())
         return f"/trailer/hls?url={urllib.parse.quote(abs_u, safe='')}"
-    for line in (raw_m3u8 or "").splitlines():
+    for line in raw_lines:
         s = line.strip()
+        if skip_next_uri:
+            if s and not s.startswith("#"):
+                skip_next_uri = False
+                continue
+            if not s:
+                continue
+            skip_next_uri = False
+        if has_avc1 and s.startswith("#EXT-X-STREAM-INF") and "avc1" not in s.lower():
+            skip_next_uri = True
+            continue
         if not s:
             out.append(line)
         elif s.startswith("#"):

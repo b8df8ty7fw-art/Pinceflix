@@ -498,12 +498,26 @@ async function resolveYoutubeTrailerIos(videoId) {
 
 function rewriteTrailerM3u8(raw, baseUrl) {
   const wrap = (u) => `/trailer/hls?url=${encodeURIComponent(new URL(u.trim(), baseUrl).toString())}`;
-  return String(raw || "").split(/\r?\n/).map(line => {
+  const lines = String(raw || "").split(/\r?\n/);
+  const hasAvc1 = lines.some(l => l.startsWith("#EXT-X-STREAM-INF") && /avc1/i.test(l));
+  const out = [];
+  let skipNext = false;
+  for (const line of lines) {
     const s = line.trim();
-    if (!s) return line;
-    if (s.startsWith("#")) return line.includes('URI="') ? line.replace(/URI="([^"]+)"/g, (_, u) => `URI="${wrap(u)}"`) : line;
-    return wrap(s);
-  }).join("\n") + "\n";
+    if (skipNext) {
+      if (s && !s.startsWith("#")) { skipNext = false; continue; }
+      if (!s) continue;
+      skipNext = false;
+    }
+    if (hasAvc1 && s.startsWith("#EXT-X-STREAM-INF") && !/avc1/i.test(s)) {
+      skipNext = true;
+      continue;
+    }
+    if (!s) out.push(line);
+    else if (s.startsWith("#")) out.push(line.includes('URI="') ? line.replace(/URI="([^"]+)"/g, (_, u) => `URI="${wrap(u)}"`) : line);
+    else out.push(wrap(s));
+  }
+  return out.join("\n") + "\n";
 }
 
 export default {

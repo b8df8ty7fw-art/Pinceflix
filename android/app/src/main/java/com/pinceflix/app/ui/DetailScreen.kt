@@ -742,22 +742,20 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                 val primaryTrack = ordered.first()
                                 val capSubs = ordered.flatMap { it.captions }.distinctBy { it.url }
                                 val chosenSub = capSubs.firstOrNull { it.lang.startsWith("fr") } ?: capSubs.firstOrNull()
-                                appState.openPlayback(
-                                    PlaybackRequest(
-                                        preview = displayMeta,
-                                        streams = trailerStreams,
-                                        startIndex = 0,
-                                        subtitles = capSubs,
-                                        selectedSubtitle = chosenSub,
-                                        title = "${displayMeta.name} — Bande-annonce (${primaryTrack.langTag})",
-                                        episodeId = null,
-                                        episodeTitle = if (primaryTrack.langTag == "VF") "Version Française" else "Version Originale",
-                                        allEpisodes = emptyList(),
-                                        startAtSeconds = 0.0,
-                                        canonicalContentId = detail?.streamId ?: preview.id,
-                                        isLiveTv = false,
-                                        isTrailer = true
-                                    )
+                                appState.activePlayback = PlaybackRequest(
+                                    preview = displayMeta,
+                                    streams = trailerStreams,
+                                    startIndex = 0,
+                                    subtitles = capSubs,
+                                    selectedSubtitle = chosenSub,
+                                    title = "${displayMeta.name} — Bande-annonce (${primaryTrack.langTag})",
+                                    episodeId = null,
+                                    episodeTitle = if (primaryTrack.langTag == "VF") "Version Française" else "Version Originale",
+                                    allEpisodes = emptyList(),
+                                    startAtSeconds = 0.0,
+                                    canonicalContentId = detail?.streamId ?: preview.id,
+                                    isLiveTv = false,
+                                    isTrailer = true
                                 )
                             }
                         }

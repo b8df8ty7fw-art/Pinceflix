@@ -11725,7 +11725,7 @@
         await ensureHlsJsLoaded();
         if (window.Hls && window.Hls.isSupported()) {
           const hls = new window.Hls({ enableWorker: true, lowLatencyMode: false, maxBufferLength: 30 });
-          state.hls = hls;
+          activeHlsInstance = hls;
           hls.loadSource(hlsPlayUrl);
           hls.attachMedia(videoEl);
           hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
