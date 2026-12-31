@@ -2357,15 +2357,15 @@ fun RandomPickerScreen(appState: AppState) {
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = if (appState.isTV) 42.dp else 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(if (aiMode && !appState.isTV) 6.dp else 10.dp)
     ) {
-        if (!appState.isTV) {
-            Text("Au hasard", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
+        if (!appState.isTV && !aiMode) {
+            Text("Au hasard", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Black)
         }
-        // Barre de contrôle unifiée : Films | Séries | Style ▾ | 🎙️ Assistant IA | Nouveau tirage
+        // Barre de contrôle unifiée : Films | Séries | Style ▾ | 🎙️ IA | Nouveau tirage
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 10.dp else 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 10.dp else 5.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             if (appState.isTV) {
@@ -2383,9 +2383,9 @@ fun RandomPickerScreen(appState: AppState) {
                     } else roll(keepRollFocus = false)
                 },
                 modifier = Modifier.focusRequester(movieFilterFocus).then(topRowDpad(0)),
-                fontSize = if (appState.isTV) 13.sp else 12.sp,
-                horizontalPadding = if (appState.isTV) 14.dp else 10.dp,
-                verticalPadding = 8.dp
+                fontSize = if (appState.isTV) 13.sp else 11.5.sp,
+                horizontalPadding = if (appState.isTV) 14.dp else 9.dp,
+                verticalPadding = if (appState.isTV) 8.dp else 6.dp
             )
             PinceflixFocusPill(
                 text = "Séries",
@@ -2398,18 +2398,18 @@ fun RandomPickerScreen(appState: AppState) {
                     } else roll(keepRollFocus = false)
                 },
                 modifier = Modifier.focusRequester(seriesFilterFocus).then(topRowDpad(1)),
-                fontSize = if (appState.isTV) 13.sp else 12.sp,
-                horizontalPadding = if (appState.isTV) 14.dp else 10.dp,
-                verticalPadding = 8.dp
+                fontSize = if (appState.isTV) 13.sp else 11.5.sp,
+                horizontalPadding = if (appState.isTV) 14.dp else 9.dp,
+                verticalPadding = if (appState.isTV) 8.dp else 6.dp
             )
             PinceflixFocusPill(
                 text = if (selectedStyleKey == "all") "Style ▾" else "$currentStyleLabel ▾",
                 selected = selectedStyleKey != "all",
                 onClick = { showStyleDialog = true },
                 modifier = Modifier.focusRequester(styleBtnFocus).then(topRowDpad(2)),
-                fontSize = if (appState.isTV) 13.sp else 12.sp,
-                horizontalPadding = if (appState.isTV) 14.dp else 10.dp,
-                verticalPadding = 8.dp
+                fontSize = if (appState.isTV) 13.sp else 11.5.sp,
+                horizontalPadding = if (appState.isTV) 14.dp else 9.dp,
+                verticalPadding = if (appState.isTV) 8.dp else 6.dp
             )
             PinceflixFocusPill(
                 text = "🎙️ IA",
@@ -2419,13 +2419,13 @@ fun RandomPickerScreen(appState: AppState) {
                     if (!aiMode) stopVoice()
                 },
                 modifier = Modifier.focusRequester(aiToggleFocus).then(topRowDpad(3)),
-                fontSize = if (appState.isTV) 13.sp else 12.sp,
-                horizontalPadding = if (appState.isTV) 14.dp else 10.dp,
-                verticalPadding = 8.dp
+                fontSize = if (appState.isTV) 13.sp else 11.5.sp,
+                horizontalPadding = if (appState.isTV) 14.dp else 9.dp,
+                verticalPadding = if (appState.isTV) 8.dp else 6.dp
             )
             Spacer(Modifier.weight(1f))
             PinceflixFocusButton(
-                text = if (rolling) "…" else if (aiMode) "Autre" else "Nouveau tirage",
+                text = if (rolling) "…" else if (aiMode) "Autre" else if (appState.isTV) "Nouveau tirage" else "Tirage",
                 icon = Icons.Default.Shuffle,
                 primary = true,
                 onClick = { if (!rolling) roll(keepRollFocus = true) },
@@ -2433,24 +2433,24 @@ fun RandomPickerScreen(appState: AppState) {
             )
         }
 
-        // Panneau Assistant Cinéphile vocal intégré directement dans Au hasard
+        // Dock Assistant Cinéphile compact (1 seule barre -> 100 % de l'interface visible sans défilement sur TV, tablette & téléphone)
         if (aiMode) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(AppBrandTheme.accentSelectedBg)
-                    .border(1.dp, PinceflixRed.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                    .padding(if (appState.isTV) 14.dp else 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .border(1.dp, PinceflixRed.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = if (appState.isTV) 14.dp else 10.dp, vertical = if (appState.isTV) 10.dp else 7.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     PinceflixFocusButton(
-                        text = "🎙️ Parler à l'assistant",
+                        text = if (appState.isTV) "🎙️ Parler à l'assistant" else "Parler",
                         icon = Icons.Default.Mic,
                         primary = true,
                         modifier = Modifier
@@ -2467,12 +2467,12 @@ fun RandomPickerScreen(appState: AppState) {
                     )
                     if (lastSpokenPitch.isNotBlank()) {
                         PinceflixFocusPill(
-                            text = if (isSpeaking) "⏹️ Couper voix" else "🔊 Réécouter",
+                            text = if (isSpeaking) "⏹️" else "🔊",
                             selected = isSpeaking,
                             onClick = { if (isSpeaking) stopVoice() else speakFrench(lastSpokenPitch) },
                             fontSize = 12.sp,
-                            horizontalPadding = 12.dp,
-                            verticalPadding = 7.dp
+                            horizontalPadding = 10.dp,
+                            verticalPadding = 6.dp
                         )
                     }
                     if (!appState.isTV) {
@@ -2480,7 +2480,7 @@ fun RandomPickerScreen(appState: AppState) {
                             value = aiTextInput,
                             onValueChange = { aiTextInput = it },
                             singleLine = true,
-                            placeholder = { Text("Ou tapez votre envie…", fontSize = 12.sp) },
+                            placeholder = { Text("Ex : horreur < 2h niche…", fontSize = 12.sp) },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(onSend = {
                                 if (aiTextInput.isNotBlank()) {
@@ -2502,18 +2502,18 @@ fun RandomPickerScreen(appState: AppState) {
                             if (aiTranscript.isNotBlank()) "« $aiTranscript » — $aiStatus" else aiStatus,
                             color = Color.White.copy(alpha = 0.88f),
                             fontSize = 13.sp,
-                            maxLines = 2,
+                            maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
-                if (!appState.isTV) {
+                if (!appState.isTV && (aiTranscript.isNotBlank() || aiStatus.isNotBlank())) {
                     Text(
                         if (aiTranscript.isNotBlank()) "« $aiTranscript » • $aiStatus" else aiStatus,
-                        color = Color.White.copy(alpha = 0.84f),
-                        fontSize = 12.sp,
-                        maxLines = 2,
+                        color = Color.White.copy(alpha = 0.80f),
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

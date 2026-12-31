@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.3.4";
+  const APP_VERSION = "5.3.5";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -7199,11 +7199,10 @@
           ${aiPitch
             ? `<div class="ai-pitch-box" role="region" aria-label="Conseil de l'Assistant Cinéphile"><span class="ai-pitch-label">🎙️ Avis Cinéphile (sans spoiler)</span><div>${escapeHtml(aiPitch)}</div></div>`
             : (pick.description ? `<p class="random-desc">${escapeHtml(pick.description.slice(0, 240))}${pick.description.length > 240 ? "…" : ""}</p>` : "")}
-          <div class="random-actions">
+          <div class="random-actions ${aiPitch ? "has-ai-actions" : ""}">
             <button id="random-open-btn" class="btn-nf-white" type="button">▶ Regarder</button>
             <button id="random-fav-btn" class="btn-nf-dark" type="button">${isFav(pick) ? "✓ Ma liste" : "+ Ma liste"}</button>
             ${aiPitch ? `<button id="random-ai-reply-btn" class="btn-nf-dark" type="button">🎙️ Répondre</button>` : ""}
-            ${aiPitch ? `<button id="random-ai-another-btn" class="btn-nf-dark" type="button">🎲 Autre proposition</button>` : ""}
             <button id="random-like-btn" class="btn-nf-dark ${curRate === "liked" ? "btn-rate-like" : ""}" type="button" aria-label="J'aime">👍</button>
             <button id="random-dislike-btn" class="btn-nf-dark ${curRate === "disliked" ? "btn-rate-dislike" : ""}" type="button" aria-label="Je n'aime pas, autre proposition">👎</button>
           </div>
@@ -7306,7 +7305,7 @@
       rec.onstart = () => {
         cinephileIsListening = true;
         micBtn?.classList.add("listening");
-        if (micLbl) micLbl.textContent = "Je vous écoute… (parlez)";
+        if (micLbl) micLbl.textContent = "Écoute…";
         if (statusEl) statusEl.textContent = "Écoute en cours… Décrivez votre envie à voix haute.";
       };
       rec.onresult = (ev) => {
@@ -7326,7 +7325,7 @@
       rec.onerror = (ev) => {
         cinephileIsListening = false;
         micBtn?.classList.remove("listening");
-        if (micLbl) micLbl.textContent = "Parler à l'assistant";
+        if (micLbl) micLbl.textContent = "Parler";
         if (statusEl) statusEl.textContent = ev.error === "not-allowed"
           ? "Autorisez le microphone pour parler à l'Assistant Cinéphile (ou tapez ci-dessous)."
           : "Je n'ai pas bien entendu. Appuyez sur le micro pour réessayer.";
@@ -7334,7 +7333,7 @@
       rec.onend = () => {
         cinephileIsListening = false;
         micBtn?.classList.remove("listening");
-        if (micLbl) micLbl.textContent = "Parler à l'assistant";
+        if (micLbl) micLbl.textContent = "Parler";
         const spoken = finalTranscript.trim();
         if (spoken) runCinephileQuery(spoken);
       };
@@ -7492,13 +7491,15 @@
 
   function setCinephileAiMode(enabled) {
     cinephileAiMode = Boolean(enabled);
+    const tabRand = document.getElementById("tab-random");
     const panel = document.getElementById("cinephile-ai-panel");
     const toggleBtn = document.getElementById("btn-toggle-cinephile-ai");
     const rollSpan = document.querySelector("#btn-roll-random span");
+    tabRand?.classList.toggle("ai-mode-open", cinephileAiMode);
     panel?.classList.toggle("hidden", !cinephileAiMode);
     toggleBtn?.classList.toggle("active", cinephileAiMode);
     toggleBtn?.setAttribute("aria-pressed", cinephileAiMode ? "true" : "false");
-    if (rollSpan) rollSpan.textContent = cinephileAiMode ? "Autre proposition" : "Nouveau tirage";
+    if (rollSpan) rollSpan.textContent = cinephileAiMode ? "Autre" : "Nouveau tirage";
     if (!cinephileAiMode) stopCinephileSpeech();
   }
 

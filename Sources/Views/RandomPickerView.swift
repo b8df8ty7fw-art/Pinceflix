@@ -207,23 +207,24 @@ struct RandomPickerView: View {
                 stylePickerSheet
             }
             #else
-            ScrollView {
-                VStack(spacing: 14) {
-                    VStack(spacing: 4) {
-                        Text("Au hasard")
-                            .font(.title2.bold())
-                            .foregroundStyle(.white)
-                        Text("Vrai aléatoire sans répétition par style, ou discutez vocalement avec votre Assistant Cinéphile.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+            GeometryReader { geo in
+                let isWide = geo.size.width >= 700
+                let availH = geo.size.height
+                VStack(spacing: aiMode ? 8 : 10) {
+                    if !aiMode {
+                        HStack {
+                            Text("Au hasard")
+                                .font(.title3.bold())
+                                .foregroundStyle(.white)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.top, 4)
                     }
-                    .padding(.top, 6)
-                    .padding(.horizontal)
 
-                    // Barre compacte : Films | Séries | Style ▾ | 🎙️ IA | Nouveau tirage
+                    // Barre compacte 1 ligne : Films | Séries | Style ▾ | 🎙️ IA | Tirage/Autre
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 7) {
                             ForEach(RandomMediaFilter.allCases) { f in
                                 Button(f.rawValue) {
                                     filter = f
@@ -234,9 +235,13 @@ struct RandomPickerView: View {
                                         Task { await rollRandom() }
                                     }
                                 }
-                                .buttonStyle(.borderedProminent)
-                                .tint(filter == f ? AppBrandTheme.accent : Color.white.opacity(0.14))
+                                .font(.caption.bold())
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(filter == f ? AppBrandTheme.accent : Color.white.opacity(0.14))
                                 .foregroundStyle(.white)
+                                .clipShape(Capsule())
+                                .buttonStyle(.plain)
                             }
 
                             Menu {
@@ -262,28 +267,30 @@ struct RandomPickerView: View {
                                     Text(selectedStyleKey == "all" ? "Style" : currentStyleLabel)
                                     Image(systemName: "chevron.down").font(.caption2)
                                 }
-                                .font(.subheadline.bold())
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
+                                .font(.caption.bold())
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 7)
                                 .background(selectedStyleKey == "all" ? Color.white.opacity(0.14) : AppBrandTheme.accent)
                                 .foregroundStyle(.white)
-                                .clipShape(RoundedRectangle(cornerRadius: 9))
+                                .clipShape(Capsule())
                             }
 
                             Button {
-                                aiMode.toggle()
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    aiMode.toggle()
+                                }
                                 if !aiMode {
                                     voice.stopSpeaking()
                                     voice.stopListeningInternal()
                                 }
                             } label: {
                                 Label("IA", systemImage: "mic.fill")
-                                    .font(.subheadline.bold())
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 7)
                                     .background(aiMode ? AppBrandTheme.accent : Color.white.opacity(0.16))
                                     .foregroundStyle(.white)
-                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                                    .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
 
@@ -292,28 +299,30 @@ struct RandomPickerView: View {
                                 Task { await rollRandom() }
                             } label: {
                                 Label(isRolling ? "…" : (aiMode ? "Autre" : "Nouveau tirage"), systemImage: "shuffle")
-                                    .font(.subheadline.bold())
+                                    .font(.caption.bold())
                                     .lineLimit(1)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
                                     .background(AppBrandTheme.accent)
                                     .foregroundStyle(.white)
                                     .clipShape(Capsule())
                             }
                             .buttonStyle(.plain)
                         }
-                        .padding(.horizontal)
+                        .padding(.horizontal, 14)
                     }
+                    .padding(.top, aiMode ? 4 : 0)
 
                     if aiMode {
                         mobileCinephilePanel
-                            .padding(.horizontal)
+                            .padding(.horizontal, 14)
                     }
 
-                    mobileFixedCard
-                        .padding(.horizontal)
-                        .padding(.bottom, 24)
+                    mobileFittedCard(availHeight: max(260, availH - (aiMode ? 148 : 92)), isWide: isWide)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 8)
                 }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
             }
             #endif
         }
@@ -326,21 +335,46 @@ struct RandomPickerView: View {
 
     #if os(iOS)
     private var mobileCinephilePanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 7) {
                 Button {
                     voice.toggleListening { spoken in
                         Task { await runAiQuery(spoken) }
                     }
                 } label: {
-                    Label(voice.isListening ? "Je vous écoute… (stop)" : "Parler à l'assistant", systemImage: voice.isListening ? "waveform.circle.fill" : "mic.fill")
-                        .font(.subheadline.bold())
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 11)
+                    Label(voice.isListening ? "Stop" : "Parler", systemImage: voice.isListening ? "waveform.circle.fill" : "mic.fill")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
                         .background(voice.isListening ? Color.red : AppBrandTheme.accent)
                         .foregroundStyle(.white)
                         .clipShape(Capsule())
                 }
+                .buttonStyle(.plain)
+
+                TextField("Ex : horreur < 2h classique niche…", text: $aiTextInput)
+                    .textFieldStyle(.plain)
+                    .font(.caption)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(Color.white.opacity(0.08))
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .onSubmit {
+                        let q = aiTextInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !q.isEmpty { aiTextInput = ""; Task { await runAiQuery(q) } }
+                    }
+
+                Button("OK") {
+                    let q = aiTextInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !q.isEmpty { aiTextInput = ""; Task { await runAiQuery(q) } }
+                }
+                .font(.caption.bold())
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(AppBrandTheme.accent)
+                .foregroundStyle(.white)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
                 .buttonStyle(.plain)
 
                 if !voice.lastSpokenText.isEmpty {
@@ -349,8 +383,8 @@ struct RandomPickerView: View {
                         else { voice.speak(voice.lastSpokenText) }
                     } label: {
                         Image(systemName: voice.isSpeaking ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                            .font(.subheadline.bold())
-                            .padding(10)
+                            .font(.caption.bold())
+                            .padding(8)
                             .background(Color.white.opacity(0.14))
                             .foregroundStyle(.white)
                             .clipShape(Circle())
@@ -360,48 +394,24 @@ struct RandomPickerView: View {
                 }
             }
 
-            if !voice.liveTranscript.isEmpty {
-                Text("« \(voice.liveTranscript) »")
-                    .font(.subheadline.italic())
-                    .foregroundStyle(.white)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-            } else if !aiTranscript.isEmpty {
-                Text("« \(aiTranscript) »")
-                    .font(.caption.italic())
-                    .foregroundStyle(.white.opacity(0.85))
-            }
-
-            Text(voice.voiceError ?? aiStatus)
-                .font(.caption)
-                .foregroundStyle(.white.opacity(0.78))
-
-            HStack(spacing: 8) {
-                TextField("Ou tapez votre envie (ex : horreur < 2h classique niche)…", text: $aiTextInput)
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(Color.white.opacity(0.08))
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .onSubmit {
-                        let q = aiTextInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !q.isEmpty { aiTextInput = ""; Task { await runAiQuery(q) } }
-                    }
-                Button("Envoyer") {
-                    let q = aiTextInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !q.isEmpty { aiTextInput = ""; Task { await runAiQuery(q) } }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(AppBrandTheme.accent)
+            let statusLine: String = {
+                if let err = voice.voiceError { return err }
+                if !voice.liveTranscript.isEmpty { return "« \(voice.liveTranscript) »" }
+                if !aiTranscript.isEmpty { return "« \(aiTranscript) » • \(aiStatus)" }
+                return aiStatus
+            }()
+            if !statusLine.isEmpty {
+                Text(statusLine)
+                    .font(.caption2)
+                    .foregroundStyle(.white.opacity(0.76))
+                    .lineLimit(1)
             }
         }
-        .padding(14)
-        .background(AppBrandTheme.accent.opacity(0.14))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(AppBrandTheme.accent.opacity(0.40), lineWidth: 1))
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(AppBrandTheme.accent.opacity(0.15))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(AppBrandTheme.accent.opacity(0.40), lineWidth: 1))
     }
     #endif
 
@@ -599,6 +609,192 @@ struct RandomPickerView: View {
         .frame(height: cardH)
     }
     #else
+    private func mobileFittedCard(availHeight: CGFloat, isWide: Bool) -> some View {
+        let clampedH = max(280, min(availHeight, isWide ? 470 : 590))
+        let imgH: CGFloat = isWide ? clampedH : max(112, min(230, clampedH * (aiMode ? 0.36 : 0.44)))
+        return ZStack {
+            Group {
+                if isWide {
+                    HStack(spacing: 0) {
+                        mobileVisualBlock(height: clampedH, isWide: true)
+                            .frame(width: 340, height: clampedH)
+                        mobileBodyBlock(compact: aiMode)
+                            .frame(maxWidth: .infinity, maxHeight: clampedH, alignment: .topLeading)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        mobileVisualBlock(height: imgH, isWide: false)
+                        mobileBodyBlock(compact: aiMode)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                }
+            }
+            .frame(maxWidth: isWide ? 960 : 620, maxHeight: clampedH)
+            .background(Color(red: 0.10, green: 0.10, blue: 0.13))
+            .clipShape(RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.12), lineWidth: 1))
+            .opacity(isRolling ? 0.55 : 1.0)
+            .animation(.easeInOut(duration: 0.18), value: isRolling)
+
+            if isRolling {
+                ProgressView("Recherche...")
+                    .tint(AppBrandTheme.accent)
+                    .foregroundStyle(.white)
+                    .padding(16)
+                    .background(Color.black.opacity(0.8))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: clampedH)
+    }
+
+    private func mobileVisualBlock(height: CGFloat, isWide: Bool) -> some View {
+        ZStack(alignment: .topLeading) {
+            if let item = pickedItem {
+                let visualURL = item.background ?? item.poster ?? ""
+                CachedAsyncImage(urlString: visualURL) {
+                    Rectangle().fill(Color.white.opacity(0.08))
+                }
+                .scaledToFill()
+                .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+                .clipped()
+            } else {
+                Rectangle().fill(Color.white.opacity(0.06)).frame(height: height)
+            }
+
+            LinearGradient(
+                colors: isWide
+                    ? [.clear, Color(red: 0.10, green: 0.10, blue: 0.13).opacity(0.92)]
+                    : [.clear, Color.black.opacity(0.32), Color(red: 0.10, green: 0.10, blue: 0.13)],
+                startPoint: isWide ? .leading : .top,
+                endPoint: isWide ? .trailing : .bottom
+            )
+            .frame(height: height)
+
+            if let item = pickedItem {
+                let badge: String = {
+                    if !pickedAiPitch.isEmpty { return "🎙️ ASSISTANT CINÉPHILE • \(item.type == "movie" ? "FILM" : "SÉRIE")" }
+                    if selectedStyleKey != "all" { return "\(currentStyleLabel.uppercased()) • \(item.type == "movie" ? "FILM" : "SÉRIE")" }
+                    return "DÉCOUVERTE • \(item.type == "movie" ? "FILM" : "SÉRIE")"
+                }()
+                Text(badge)
+                    .font(.caption2.bold())
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Color.black.opacity(0.76))
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
+                    .padding(10)
+            }
+        }
+        .frame(height: height)
+        .clipped()
+    }
+
+    private func mobileBodyBlock(compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 6 : 8) {
+            if let item = pickedItem {
+                Text(item.name)
+                    .font(compact ? .headline.bold() : .title3.bold())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+
+                HStack(spacing: 8) {
+                    if let year = item.releaseInfo, !year.isEmpty { Text(year) }
+                    let rt = CinephileAssistant.formatDuration(pickedRuntime)
+                    if !rt.isEmpty { Text(rt) }
+                    if let rating = item.imdbRating, !rating.isEmpty {
+                        Text("★ \(rating)").foregroundStyle(.green)
+                    }
+                    if let genres = item.genres, !genres.isEmpty {
+                        Text(StremioClient.translateGenres(genres)?.prefix(2).joined(separator: " • ") ?? "")
+                            .lineLimit(1)
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+                let bodyTxt = !pickedAiPitch.isEmpty
+                    ? pickedAiPitch
+                    : ((item.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                        ? item.description!
+                        : "Aucun résumé disponible.")
+                Text(bodyTxt)
+                    .font(compact ? .caption : .subheadline)
+                    .foregroundStyle(.white.opacity(0.88))
+                    .lineLimit(compact ? 3 : 4)
+
+                Spacer(minLength: 2)
+
+                HStack(spacing: 8) {
+                    NavigationLink(destination: DetailView(preview: item)) {
+                        Label("Regarder", systemImage: "play.fill")
+                            .font(.caption.bold())
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(.white)
+                            .foregroundStyle(.black)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .simultaneousGesture(TapGesture().onEnded { voice.stopSpeaking() })
+
+                    Button {
+                        appState.toggleFavorite(item)
+                    } label: {
+                        Label("Ma liste", systemImage: appState.isFavorite(item) ? "checkmark" : "plus")
+                            .font(.caption.bold())
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color.white.opacity(0.16))
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        appState.setRating(.liked, for: item)
+                    } label: {
+                        Image(systemName: appState.isLiked(item) ? "hand.thumbsup.fill" : "hand.thumbsup")
+                            .font(.caption.bold())
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 10)
+                            .background(appState.isLiked(item) ? Color.green.opacity(0.85) : Color.white.opacity(0.16))
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        appState.setRating(.disliked, for: item)
+                        if appState.isDisliked(item) { Task { await rollRandom() } }
+                    } label: {
+                        Image(systemName: appState.isDisliked(item) ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                            .font(.caption.bold())
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 10)
+                            .background(appState.isDisliked(item) ? Color.red.opacity(0.85) : Color.white.opacity(0.16))
+                            .foregroundStyle(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                Spacer()
+                Text("Appuyez sur « Nouveau tirage » ou parlez à l'Assistant Cinéphile.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+        }
+        .padding(compact ? 12 : 14)
+    }
+
+    private var unusedLegacyPlaceholder: some View {
+        EmptyView()
+    }
+
     private var mobileFixedCard: some View {
         let imgH = cardImageHeight
         let bodyH: CGFloat = pickedAiPitch.isEmpty ? 250 : 300

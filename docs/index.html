@@ -16,13 +16,13 @@
   <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="manifest" href="manifest.webmanifest?v=5.3.4" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=5.3.4" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=5.3.4" />
-  <link rel="stylesheet" href="styles.css?v=5.3.4" />
+  <link rel="manifest" href="manifest.webmanifest?v=5.3.5" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=5.3.5" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=5.3.5" />
+  <link rel="stylesheet" href="styles.css?v=5.3.5" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=5.3.4" preload="none"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=5.3.5" preload="none"></audio>
   <!-- Ancre technique hors-écran (strictement masquée à VoiceOver / TalkBack) -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-hidden="true"></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -250,23 +250,25 @@
           </div>
         </div>
 
-        <!-- Panneau Assistant Cinéphile Vocal (intégré directement dans Au hasard) -->
+        <!-- Panneau Assistant Cinéphile Vocal compact 1 ligne (tout tient sur 1 écran sans défiler !) -->
         <div id="cinephile-ai-panel" class="ai-panel hidden" role="region" aria-label="Assistant Cinéphile IA vocal">
-          <div class="ai-panel-top">
+          <div class="ai-dock-row">
             <button id="btn-ai-mic" class="ai-mic-btn" type="button" aria-label="Parler à l'Assistant Cinéphile">
               <span class="ai-mic-icon" aria-hidden="true">🎙️</span>
-              <span id="ai-mic-label">Parler à l'assistant</span>
+              <span id="ai-mic-label">Parler</span>
             </button>
-            <button id="btn-ai-stop-voice" class="btn-ghost ai-voice-btn hidden" type="button" aria-label="Couper ou réécouter la voix de l'assistant">⏹️ Couper la voix</button>
-            <button id="btn-ai-reset" class="btn-ghost ai-reset-btn hidden" type="button" aria-label="Nouvelle discussion">↺ Réinitialiser</button>
+            <div class="ai-text-fallback">
+              <input id="ai-text-input" class="input" type="text" placeholder="Ex : horreur < 2h classique niche…" aria-label="Demander un conseil à l'Assistant Cinéphile" />
+              <button id="btn-ai-send" class="btn-secondary" type="button">OK</button>
+            </div>
+            <button id="btn-ai-stop-voice" class="btn-ghost ai-voice-btn hidden" type="button" aria-label="Couper ou réécouter la voix de l'assistant">⏹️</button>
+            <button id="btn-ai-reset" class="btn-ghost ai-reset-btn hidden" type="button" aria-label="Nouvelle discussion">↺</button>
           </div>
-          <div id="ai-status-line" class="ai-status-line" role="status" aria-live="polite">
-            Appuyez sur le micro et décrivez ce que vous avez envie de voir (ex. « un film d'horreur de moins de 2h, classique et un peu de niche »).
-          </div>
-          <div id="ai-transcript-bubble" class="ai-transcript-bubble hidden"></div>
-          <div class="ai-text-fallback">
-            <input id="ai-text-input" class="input" type="text" placeholder="Ou tapez / dictez votre envie ici (ex : film horreur < 2h classique niche)..." aria-label="Demander un conseil à l'Assistant Cinéphile" />
-            <button id="btn-ai-send" class="btn-secondary" type="button">Demander</button>
+          <div class="ai-meta-strip">
+            <div id="ai-transcript-bubble" class="ai-transcript-bubble hidden"></div>
+            <div id="ai-status-line" class="ai-status-line" role="status" aria-live="polite">
+              Micro ou texte : décrivez votre envie (genre, durée, époque, niche…).
+            </div>
           </div>
         </div>
 
@@ -1110,6 +1112,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=5.3.4" defer></script>
+  <script src="app.js?v=5.3.5" defer></script>
 </body>
 </html>

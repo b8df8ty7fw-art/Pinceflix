@@ -1,8 +1,8 @@
 {
-  "version": "5.3.4",
-  "build": 181,
+  "version": "5.3.5",
+  "build": 182,
   "releaseDate": "2026-12-31",
-  "notes": "v5.3.4 — Refonte complète de la fiche Réalisateur / Personnalité façon fiche film/série sur toutes les plateformes : en-tête cinéma avec safe-area (portrait centré jamais masqué sous la barre d'état, fond flouté, nom, pilules Métier en français + nombre d'œuvres + dates naissance/décès/lieu) et biographie uniforme limitée à 4 lignes avec bouton « Voir plus / Voir moins ».",
+  "notes": "v5.3.5 — Mise en page « Au hasard + Assistant IA » calibrée en un seul écran sans aucun défilement vertical sur téléphone, tablette, PC et TV : barre Assistant IA compacte sur 1 ligne, carte proportionnée côte-à-côte sur tablette/PC/TV et verticale ajustée sur mobile pour garder l'affiche, le conseil et tous les boutons (Regarder, Ma liste, J'aime/Pas aimé) 100 % visibles.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",
