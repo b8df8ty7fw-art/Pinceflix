@@ -399,9 +399,10 @@ fun PinceflixFocusPill(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     var isFocused by remember { mutableStateOf(false) }
+    val isRapid = TvFocusCoordinator.isRapidScrolling()
     val scale by animateFloatAsState(
         targetValue = if (isFocused) 1.045f else 1.0f,
-        animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (isRapid) 0 else 75, easing = FastOutSlowInEasing),
         label = "pillFocusScale"
     )
 
@@ -412,7 +413,7 @@ fun PinceflixFocusPill(
     }
     val bg by animateColorAsState(
         targetValue = targetBg,
-        animationSpec = tween(durationMillis = 95, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (isRapid) 0 else 65, easing = FastOutSlowInEasing),
         label = "pillFocusBg"
     )
     val fg = when {

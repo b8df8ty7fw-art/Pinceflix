@@ -1,8 +1,8 @@
 {
-  "version": "5.3.5",
-  "build": 182,
+  "version": "5.4.0",
+  "build": 183,
   "releaseDate": "2026-12-31",
-  "notes": "v5.3.5 — Mise en page « Au hasard + Assistant IA » calibrée en un seul écran sans aucun défilement vertical sur téléphone, tablette, PC et TV : barre Assistant IA compacte sur 1 ligne, carte proportionnée côte-à-côte sur tablette/PC/TV et verticale ajustée sur mobile pour garder l'affiche, le conseil et tous les boutons (Regarder, Ma liste, J'aime/Pas aimé) 100 % visibles.",
+  "notes": "v5.4.0 — Barre de navigation basse épurée (icônes seules + nom déployé uniquement sur l'onglet actif), nouvel onglet dédié « CinéChat » (icône seau de pop-corn + micro) avec micro corrigé et réponse vocale automatique ultra-naturelle HD (activée par défaut + réglage dédié), bouton « Bande-annonce » (VF en priorité -> VO en secours) intégrée directement dans notre lecteur avec VF/VO, ST, Voix ST et AD, et optimisation majeure Android TV / Freebox Pop (intro matérielle fluide 60 FPS + focus D-Pad Style verrouillé).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

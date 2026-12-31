@@ -727,6 +727,12 @@ private fun CategoryDetailContent(
                         onCheckedChange = { appState.autoReadSubtitles = it; appState.saveSettings() },
                         modifier = firstMod.then(leftBackMod)
                     )
+                    PinceflixFocusSwitchRow(
+                        title = "🍿 Lecture vocale automatique de CinéChat (voix naturelle HD)",
+                        checked = appState.cinechatAutoVoice,
+                        onCheckedChange = { appState.cinechatAutoVoice = it; appState.saveSettings() },
+                        modifier = leftBackMod
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SubtitleReadMode.entries.forEach { m ->
                             PinceflixFocusPill(

@@ -16,13 +16,13 @@
   <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="manifest" href="manifest.webmanifest?v=5.3.5" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=5.3.5" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=5.3.5" />
-  <link rel="stylesheet" href="styles.css?v=5.3.5" />
+  <link rel="manifest" href="manifest.webmanifest?v=5.4.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=5.4.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=5.4.0" />
+  <link rel="stylesheet" href="styles.css?v=5.4.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=5.3.5" preload="none"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=5.4.0" preload="none"></audio>
   <!-- Ancre technique hors-écran (strictement masquée à VoiceOver / TalkBack) -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-hidden="true"></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -126,6 +126,7 @@
         <button class="nav-btn" data-tab="calendar" type="button">Calendrier</button>
         <button class="nav-btn" data-tab="search" type="button">Recherche</button>
         <button class="nav-btn" data-tab="random" type="button">Au hasard</button>
+        <button class="nav-btn" data-tab="cinechat" type="button">CinéChat</button>
         <button class="nav-btn" data-tab="alphanema" type="button">Alphanéma</button>
         <button class="nav-btn" data-tab="settings" type="button">Mon Pinceflix</button>
       </nav>
@@ -203,13 +204,13 @@
         </div>
       </section>
 
-      <!-- ONGLET AU HASARD (TIRAGE ALÉATOIRE FILM / SÉRIE) -->
-      <section id="tab-random" class="tab-panel hidden" aria-label="Au hasard et Assistant Cinéphile vocal">
+      <!-- ONGLET AU HASARD (TIRAGE ALÉATOIRE PUR FILM / SÉRIE PAR STYLE) -->
+      <section id="tab-random" class="tab-panel hidden" aria-label="Au hasard — Tirage aléatoire">
         <div class="random-header">
           <div class="random-title-row">
             <div>
               <h2 class="section-heading" style="margin:0">Au hasard</h2>
-              <p id="random-sub-text" class="random-sub">Vrai tirage aléatoire sans répétition par style, ou discutez vocalement avec votre Assistant Cinéphile.</p>
+              <p id="random-sub-text" class="random-sub">Vrai tirage aléatoire sans répétition par style, films et séries.</p>
             </div>
           </div>
           <div class="random-controls-bar">
@@ -239,9 +240,6 @@
                 <option value="family">Famille / Jeunesse</option>
                 <option value="music">Musique</option>
               </select>
-              <button id="btn-toggle-cinephile-ai" class="pill-btn ai-toggle-btn" type="button" aria-pressed="false" aria-label="Ouvrir l'Assistant Cinéphile vocal">
-                <span>🎙️ Assistant IA</span>
-              </button>
             </div>
             <button id="btn-roll-random" class="btn-primary random-roll-btn" type="button">
               <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
@@ -250,30 +248,62 @@
           </div>
         </div>
 
-        <!-- Panneau Assistant Cinéphile Vocal compact 1 ligne (tout tient sur 1 écran sans défiler !) -->
-        <div id="cinephile-ai-panel" class="ai-panel hidden" role="region" aria-label="Assistant Cinéphile IA vocal">
-          <div class="ai-dock-row">
-            <button id="btn-ai-mic" class="ai-mic-btn" type="button" aria-label="Parler à l'Assistant Cinéphile">
-              <span class="ai-mic-icon" aria-hidden="true">🎙️</span>
-              <span id="ai-mic-label">Parler</span>
-            </button>
-            <div class="ai-text-fallback">
-              <input id="ai-text-input" class="input" type="text" placeholder="Ex : horreur < 2h classique niche…" aria-label="Demander un conseil à l'Assistant Cinéphile" />
-              <button id="btn-ai-send" class="btn-secondary" type="button">OK</button>
+        <div id="random-stage" class="random-stage">
+          <div class="status-text">Appuyez sur « Nouveau tirage » pour lancer la sélection aléatoire.</div>
+        </div>
+      </section>
+
+      <!-- ONGLET CINÉCHAT (ASSISTANT CINÉPHILE IA VOCAL DÉDIÉ 1 ÉCRAN) -->
+      <section id="tab-cinechat" class="tab-panel hidden" aria-label="CinéChat — Assistant Cinéphile IA vocal">
+        <div class="random-header cinechat-header">
+          <div class="cinechat-title-bar">
+            <div class="cinechat-brand">
+              <svg class="cinechat-title-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9.5" y="2.2" width="5" height="7" rx="2.5"/><path d="M7.5 7.2a4.5 4.5 0 0 0 9 0"/><path d="M5.5 11.5h13l-1.5 9.5a1.5 1.5 0 0 1-1.5 1.2H8.5A1.5 1.5 0 0 1 7 21l-1.5-9.5z"/><path d="M5.5 11.5c-.6-1.4.4-2.8 1.9-2.8.5 0 1 .2 1.3.5"/><path d="M18.5 11.5c.6-1.4-.4-2.8-1.9-2.8-.5 0-1 .2-1.3.5"/><line x1="9.5" y1="11.5" x2="10.2" y2="22"/><line x1="14.5" y1="11.5" x2="13.8" y2="22"/></svg>
+              <h2 class="section-heading" style="margin:0">CinéChat</h2>
             </div>
-            <button id="btn-ai-stop-voice" class="btn-ghost ai-voice-btn hidden" type="button" aria-label="Couper ou réécouter la voix de l'assistant">⏹️</button>
-            <button id="btn-ai-reset" class="btn-ghost ai-reset-btn hidden" type="button" aria-label="Nouvelle discussion">↺</button>
-          </div>
-          <div class="ai-meta-strip">
-            <div id="ai-transcript-bubble" class="ai-transcript-bubble hidden"></div>
-            <div id="ai-status-line" class="ai-status-line" role="status" aria-live="polite">
-              Micro ou texte : décrivez votre envie (genre, durée, époque, niche…).
+            <div class="cinechat-top-actions">
+              <button id="btn-ai-autovoice-quick" class="pill-btn active" type="button" aria-pressed="true" aria-label="Activer ou couper la lecture vocale automatique de CinéChat">🔊 Voix auto</button>
+              <button id="btn-ai-another" class="btn-primary random-roll-btn" type="button">
+                <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+                <span>Autre</span>
+              </button>
             </div>
           </div>
         </div>
 
-        <div id="random-stage" class="random-stage">
-          <div class="status-text">Appuyez sur « Nouveau tirage » pour lancer la sélection aléatoire.</div>
+        <div id="cinephile-ai-panel" class="ai-panel" role="region" aria-label="Contrôles vocaux CinéChat">
+          <div class="ai-dock-row">
+            <button id="btn-ai-mic" class="ai-mic-btn" type="button" aria-label="Parler à CinéChat">
+              <span class="ai-mic-icon" aria-hidden="true">🎙️</span>
+              <span id="ai-mic-label">Parler</span>
+            </button>
+            <div class="ai-text-fallback">
+              <input id="ai-text-input" class="input" type="text" placeholder="Ex : film d'horreur < 2h classique niche…" aria-label="Demander un conseil à CinéChat" />
+              <button id="btn-ai-send" class="btn-secondary" type="button">OK</button>
+            </div>
+            <button id="btn-ai-stop-voice" class="btn-ghost ai-voice-btn hidden" type="button" aria-label="Couper ou réécouter la voix de CinéChat">⏹️</button>
+            <button id="btn-ai-reset" class="btn-ghost ai-reset-btn hidden" type="button" aria-label="Nouvelle discussion CinéChat">↺</button>
+          </div>
+          <div class="ai-meta-strip">
+            <div id="ai-transcript-bubble" class="ai-transcript-bubble hidden"></div>
+            <div id="ai-status-line" class="ai-status-line" role="status" aria-live="polite">
+              Parlez ou écrivez votre envie (genre, durée, époque, pépite…) : CinéChat vous conseille à voix haute !
+            </div>
+          </div>
+        </div>
+
+        <div id="cinechat-stage" class="random-stage">
+          <div class="cinechat-welcome">
+            <div class="cinechat-welcome-icon" aria-hidden="true">🍿🎙️</div>
+            <h3>Que regardez-vous ce soir ?</h3>
+            <p>Appuyez sur <strong>Parler</strong> et dites par exemple : <em>« Je cherche un film d'horreur de moins de 2h, classique et un peu de niche »</em>.</p>
+            <div class="cinechat-chips">
+              <button class="pill-btn cinechat-sample-chip" data-q="Film d'horreur de moins de 2h classique et de niche" type="button">👻 Horreur &lt; 2h niche</button>
+              <button class="pill-btn cinechat-sample-chip" data-q="Thriller coréen tendu et captivant" type="button">🔪 Thriller coréen</button>
+              <button class="pill-btn cinechat-sample-chip" data-q="Série de science-fiction culte" type="button">🚀 Série SF culte</button>
+              <button class="pill-btn cinechat-sample-chip" data-q="Comédie française culte de moins de 1h45" type="button">😂 Comédie &lt; 1h45</button>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -523,6 +553,12 @@
               <input id="set-autoread" type="checkbox" />
             </label>
 
+            <label class="toggle-row">
+              <span>🍿 Lecture vocale automatique de CinéChat (voix naturelle HD)</span>
+              <input id="set-cinechat-autovoice" type="checkbox" checked />
+            </label>
+            <div class="status-text" style="padding:0 0 8px">Activé par défaut : CinéChat lit automatiquement ses recommandations de vive voix avec une voix française naturelle. Désactivez si vous préférez lire silencieusement.</div>
+
             <label class="field-label" for="set-mode">Moteur de lecture vocale</label>
             <select id="set-mode" class="input">
               <option value="neural">Voix Française HD intégrée (recommandé iPad — ne coupe jamais le son, marche même sans VoiceOver)</option>
@@ -700,33 +736,37 @@
       </section>
     </main>
 
-    <!-- BARRE DE NAVIGATION BASSE ÉPURÉE SUR UNE SEULE LIGNE (PORTRAIT & PAYSAGE) -->
+    <!-- BARRE DE NAVIGATION BASSE ÉPURÉE : ICÔNES SEULES + NOM DÉPLOYÉ UNIQUEMENT SUR L'ONGLET ACTIF -->
     <nav class="bottom-nav" aria-label="Navigation mobile">
-      <button class="nav-btn active" data-tab="home" type="button">
+      <button class="nav-btn active" data-tab="home" type="button" aria-label="Accueil">
         <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
         <span>Accueil</span>
       </button>
-      <button class="nav-btn" data-tab="mylist" type="button">
+      <button class="nav-btn" data-tab="mylist" type="button" aria-label="Ma liste">
         <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
         <span>Ma liste</span>
       </button>
-      <button class="nav-btn" data-tab="calendar" type="button">
+      <button class="nav-btn" data-tab="calendar" type="button" aria-label="Calendrier">
         <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         <span>Calendrier</span>
       </button>
-      <button class="nav-btn" data-tab="search" type="button">
+      <button class="nav-btn" data-tab="search" type="button" aria-label="Recherche">
         <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <span>Recherche</span>
       </button>
-      <button class="nav-btn" data-tab="random" type="button">
+      <button class="nav-btn" data-tab="random" type="button" aria-label="Au hasard">
         <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
         <span>Au hasard</span>
       </button>
-      <button class="nav-btn" data-tab="alphanema" type="button">
+      <button class="nav-btn" data-tab="cinechat" type="button" aria-label="CinéChat">
+        <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9.5" y="2.2" width="5" height="7" rx="2.5"/><path d="M7.5 7.2a4.5 4.5 0 0 0 9 0"/><path d="M5.5 11.5h13l-1.5 9.5a1.5 1.5 0 0 1-1.5 1.2H8.5A1.5 1.5 0 0 1 7 21l-1.5-9.5z"/><path d="M5.5 11.5c-.6-1.4.4-2.8 1.9-2.8.5 0 1 .2 1.3.5"/><path d="M18.5 11.5c.6-1.4-.4-2.8-1.9-2.8-.5 0-1 .2-1.3.5"/><line x1="9.5" y1="11.5" x2="10.2" y2="22"/><line x1="14.5" y1="11.5" x2="13.8" y2="22"/></svg>
+        <span>CinéChat</span>
+      </button>
+      <button class="nav-btn" data-tab="alphanema" type="button" aria-label="Alphanéma">
         <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="5" x2="6" y2="10"/><line x1="14" y1="5" x2="12" y2="10"/><line x1="19" y1="5" x2="17" y2="10"/></svg>
         <span>Alphanéma</span>
       </button>
-      <button class="nav-btn" data-tab="settings" type="button">
+      <button class="nav-btn" data-tab="settings" type="button" aria-label="PirateFlix">
         <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.6 3.6-6 8-6s8 2.4 8 6"/></svg>
         <span>PirateFlix</span>
       </button>
@@ -1112,6 +1152,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=5.3.5" defer></script>
+  <script src="app.js?v=5.4.0" defer></script>
 </body>
 </html>

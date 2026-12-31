@@ -38,7 +38,13 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -211,18 +217,10 @@ private fun PinceflixRoot(appState: AppState) {
     val shellIntroAlpha by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (appState.showIntroNow) 0f else 1f,
         animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = 820,
+            durationMillis = if (appState.isTV) 360 else 720,
             easing = androidx.compose.animation.core.FastOutSlowInEasing
         ),
         label = "shellIntroAlpha"
-    )
-    val shellIntroScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (appState.showIntroNow) 1.018f else 1f,
-        animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = 820,
-            easing = androidx.compose.animation.core.FastOutSlowInEasing
-        ),
-        label = "shellIntroScale"
     )
 
     Box(
@@ -230,17 +228,15 @@ private fun PinceflixRoot(appState: AppState) {
             .fillMaxSize()
             .background(Color(0xFF0A0A0F))
     ) {
-        // Garder MainShell monté en arrière-plan dès le lancement :
-        // 1) permet un fondu enchaîné cinéma fluide depuis l'intro vers l'accueil sans coupure sèche ;
-        // 2) en quittant un film, une fiche détail ou une collection, on retrouve EXACTEMENT la ligne et l'affiche précise !
-        if (appState.activeProfile != null) {
+        // Optimisation Freebox Pop / Android TV (ARM 2 Go RAM) :
+        // Ne pas monter MainShell + décoder 50 affiches Coil PENDANT l'intro vidéo sur TV -> intro 100 % fluide 60 FPS !
+        // Sur mobile/tablette, MainShell reste monté pour un fondu enchaîné instantané.
+        if (appState.activeProfile != null && (!appState.isTV || !appState.showIntroNow)) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         alpha = shellIntroAlpha
-                        scaleX = shellIntroScale
-                        scaleY = shellIntroScale
                     }
                     .focusProperties { canFocus = !hasFullscreenOverlay }
             ) {
@@ -309,12 +305,9 @@ private fun PinceflixRoot(appState: AppState) {
 
         androidx.compose.animation.AnimatedVisibility(
             visible = appState.showIntroNow,
-            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120)),
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(100)),
             exit = androidx.compose.animation.fadeOut(
-                androidx.compose.animation.core.tween(820, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-            ) + androidx.compose.animation.scaleOut(
-                targetScale = 1.035f,
-                animationSpec = androidx.compose.animation.core.tween(820, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                androidx.compose.animation.core.tween(if (appState.isTV) 380 else 760, easing = androidx.compose.animation.core.FastOutSlowInEasing)
             )
         ) {
             IntroScreen(appState = appState) {
@@ -418,6 +411,67 @@ private fun PinceflixRoot(appState: AppState) {
     }
 }
 
+private val CineChatPopcornMicIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "CineChatPopcornMic",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        // Capsule micro qui dépasse au centre
+        path(
+            fill = null,
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(9.5f, 4.7f)
+            arcTo(2.5f, 2.5f, 0f, false, true, 14.5f, 4.7f)
+            verticalLineTo(7.2f)
+            arcTo(2.5f, 2.5f, 0f, false, true, 9.5f, 7.2f)
+            close()
+        }
+        // Arceau micro + nuages pop-corn
+        path(
+            fill = null,
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.8f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(7.4f, 7.5f)
+            arcTo(4.6f, 4.4f, 0f, false, false, 16.6f, 7.5f)
+            moveTo(5.6f, 11.4f)
+            curveTo(4.9f, 9.9f, 6.0f, 8.6f, 7.5f, 8.7f)
+            moveTo(18.4f, 11.4f)
+            curveTo(19.1f, 9.9f, 18.0f, 8.6f, 16.5f, 8.7f)
+        }
+        // Seau pop-corn rayé
+        path(
+            fill = null,
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 1.9f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+            pathFillType = PathFillType.NonZero
+        ) {
+            moveTo(5.5f, 11.5f)
+            horizontalLineTo(18.5f)
+            lineTo(17.0f, 21.0f)
+            quadTo(16.8f, 22.0f, 15.6f, 22.0f)
+            horizontalLineTo(8.4f)
+            quadTo(7.2f, 22.0f, 7.0f, 21.0f)
+            close()
+            moveTo(9.5f, 11.5f)
+            lineTo(10.2f, 22.0f)
+            moveTo(14.5f, 11.5f)
+            lineTo(13.8f, 22.0f)
+        }
+    }.build()
+}
+
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
@@ -436,6 +490,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
             Triple(5, "Calendrier", Icons.Default.CalendarMonth),
             Triple(2, "Recherche", Icons.Default.Search),
             Triple(3, "Au hasard", Icons.Default.Shuffle),
+            Triple(7, "CinéChat", CineChatPopcornMicIcon),
             Triple(6, "Alphanéma", Icons.Default.Movie),
             Triple(4, "Mon ${AppBrandTheme.brandName}", Icons.Default.Person)
         )
@@ -633,6 +688,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                             5 -> CalendarScreen(appState)
                             2 -> SearchScreen(appState)
                             3 -> RandomPickerScreen(appState)
+                            7 -> CineChatScreen(appState)
                             6 -> AlphanemaScreen(appState)
                             else -> SettingsScreen(appState)
                         }
@@ -689,50 +745,58 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                            .padding(horizontal = 6.dp, vertical = 7.dp)
                     ) {
                         tabs.forEach { (idx, title, icon) ->
                             val selected = appState.selectedTab == idx
                             val shortTitle = if (idx == 4) AppBrandTheme.brandName else title
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .then(if (selected) Modifier.wrapContentWidth() else Modifier.weight(1f))
+                                    .heightIn(min = 42.dp)
                                     .semantics(mergeDescendants = true) {
                                         contentDescription = shortTitle
                                         role = Role.Tab
                                         this.selected = selected
                                     }
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) AppBrandTheme.accent else Color.Transparent)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (selected) AppBrandTheme.accent.copy(alpha = 0.28f) else Color.Transparent)
+                                    .border(
+                                        width = if (selected) 1.dp else 0.dp,
+                                        color = if (selected) AppBrandTheme.accentBright.copy(alpha = 0.6f) else Color.Transparent,
+                                        shape = RoundedCornerShape(999.dp)
+                                    )
                                     .clickable {
                                         appState.recordUserActivity()
                                         if (idx == 0 && appState.selectedTab == 0) appState.homeScrollToTopNonce++
                                         appState.selectedTab = idx
                                     }
-                                    .padding(vertical = 6.dp, horizontal = 2.dp)
+                                    .padding(horizontal = if (selected) 12.dp else 4.dp, vertical = 8.dp)
                             ) {
                                 Icon(
                                     icon,
                                     contentDescription = shortTitle,
-                                    tint = if (selected) Color.White else Color(0xFF8E8E9D),
-                                    modifier = Modifier.size(18.dp)
+                                    tint = if (selected) Color.White else Color(0xFF8E96A8),
+                                    modifier = Modifier.size(19.dp)
                                 )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    shortTitle,
-                                    color = if (selected) Color.White else Color(0xFF8E8E9D),
-                                    fontSize = 8.5.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (selected) {
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(
+                                        shortTitle,
+                                        color = Color.White,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -754,6 +818,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                         5 -> CalendarScreen(appState)
                         2 -> SearchScreen(appState)
                         3 -> RandomPickerScreen(appState)
+                        7 -> CineChatScreen(appState)
                         6 -> AlphanemaScreen(appState)
                         else -> SettingsScreen(appState)
                     }

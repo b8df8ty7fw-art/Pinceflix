@@ -440,6 +440,72 @@ async function synthesizeEdgeTts(text, voice, rate) {
   });
 }
 
+async function resolveYoutubeTrailerIos(videoId) {
+  const vid = String(videoId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 16);
+  if (vid.length < 6) return { ok: false, error: "Invalid videoId" };
+  try {
+    const r = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "User-Agent": "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X; fr_FR)"
+      },
+      body: JSON.stringify({
+        videoId: vid,
+        context: {
+          client: {
+            clientName: "IOS",
+            clientVersion: "20.10.4",
+            deviceMake: "Apple",
+            deviceModel: "iPhone16,2",
+            hl: "fr",
+            gl: "FR"
+          }
+        }
+      })
+    });
+    const d = await r.json();
+    const status = d?.playabilityStatus?.status;
+    const hlsUrl = d?.streamingData?.hlsManifestUrl || "";
+    const capsRaw = d?.captions?.playerCaptionsTracklistRenderer?.captionTracks || [];
+    const captions = capsRaw.filter(c => c?.baseUrl).map(c => {
+      const lc = String(c.languageCode || "").toLowerCase();
+      const nm = c?.name?.simpleText || (c?.name?.runs || []).map(x => x.text || "").join("") || lc.toUpperCase();
+      return {
+        lang: lc,
+        name: nm,
+        isFrench: lc.startsWith("fr"),
+        isAuto: c.kind === "asr",
+        url: `/trailer/captions?url=${encodeURIComponent(c.baseUrl)}`
+      };
+    }).sort((a, b) => (a.isFrench && !a.isAuto ? 0 : a.isFrench ? 1 : !a.isAuto ? 2 : 3) - (b.isFrench && !b.isAuto ? 0 : b.isFrench ? 1 : !b.isAuto ? 2 : 3));
+    if (status === "OK" && hlsUrl) {
+      return {
+        ok: true,
+        videoId: vid,
+        title: d?.videoDetails?.title || "",
+        duration: Number(d?.videoDetails?.lengthSeconds || 0),
+        hlsUrl,
+        proxyHlsUrl: `/trailer/hls?url=${encodeURIComponent(hlsUrl)}`,
+        captions
+      };
+    }
+    return { ok: false, videoId: vid, error: `No HLS (${status})`, captions };
+  } catch (e) {
+    return { ok: false, videoId: vid, error: String(e?.message || e) };
+  }
+}
+
+function rewriteTrailerM3u8(raw, baseUrl) {
+  const wrap = (u) => `/trailer/hls?url=${encodeURIComponent(new URL(u.trim(), baseUrl).toString())}`;
+  return String(raw || "").split(/\r?\n/).map(line => {
+    const s = line.trim();
+    if (!s) return line;
+    if (s.startsWith("#")) return line.includes('URI="') ? line.replace(/URI="([^"]+)"/g, (_, u) => `URI="${wrap(u)}"`) : line;
+    return wrap(s);
+  }).join("\n") + "\n";
+}
+
 export default {
   async fetch(request) {
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -449,14 +515,62 @@ export default {
       return Response.json({
         ok: true,
         service: "pinceflix-cf-edge",
-        version: "5.2.0",
+        version: "5.4.0",
         cloud: true,
         neuralTts: true,
         audioDescFinder: true,
         streamProbe: true,
         subProxy: true,
+        trailerEngine: true,
         unlimitedBandwidth: true
       }, { headers: CORS });
+    }
+
+    if (url.pathname === "/trailer/resolve") {
+      const yt = (url.searchParams.get("yt") || "").trim();
+      const info = await resolveYoutubeTrailerIos(yt);
+      return Response.json(info, { status: info.ok ? 200 : 404, headers: CORS });
+    }
+
+    if (url.pathname === "/trailer/hls") {
+      const target = (url.searchParams.get("url") || "").trim();
+      let pu;
+      try { pu = new URL(target); } catch { return new Response("Invalid url", { status: 400, headers: CORS }); }
+      const host = (pu.hostname || "").toLowerCase();
+      if (pu.protocol !== "https:" || !(host === "googlevideo.com" || host.endsWith(".googlevideo.com"))) {
+        return new Response("Forbidden host", { status: 403, headers: CORS });
+      }
+      const r = await fetch(target, {
+        headers: { "User-Agent": "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X; fr_FR)" }
+      });
+      const ct = (r.headers.get("content-type") || "").toLowerCase();
+      if (ct.includes("mpegurl") || target.includes("hls_playlist") || target.includes("hls_variant") || target.endsWith(".m3u8")) {
+        const txt = await r.text();
+        return new Response(rewriteTrailerM3u8(txt, target), {
+          status: r.status,
+          headers: { ...CORS, "Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store" }
+        });
+      }
+      return new Response(r.body, {
+        status: r.status,
+        headers: { ...CORS, "Content-Type": ct || "video/mp2t", "Cache-Control": "public, max-age=180" }
+      });
+    }
+
+    if (url.pathname === "/trailer/captions") {
+      const target = (url.searchParams.get("url") || "").trim();
+      let pu;
+      try { pu = new URL(target); } catch { return new Response("Invalid url", { status: 400, headers: CORS }); }
+      if (pu.protocol !== "https:" || pu.hostname.toLowerCase() !== "www.youtube.com" || !pu.pathname.startsWith("/api/timedtext")) {
+        return new Response("Forbidden captions url", { status: 403, headers: CORS });
+      }
+      const vttUrl = target.includes("fmt=") ? target : `${target}${target.includes("?") ? "&" : "?"}fmt=vtt`;
+      const r = await fetch(vttUrl, { headers: { "User-Agent": "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X; fr_FR)" } });
+      const txt = await r.text();
+      return new Response(txt, {
+        status: r.status,
+        headers: { ...CORS, "Content-Type": "text/vtt; charset=utf-8", "Cache-Control": "public, max-age=3600" }
+      });
     }
 
     if (request.method === "POST" && url.pathname === "/probe") {

@@ -525,13 +525,15 @@ enum CinephileAssistant {
 
 /// Contrôleur vocal natif (Synthèse vocale française AVSpeechSynthesizer sur iOS/iPadOS/macOS/tvOS + Reconnaissance vocale SFSpeechRecognizer sur iOS/iPadOS/macOS)
 @MainActor
-final class CinephileVoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
+final class CinephileVoiceController: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
     @Published var isSpeaking: Bool = false
     @Published var isListening: Bool = false
     @Published var liveTranscript: String = ""
     @Published var voiceError: String? = nil
 
     private let synthesizer = AVSpeechSynthesizer()
+    private var neuralAudioPlayer: AVAudioPlayer?
+    private var neuralSpeechTask: Task<Void, Never>?
     var lastSpokenText: String = ""
 
     #if os(iOS)
@@ -548,28 +550,67 @@ final class CinephileVoiceController: NSObject, ObservableObject, AVSpeechSynthe
         synthesizer.delegate = self
     }
 
-    func speak(_ text: String) {
+    func speak(_ text: String, preferredVoice: String = "fr-FR-VivienneMultilingualNeural", autoEnabled: Bool = true, force: Bool = false) {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return }
         stopSpeaking()
         lastSpokenText = clean
-        #if canImport(AVFoundation)
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-        try? AVAudioSession.sharedInstance().setActive(true)
-        #endif
-        let utt = AVSpeechUtterance(string: clean)
-        utt.voice = AVSpeechSynthesisVoice.speechVoices().first(where: { $0.language.hasPrefix("fr") && $0.quality == .enhanced })
-            ?? AVSpeechSynthesisVoice(language: "fr-FR")
-        utt.rate = 0.51
+        if !force && !autoEnabled { return }
+
+        let safeVoice = (!preferredVoice.isEmpty && preferredVoice != "fr-FR-HenriNeural")
+            ? preferredVoice
+            : "fr-FR-VivienneMultilingualNeural"
         isSpeaking = true
-        synthesizer.speak(utt)
+        neuralSpeechTask = Task { [weak self] in
+            let mp3 = await EdgeNeuralTtsClient.shared.synthesize(text: String(clean.prefix(360)), voice: safeVoice, rate: 1.02)
+            guard !Task.isCancelled, let self else { return }
+            if let mp3, mp3.count >= 128 {
+                #if canImport(AVFoundation)
+                try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+                try? AVAudioSession.sharedInstance().setActive(true)
+                #endif
+                if let player = try? AVAudioPlayer(data: mp3) {
+                    player.delegate = self
+                    self.neuralAudioPlayer = player
+                    player.prepareToPlay()
+                    if player.play() {
+                        return
+                    }
+                }
+            }
+            guard !Task.isCancelled else { return }
+            #if canImport(AVFoundation)
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            try? AVAudioSession.sharedInstance().setActive(true)
+            #endif
+            let utt = AVSpeechUtterance(string: clean)
+            utt.voice = AVSpeechSynthesisVoice.speechVoices().first(where: { $0.language.hasPrefix("fr") && $0.quality == .premium })
+                ?? AVSpeechSynthesisVoice.speechVoices().first(where: { $0.language.hasPrefix("fr") && $0.quality == .enhanced })
+                ?? AVSpeechSynthesisVoice(language: "fr-FR")
+            utt.rate = 0.50
+            self.synthesizer.speak(utt)
+        }
     }
 
     func stopSpeaking() {
+        neuralSpeechTask?.cancel()
+        neuralSpeechTask = nil
+        if let player = neuralAudioPlayer {
+            player.stop()
+            neuralAudioPlayer = nil
+        }
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }
         isSpeaking = false
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in self.isSpeaking = false }
+    }
+
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+        Task { @MainActor in self.isSpeaking = false }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {

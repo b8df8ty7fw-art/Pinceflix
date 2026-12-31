@@ -17,6 +17,7 @@ struct PlaybackRequest: Identifiable {
     var isAnimation: Bool = false
     var canonicalContentId: String? = nil
     var isLiveTv: Bool = false
+    var isTrailer: Bool = false
     var tvChannel: TvChannelItem? = nil
 }
 
@@ -56,6 +57,9 @@ struct DetailView: View {
     @State private var pendingLaunchAfterLoad = false
     @State private var credits: [CastMember] = []
     @State private var similarRecommendations: [MetaPreview] = []
+    @State private var trailerBundle: TrailerBundle? = nil
+    @State private var isLoadingTrailer: Bool = false
+    @State private var trailerErrorMsg: String? = nil
     @State private var srcLangFilter: String = "all"
     @State private var srcQualFilter: String = "all"
     @FocusState private var isPlayButtonFocused: Bool
@@ -352,6 +356,17 @@ struct DetailView: View {
                                     .accessibilityLabel(appState.isDisliked(preview) ? "Je n'aime pas actif — appuyez pour retirer" : "Je n'aime pas ce titre")
 
                                     Button {
+                                        launchTrailer()
+                                    } label: {
+                                        Label(
+                                            isLoadingTrailer ? "BA…" : (trailerBundle?.vf != nil ? "Bande-annonce VF" : (trailerBundle?.vo != nil ? "Bande-annonce VO" : "Bande-annonce")),
+                                            systemImage: "film.fill"
+                                        )
+                                        .font(isTV ? .headline.bold() : .subheadline.bold())
+                                    }
+                                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: false, unfocusedBackground: Color.white.opacity(0.18), cornerRadius: 10, horizontalPadding: isTV ? 22 : 16, verticalPadding: isTV ? 16 : 12))
+
+                                    Button {
                                         withAnimation { showSourcesSection.toggle() }
                                     } label: {
                                         Label("Sources (\(playableStreams.count))", systemImage: "slider.horizontal.3")
@@ -510,6 +525,23 @@ struct DetailView: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
                                     .background(appState.isDisliked(preview) ? Color.red.opacity(0.75) : Color.white.opacity(0.08))
+                                    .foregroundStyle(.white)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    launchTrailer()
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        Image(systemName: "film.fill")
+                                            .font(.headline)
+                                        Text(isLoadingTrailer ? "BA…" : (trailerBundle?.vf != nil ? "BA VF" : "BA"))
+                                            .font(.caption2.bold())
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(Color.white.opacity(0.08))
                                     .foregroundStyle(.white)
                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                                 }
@@ -1422,6 +1454,10 @@ struct DetailView: View {
         let creditsApiKey = appState.effectiveTmdbApiKey
         let creditsCanon = enriched.streamId
         Task {
+            let tb = await TrailerResolver.shared.discover(itemId: creditsCanon, itemType: preview.type, tmdbKey: creditsApiKey)
+            await MainActor.run { self.trailerBundle = tb }
+        }
+        Task {
             let loaded = await StremioClient.shared.fetchCredits(for: creditsItem, apiKey: creditsApiKey, canonicalId: creditsCanon)
             await MainActor.run { self.credits = loaded }
         }
@@ -1556,6 +1592,67 @@ struct DetailView: View {
             add(preview.id)
         }
         return candidates
+    }
+
+    private func launchTrailer() {
+        guard !isLoadingTrailer else { return }
+        trailerErrorMsg = nil
+        isLoadingTrailer = true
+        Task {
+            let lookupId = resolvedStreamBaseId ?? detail?.imdb_id ?? detail?.id ?? preview.id
+            let tb: TrailerBundle
+            if let cached = trailerBundle, cached.hasAny {
+                tb = cached
+            } else {
+                tb = await TrailerResolver.shared.discover(itemId: lookupId, itemType: preview.type, tmdbKey: appState.effectiveTmdbApiKey)
+                await MainActor.run { self.trailerBundle = tb }
+            }
+            await MainActor.run {
+                self.isLoadingTrailer = false
+                guard tb.hasAny else {
+                    self.trailerErrorMsg = "Aucune bande-annonce disponible pour ce titre."
+                    return
+                }
+                let prefLang = appState.preferredLanguageMode(for: preview, canonicalId: lookupId)
+                var ordered: [ResolvedTrailerTrack] = []
+                if prefLang == .vostfr {
+                    if let vo = tb.vo { ordered.append(vo) }
+                    if let vf = tb.vf { ordered.append(vf) }
+                } else {
+                    if let vf = tb.vf { ordered.append(vf) }
+                    if let vo = tb.vo { ordered.append(vo) }
+                }
+                guard let primary = ordered.first else { return }
+                let trailerStreams: [StremioStream] = ordered.map { tr in
+                    StremioStream(
+                        name: "Bande-annonce \(tr.langTag)",
+                        title: "\(enrichedPreview.name) — Bande-annonce \(tr.langTag)",
+                        description: tr.langTag == "VF" ? "Version Française (VF)" : "Version Originale (VO)",
+                        url: tr.hlsUrl
+                    )
+                }
+                var seenSubUrls = Set<String>()
+                let capSubs = ordered.flatMap(\.captions).filter { seenSubUrls.insert($0.url).inserted }
+                let chosenSub = capSubs.first(where: \.isFrench) ?? capSubs.first
+                self.activePlayback = PlaybackRequest(
+                    preview: enrichedPreview,
+                    streams: trailerStreams,
+                    startIndex: 0,
+                    subtitles: capSubs,
+                    selectedSubtitle: chosenSub,
+                    title: "\(enrichedPreview.name) — Bande-annonce (\(primary.langTag))",
+                    episodeId: nil,
+                    episodeTitle: primary.langTag == "VF" ? "Version Française" : "Version Originale",
+                    allEpisodes: [],
+                    startAtSeconds: 0,
+                    originalLanguage: detail?.original_language ?? preview.originalLanguage,
+                    isAnimation: false,
+                    canonicalContentId: lookupId,
+                    isLiveTv: false,
+                    isTrailer: true
+                )
+            }
+        }
     }
 
     private func loadStreamsAndSubtitles(for targetId: String, season: Int? = nil, episode: Int? = nil, autoPlay: Bool = false) async {
@@ -3704,7 +3801,7 @@ struct PlayerScreen: View {
             }
             vlc.onTimeUpdate = { [weak subtitleController] secs, dur, playing in
                 subtitleController?.updateExternalTime(seconds: secs, isPlaying: playing)
-                if playing && Date().timeIntervalSince(lastProgressSavedAt) >= 10 {
+                if playing && !request.isLiveTv && !request.isTrailer && Date().timeIntervalSince(lastProgressSavedAt) >= 10 {
                     lastProgressSavedAt = Date()
                     appState.saveProgress(
                         item: request.preview,
@@ -3843,8 +3940,8 @@ struct PlayerScreen: View {
     }
 
     private func persistProgressNow() {
-        // Mode TV en direct : ne jamais enregistrer dans « Reprendre la lecture » Films/Séries !
-        if request.isLiveTv { return }
+        // Mode TV en direct ou Bande-annonce : ne jamais enregistrer dans « Reprendre la lecture » !
+        if request.isLiveTv || request.isTrailer { return }
         // CRITIQUE : ne jamais écraser l'épisode suivant déjà mis en file d'attente dans « Reprendre la lecture » lors du onDisappear !
         if hasQueuedNextEpisode { return }
         let pos = vlc.bestKnownTimeSeconds

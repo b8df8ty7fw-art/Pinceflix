@@ -124,6 +124,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var playbackLanguageMode by mutableStateOf(PlaybackLanguageMode.VF)
     var headphoneAudioMode by mutableStateOf(HeadphoneAudioMode.AUTO)
     var autoReadSubtitles by mutableStateOf(true)
+    var cinechatAutoVoice by mutableStateOf(true)
     var subtitleReadMode by mutableStateOf(SubtitleReadMode.NEURAL)
     var subtitleSpeechRate by mutableFloatStateOf(1.05f)
     var neuralTtsVoice by mutableStateOf("fr-FR-HenriNeural")
@@ -670,6 +671,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 playbackLanguageMode = PlaybackLanguageMode.fromId(obj.optString("lang_mode", "vf"))
                 headphoneAudioMode = HeadphoneAudioMode.fromId(obj.optString("hp_mode", "auto"))
                 autoReadSubtitles = obj.optBoolean("auto_read_subs", false)
+                cinechatAutoVoice = obj.optBoolean("cinechat_auto_voice", true)
                 subtitleReadMode = SubtitleReadMode.fromId(obj.optString("sub_read_mode", SubtitleReadMode.NEURAL.id))
                 subtitleSpeechRate = obj.optDouble("sub_speech_rate", 1.05).toFloat().coerceIn(0.6f, 2.0f)
                 neuralTtsVoice = obj.optString("neural_tts_voice", "fr-FR-HenriNeural").ifBlank { "fr-FR-HenriNeural" }
@@ -702,6 +704,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         headphoneAudioMode = HeadphoneAudioMode.AUTO
         val k = profile?.id ?: "default"
         autoReadSubtitles = if (prefs.contains("auto_read_subs_$k")) prefs.getBoolean("auto_read_subs_$k", false) else false
+        cinechatAutoVoice = true
         subtitleReadMode = SubtitleReadMode.NEURAL
         subtitleSpeechRate = 1.05f
         neuralTtsVoice = "fr-FR-HenriNeural"
@@ -731,6 +734,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         obj.put("lang_mode", playbackLanguageMode.id)
         obj.put("hp_mode", headphoneAudioMode.id)
         obj.put("auto_read_subs", autoReadSubtitles)
+        obj.put("cinechat_auto_voice", cinechatAutoVoice)
         obj.put("sub_read_mode", subtitleReadMode.id)
         obj.put("sub_speech_rate", subtitleSpeechRate.toDouble())
         obj.put("neural_tts_voice", neuralTtsVoice)
@@ -2589,6 +2593,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 .put("lang_mode", playbackLanguageMode.id)
                 .put("hp_mode", headphoneAudioMode.id)
                 .put("auto_read_subs", autoReadSubtitles)
+                .put("cinechat_auto_voice", cinechatAutoVoice)
                 .put("sub_read_mode", subtitleReadMode.id)
                 .put("sub_speech_rate", subtitleSpeechRate.toDouble())
                 .put("neural_tts_voice", neuralTtsVoice)
@@ -2653,6 +2658,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         cfg.put("langMode", rawSettings.optString("lang_mode", "vf"))
         cfg.put("headphoneAudioMode", rawSettings.optString("hp_mode", "auto"))
         cfg.put("autoReadSubtitles", rawSettings.optBoolean("auto_read_subs", false))
+        cfg.put("cinechatAutoVoice", rawSettings.optBoolean("cinechat_auto_voice", true))
         cfg.put("subtitleReadMode", rawSettings.optString("sub_read_mode", SubtitleReadMode.NEURAL.id))
         cfg.put("subtitleSpeechRate", rawSettings.optDouble("sub_speech_rate", 1.05))
         cfg.put("neuralTtsVoice", rawSettings.optString("neural_tts_voice", "fr-FR-HenriNeural"))
@@ -2784,6 +2790,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         sObj.put("lang_mode", cfg.optString("langMode", "vf").ifBlank { "vf" })
         sObj.put("hp_mode", cfg.optString("headphoneAudioMode", "auto").ifBlank { "auto" })
         sObj.put("auto_read_subs", cfg.optBoolean("autoReadSubtitles", false))
+        sObj.put("cinechat_auto_voice", cfg.optBoolean("cinechatAutoVoice", true))
         sObj.put("sub_read_mode", cfg.optString("subtitleReadMode", SubtitleReadMode.NEURAL.id).ifBlank { SubtitleReadMode.NEURAL.id })
         sObj.put("sub_speech_rate", cfg.optDouble("subtitleSpeechRate", 1.05))
         sObj.put("neural_tts_voice", cfg.optString("neuralTtsVoice", "fr-FR-HenriNeural").ifBlank { "fr-FR-HenriNeural" })

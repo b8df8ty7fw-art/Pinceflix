@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.3.5";
+  const APP_VERSION = "5.4.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -708,6 +708,7 @@
       defaultPlayer: "auto",
       remuxUrl: "",
       autoRead: false,
+      cinechatAutoVoice: true,
       mode: "neural",
       ttsVoice: "fr-FR-HenriNeural",
       ttsVolume: 0.65,
@@ -3476,7 +3477,7 @@
     setLabel("mylist", tv ? "Favoris TV" : "Ma liste");
     setLabel("search", tv ? "Chaînes" : "Recherche");
 
-    document.querySelectorAll('.nav-btn[data-tab="random"], .nav-btn[data-tab="calendar"], .nav-btn[data-tab="alphanema"]').forEach(btn => {
+    document.querySelectorAll('.nav-btn[data-tab="random"], .nav-btn[data-tab="cinechat"], .nav-btn[data-tab="calendar"], .nav-btn[data-tab="alphanema"]').forEach(btn => {
       btn.classList.toggle("hidden", tv);
     });
 
@@ -3616,7 +3617,8 @@
     if (tab === "settings" || tab === "mylist") renderMyList();
     if (tab === "calendar") loadWebCalendar(false);
     if (tab === "alphanema") ensureAlphanemaLoaded();
-    if (tab !== "random") stopCinephileSpeech();
+    if (tab !== "cinechat") stopCinephileSpeech();
+    if (tab === "cinechat") syncCinechatAutoVoiceUi();
     if (tab === "random" && !document.querySelector("#random-stage .random-card")) {
       rollRandom();
     }
@@ -6847,62 +6849,170 @@
     excludedTitles: new Set()
   };
 
+  let cinephileSpeechGen = 0;
+  let cinephileActiveSource = null;
+
+  function syncCinechatAutoVoiceUi() {
+    const enabled = state.settings.cinechatAutoVoice !== false;
+    const quickBtn = document.getElementById("btn-ai-autovoice-quick");
+    if (quickBtn) {
+      quickBtn.classList.toggle("active", enabled);
+      quickBtn.setAttribute("aria-pressed", enabled ? "true" : "false");
+      quickBtn.textContent = enabled ? "🔊 Voix auto" : "🔇 Voix off";
+    }
+    const setChk = document.getElementById("set-cinechat-autovoice");
+    if (setChk) setChk.checked = enabled;
+  }
+
   function stopCinephileSpeech() {
+    cinephileSpeechGen++;
     try { window.speechSynthesis?.cancel(); } catch {}
+    if (cinephileActiveSource) {
+      try { cinephileActiveSource.stop(); } catch {}
+      try { cinephileActiveSource.disconnect(); } catch {}
+      cinephileActiveSource = null;
+    }
     if (cinephileAudioEl) {
       try { cinephileAudioEl.pause(); cinephileAudioEl.currentTime = 0; } catch {}
       cinephileAudioEl = null;
     }
     const stopBtn = document.getElementById("btn-ai-stop-voice");
-    if (stopBtn) stopBtn.textContent = "🔊 Réécouter la voix";
+    if (stopBtn) {
+      stopBtn.textContent = "🔊";
+      stopBtn.setAttribute("aria-label", "Réécouter la voix de CinéChat");
+      stopBtn.dataset.speaking = "0";
+    }
   }
 
-  async function speakCinephilePitch(text) {
-    const clean = String(text || "").trim();
+  function splitCinephileSpeechChunks(text) {
+    const sentences = String(text || "").replace(/\s+/g, " ").trim().split(/(?<=[.!?…])\s+/);
+    const chunks = [];
+    let cur = "";
+    for (const s of sentences) {
+      if (!s) continue;
+      if ((cur + " " + s).trim().length <= 290) {
+        cur = (cur ? cur + " " : "") + s;
+      } else {
+        if (cur) chunks.push(cur);
+        cur = s.slice(0, 290);
+      }
+    }
+    if (cur) chunks.push(cur);
+    return chunks.slice(0, 4);
+  }
+
+  async function speakCinephilePitch(text, { force = false } = {}) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
     if (!clean) return;
     stopCinephileSpeech();
     cinephileLastSpokenText = clean;
     const stopBtn = document.getElementById("btn-ai-stop-voice");
     if (stopBtn) {
       stopBtn.classList.remove("hidden");
-      stopBtn.textContent = "⏹️ Couper la voix";
     }
-    // 1) Voix neurale HD Edge-TTS 24h/24 (Cloudflare Worker ou passerelle locale)
+    if (!force && state.settings?.cinechatAutoVoice === false) {
+      if (stopBtn) {
+        stopBtn.textContent = "🔊";
+        stopBtn.dataset.speaking = "0";
+        stopBtn.setAttribute("aria-label", "Écouter la réponse de CinéChat");
+      }
+      return;
+    }
+    const myGen = ++cinephileSpeechGen;
+    if (stopBtn) {
+      stopBtn.textContent = "⏹️";
+      stopBtn.dataset.speaking = "1";
+      stopBtn.setAttribute("aria-label", "Couper la voix de CinéChat");
+    }
+    const finishUi = () => {
+      if (myGen !== cinephileSpeechGen) return;
+      if (stopBtn) {
+        stopBtn.textContent = "🔊";
+        stopBtn.dataset.speaking = "0";
+        stopBtn.setAttribute("aria-label", "Réécouter la voix de CinéChat");
+      }
+    };
+
+    // 1) Voix neurale HD Edge-TTS 24h/24 jouée via WebAudio déverrouillé (0 blocage Safari iOS + ultra-naturelle !)
+    const chunks = splitCinephileSpeechChunks(clean);
+    const voice = (state.settings?.ttsVoice && state.settings.ttsVoice !== "fr-FR-HenriNeural")
+      ? state.settings.ttsVoice
+      : "fr-FR-VivienneMultilingualNeural";
+    const rate = 1.02;
+    try {
+      unlockTtsAudioContext(false);
+      if (ttsAudioCtx && ttsGainNode) {
+        if (ttsAudioCtx.state !== "running") await ttsAudioCtx.resume().catch(() => {});
+        const firstBuf = await fetchAndDecodeTts(chunks[0], voice, rate);
+        if (myGen !== cinephileSpeechGen) return;
+        if (firstBuf) {
+          // Précharge les phrases suivantes en parallèle pour une lecture fluide sans blanc
+          const nextProms = chunks.slice(1).map(c => fetchAndDecodeTts(c, voice, rate));
+          const playBuf = (buf) => new Promise((resolve) => {
+            if (!buf || myGen !== cinephileSpeechGen || !ttsAudioCtx) { resolve(); return; }
+            try {
+              const src = ttsAudioCtx.createBufferSource();
+              src.buffer = buf;
+              const g = ttsAudioCtx.createGain();
+              g.gain.value = 1.0;
+              src.connect(g);
+              g.connect(ttsAudioCtx.destination);
+              cinephileActiveSource = src;
+              src.onended = () => { if (cinephileActiveSource === src) cinephileActiveSource = null; resolve(); };
+              src.start(0);
+            } catch { resolve(); }
+          });
+          await playBuf(firstBuf);
+          for (const p of nextProms) {
+            if (myGen !== cinephileSpeechGen) return;
+            const b = await p;
+            await playBuf(b);
+          }
+          finishUi();
+          return;
+        }
+      }
+    } catch {}
+
+    // 2) Repli MP3 direct (Chrome / Desktop si WebAudio indisponible)
     try {
       const base = (typeof getEdgeGateway === "function" ? getEdgeGateway() : "") || "";
-      if (base && state.settings?.subtitleReadMode !== "system") {
-        const voice = state.settings?.ttsVoice || "fr-FR-HenriNeural";
-        const u = `${base.replace(/\/$/, "")}/tts?voice=${encodeURIComponent(voice)}&text=${encodeURIComponent(clean.slice(0, 620))}`;
+      if (base && myGen === cinephileSpeechGen) {
+        const u = `${base.replace(/\/$/, "")}/tts?voice=${encodeURIComponent(voice)}&rate=1.02&text=${encodeURIComponent(chunks[0])}`;
         const resp = await fetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(4500) : undefined });
-        if (resp.ok) {
+        if (resp.ok && myGen === cinephileSpeechGen) {
           const blob = await resp.blob();
-          if (blob.size > 800) {
+          if (blob.size > 500) {
             const audio = new Audio(URL.createObjectURL(blob));
             cinephileAudioEl = audio;
-            audio.onended = () => {
-              if (stopBtn) stopBtn.textContent = "🔊 Réécouter la voix";
-            };
+            audio.onended = finishUi;
+            audio.onerror = finishUi;
             await audio.play();
             return;
           }
         }
       }
     } catch {}
-    // 2) Secours immédiat : synthèse vocale native française du navigateur / OS (100 % autonome hors-ligne)
+
+    // 3) Secours natif navigateur / OS (meilleure voix française naturelle disponible)
     try {
-      if ("speechSynthesis" in window) {
+      if ("speechSynthesis" in window && myGen === cinephileSpeechGen) {
         const utt = new SpeechSynthesisUtterance(clean);
         utt.lang = "fr-FR";
-        utt.rate = 1.02;
+        utt.rate = 1.0;
         const voices = window.speechSynthesis.getVoices() || [];
-        const frVoice = voices.find(v => /^fr/i.test(v.lang) && /natural|neural|google|thomas|amelie|audrey|denise|henri/i.test(v.name))
+        const frVoice = voices.find(v => /^fr/i.test(v.lang) && /premium|enhanced|natural|neural|vivienne|denise|henri|google|thomas|amelie|audrey/i.test(v.name))
           || voices.find(v => /^fr/i.test(v.lang));
         if (frVoice) utt.voice = frVoice;
-        utt.onend = () => { if (stopBtn) stopBtn.textContent = "🔊 Réécouter la voix"; };
-        utt.onerror = () => { if (stopBtn) stopBtn.textContent = "🔊 Réécouter la voix"; };
+        utt.onend = finishUi;
+        utt.onerror = finishUi;
         window.speechSynthesis.speak(utt);
+      } else {
+        finishUi();
       }
-    } catch {}
+    } catch {
+      finishUi();
+    }
   }
 
   function parseCinephileVoiceQuery(rawText, prevCtx) {
@@ -7175,18 +7285,20 @@
     return { pick: enriched, pitch: buildCinephilePitch(enriched, ctx) };
   }
 
-  async function renderRandomOrAiCard(pick, { fromTaste = false, aiPitch = "", styleBadge = "" } = {}) {
-    const stage = document.getElementById("random-stage");
+  async function renderRandomOrAiCard(pick, { fromTaste = false, aiPitch = "", styleBadge = "", stageId = "" } = {}) {
+    const targetId = stageId || (aiPitch ? "cinechat-stage" : "random-stage");
+    const stage = document.getElementById(targetId);
     if (!stage || !pick) return;
     await fetchWebOfficialLogo(pick).catch(() => {});
     const bg = pick.background || pick.poster || "";
     const genresFr = translateGenres(pick.genres || []).slice(0, 3);
     const rtBadge = formatDurationFr(pick._runtimeMinutes || 0);
     const typeLabel = aiPitch
-      ? `🎙️ Assistant Cinéphile • ${pick.type === "movie" ? "Film" : "Série"}`
+      ? `🍿 CinéChat • ${pick.type === "movie" ? "Film" : "Série"}`
       : ((styleBadge ? `${styleBadge} • ` : (fromTaste ? "✨ Pour vous • " : "Découverte • ")) + (pick.type === "movie" ? "Film" : "Série"));
     const metaParts = [pick.releaseInfo, rtBadge, pick.imdbRating ? `★ ${pick.imdbRating}` : "", ...genresFr].filter(Boolean);
     const curRate = getItemRating(pick);
+    const pfx = aiPitch ? "cc" : "rand";
 
     stage.innerHTML = `
       <article class="random-card">
@@ -7197,35 +7309,39 @@
           ${buildOfficialTitleHtml(pick, "h3", "random-title", "official-title-logo-random")}
           ${metaParts.length ? `<div class="random-meta">${metaParts.map(x => `<span>${escapeHtml(x)}</span>`).join(" • ")}</div>` : ""}
           ${aiPitch
-            ? `<div class="ai-pitch-box" role="region" aria-label="Conseil de l'Assistant Cinéphile"><span class="ai-pitch-label">🎙️ Avis Cinéphile (sans spoiler)</span><div>${escapeHtml(aiPitch)}</div></div>`
+            ? `<div class="ai-pitch-box" role="region" aria-label="Conseil CinéChat"><span class="ai-pitch-label">🍿 Avis CinéChat (sans spoiler)</span><div>${escapeHtml(aiPitch)}</div></div>`
             : (pick.description ? `<p class="random-desc">${escapeHtml(pick.description.slice(0, 240))}${pick.description.length > 240 ? "…" : ""}</p>` : "")}
           <div class="random-actions ${aiPitch ? "has-ai-actions" : ""}">
-            <button id="random-open-btn" class="btn-nf-white" type="button">▶ Regarder</button>
-            <button id="random-fav-btn" class="btn-nf-dark" type="button">${isFav(pick) ? "✓ Ma liste" : "+ Ma liste"}</button>
+            <button id="${pfx}-open-btn" class="btn-nf-white" type="button">▶ Regarder</button>
+            <button id="${pfx}-fav-btn" class="btn-nf-dark" type="button">${isFav(pick) ? "✓ Ma liste" : "+ Ma liste"}</button>
             ${aiPitch ? `<button id="random-ai-reply-btn" class="btn-nf-dark" type="button">🎙️ Répondre</button>` : ""}
-            <button id="random-like-btn" class="btn-nf-dark ${curRate === "liked" ? "btn-rate-like" : ""}" type="button" aria-label="J'aime">👍</button>
-            <button id="random-dislike-btn" class="btn-nf-dark ${curRate === "disliked" ? "btn-rate-dislike" : ""}" type="button" aria-label="Je n'aime pas, autre proposition">👎</button>
+            <button id="${pfx}-like-btn" class="btn-nf-dark ${curRate === "liked" ? "btn-rate-like" : ""}" type="button" aria-label="J'aime">👍</button>
+            <button id="${pfx}-dislike-btn" class="btn-nf-dark ${curRate === "disliked" ? "btn-rate-dislike" : ""}" type="button" aria-label="Je n'aime pas, autre proposition">👎</button>
           </div>
         </div>
       </article>
     `;
     bindOfficialLogoFallbacks(stage);
-    document.getElementById("random-open-btn")?.addEventListener("click", () => { stopCinephileSpeech(); openDetail(pick, false); });
-    document.getElementById("random-fav-btn")?.addEventListener("click", () => {
+    document.getElementById(`${pfx}-open-btn`)?.addEventListener("click", () => { stopCinephileSpeech(); openDetail(pick, false); });
+    document.getElementById(`${pfx}-fav-btn`)?.addEventListener("click", () => {
       toggleFav(pick);
-      document.getElementById("random-fav-btn").textContent = isFav(pick) ? "✓ Ma liste" : "+ Ma liste";
+      const fb = document.getElementById(`${pfx}-fav-btn`);
+      if (fb) fb.textContent = isFav(pick) ? "✓ Ma liste" : "+ Ma liste";
     });
-    document.getElementById("random-ai-reply-btn")?.addEventListener("click", () => startCinephileListening());
-    document.getElementById("random-ai-another-btn")?.addEventListener("click", () => runCinephileQuery("Un autre", { speakPrompt: false }));
-    document.getElementById("random-like-btn")?.addEventListener("click", () => {
+    document.getElementById("random-ai-reply-btn")?.addEventListener("click", () => {
+      unlockTtsAudioContext(true);
+      unlockSafariSpeech();
+      startCinephileListening();
+    });
+    document.getElementById(`${pfx}-like-btn`)?.addEventListener("click", () => {
       const r = setItemRating(pick, "liked");
-      document.getElementById("random-like-btn").classList.toggle("btn-rate-like", r === "liked");
-      document.getElementById("random-dislike-btn").classList.toggle("btn-rate-dislike", r === "disliked");
+      document.getElementById(`${pfx}-like-btn`)?.classList.toggle("btn-rate-like", r === "liked");
+      document.getElementById(`${pfx}-dislike-btn`)?.classList.toggle("btn-rate-dislike", r === "disliked");
     });
-    document.getElementById("random-dislike-btn")?.addEventListener("click", () => {
+    document.getElementById(`${pfx}-dislike-btn`)?.addEventListener("click", () => {
       const r = setItemRating(pick, "disliked");
       if (r === "disliked") {
-        if (cinephileAiMode) runCinephileQuery("Un autre", { speakPrompt: false });
+        if (aiPitch) { unlockTtsAudioContext(true); runCinephileQuery("Un autre", { speakPrompt: false }); }
         else rollRandom(false);
       }
     });
@@ -7234,21 +7350,22 @@
   async function runCinephileQuery(rawText, { speakPrompt = true } = {}) {
     const query = String(rawText || "").trim();
     if (!query) return;
+    unlockTtsAudioContext(false);
     stopCinephileSpeech();
     const statusEl = document.getElementById("ai-status-line");
     const bubbleEl = document.getElementById("ai-transcript-bubble");
     const resetBtn = document.getElementById("btn-ai-reset");
-    const stage = document.getElementById("random-stage");
+    const stage = document.getElementById("cinechat-stage");
     if (bubbleEl) {
       bubbleEl.textContent = `« ${query} »`;
       bubbleEl.classList.remove("hidden");
     }
     resetBtn?.classList.remove("hidden");
-    if (statusEl) statusEl.textContent = "L'Assistant Cinéphile fouille sa vidéothèque…";
+    if (statusEl) statusEl.textContent = "CinéChat fouille sa vidéothèque…";
     if (stage) {
       const cur = stage.querySelector(".random-card");
       if (cur) cur.style.opacity = "0.52";
-      else stage.innerHTML = '<div class="status-text" style="min-height:280px;display:flex;align-items:center;justify-content:center">Recherche d\'une pépite sur mesure…</div>';
+      else stage.innerHTML = '<div class="status-text" style="min-height:240px;display:flex;align-items:center;justify-content:center">CinéChat cherche la pépite idéale…</div>';
     }
 
     cinephileContext = parseCinephileVoiceQuery(query, cinephileContext);
@@ -7272,13 +7389,15 @@
         cinephileContext.classic ? "Classique" : (cinephileContext.recent ? "Récent" : null),
         cinephileContext.niche ? "De niche" : null
       ].filter(Boolean).join(" • ");
-      statusEl.textContent = criteria ? `Critères compris : ${criteria}` : "Voici ma proposition cinéphile :";
+      statusEl.textContent = criteria ? `Critères compris : ${criteria}` : "Voici ma recommandation CinéChat :";
     }
-    await renderRandomOrAiCard(res.pick, { aiPitch: res.pitch });
+    await renderRandomOrAiCard(res.pick, { aiPitch: res.pitch, stageId: "cinechat-stage" });
     speakCinephilePitch(res.pitch);
   }
 
   function startCinephileListening() {
+    unlockTtsAudioContext(true);
+    unlockSafariSpeech();
     stopCinephileSpeech();
     const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
     const micBtn = document.getElementById("btn-ai-mic");
@@ -7302,6 +7421,18 @@
       rec.continuous = false;
       rec.maxAlternatives = 1;
       let finalTranscript = "";
+      let lastLiveTranscript = "";
+      let submitted = false;
+      const submitIfAny = () => {
+        if (submitted) return;
+        const spoken = (finalTranscript.trim() || lastLiveTranscript.trim());
+        if (spoken) {
+          submitted = true;
+          runCinephileQuery(spoken);
+        } else if (statusEl) {
+          statusEl.textContent = "Aucune voix détectée. Réessayez avec le micro ou écrivez votre envie.";
+        }
+      };
       rec.onstart = () => {
         cinephileIsListening = true;
         micBtn?.classList.add("listening");
@@ -7310,12 +7441,17 @@
       };
       rec.onresult = (ev) => {
         let interim = "";
-        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        let fullAll = "";
+        for (let i = 0; i < ev.results.length; i++) {
           const t = ev.results[i][0]?.transcript || "";
-          if (ev.results[i].isFinal) finalTranscript += t + " ";
-          else interim += t;
+          fullAll += t + " ";
+          if (i >= ev.resultIndex) {
+            if (ev.results[i].isFinal) finalTranscript += t + " ";
+            else interim += t;
+          }
         }
-        const live = (finalTranscript + interim).trim();
+        const live = (finalTranscript + interim).trim() || fullAll.trim();
+        if (live) lastLiveTranscript = live;
         const bubbleEl = document.getElementById("ai-transcript-bubble");
         if (bubbleEl && live) {
           bubbleEl.textContent = `« ${live} »`;
@@ -7326,16 +7462,19 @@
         cinephileIsListening = false;
         micBtn?.classList.remove("listening");
         if (micLbl) micLbl.textContent = "Parler";
+        if (lastLiveTranscript.trim()) {
+          submitIfAny();
+          return;
+        }
         if (statusEl) statusEl.textContent = ev.error === "not-allowed"
-          ? "Autorisez le microphone pour parler à l'Assistant Cinéphile (ou tapez ci-dessous)."
-          : "Je n'ai pas bien entendu. Appuyez sur le micro pour réessayer.";
+          ? "Autorisez le microphone pour parler à CinéChat (ou tapez ci-dessous)."
+          : "Je n'ai pas bien entendu. Appuyez sur Parler pour réessayer.";
       };
       rec.onend = () => {
         cinephileIsListening = false;
         micBtn?.classList.remove("listening");
         if (micLbl) micLbl.textContent = "Parler";
-        const spoken = finalTranscript.trim();
-        if (spoken) runCinephileQuery(spoken);
+        submitIfAny();
       };
       rec.start();
     } catch {
@@ -7489,44 +7628,42 @@
     }
   }
 
-  function setCinephileAiMode(enabled) {
-    cinephileAiMode = Boolean(enabled);
-    const tabRand = document.getElementById("tab-random");
-    const panel = document.getElementById("cinephile-ai-panel");
-    const toggleBtn = document.getElementById("btn-toggle-cinephile-ai");
-    const rollSpan = document.querySelector("#btn-roll-random span");
-    tabRand?.classList.toggle("ai-mode-open", cinephileAiMode);
-    panel?.classList.toggle("hidden", !cinephileAiMode);
-    toggleBtn?.classList.toggle("active", cinephileAiMode);
-    toggleBtn?.setAttribute("aria-pressed", cinephileAiMode ? "true" : "false");
-    if (rollSpan) rollSpan.textContent = cinephileAiMode ? "Autre" : "Nouveau tirage";
-    if (!cinephileAiMode) stopCinephileSpeech();
-  }
-
   document.querySelectorAll(".random-filter-btn").forEach(btn => {
     btn.addEventListener("click", () => {
       state.randomFilter = btn.dataset.filter || "movie";
       document.querySelectorAll(".random-filter-btn").forEach(b => b.classList.toggle("active", b === btn));
-      if (cinephileAiMode) {
-        cinephileContext.type = state.randomFilter;
-        if (cinephileContext.lastQuery) runCinephileQuery("Un autre", { speakPrompt: false });
-      } else {
-        rollRandom(false);
-      }
+      rollRandom(false);
     });
   });
   document.getElementById("random-genre-select")?.addEventListener("change", (ev) => {
     randomSelectedStyle = ev.target.value || "all";
-    if (cinephileAiMode) {
-      cinephileContext.style = randomSelectedStyle === "all" ? null : randomSelectedStyle;
-      if (cinephileContext.lastQuery) runCinephileQuery("Un autre", { speakPrompt: false });
-    } else {
-      rollRandom(false);
-    }
+    rollRandom(false);
   });
-  document.getElementById("btn-toggle-cinephile-ai")?.addEventListener("click", () => setCinephileAiMode(!cinephileAiMode));
+  document.getElementById("btn-ai-autovoice-quick")?.addEventListener("click", () => {
+    const next = !(state.settings.cinechatAutoVoice !== false);
+    state.settings.cinechatAutoVoice = next;
+    saveState();
+    syncCinechatAutoVoiceUi();
+    if (!next) stopCinephileSpeech();
+    else if (cinephileLastSpokenText) { unlockTtsAudioContext(true); speakCinephilePitch(cinephileLastSpokenText, { force: true }); }
+  });
+  document.getElementById("btn-ai-another")?.addEventListener("click", () => {
+    unlockTtsAudioContext(true);
+    unlockSafariSpeech();
+    runCinephileQuery(cinephileContext.lastQuery ? "Un autre" : "Un très bon film culte surprenant", { speakPrompt: false });
+  });
+  document.querySelectorAll(".cinechat-sample-chip").forEach(chip => {
+    chip.addEventListener("click", () => {
+      unlockTtsAudioContext(true);
+      unlockSafariSpeech();
+      const q = chip.dataset.q || chip.textContent;
+      if (q) runCinephileQuery(q);
+    });
+  });
   document.getElementById("btn-ai-mic")?.addEventListener("click", () => startCinephileListening());
   document.getElementById("btn-ai-send")?.addEventListener("click", () => {
+    unlockTtsAudioContext(true);
+    unlockSafariSpeech();
     const inp = document.getElementById("ai-text-input");
     const q = inp?.value?.trim();
     if (q) { inp.value = ""; runCinephileQuery(q); }
@@ -7534,20 +7671,21 @@
   document.getElementById("ai-text-input")?.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") {
       ev.preventDefault();
+      unlockTtsAudioContext(true);
+      unlockSafariSpeech();
       const q = ev.target.value.trim();
       if (q) { ev.target.value = ""; runCinephileQuery(q); }
     }
   });
   document.getElementById("btn-ai-stop-voice")?.addEventListener("click", () => {
     const btn = document.getElementById("btn-ai-stop-voice");
-    if (btn && btn.textContent.includes("Couper")) stopCinephileSpeech();
-    else if (cinephileLastSpokenText) speakCinephilePitch(cinephileLastSpokenText);
+    if (btn && btn.dataset.speaking === "1") stopCinephileSpeech();
+    else if (cinephileLastSpokenText) { unlockTtsAudioContext(true); speakCinephilePitch(cinephileLastSpokenText, { force: true }); }
   });
   document.getElementById("btn-ai-reset")?.addEventListener("click", () => {
     stopCinephileSpeech();
     cinephileContext = {
-      type: state.randomFilter === "series" ? "series" : "movie",
-      style: randomSelectedStyle === "all" ? null : randomSelectedStyle,
+      type: null, style: null,
       maxRuntime: null, minRuntime: null, classic: false, recent: false, niche: false,
       decadeStart: null, decadeEnd: null, lang: null, lastQuery: "",
       excludedIds: new Set(), excludedTitles: new Set()
@@ -7555,7 +7693,7 @@
     document.getElementById("ai-transcript-bubble")?.classList.add("hidden");
     document.getElementById("btn-ai-reset")?.classList.add("hidden");
     const statusEl = document.getElementById("ai-status-line");
-    if (statusEl) statusEl.textContent = "Nouvelle discussion prête ! Appuyez sur le micro et décrivez votre envie.";
+    if (statusEl) statusEl.textContent = "Nouvelle discussion prête ! Appuyez sur Parler ou tapez votre envie.";
   });
   document.getElementById("btn-roll-random")?.addEventListener("click", () => rollRandom(true));
 
@@ -8531,6 +8669,7 @@
           <button id="btn-quick-play" class="detail-play-full hidden" type="button">▶ Lecture</button>
           <div id="detail-lang-error" class="hidden" style="background:rgba(127,29,29,0.52);border:1px solid rgba(248,113,113,0.45);border-radius:12px;padding:12px 14px;color:#fecaca;font-size:0.9rem;font-weight:600;line-height:1.45;"></div>
           <div class="detail-action-bar">
+            <button id="btn-detail-trailer" class="detail-action-item" type="button" aria-label="Voir la bande-annonce en VF ou VO"><span>🎬</span><span id="detail-trailer-label">Bande-annonce</span></button>
             <button id="btn-detail-fav" class="detail-action-item" type="button">${isFav(preview) ? ICON_CHECK_SVG : ICON_PLUS_SVG}<span>${favLabel}</span></button>
             <button id="btn-detail-like" class="detail-action-item ${getItemRating(preview) === "liked" ? "btn-rate-like" : ""}" type="button" aria-label="J'aime ce titre"><span>👍</span><span>J'aime</span></button>
             <button id="btn-detail-dislike" class="detail-action-item ${getItemRating(preview) === "disliked" ? "btn-rate-dislike" : ""}" type="button" aria-label="Je n'aime pas ce titre"><span>👎</span><span>Pas aimé</span></button>
@@ -8605,6 +8744,18 @@
           sec.classList.remove("hidden");
           enhanceHorizontalScroller(row, cleanSimilarLabel);
         }
+      }).catch(() => {});
+
+      document.getElementById("btn-detail-trailer")?.addEventListener("click", () => {
+        unlockTtsAudioContext(true);
+        unlockSafariSpeech();
+        playWebTrailerForMeta(meta, preview);
+      });
+      // Préchargement silencieux de la bande-annonce (VF priorité -> VO secours)
+      discoverWebTrailerForMeta(meta, preview).then((tb) => {
+        if (!tb || !tb.ok || state.currentDetail !== meta) return;
+        const lbl = document.getElementById("detail-trailer-label");
+        if (lbl) lbl.textContent = tb.vf ? "Bande-annonce VF" : "Bande-annonce VO";
       }).catch(() => {});
 
       document.getElementById("btn-detail-fav").addEventListener("click", () => {
@@ -11438,6 +11589,12 @@
   });
   document.getElementById("btn-player-lang-toggle")?.addEventListener("click", () => {
     unlockSafariSpeech();
+    if (state.isTrailerPlayback && state.trailerBundle) {
+      const targetLang = state.trailerBundle.activeLang === "vf" ? "vo" : "vf";
+      switchWebTrailerLanguage(targetLang);
+      scheduleHudHide();
+      return;
+    }
     const nextMode = (state.activeLangMode || "vf") === "vf" ? "vostfr" : "vf";
     if (state.activeAdMode) {
       state.activeAdMode = false;
@@ -11448,6 +11605,214 @@
     applyWebLanguageMode(nextMode, true);
     scheduleHudHide();
   });
+
+  // ==================== MOTEUR BANDE-ANNONCE INTÉGRÉ (VF PRIORITÉ -> VO SECOURS, LECTEUR NATIF + ST + VOIX ST + AD) ====================
+  const webTrailerCache = new Map();
+
+  async function discoverWebTrailerForMeta(meta, preview) {
+    const id = meta?.streamLookupId || meta?.id || preview?.id || "";
+    const type = (meta?.type || preview?.type || "movie") === "movie" ? "movie" : "series";
+    if (!id) return null;
+    const key = `${type}:${id}`;
+    if (webTrailerCache.has(key)) return webTrailerCache.get(key);
+    const tmdbKey = (activeProfile()?.tmdbKey || "").trim();
+
+    // 1) Passerelle active (découverte VF + VO + proxy HLS CORS-free + captions VTT en 1 appel)
+    const gw = getActiveGateway();
+    if (gw) {
+      try {
+        const u = `${gw}/trailer/discover?id=${encodeURIComponent(id)}&type=${encodeURIComponent(type)}${tmdbKey ? `&tmdbKey=${encodeURIComponent(tmdbKey)}` : ""}`;
+        const d = await fetchJson(u, 11000, 300000);
+        if (d && d.ok) {
+          d._gateway = gw;
+          webTrailerCache.set(key, d);
+          return d;
+        }
+      } catch {}
+    }
+
+    // 2) Repli direct client : TMDB Public FR (VF) + Cinemeta (VO) + Edge Worker /trailer/resolve
+    try {
+      const [frMeta, voMeta] = await Promise.all([
+        fetchJson(`https://tmdb.elfhosted.com/%7B%22language%22%3A%22fr-FR%22%7D/meta/${type}/${encodeURIComponent(id)}.json`, 5500, 300000).catch(() => null),
+        fetchJson(`https://v3-cinemeta.strem.io/meta/${type}/${encodeURIComponent(id)}.json`, 5500, 300000).catch(() => null)
+      ]);
+      const vfCands = ((frMeta?.meta?.trailers) || []).map(t => t?.source).filter(Boolean);
+      const voCands = ((voMeta?.meta?.trailers) || []).map(t => t?.source).filter(Boolean);
+      const edge = getEdgeGateway() || gw || "";
+      const resolveCand = async (cands) => {
+        for (const c of cands.slice(0, 2)) {
+          if (edge) {
+            try {
+              const r = await fetchJson(`${edge}/trailer/resolve?yt=${encodeURIComponent(c)}`, 6000, 300000);
+              if (r && r.ok) return Object.assign({}, r, { _gateway: edge });
+            } catch {}
+          }
+        }
+        return cands[0] ? { ok: false, videoId: cands[0] } : null;
+      };
+      const [vfRes, voRes] = await Promise.all([resolveCand(vfCands), resolveCand(voCands)]);
+      const same = vfRes?.videoId && voRes?.videoId && vfRes.videoId === voRes.videoId;
+      const bundle = {
+        ok: Boolean(vfRes || voRes),
+        vf: same ? null : vfRes,
+        vo: voRes || vfRes,
+        _gateway: edge
+      };
+      if (bundle.ok) webTrailerCache.set(key, bundle);
+      return bundle;
+    } catch {
+      return null;
+    }
+  }
+
+  function removeWebTrailerFallbackIframe() {
+    const old = document.getElementById("trailer-yt-fallback");
+    if (old) old.remove();
+  }
+
+  async function startWebTrailerTrack(track, langKey, titleText, gwBase) {
+    removeWebTrailerFallbackIframe();
+    destroyHls();
+    clearVideoFreezeFrame(true);
+    stopSpeech();
+    state.cues = [];
+    state.hlsStartOffset = 0;
+    state.hlsTotalDuration = Number(track?.duration || 0);
+    state.activeLangMode = langKey === "vf" ? "vf" : "vostfr";
+    updateLangToggleButton();
+    const langBtnLbl = document.getElementById("btn-player-lang-label");
+    if (langBtnLbl) langBtnLbl.textContent = langKey === "vf" ? "BA VF" : "BA VO";
+
+    const cleanTitle = sanitizeCleanMetaTitle(titleText) || "Bande-annonce";
+    document.getElementById("player-title").textContent = `${cleanTitle} — Bande-annonce (${langKey.toUpperCase()})`;
+    document.getElementById("nf-subtitle-line").textContent = langKey === "vf" ? "Version Française (VF)" : "Version Originale (VO)";
+
+    const base = track?._gateway || gwBase || getActiveGateway() || getEdgeGateway() || "";
+    const hlsPlayUrl = (track?.proxyHlsUrl && base)
+      ? `${base.replace(/\/+$/, "")}${track.proxyHlsUrl}`
+      : (track?.hlsUrl || "");
+
+    // Charge les sous-titres de la bande-annonce dans notre moteur natif (ST + Voix ST HD !)
+    const caps = Array.isArray(track?.captions) ? track.captions : [];
+    const bestCap = caps.find(c => c.isFrench) || caps[0];
+    if (bestCap && bestCap.url && base) {
+      const capFullUrl = bestCap.url.startsWith("http") ? bestCap.url : `${base.replace(/\/+$/, "")}${bestCap.url}`;
+      fetch(capFullUrl).then(r => r.ok ? r.text() : "").then(vtt => {
+        if (!vtt || !state.isTrailerPlayback) return;
+        const parsed = parseSrtOrVtt(vtt);
+        if (parsed.length) {
+          state.cues = parsed;
+          state.subEnabled = (langKey !== "vf") || Boolean(state.voiceStActive);
+          state.selectedSubIsEmbedded = false;
+          startSubtitleTicker();
+        }
+      }).catch(() => {});
+    }
+
+    if (hlsPlayUrl) {
+      setSpinner(true, `Chargement bande-annonce ${langKey.toUpperCase()}…`);
+      const isNativeHls = isAppleSafariBrowser() && Boolean(videoEl.canPlayType("application/vnd.apple.mpegurl"));
+      try {
+        if (isNativeHls) {
+          videoEl.src = hlsPlayUrl;
+          videoEl.load();
+          await videoEl.play().catch(() => {});
+          setSpinner(false, "");
+          showHud(true);
+          return true;
+        }
+        await ensureHlsJsLoaded();
+        if (window.Hls && window.Hls.isSupported()) {
+          const hls = new window.Hls({ enableWorker: true, lowLatencyMode: false, maxBufferLength: 30 });
+          state.hls = hls;
+          hls.loadSource(hlsPlayUrl);
+          hls.attachMedia(videoEl);
+          hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
+            setSpinner(false, "");
+            videoEl.play().catch(() => {});
+            showHud(true);
+          });
+          hls.on(window.Hls.Events.ERROR, (_, data) => {
+            if (data?.fatal && state.isTrailerPlayback) {
+              setSpinner(false, "");
+              if (track?.videoId) mountWebTrailerFallbackIframe(track.videoId);
+            }
+          });
+          return true;
+        }
+      } catch {}
+    }
+
+    // Secours ultime uniquement si aucun flux HLS direct disponible
+    setSpinner(false, "");
+    if (track?.videoId) {
+      mountWebTrailerFallbackIframe(track.videoId);
+      return true;
+    }
+    return false;
+  }
+
+  function mountWebTrailerFallbackIframe(videoId) {
+    removeWebTrailerFallbackIframe();
+    const stage = document.getElementById("player-stage");
+    if (!stage || !videoId) return;
+    const ifr = document.createElement("iframe");
+    ifr.id = "trailer-yt-fallback";
+    ifr.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?autoplay=1&rel=0&hl=fr&cc_lang_pref=fr`;
+    ifr.allow = "autoplay; fullscreen; encrypted-media; picture-in-picture";
+    ifr.allowFullscreen = true;
+    ifr.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:12;background:#000;";
+    stage.appendChild(ifr);
+    showHud(false);
+  }
+
+  async function switchWebTrailerLanguage(targetLang) {
+    const tb = state.trailerBundle;
+    if (!tb) return;
+    const track = targetLang === "vf" ? tb.vf : tb.vo;
+    if (!track) {
+      showToast(targetLang === "vf" ? "Aucune bande-annonce VF disponible (VO en cours)" : "Aucune bande-annonce VO séparée disponible");
+      return;
+    }
+    tb.activeLang = targetLang;
+    showToast(targetLang === "vf" ? "Bande-annonce VF…" : "Bande-annonce VO…");
+    await startWebTrailerTrack(track, targetLang, tb.title, tb._gateway);
+  }
+
+  async function playWebTrailerForMeta(meta, preview) {
+    const btnLbl = document.getElementById("detail-trailer-label");
+    if (btnLbl) btnLbl.textContent = "Recherche…";
+    const tb = await discoverWebTrailerForMeta(meta, preview);
+    if (btnLbl) btnLbl.textContent = tb?.vf ? "Bande-annonce VF" : "Bande-annonce";
+    if (!tb || !tb.ok || (!tb.vf && !tb.vo)) {
+      showToast("Aucune bande-annonce trouvée pour ce titre");
+      return;
+    }
+    const wantVo = (getSavedTitleLangPref(preview) || state.settings.langMode || "vf") === "vostfr";
+    let chosenLang = wantVo ? (tb.vo ? "vo" : "vf") : (tb.vf ? "vf" : "vo");
+    let chosenTrack = chosenLang === "vf" ? tb.vf : tb.vo;
+    if (!chosenTrack) {
+      chosenLang = tb.vf ? "vf" : "vo";
+      chosenTrack = tb.vf || tb.vo;
+    }
+    state.isTrailerPlayback = true;
+    state.isLiveTvPlayback = false;
+    state.trailerBundle = Object.assign({}, tb, {
+      activeLang: chosenLang,
+      title: sanitizeCleanMetaTitle(meta?.name, preview?.name) || "Bande-annonce"
+    });
+    playerOverlay.classList.remove("hidden");
+    mkvNotice.classList.add("hidden");
+    sourcesDrawer.classList.add("hidden");
+    avDrawer.classList.add("hidden");
+    setBackgroundInertForPlayer(true);
+    document.getElementById("btn-next-episode")?.classList.add("hidden");
+    if (!wantVo && chosenLang === "vo") {
+      showToast("Bande-annonce en VO (VF non publiée)", 2800);
+    }
+    await startWebTrailerTrack(chosenTrack, chosenLang, state.trailerBundle.title, tb._gateway);
+  }
 
   async function applyWebLanguageMode(mode, allowStreamSwitch = true) {
     state.activeLangMode = mode;
@@ -15002,13 +15367,17 @@
 
   function closePlayer() {
     const wasLiveTv = state.isLiveTvPlayback;
-    const playedPreview = !wasLiveTv ? state.currentPreview : null;
-    const playedEpId = !wasLiveTv ? state.currentEpisodeId : null;
-    if (!wasLiveTv && playedPreview) {
+    const wasTrailer = Boolean(state.isTrailerPlayback);
+    state.isTrailerPlayback = false;
+    state.trailerBundle = null;
+    removeWebTrailerFallbackIframe();
+    const playedPreview = (!wasLiveTv && !wasTrailer) ? state.currentPreview : null;
+    const playedEpId = (!wasLiveTv && !wasTrailer) ? state.currentEpisodeId : null;
+    if (!wasLiveTv && !wasTrailer && playedPreview) {
       webLastWatchedPreview = playedPreview;
       webPendingReturnToCw = true;
     }
-    if (!wasLiveTv) {
+    if (!wasLiveTv && !wasTrailer) {
       const curPos = realCurrentTime();
       const curDur = realDuration();
       if (!webHasQueuedNextEpisode) {
@@ -15906,6 +16275,7 @@
   const setPlayer = document.getElementById("set-player");
   const setRemux = document.getElementById("set-remux");
   const setAutoRead = document.getElementById("set-autoread");
+  const setCinechatAutoVoice = document.getElementById("set-cinechat-autovoice");
   const setMode = document.getElementById("set-mode");
   const setTtsVoice = document.getElementById("set-tts-voice");
   const avTtsVoice = document.getElementById("av-tts-voice");
@@ -15952,6 +16322,8 @@
     if (setPlayer) setPlayer.value = state.settings.defaultPlayer || "auto";
     if (setRemux) setRemux.value = state.settings.remuxUrl || "";
     if (setAutoRead) setAutoRead.checked = Boolean(state.settings.autoRead);
+    if (setCinechatAutoVoice) setCinechatAutoVoice.checked = state.settings.cinechatAutoVoice !== false;
+    syncCinechatAutoVoiceUi();
     if (setMode) setMode.value = state.settings.mode || "neural";
     if (setTtsVoice) setTtsVoice.value = state.settings.ttsVoice || "fr-FR-HenriNeural";
     if (avTtsVoice) avTtsVoice.value = state.settings.ttsVoice || "fr-FR-HenriNeural";
@@ -16041,6 +16413,12 @@
   setPlayer.addEventListener("change", () => { state.settings.defaultPlayer = setPlayer.value; saveState(); });
   if (setRemux) setRemux.addEventListener("change", () => { state.settings.remuxUrl = setRemux.value.trim(); saveState(); });
   setAutoRead.addEventListener("change", () => { state.settings.autoRead = setAutoRead.checked; saveState(); });
+  if (setCinechatAutoVoice) setCinechatAutoVoice.addEventListener("change", () => {
+    state.settings.cinechatAutoVoice = setCinechatAutoVoice.checked;
+    saveState();
+    syncCinechatAutoVoiceUi();
+    if (!state.settings.cinechatAutoVoice) stopCinephileSpeech();
+  });
   setMode.addEventListener("change", () => { state.settings.mode = setMode.value; saveState(); updateVoiceOverSeekButtons(); });
   if (setTtsVoice) setTtsVoice.addEventListener("change", () => { applyTtsVoiceSelection(setTtsVoice.value, false); unlockTtsAudioContext(); speakLine("Voici la nouvelle voix sélectionnée.", true); });
   if (avTtsVoice) avTtsVoice.addEventListener("change", () => { applyTtsVoiceSelection(avTtsVoice.value, true); });
@@ -16910,6 +17288,7 @@
       autoPlayShortEpisodes: s.autoPlayShortEpisodes !== false,
       langMode: s.langMode === "vostfr" ? "vostfr" : "vf",
       autoReadSubtitles: Boolean(s.autoRead),
+      cinechatAutoVoice: s.cinechatAutoVoice !== false,
       subtitleReadMode: s.mode || "neural",
       neuralTtsVoice: s.ttsVoice || "fr-FR-HenriNeural",
       neuralTtsVolume: Number.isFinite(Number(s.ttsVolume)) ? Number(s.ttsVolume) : 0.65,
@@ -17018,6 +17397,7 @@
         autoPlayShortEpisodes: cfg.autoPlayShortEpisodes !== false,
         langMode: cfg.langMode === "vostfr" ? "vostfr" : "vf",
         autoRead: Boolean(cfg.autoReadSubtitles),
+        cinechatAutoVoice: cfg.cinechatAutoVoice !== false,
         mode: cfg.subtitleReadMode || "neural",
         ttsVoice: cfg.neuralTtsVoice || "fr-FR-HenriNeural",
         ttsVolume: Number.isFinite(Number(cfg.neuralTtsVolume)) ? Math.min(1.5, Math.max(0.1, Number(cfg.neuralTtsVolume))) : 0.65,

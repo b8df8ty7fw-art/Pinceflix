@@ -111,6 +111,42 @@ private struct ScreensaverActivityMonitor: UIViewRepresentable {
 }
 #endif
 
+/// Icône vectorielle CinéChat : seau de pop-corn rayé avec micro qui dépasse
+struct CineChatPopcornMicIcon: View {
+    var size: CGFloat = 18
+    var body: some View {
+        Canvas { ctx, sz in
+            let sx = sz.width / 24.0
+            let sy = sz.height / 24.0
+            let stroke = StrokeStyle(lineWidth: max(1.4, 1.85 * min(sx, sy)), lineCap: .round, lineJoin: .round)
+
+            var mic = Path()
+            mic.addRoundedRect(in: CGRect(x: 9.5 * sx, y: 2.2 * sy, width: 5.0 * sx, height: 7.0 * sy), cornerSize: CGSize(width: 2.5 * sx, height: 2.5 * sy))
+            ctx.stroke(mic, with: .foreground, style: stroke)
+
+            var arc = Path()
+            arc.addArc(center: CGPoint(x: 12.0 * sx, y: 7.4 * sy), radius: 4.4 * min(sx, sy), startAngle: .degrees(10), endAngle: .degrees(170), clockwise: false)
+            ctx.stroke(arc, with: .foreground, style: stroke)
+
+            var bucket = Path()
+            bucket.move(to: CGPoint(x: 5.5 * sx, y: 11.5 * sy))
+            bucket.addLine(to: CGPoint(x: 18.5 * sx, y: 11.5 * sy))
+            bucket.addLine(to: CGPoint(x: 17.0 * sx, y: 21.0 * sy))
+            bucket.addQuadCurve(to: CGPoint(x: 15.6 * sx, y: 22.0 * sy), control: CGPoint(x: 16.8 * sx, y: 22.0 * sy))
+            bucket.addLine(to: CGPoint(x: 8.4 * sx, y: 22.0 * sy))
+            bucket.addQuadCurve(to: CGPoint(x: 7.0 * sx, y: 21.0 * sy), control: CGPoint(x: 7.2 * sx, y: 22.0 * sy))
+            bucket.closeSubpath()
+            bucket.move(to: CGPoint(x: 9.5 * sx, y: 11.5 * sy))
+            bucket.addLine(to: CGPoint(x: 10.2 * sx, y: 22.0 * sy))
+            bucket.move(to: CGPoint(x: 14.5 * sx, y: 11.5 * sy))
+            bucket.addLine(to: CGPoint(x: 13.8 * sx, y: 22.0 * sy))
+            ctx.stroke(bucket, with: .foreground, style: stroke)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
 #if os(tvOS)
 private enum TVMainTab: String, CaseIterable, Identifiable {
     case home = "Accueil"
@@ -118,6 +154,7 @@ private enum TVMainTab: String, CaseIterable, Identifiable {
     case calendar = "Calendrier"
     case search = "Recherche"
     case random = "Au hasard"
+    case cinechat = "CinéChat"
     case alphanema = "Alphanéma"
     case settings = "Mon Pinceflix"
 
@@ -129,6 +166,7 @@ private enum TVMainTab: String, CaseIterable, Identifiable {
         case .calendar: return "calendar"
         case .search: return "magnifyingglass"
         case .random: return "shuffle"
+        case .cinechat: return "mic.fill"
         case .alphanema: return "film"
         case .settings: return "person.crop.circle"
         }
@@ -228,6 +266,7 @@ private struct TVRootShell: View {
                                 case .calendar: return "Calendrier"
                                 case .search: return "Chaînes"
                                 case .random: return "Au hasard"
+                                case .cinechat: return "CinéChat"
                                 case .alphanema: return "Alphanéma"
                                 case .settings: return "Mon \(appState.brandName)"
                                 }
@@ -240,6 +279,7 @@ private struct TVRootShell: View {
                                 case .calendar: return "calendar"
                                 case .search: return "magnifyingglass"
                                 case .random: return "shuffle"
+                                case .cinechat: return "mic.fill"
                                 case .alphanema: return "film"
                                 case .settings: return "person.crop.circle"
                                 }
@@ -251,10 +291,17 @@ private struct TVRootShell: View {
                                 }
                                 selectedTab = tab
                             } label: {
-                                Label(labelText, systemImage: labelIcon)
-                                    .font(.subheadline.bold())
-                                    .lineLimit(1)
-                                    .fixedSize(horizontal: true, vertical: false)
+                                HStack(spacing: 6) {
+                                    if tab == .cinechat {
+                                        CineChatPopcornMicIcon(size: 16)
+                                    } else {
+                                        Image(systemName: labelIcon)
+                                    }
+                                    Text(labelText)
+                                }
+                                .font(.subheadline.bold())
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                             }
                             .focused($focusedTopTarget, equals: .tab(tab))
                             .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: isSelected, horizontalPadding: 14, verticalPadding: 9))
@@ -308,6 +355,8 @@ private struct TVRootShell: View {
                             SearchView()
                         case .random:
                             RandomPickerView()
+                        case .cinechat:
+                            CineChatView()
                         case .alphanema:
                             AlphanemaView()
                         case .settings:
@@ -325,7 +374,7 @@ private struct TVRootShell: View {
             selectedTab = .home
         }
         .onChange(of: appState.tvModeVersion) { _, _ in
-            if appState.activeProfileIsTvMode && (selectedTab == .random || selectedTab == .calendar || selectedTab == .alphanema) {
+            if appState.activeProfileIsTvMode && (selectedTab == .random || selectedTab == .cinechat || selectedTab == .calendar || selectedTab == .alphanema) {
                 selectedTab = .home
             }
         }
@@ -388,6 +437,7 @@ struct PinceflixApp: App {
                             (5, "Calendrier", "calendar"),
                             (2, "Recherche", "magnifyingglass"),
                             (3, "Au hasard", "shuffle"),
+                            (7, "CinéChat", "cinechat_custom"),
                             (6, "Alphanéma", "film"),
                             (4, appState.brandName, "person.crop.circle")
                         ]
@@ -406,6 +456,7 @@ struct PinceflixApp: App {
                                     case 5: CalendarView()
                                     case 2: SearchView()
                                     case 3: RandomPickerView()
+                                    case 7: CineChatView()
                                     case 6: AlphanemaView()
                                     case 4: SettingsView()
                                     default: HomeView()
@@ -414,35 +465,50 @@ struct PinceflixApp: App {
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                            // Barre de navigation inférieure alignée sur 1 seule ligne (portrait & paysage, zéro onglet « Plus »)
-                            HStack(spacing: 1) {
+                            // Barre de navigation basse épurée : icônes seules + nom déployé UNIQUEMENT sur l'onglet sélectionné
+                            HStack(spacing: 4) {
                                 ForEach(mobileTabs, id: \.id) { tab in
                                     let isSelected = iosSelectedTab == tab.id
                                     Button {
                                         appState.recordUserActivity()
-                                        iosSelectedTab = tab.id
-                                    } label: {
-                                        VStack(spacing: 2) {
-                                            Image(systemName: tab.icon)
-                                                .font(.system(size: 16, weight: isSelected ? .bold : .medium))
-                                            Text(tab.title)
-                                                .font(.system(size: 9, weight: isSelected ? .bold : .semibold))
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.65)
+                                        withAnimation(.easeInOut(duration: 0.18)) {
+                                            iosSelectedTab = tab.id
                                         }
-                                        .foregroundStyle(isSelected ? .white : Color.white.opacity(0.62))
-                                        .frame(maxWidth: .infinity)
+                                    } label: {
+                                        HStack(spacing: isSelected ? 5 : 0) {
+                                            if tab.icon == "cinechat_custom" {
+                                                CineChatPopcornMicIcon(size: 18)
+                                            } else {
+                                                Image(systemName: tab.icon)
+                                                    .font(.system(size: 17, weight: isSelected ? .bold : .medium))
+                                            }
+                                            if isSelected {
+                                                Text(tab.title)
+                                                    .font(.system(size: 11.5, weight: .bold))
+                                                    .lineLimit(1)
+                                                    .fixedSize(horizontal: true, vertical: false)
+                                            }
+                                        }
+                                        .foregroundStyle(isSelected ? .white : Color.white.opacity(0.60))
+                                        .frame(maxWidth: isSelected ? nil : .infinity)
+                                        .frame(minHeight: 40)
+                                        .padding(.horizontal, isSelected ? 12 : 4)
                                         .padding(.vertical, 6)
-                                        .padding(.horizontal, 1)
                                         .background(
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .fill(isSelected ? AppBrandTheme.accent : Color.clear)
+                                            Capsule(style: .continuous)
+                                                .fill(isSelected ? AppBrandTheme.accent.opacity(0.28) : Color.clear)
+                                                .overlay(
+                                                    Capsule(style: .continuous)
+                                                        .stroke(isSelected ? AppBrandTheme.accentBright.opacity(0.60) : Color.clear, lineWidth: 1)
+                                                )
                                         )
                                     }
                                     .buttonStyle(.plain)
+                                    .accessibilityLabel(tab.title)
+                                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                                 }
                             }
-                            .padding(.horizontal, 4)
+                            .padding(.horizontal, 6)
                             .padding(.top, 6)
                             .padding(.bottom, 4)
                             .background(
@@ -459,7 +525,7 @@ struct PinceflixApp: App {
                             appState.recordUserActivity()
                         }
                         .onChange(of: appState.tvModeVersion) { _, _ in
-                            if appState.activeProfileIsTvMode && (iosSelectedTab == 3 || iosSelectedTab == 5) {
+                            if appState.activeProfileIsTvMode && (iosSelectedTab == 3 || iosSelectedTab == 5 || iosSelectedTab == 6 || iosSelectedTab == 7) {
                                 iosSelectedTab = 0
                             }
                         }

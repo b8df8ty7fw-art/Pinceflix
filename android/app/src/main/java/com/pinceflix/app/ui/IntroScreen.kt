@@ -179,31 +179,59 @@ private fun PirateFlixVideoIntroScreen(appState: AppState, onFinish: () -> Unit)
             .clickable(interactionSource = skipInteraction, indication = null) { finishWithFade() },
         contentAlignment = Alignment.Center
     ) {
-        // TextureView (et non SurfaceView) pour supporter nativement le fondu alpha/scale GPU Jetpack Compose !
-        AndroidView(
-            factory = { ctx ->
-                AspectRatioFrameLayout(ctx).apply {
-                    setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT)
-                    setAspectRatio(aspectRatio)
-                    layoutParams = ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    val tv = TextureView(ctx).apply {
+        if (appState.isTV) {
+            // SurfaceView matériel direct sur Android TV / Freebox Pop : -60 % charge GPU, zéro saccade vidéo !
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        useController = false
+                        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        setShutterBackgroundColor(android.graphics.Color.BLACK)
+                        player = exoPlayer
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                     }
-                    addView(tv)
-                    exoPlayer.setVideoTextureView(tv)
-                }
-            },
-            update = { frame ->
-                frame.setAspectRatio(aspectRatio)
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            // Voile noir doux pour fondu enchaîné cinéma sur SurfaceView TV
+            val veilAlpha by animateFloatAsState(
+                targetValue = if (finished) 1f else 0f,
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                label = "tvIntroVeil"
+            )
+            if (veilAlpha > 0.01f) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = veilAlpha)))
+            }
+        } else {
+            // TextureView sur mobile/tablette pour fondu alpha GPU natif Jetpack Compose
+            AndroidView(
+                factory = { ctx ->
+                    AspectRatioFrameLayout(ctx).apply {
+                        setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT)
+                        setAspectRatio(aspectRatio)
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        val tv = TextureView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        }
+                        addView(tv)
+                        exoPlayer.setVideoTextureView(tv)
+                    }
+                },
+                update = { frame ->
+                    frame.setAspectRatio(aspectRatio)
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
     }
 }
 

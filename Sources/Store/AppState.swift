@@ -176,6 +176,7 @@ final class AppState: ObservableObject {
     @Published var autoPlayShortEpisodes: Bool = true
     @Published var playbackLanguageMode: PlaybackLanguageMode = .vf
     @Published var autoReadSubtitles: Bool = true
+    @Published var cinechatAutoVoice: Bool = true
     @Published var subtitleReadMode: SubtitleReadMode = .neural
     @Published var subtitleSpeechRate: Float = 0.54
     @Published var neuralTtsVoice: String = "fr-FR-HenriNeural"
@@ -1190,6 +1191,7 @@ final class AppState: ObservableObject {
             autoPlayShortEpisodes = (d["autoPlayShortEpisodes"] as? Bool) ?? true
             playbackLanguageMode = (d["playbackLanguageMode"] as? String).flatMap(PlaybackLanguageMode.init(rawValue:)) ?? .vf
             autoReadSubtitles = (d["autoReadSubtitles"] as? Bool) ?? false
+            cinechatAutoVoice = (d["cinechatAutoVoice"] as? Bool) ?? true
             subtitleReadMode = (d["subtitleReadMode"] as? String).flatMap(SubtitleReadMode.init(rawValue:)) ?? .neural
             subtitleSpeechRate = (d["subtitleSpeechRate"] as? NSNumber)?.floatValue ?? 0.54
             neuralTtsVoice = (d["neuralTtsVoice"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "fr-FR-HenriNeural"
@@ -1226,6 +1228,7 @@ final class AppState: ObservableObject {
         } else {
             autoReadSubtitles = false
         }
+        cinechatAutoVoice = true
         subtitleReadMode = .neural
         subtitleSpeechRate = 0.54
         neuralTtsVoice = "fr-FR-HenriNeural"
@@ -1255,6 +1258,7 @@ final class AppState: ObservableObject {
             "autoPlayShortEpisodes": autoPlayShortEpisodes,
             "playbackLanguageMode": playbackLanguageMode.rawValue,
             "autoReadSubtitles": autoReadSubtitles,
+            "cinechatAutoVoice": cinechatAutoVoice,
             "subtitleReadMode": subtitleReadMode.rawValue,
             "subtitleSpeechRate": subtitleSpeechRate,
             "neuralTtsVoice": neuralTtsVoice,
@@ -3799,6 +3803,7 @@ final class AppState: ObservableObject {
                 "autoPlayShortEpisodes": autoPlayShortEpisodes,
                 "playbackLanguageMode": playbackLanguageMode.rawValue,
                 "autoReadSubtitles": autoReadSubtitles,
+                "cinechatAutoVoice": cinechatAutoVoice,
                 "subtitleReadMode": subtitleReadMode.rawValue,
                 "subtitleSpeechRate": subtitleSpeechRate,
                 "neuralTtsVoice": neuralTtsVoice,
@@ -3917,6 +3922,7 @@ final class AppState: ObservableObject {
             "headphoneAudioMode": (sDict["headphoneAudioMode"] as? String) ?? "auto",
             "audioDelayMs": (sDict["audioDelayMs"] as? NSNumber)?.intValue ?? 0,
             "autoReadSubtitles": (sDict["autoReadSubtitles"] as? Bool) ?? false,
+            "cinechatAutoVoice": (sDict["cinechatAutoVoice"] as? Bool) ?? true,
             "subtitleReadMode": (sDict["subtitleReadMode"] as? String) ?? SubtitleReadMode.neural.rawValue,
             "subtitleSpeechRate": (sDict["subtitleSpeechRate"] as? NSNumber)?.doubleValue ?? 0.54,
             "neuralTtsVoice": (sDict["neuralTtsVoice"] as? String) ?? "fr-FR-HenriNeural",
@@ -4049,6 +4055,7 @@ final class AppState: ObservableObject {
             "autoPlayShortEpisodes": (cfg["autoPlayShortEpisodes"] as? Bool) ?? true,
             "playbackLanguageMode": (cfg["langMode"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "vf",
             "autoReadSubtitles": (cfg["autoReadSubtitles"] as? Bool) ?? false,
+            "cinechatAutoVoice": (cfg["cinechatAutoVoice"] as? Bool) ?? true,
             "subtitleReadMode": (cfg["subtitleReadMode"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? SubtitleReadMode.neural.rawValue,
             "subtitleSpeechRate": (cfg["subtitleSpeechRate"] as? NSNumber)?.floatValue ?? 0.54,
             "neuralTtsVoice": (cfg["neuralTtsVoice"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "fr-FR-HenriNeural",

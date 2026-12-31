@@ -53,6 +53,8 @@ AD_SCAN_CACHE: dict[str, tuple[float, dict]] = {}
 AD_PREWARM_IN_FLIGHT: set[str] = set()
 AD_PREWARM_LOCK = threading.Lock()
 REDIRECT_CACHE: dict[str, tuple[float, str]] = {}
+TRAILER_RESOLVE_CACHE: dict[str, tuple[float, dict]] = {}
+TRAILER_DISCOVER_CACHE: dict[str, tuple[float, dict]] = {}
 PREWARM_IN_FLIGHT: set[str] = set()
 PREWARM_LOCK = threading.Lock()
 TTS_CACHE: "collections.OrderedDict[str, bytes]" = collections.OrderedDict()
@@ -1315,6 +1317,264 @@ def start_sub_extract_session(url: str) -> dict:
     return sess
 
 
+def youtube_xml_to_vtt(xml_text: str) -> str:
+    """Convertit un flux XML YouTube timedtext en WebVTT propre."""
+    import html as _html
+    lines = ["WEBVTT", ""]
+    def _fmt(sec: float) -> str:
+        ms = max(0, int(round(sec * 1000)))
+        h, rem = divmod(ms, 3600000)
+        m, rem = divmod(rem, 60000)
+        s, ms_rem = divmod(rem, 1000)
+        return f"{h:02d}:{m:02d}:{s:02d}.{ms_rem:03d}"
+    for m in re.finditer(r'<text\s+[^>]*start="([0-9.]+)"[^>]*dur="([0-9.]+)"[^>]*>(.*?)</text>', xml_text or "", re.S):
+        st = float(m.group(1))
+        dur = float(m.group(2))
+        txt = _html.unescape(re.sub(r"<[^>]+>", "", m.group(3))).strip()
+        if txt:
+            lines.append(f"{_fmt(st)} --> {_fmt(st + max(0.3, dur))}")
+            lines.append(txt)
+            lines.append("")
+    return "\n".join(lines)
+
+
+def rewrite_trailer_m3u8(raw_m3u8: str, base_url: str) -> str:
+    """Réécrit les URLs googlevideo.com dans une playlist HLS YouTube vers /trailer/hls?url=... (0 erreur CORS/IP)."""
+    out = []
+    def _wrap(u: str) -> str:
+        abs_u = urllib.parse.urljoin(base_url, u.strip())
+        return f"/trailer/hls?url={urllib.parse.quote(abs_u, safe='')}"
+    for line in (raw_m3u8 or "").splitlines():
+        s = line.strip()
+        if not s:
+            out.append(line)
+        elif s.startswith("#"):
+            if 'URI="' in line:
+                line = re.sub(r'URI="([^"]+)"', lambda m: f'URI="{_wrap(m.group(1))}"', line)
+            out.append(line)
+        else:
+            out.append(_wrap(s))
+    return "\n".join(out) + "\n"
+
+
+def resolve_youtube_trailer_ios(video_id: str) -> dict:
+    """Résout une bande-annonce YouTube en flux HLS natif (.m3u8) + pistes sous-titres via Innertube IOS."""
+    vid = re.sub(r"[^A-Za-z0-9_-]", "", str(video_id or ""))[:16]
+    if len(vid) < 6:
+        return {"ok": False, "error": "videoId invalide"}
+    cached = TRAILER_RESOLVE_CACHE.get(vid)
+    if cached and (time.time() - cached[0] < 1200):
+        return cached[1]
+    try:
+        body = json.dumps({
+            "videoId": vid,
+            "context": {
+                "client": {
+                    "clientName": "IOS",
+                    "clientVersion": "20.10.4",
+                    "deviceMake": "Apple",
+                    "deviceModel": "iPhone16,2",
+                    "hl": "fr",
+                    "gl": "FR",
+                }
+            },
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "User-Agent": "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X; fr_FR)",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=8) as r:
+            d = json.loads(r.read().decode("utf-8", errors="ignore"))
+        status = (d.get("playabilityStatus") or {}).get("status")
+        sd = d.get("streamingData") or {}
+        hls_url = sd.get("hlsManifestUrl") or ""
+        vd = d.get("videoDetails") or {}
+        caps_raw = ((d.get("captions") or {}).get("playerCaptionsTracklistRenderer") or {}).get("captionTracks") or []
+        captions = []
+        for c in caps_raw:
+            base_u = c.get("baseUrl") or ""
+            if not base_u:
+                continue
+            lc = (c.get("languageCode") or "").lower()
+            nm = (c.get("name") or {}).get("simpleText") or (
+                "".join(x.get("text", "") for x in ((c.get("name") or {}).get("runs") or []))
+            ) or lc.upper()
+            captions.append({
+                "lang": lc,
+                "name": nm,
+                "isFrench": lc.startswith("fr"),
+                "isAuto": c.get("kind") == "asr",
+                "url": f"/trailer/captions?url={urllib.parse.quote(base_u, safe='')}",
+            })
+        captions.sort(key=lambda x: (0 if (x["isFrench"] and not x["isAuto"]) else 1 if x["isFrench"] else 2 if not x["isAuto"] else 3))
+        if status == "OK" and hls_url:
+            res = {
+                "ok": True,
+                "videoId": vid,
+                "title": vd.get("title") or "",
+                "duration": int(vd.get("lengthSeconds") or 0),
+                "hlsUrl": hls_url,
+                "proxyHlsUrl": f"/trailer/hls?url={urllib.parse.quote(hls_url, safe='')}",
+                "captions": captions,
+            }
+            TRAILER_RESOLVE_CACHE[vid] = (time.time(), res)
+            return res
+        return {"ok": False, "videoId": vid, "error": f"Pas de flux HLS ({status})", "captions": captions}
+    except Exception as e:
+        return {"ok": False, "videoId": vid, "error": str(e)}
+
+
+def _fetch_json_quick(url: str, timeout: float = 5.5) -> dict:
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8", errors="ignore"))
+    except Exception:
+        return {}
+
+
+def _extract_yt_candidates_from_tmdb(videos: list) -> list[str]:
+    scored = []
+    for v in (videos or []):
+        if str(v.get("site") or "").lower() != "youtube":
+            continue
+        k = re.sub(r"[^A-Za-z0-9_-]", "", str(v.get("key") or ""))
+        if len(k) < 6:
+            continue
+        t = str(v.get("type") or "").lower()
+        name = str(v.get("name") or "").lower()
+        score = 0
+        if t == "trailer":
+            score += 40
+        elif t == "teaser":
+            score += 15
+        if v.get("official"):
+            score += 20
+        if any(w in name for w in ("vf", "français", "francais", "bande-annonce", "bande annonce")):
+            score += 15
+        if "vost" in name:
+            score -= 10
+        scored.append((-score, k))
+    scored.sort()
+    seen, out = set(), []
+    for _, k in scored:
+        if k not in seen:
+            seen.add(k)
+            out.append(k)
+    return out
+
+
+def discover_trailers_vf_vo(item_id: str, item_type: str = "movie", tmdb_key: str = "") -> dict:
+    """Découvre la bande-annonce VF en priorité et la VO en secours, puis résout leurs flux HLS directs."""
+    norm_type = "series" if item_type in ("series", "tv", "anime") else "movie"
+    cache_key = f"{norm_type}:{item_id}:{bool(tmdb_key)}"
+    cached = TRAILER_DISCOVER_CACHE.get(cache_key)
+    if cached and (time.time() - cached[0] < 1200):
+        return cached[1]
+
+    vf_ids: list[str] = []
+    vo_ids: list[str] = []
+    tmdb_ep = "tv" if norm_type == "series" else "movie"
+
+    def _job_tmdb_api():
+        if not tmdb_key:
+            return [], []
+        tid = ""
+        if item_id.startswith("tmdb:"):
+            tid = item_id[5:].split(":")[0]
+        elif item_id.startswith("tt"):
+            fd = _fetch_json_quick(f"https://api.themoviedb.org/3/find/{urllib.parse.quote(item_id)}?api_key={urllib.parse.quote(tmdb_key)}&external_source=imdb_id", 4.5)
+            arr = fd.get("tv_results" if norm_type == "series" else "movie_results") or fd.get("movie_results") or fd.get("tv_results") or []
+            if arr:
+                tid = str(arr[0].get("id") or "")
+        if not tid:
+            return [], []
+        fr_d = _fetch_json_quick(f"https://api.themoviedb.org/3/{tmdb_ep}/{tid}/videos?api_key={urllib.parse.quote(tmdb_key)}&language=fr-FR", 4.5)
+        en_d = _fetch_json_quick(f"https://api.themoviedb.org/3/{tmdb_ep}/{tid}/videos?api_key={urllib.parse.quote(tmdb_key)}&language=en-US", 4.5)
+        return _extract_yt_candidates_from_tmdb(fr_d.get("results")), _extract_yt_candidates_from_tmdb(en_d.get("results"))
+
+    def _job_tmdb_public_fr():
+        d = _fetch_json_quick(f"https://tmdb.elfhosted.com/%7B%22language%22%3A%22fr-FR%22%7D/meta/{norm_type}/{urllib.parse.quote(item_id)}.json", 5.0)
+        trs = ((d.get("meta") or {}).get("trailers")) or []
+        out = []
+        for t in trs:
+            s = re.sub(r"[^A-Za-z0-9_-]", "", str(t.get("source") or ""))
+            if len(s) >= 6 and s not in out:
+                out.append(s)
+        return out
+
+    def _job_cinemeta_vo():
+        d = _fetch_json_quick(f"https://v3-cinemeta.strem.io/meta/{norm_type}/{urllib.parse.quote(item_id)}.json", 5.0)
+        trs = ((d.get("meta") or {}).get("trailers")) or []
+        out = []
+        for t in trs:
+            s = re.sub(r"[^A-Za-z0-9_-]", "", str(t.get("source") or ""))
+            if len(s) >= 6 and s not in out:
+                out.append(s)
+        return out
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
+        f_api = ex.submit(_job_tmdb_api)
+        f_fr = ex.submit(_job_tmdb_public_fr)
+        f_vo = ex.submit(_job_cinemeta_vo)
+        try:
+            api_vf, api_vo = f_api.result(timeout=6.0)
+            vf_ids.extend(api_vf)
+            vo_ids.extend(api_vo)
+        except Exception:
+            pass
+        try:
+            for k in f_fr.result(timeout=6.0):
+                if k not in vf_ids:
+                    vf_ids.append(k)
+        except Exception:
+            pass
+        try:
+            for k in f_vo.result(timeout=6.0):
+                if k not in vo_ids:
+                    vo_ids.append(k)
+        except Exception:
+            pass
+
+    # Déduplique VO vs VF si un seul ID existe partout (si TMDB Public FR a renvoyé la VO faute de VF)
+    vf_distinct = [k for k in vf_ids if k not in vo_ids] or vf_ids
+    vo_distinct = [k for k in vo_ids if k not in vf_distinct] or vo_ids
+
+    def _resolve_first(cands: list[str]):
+        fallback_id = cands[0] if cands else ""
+        for k in cands[:3]:
+            r = resolve_youtube_trailer_ios(k)
+            if r.get("ok"):
+                return r
+        return {"ok": False, "videoId": fallback_id} if fallback_id else None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+        f_rvf = ex.submit(_resolve_first, vf_distinct)
+        f_rvo = ex.submit(_resolve_first, vo_distinct)
+        vf_res = f_rvf.result(timeout=10.0)
+        vo_res = f_rvo.result(timeout=10.0)
+
+    # Si vf et vo pointent sur exactement le même videoId (aucune VF dédiée trouvée), on garde comme VO + fallback
+    same_id = bool(vf_res and vo_res and vf_res.get("videoId") and vf_res.get("videoId") == vo_res.get("videoId"))
+    if same_id and not any(k not in vo_ids for k in vf_ids):
+        vf_res = None
+
+    out = {
+        "ok": bool((vf_res and (vf_res.get("ok") or vf_res.get("videoId"))) or (vo_res and (vo_res.get("ok") or vo_res.get("videoId")))),
+        "vf": vf_res,
+        "vo": vo_res,
+        "vfCandidates": vf_distinct[:4],
+        "voCandidates": vo_distinct[:4],
+    }
+    if out["ok"]:
+        TRAILER_DISCOVER_CACHE[cache_key] = (time.time(), out)
+    return out
+
+
 class HLSHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -1490,7 +1750,7 @@ class HLSHandler(BaseHTTPRequestHandler):
             self.send_json({
                 "ok": True,
                 "service": "pinceflix-hls",
-                "version": "5.0.0",
+                "version": "5.4.0",
                 "cloud": IS_CLOUD_ENV,
                 "ffprobe": bool(FFPROBE_EXE),
                 "hls": True,
@@ -1510,7 +1770,101 @@ class HLSHandler(BaseHTTPRequestHandler):
                 "audioStream": True,
                 "fmp4Stream": True,
                 "zeroSigstop": True,
+                "trailerEngine": True,
             })
+            return
+
+        if path == "/trailer/resolve":
+            qs = urllib.parse.parse_qs(parsed.query)
+            yt = re.sub(r"[^A-Za-z0-9_-]", "", (qs.get("yt") or [""])[0])[:16]
+            if len(yt) < 6:
+                self.send_json({"ok": False, "error": "Paramètre yt invalide"}, status=400)
+                return
+            info = resolve_youtube_trailer_ios(yt)
+            self.send_json(info, status=200 if info.get("ok") else 404)
+            return
+
+        if path == "/trailer/discover":
+            qs = urllib.parse.parse_qs(parsed.query)
+            item_id = (qs.get("id") or [""])[0].strip()[:64]
+            item_type = (qs.get("type") or ["movie"])[0].strip().lower()
+            tmdb_key = (qs.get("tmdbKey") or [""])[0].strip()[:64]
+            if not item_id:
+                self.send_json({"ok": False, "error": "Paramètre id manquant"}, status=400)
+                return
+            res = discover_trailers_vf_vo(item_id, item_type, tmdb_key=tmdb_key)
+            self.send_json(res, status=200)
+            return
+
+        if path == "/trailer/hls":
+            qs = urllib.parse.parse_qs(parsed.query)
+            target_url = (qs.get("url") or [""])[0].strip()
+            pu = urllib.parse.urlparse(target_url)
+            host = (pu.hostname or "").lower()
+            if pu.scheme != "https" or not (host.endswith(".googlevideo.com") or host == "googlevideo.com"):
+                self.send_error(403, "Domaine bande-annonce non autorisé")
+                return
+            try:
+                req = urllib.request.Request(
+                    target_url,
+                    headers={
+                        "User-Agent": "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X; fr_FR)",
+                        "Accept": "*/*",
+                    },
+                )
+                with urllib.request.urlopen(req, timeout=14) as resp:
+                    ct = (resp.headers.get("Content-Type") or "").lower()
+                    is_m3u = ("mpegurl" in ct) or ("hls_playlist" in target_url) or ("hls_variant" in target_url) or target_url.lower().endswith(".m3u8")
+                    if is_m3u:
+                        raw_txt = resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+                        rewritten = rewrite_trailer_m3u8(raw_txt, target_url)
+                        self.send_bytes(rewritten.encode("utf-8"), "application/vnd.apple.mpegurl", no_cache=True)
+                    else:
+                        self.send_response(200)
+                        self.send_cors_headers()
+                        self.send_header("Content-Type", ct or "video/mp2t")
+                        cl = resp.headers.get("Content-Length")
+                        if cl:
+                            self.send_header("Content-Length", cl)
+                        self.send_header("Cache-Control", "public, max-age=180")
+                        self.end_headers()
+                        if self.command != "HEAD":
+                            while True:
+                                chunk = resp.read(65536)
+                                if not chunk:
+                                    break
+                                self.wfile.write(chunk)
+            except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+                pass
+            except Exception as e:
+                log(f"[TrailerHLS] Erreur : {e}")
+                try:
+                    self.send_error(502, f"Trailer HLS error: {e}")
+                except Exception:
+                    pass
+            return
+
+        if path == "/trailer/captions":
+            qs = urllib.parse.parse_qs(parsed.query)
+            target_url = (qs.get("url") or [""])[0].strip()
+            pu = urllib.parse.urlparse(target_url)
+            if pu.scheme != "https" or (pu.hostname or "").lower() != "www.youtube.com" or not (pu.path or "").startswith("/api/timedtext"):
+                self.send_error(403, "URL sous-titres bande-annonce non autorisée")
+                return
+            try:
+                vtt_url = target_url if "fmt=" in target_url else (target_url + ("&" if "?" in target_url else "?") + "fmt=vtt")
+                req = urllib.request.Request(vtt_url, headers={"User-Agent": "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X; fr_FR)"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    raw = resp.read(2 * 1024 * 1024).decode("utf-8", errors="ignore")
+                if not raw.lstrip().startswith("WEBVTT"):
+                    raw = youtube_xml_to_vtt(raw)
+                self.send_bytes(raw.encode("utf-8"), "text/vtt; charset=utf-8", no_cache=False, extra_headers={"Cache-Control": "public, max-age=3600"})
+            except Exception as e:
+                log(f"[TrailerCaptions] Erreur : {e}")
+                try:
+                    self.send_error(502, f"Trailer captions error: {e}")
+                except Exception:
+                    pass
             return
 
         if path == "/media/probe":

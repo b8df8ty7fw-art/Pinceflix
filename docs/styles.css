@@ -342,61 +342,74 @@ button, a.btn-secondary {
 .bottom-nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
   background: rgba(14,14,20,0.98);
-  border-top: 1px solid rgba(255,255,255,0.08);
-  padding: 6px 2px calc(6px + var(--safe-bottom));
+  border-top: 1px solid rgba(255,255,255,0.09);
+  padding: 6px 6px calc(6px + var(--safe-bottom));
   display: flex;
   flex-direction: row;
   flex-wrap: nowrap;
-  align-items: stretch;
+  align-items: center;
   justify-content: space-between;
-  gap: 1px;
+  gap: 3px;
 }
 html[data-theme="pirateflix"] .bottom-nav {
   background: rgba(6, 11, 17, 0.98);
-  border-top-color: rgba(139, 187, 210, 0.16);
+  border-top-color: rgba(139, 187, 210, 0.18);
 }
 .bottom-nav .nav-btn {
   flex: 1 1 0;
-  min-width: 0;
-  font-size: clamp(0.53rem, 2.15vw, 0.68rem);
-  font-weight: 700;
-  line-height: 1.15;
-  padding: 6px 1px;
-  border-radius: 12px;
-  display: flex;
-  flex-direction: column;
+  min-width: 30px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1.1;
+  padding: 8px 4px;
+  border-radius: 999px;
+  display: inline-flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  min-height: 50px;
-  color: #8e8e9d;
+  gap: 0;
+  min-height: 42px;
+  color: #8e96a8;
   background: transparent;
+  border: 1px solid transparent;
   white-space: nowrap;
-  flex-shrink: 1;
+  overflow: hidden;
+  transition: flex-grow 0.18s ease, background 0.18s ease, color 0.18s ease, padding 0.18s ease, border-color 0.18s ease;
 }
-.bottom-nav .nav-btn span {
-  display: block;
-  max-width: 100%;
+.bottom-nav .nav-btn:not(.active) span {
+  display: none;
+}
+.bottom-nav .nav-btn.active {
+  flex: 0 0 auto;
+  gap: 5px;
+  padding: 8px 11px;
+  background: rgba(var(--accent-rgb), 0.24);
+  border-color: rgba(var(--accent-rgb), 0.55);
+  color: #ffffff;
+}
+.bottom-nav .nav-btn.active span {
+  display: inline-block;
+  max-width: 84px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.bottom-nav .nav-btn.active { background: transparent; color: #ffffff; }
-.nav-svg { width: 18px; height: 18px; display: block; flex-shrink: 0; }
+.nav-svg { width: 19px; height: 19px; display: block; flex-shrink: 0; }
 .btn-svg { width: 18px; height: 18px; display: inline-block; flex-shrink: 0; }
 @media (orientation: landscape) and (max-height: 520px) {
   .bottom-nav {
-    padding: 4px 6px calc(4px + var(--safe-bottom));
-    gap: 2px;
+    padding: 4px 8px calc(4px + var(--safe-bottom));
+    gap: 4px;
   }
   .bottom-nav .nav-btn {
-    flex-direction: row;
-    gap: 4px;
-    min-height: 40px;
-    padding: 5px 4px;
-    font-size: 0.68rem;
+    min-height: 36px;
+    padding: 5px 5px;
+    font-size: 0.7rem;
   }
-  .nav-svg { width: 15px; height: 15px; }
+  .bottom-nav .nav-btn.active {
+    padding: 5px 11px;
+  }
+  .nav-svg { width: 16px; height: 16px; }
 }
 
 .main-content { flex: 1; padding: 14px 0; }
@@ -967,15 +980,60 @@ html[data-poster-size="large"] { --poster-w: 132px; }
   .poster-grid { grid-template-columns: repeat(auto-fill, minmax(var(--poster-w), 1fr)); gap: 20px 16px; }
 }
 
-/* ==================== ONGLET AU HASARD — TOUT EN UN ÉCRAN SANS DÉFILEMENT (TÉLÉPHONE, TABLETTE, PC & TV) ==================== */
-#tab-random:not(.hidden) {
+/* ==================== ONGLETS AU HASARD & CINÉCHAT — TOUT EN UN ÉCRAN SANS DÉFILEMENT (TÉLÉPHONE, TABLETTE, PC & TV) ==================== */
+#tab-random:not(.hidden),
+#tab-cinechat:not(.hidden) {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 146px - var(--safe-top) - var(--safe-bottom));
-  min-height: 440px;
+  height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));
+  min-height: 430px;
   overflow: hidden;
   padding-bottom: 2px;
 }
+.cinechat-title-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cinechat-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cinechat-title-svg {
+  width: 24px;
+  height: 24px;
+  color: var(--accent-soft);
+  flex-shrink: 0;
+}
+.cinechat-top-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cinechat-top-actions .pill-btn {
+  padding: 6px 10px;
+  font-size: 0.78rem;
+}
+.cinechat-welcome {
+  width: 100%;
+  max-width: 640px;
+  background: linear-gradient(160deg, rgba(var(--accent-rgb), 0.14), rgba(18, 22, 32, 0.94));
+  border: 1px solid rgba(var(--accent-rgb), 0.30);
+  border-radius: 18px;
+  padding: 20px 18px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.cinechat-welcome-icon { font-size: 2.2rem; line-height: 1; }
+.cinechat-welcome h3 { margin: 0; font-size: 1.18rem; font-weight: 900; color: #fff; }
+.cinechat-welcome p { margin: 0; font-size: 0.88rem; color: rgba(255,255,255,0.78); line-height: 1.45; max-width: 480px; }
+.cinechat-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; margin-top: 4px; }
+.cinechat-chips .pill-btn { font-size: 0.78rem; padding: 6px 11px; }
 .random-header {
   padding: 2px 14px 6px;
   display: flex;
@@ -1331,7 +1389,8 @@ html[data-poster-size="large"] { --poster-w: 132px; }
   }
 }
 @media (min-width: 760px) {
-  #tab-random:not(.hidden) {
+  #tab-random:not(.hidden),
+  #tab-cinechat:not(.hidden) {
     height: calc(100dvh - 78px);
     padding: 4px 20px 14px;
   }

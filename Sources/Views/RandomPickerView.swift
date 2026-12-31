@@ -121,22 +121,9 @@ struct RandomPickerView: View {
                         }
                         .focused($tvFocus, equals: .style)
                         .onMoveCommand { dir in
-                            if dir == .down { tvFocus = aiMode ? .dictation : (pickedItem != nil ? .watch : nil) }
+                            if dir == .down { tvFocus = pickedItem != nil ? .watch : nil }
                         }
                         .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: selectedStyleKey != "all", horizontalPadding: 18, verticalPadding: 10))
-
-                        Button {
-                            aiMode.toggle()
-                            if !aiMode { voice.stopSpeaking() }
-                        } label: {
-                            Label("IA Vocale", systemImage: "mic.fill")
-                                .font(.callout.bold())
-                        }
-                        .focused($tvFocus, equals: .aiToggle)
-                        .onMoveCommand { dir in
-                            if dir == .down { tvFocus = aiMode ? .dictation : (pickedItem != nil ? .watch : nil) }
-                        }
-                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: aiMode, accentColor: AppBrandTheme.accent, horizontalPadding: 18, verticalPadding: 10))
                     }
 
                     Spacer(minLength: 10)
@@ -276,29 +263,10 @@ struct RandomPickerView: View {
                             }
 
                             Button {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    aiMode.toggle()
-                                }
-                                if !aiMode {
-                                    voice.stopSpeaking()
-                                    voice.stopListeningInternal()
-                                }
-                            } label: {
-                                Label("IA", systemImage: "mic.fill")
-                                    .font(.caption.bold())
-                                    .padding(.horizontal, 11)
-                                    .padding(.vertical, 7)
-                                    .background(aiMode ? AppBrandTheme.accent : Color.white.opacity(0.16))
-                                    .foregroundStyle(.white)
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-
-                            Button {
                                 guard !isRolling else { return }
                                 Task { await rollRandom() }
                             } label: {
-                                Label(isRolling ? "…" : (aiMode ? "Autre" : "Nouveau tirage"), systemImage: "shuffle")
+                                Label(isRolling ? "…" : "Nouveau tirage", systemImage: "shuffle")
                                     .font(.caption.bold())
                                     .lineLimit(1)
                                     .padding(.horizontal, 12)

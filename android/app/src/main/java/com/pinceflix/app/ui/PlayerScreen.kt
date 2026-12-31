@@ -227,6 +227,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     var timelineSeekBurst by remember { mutableIntStateOf(0) }
     // État exclusif Mode Box TV OQEE / Freebox Pop (Photo 1 tiroir gauche, Photo 2 programmes à venir, Photo 3 HUD minimaliste) — 0 impact sur le streaming !
     val isLiveTv = request.isLiveTv
+    val isTrailer = request.isTrailer
     val currentTvChannel = request.tvChannel
     var showTvEpgDrawer by remember { mutableStateOf(false) }
     var tvDrawerTab by remember { mutableStateOf("all") } // "all" = Toutes les chaînes FR, "favs" = Favoris
@@ -318,7 +319,10 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         val dsFactory = OkHttpDataSource.Factory(StremioClient.http)
-            .setUserAgent("Pinceflix-Android/4.1.0")
+            .setUserAgent(
+                if (isTrailer) "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X; fr_FR)"
+                else "Pinceflix-Android/5.4.0"
+            )
         val audioAttrs = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -353,8 +357,8 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     }
 
     fun persistProgressNow() {
-        // Mode TV en direct : ne jamais enregistrer dans « Reprendre la lecture » Films/Séries !
-        if (isLiveTv) return
+        // Mode TV en direct ou Bande-annonce : ne jamais enregistrer dans « Reprendre la lecture » !
+        if (isLiveTv || isTrailer) return
         if (activeEpId != null) {
             appState.activeDetailResumeEpId = activeEpId
         }
@@ -901,7 +905,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         durationMs = 0L
         nextEpTransitionGuardUntilMs = System.currentTimeMillis() + 6_500L
         activeEpId?.let { epKey -> playedEpisodeUrls[url] = epKey }
-        if (!isLiveTv) {
+        if (!isLiveTv && !isTrailer) {
             appState.saveLastUsedStream(request.preview, stream, request.canonicalContentId)
         }
         hasRenderedFirstFrameForSource = false
@@ -915,12 +919,12 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             TalkBackSubtitleEngine.warmUpNeuralServer()
         }
         // Direct Play AllDebrid CDN (URL déjà pré-résolue sans sauts 302 !) — 100 % bande passante pour ExoPlayer
-        val directUrl = if (isLiveTv) url else StremioClient.getCachedDirectUrl(url)
+        val directUrl = if (isLiveTv || isTrailer) url else StremioClient.getCachedDirectUrl(url)
         exoPlayer.setMediaItem(MediaItem.fromUri(directUrl), startMs)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
         // Décaler le lookahead MKV de 450 ms et utiliser l'URL directe AllDebrid CDN (Voix HD FR intacte, 0 latence au démarrage !)
-        if (!isLiveTv && (!isFrenchOriginalContent || selectedSubKey != "off")) {
+        if (!isLiveTv && !isTrailer && (!isFrenchOriginalContent || selectedSubKey != "off")) {
             scope.launch {
                 val resolvedForSubs = StremioClient.resolveDirectAllDebridUrl(url, allowHttpLiveTv = false)
                 delay(450L)

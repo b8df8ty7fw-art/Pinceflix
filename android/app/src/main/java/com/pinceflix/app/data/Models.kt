@@ -314,6 +314,7 @@ data class PlaybackRequest(
     val startAtSeconds: Double,
     val canonicalContentId: String? = null,
     val isLiveTv: Boolean = false,
+    val isTrailer: Boolean = false,
     val tvChannel: TvChannelItem? = null
 )
 

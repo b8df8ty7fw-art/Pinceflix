@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "5.4.0",
+          "date": "2026-12-31",
+          "localizedDescription": "v5.4.0 : Barre de navigation basse épurée (icônes seules + nom affiché uniquement sur l'onglet actif), nouvel onglet dédié « CinéChat » (icône pop-corn + micro) avec réponse vocale automatique ultra-naturelle HD (activée par défaut + option dans Réglages), bandes-annonces officielles intégrées au lecteur (VF en priorité -> VO en secours, ST/Voix ST/AD), et fluidité Android TV / Freebox Pop optimisée.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "5.3.5",
           "date": "2026-12-31",
           "localizedDescription": "v5.3.5 : Mise en page « Au hasard + Assistant IA » 100 % visible en un seul écran sans défilement sur iPhone, iPad, Mac, PC, Android et TV (dock Assistant IA compact 1 ligne, carte proportionnée côte-à-côte sur grands écrans et ajustée à l'écran sur mobile).",

@@ -74,6 +74,9 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     var similarRecs by remember(preview.uniqueKey) { mutableStateOf<List<MetaPreview>>(emptyList()) }
     var similarMenuTarget by remember(preview.uniqueKey) { mutableStateOf<MetaPreview?>(null) }
     var translatedByEpId by remember(preview.uniqueKey) { mutableStateOf<Map<String, VideoEpisode>>(emptyMap()) }
+    var trailerBundle by remember(preview.uniqueKey) { mutableStateOf<TrailerBundle?>(null) }
+    var trailerLoading by remember(preview.uniqueKey) { mutableStateOf(false) }
+    var trailerNotice by remember(preview.uniqueKey) { mutableStateOf<String?>(null) }
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -264,7 +267,10 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
         val enriched = StremioClient.enrichFrench(base, raw, appState.effectiveTmdbApiKey)
         detail = enriched
 
-        // Charge la distribution (acteurs, doubleurs, réalisateurs) et les recommandations « Parce que vous avez regardé » en parallèle
+        // Charge la distribution (acteurs, doubleurs, réalisateurs), la bande-annonce (VF -> VO) et les recommandations en parallèle
+        launch {
+            trailerBundle = TrailerResolver.discover(enriched.streamId, preview.type, appState.effectiveTmdbApiKey)
+        }
         launch {
             credits = StremioClient.fetchCredits(preview.copy(genres = enriched.genres), appState.effectiveTmdbApiKey, enriched.streamId)
         }
@@ -694,6 +700,70 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                     )
 
                     PinceflixFocusButton(
+                        text = when {
+                            trailerLoading -> "BA…"
+                            trailerBundle?.vf != null -> "Bande-annonce VF"
+                            trailerBundle?.vo != null -> "Bande-annonce VO"
+                            else -> "Bande-annonce"
+                        },
+                        icon = Icons.Default.Movie,
+                        onClick = {
+                            if (trailerLoading) return@PinceflixFocusButton
+                            trailerNotice = null
+                            scope.launch {
+                                trailerLoading = true
+                                val tb = trailerBundle?.takeIf { it.hasAny }
+                                    ?: TrailerResolver.discover(detail?.streamId ?: preview.id, preview.type, appState.effectiveTmdbApiKey).also {
+                                        trailerBundle = it
+                                    }
+                                trailerLoading = false
+                                if (!tb.hasAny) {
+                                    trailerNotice = "Aucune bande-annonce disponible pour ce titre."
+                                    return@launch
+                                }
+                                val prefLang = appState.preferredLanguageMode(preview, detail?.streamId)
+                                val ordered = buildList {
+                                    if (prefLang == PlaybackLanguageMode.VOSTFR) {
+                                        tb.vo?.let { add(it) }
+                                        tb.vf?.let { add(it) }
+                                    } else {
+                                        tb.vf?.let { add(it) }
+                                        tb.vo?.let { add(it) }
+                                    }
+                                }
+                                val trailerStreams = ordered.map { tr ->
+                                    StremioStream(
+                                        name = "Bande-annonce ${tr.langTag}",
+                                        title = "${displayMeta.name} — Bande-annonce ${tr.langTag}",
+                                        description = if (tr.langTag == "VF") "Version Française (VF)" else "Version Originale (VO)",
+                                        url = tr.hlsUrl
+                                    )
+                                }
+                                val primaryTrack = ordered.first()
+                                val capSubs = ordered.flatMap { it.captions }.distinctBy { it.url }
+                                val chosenSub = capSubs.firstOrNull { it.lang.startsWith("fr") } ?: capSubs.firstOrNull()
+                                appState.openPlayback(
+                                    PlaybackRequest(
+                                        preview = displayMeta,
+                                        streams = trailerStreams,
+                                        startIndex = 0,
+                                        subtitles = capSubs,
+                                        selectedSubtitle = chosenSub,
+                                        title = "${displayMeta.name} — Bande-annonce (${primaryTrack.langTag})",
+                                        episodeId = null,
+                                        episodeTitle = if (primaryTrack.langTag == "VF") "Version Française" else "Version Originale",
+                                        allEpisodes = emptyList(),
+                                        startAtSeconds = 0.0,
+                                        canonicalContentId = detail?.streamId ?: preview.id,
+                                        isLiveTv = false,
+                                        isTrailer = true
+                                    )
+                                )
+                            }
+                        }
+                    )
+
+                    PinceflixFocusButton(
                         text = "Sources (${streams.size})",
                         primary = showSources,
                         onClick = { showSources = true }
@@ -706,6 +776,14 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                             onClick = { showMediaWatchedDialog = true }
                         )
                     }
+                }
+                if (!trailerNotice.isNullOrBlank()) {
+                    Text(
+                        trailerNotice ?: "",
+                        color = Color(0xFFFCA5A5),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
 
                 if (!displayMeta.description.isNullOrBlank()) {

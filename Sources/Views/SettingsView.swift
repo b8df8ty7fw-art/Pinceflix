@@ -923,6 +923,11 @@ struct SettingsView: View {
                     appState.saveAccessibilitySettings()
                 }
 
+            Toggle("🍿 Lecture vocale automatique de CinéChat (voix naturelle HD)", isOn: $appState.cinechatAutoVoice)
+                .onChange(of: appState.cinechatAutoVoice) { _, _ in
+                    appState.saveAccessibilitySettings()
+                }
+
             Picker("Moteur de lecture vocale", selection: $appState.subtitleReadMode) {
                 ForEach(SubtitleReadMode.allCases) { mode in
                     Text(mode.label).tag(mode)
