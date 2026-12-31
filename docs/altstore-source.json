@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "5.3.0",
+          "date": "2026-12-31",
+          "localizedDescription": "v5.3.0 : Assistant Cinéphile IA vocal natif intégré dans Au hasard (discussion vocale en français, présentation cinéphile lue à voix haute sans spoiler, réponses vocales en continu), vrai aléatoire sans répétition (films & séries) et sélecteur de 20 styles (Horreur, Action, Western, Thriller, SF, Anime, etc.).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "5.2.1",
           "date": "2026-12-30",
           "localizedDescription": "v5.2.1 : Navigation fluide télécommande/D-Pad dans Alphanéma (descente directe depuis la barre A–Z vers toute la liste sans cliquer OK), classement du plus connu au plus méconnu dans chaque lettre, et audit complet de 5 122 réalisateurs vérifiés (Gaspar Noé & filmographies 100 % cohérentes sans résultats vides).",

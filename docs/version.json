@@ -1,8 +1,8 @@
 {
-  "version": "5.2.1",
-  "build": 176,
-  "releaseDate": "2026-12-30",
-  "notes": "v5.2.1 — Navigation télécommande/D-Pad fluide dans Alphanéma (descendre directement depuis n'importe quelle lettre A–Z dans la liste complète sans cliquer OK), classement par notoriété décroissante (du plus connu au plus méconnu dans chaque lettre A–Z), audit rigoureux et live de 5 122 réalisateurs vérifiés (Gaspar Noé, Tarkovski, Kiarostami, Chabrol, Klapisch, etc. corrigés avec 100 % de filmographies cohérentes et sagas pures) et User-Agent Wikimedia conforme sur toutes les plateformes.",
+  "version": "5.3.0",
+  "build": 177,
+  "releaseDate": "2026-12-31",
+  "notes": "v5.3.0 — Nouvel Assistant Cinéphile IA vocal intégré dans Au hasard (parlez à voix haute, conseil cinéphile lu vocalement sans spoiler, affiche + durée + actions Regarder / Ma liste / Répondre / Autre proposition), vrai tirage aléatoire profond anti-boucle (zéro répétition sur films & séries), et sélecteur de 20 styles (Horreur, Action, Western, Thriller, SF, Anime, etc.) sur toutes les plateformes.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://lexington-foster-directive-owned.trycloudflare.com",

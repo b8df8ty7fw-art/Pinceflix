@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.2.1";
+  const APP_VERSION = "5.3.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -3523,6 +3523,7 @@
     if (tab === "settings" || tab === "mylist") renderMyList();
     if (tab === "calendar") loadWebCalendar(false);
     if (tab === "alphanema") ensureAlphanemaLoaded();
+    if (tab !== "random") stopCinephileSpeech();
     if (tab === "random" && !document.querySelector("#random-stage .random-card")) {
       rollRandom();
     }
@@ -6549,7 +6550,650 @@
   const TMDB_MOVIE_GENRE_IDS = [28, 12, 16, 35, 80, 99, 18, 10751, 14, 36, 27, 10402, 9648, 10749, 878, 53, 10752, 37];
   const TMDB_TV_GENRE_IDS = [10759, 16, 35, 80, 99, 18, 10751, 9648, 10765, 10768, 37];
 
+  // ==================== STYLES / GENRES UNIVERSELS (AU HASARD + ASSISTANT CINÉPHILE) ====================
+  const RANDOM_STYLE_DEFS = {
+    all:         { label: "Tous",             cm: null,          tmdbMovie: null,  tmdbTv: null,         lang: null, kw: [] },
+    horror:      { label: "Horreur",          cm: "Horror",      tmdbMovie: 27,    tmdbTv: "9648,10765", lang: null, kw: ["horreur","epouvante","peur","flippant","terrifiant","slasher","gore","fantome","demon","zombie","giallo","vampire","surnaturel"] },
+    action:      { label: "Action",           cm: "Action",      tmdbMovie: 28,    tmdbTv: "10759",      lang: null, kw: ["action","baston","combat","explosif","arts martiaux","espionnage","super-heros","espion"] },
+    thriller:    { label: "Thriller",         cm: "Thriller",    tmdbMovie: 53,    tmdbTv: "9648",       lang: null, kw: ["thriller","suspense","angoisse","tension","psychologique","parano","haletant","twist"] },
+    scifi:       { label: "Science-Fiction",  cm: "Sci-Fi",      tmdbMovie: 878,   tmdbTv: "10765",      lang: null, kw: ["science-fiction","science fiction","sf","espace","spatial","futur","cyberpunk","dystopie","alien","extraterrestre","voyage dans le temps","robot"] },
+    comedy:      { label: "Comédie",          cm: "Comedy",      tmdbMovie: 35,    tmdbTv: "35",         lang: null, kw: ["comedie","drole","marrant","humour","rire","rigolo","satire","parodie","feel good"] },
+    drama:       { label: "Drame",            cm: "Drama",       tmdbMovie: 18,    tmdbTv: "18",         lang: null, kw: ["drame","dramatique","emouvant","poignant","triste","social","intime","auteur"] },
+    crime:       { label: "Policier",         cm: "Crime",       tmdbMovie: 80,    tmdbTv: "80",         lang: null, kw: ["policier","polar","crime","enquete","mafia","gangster","braquage","detective","noir","meurtre","tueur"] },
+    western:     { label: "Western",          cm: "Western",     tmdbMovie: 37,    tmdbTv: "37",         lang: null, kw: ["western","cowboy","cow-boy","far west","spaghetti","shérif","sherif"] },
+    adventure:   { label: "Aventure",         cm: "Adventure",   tmdbMovie: 12,    tmdbTv: "10759",      lang: null, kw: ["aventure","expedition","quete","tresor","voyage","pirate","exploration"] },
+    fantasy:     { label: "Fantastique",      cm: "Fantasy",     tmdbMovie: 14,    tmdbTv: "10765",      lang: null, kw: ["fantastique","fantasy","magie","sorcier","dragon","medieval","feerie","conte"] },
+    animation:   { label: "Animation",        cm: "Animation",   tmdbMovie: 16,    tmdbTv: "16",         lang: null, kw: ["animation","dessin anime","pixar","stop motion"] },
+    anime:       { label: "Anime japonais",   cm: "Animation",   tmdbMovie: 16,    tmdbTv: "16",         lang: "ja", kw: ["anime","japonais anime","manga","ghibli","shonen","seinen","otaku"] },
+    romance:     { label: "Romance",          cm: "Romance",     tmdbMovie: 10749, tmdbTv: "10749",      lang: null, kw: ["romance","amour","romantique","couple","passion","sentimental"] },
+    war:         { label: "Guerre",           cm: "War",         tmdbMovie: 10752, tmdbTv: "10768",      lang: null, kw: ["guerre","militaire","soldat","bataille","seconde guerre","vietnam"] },
+    history:     { label: "Histoire",         cm: "History",     tmdbMovie: 36,    tmdbTv: "36",         lang: null, kw: ["histoire","historique","epoque","biopic","antiquite","moyen age"] },
+    documentary: { label: "Documentaire",     cm: "Documentary", tmdbMovie: 99,    tmdbTv: "99",         lang: null, kw: ["documentaire","docu","reportage","vrai","reel"] },
+    mystery:     { label: "Mystère",          cm: "Mystery",     tmdbMovie: 9648,  tmdbTv: "9648",       lang: null, kw: ["mystere","enigme","secret","disparition","labyrinthe","etrange"] },
+    family:      { label: "Famille",          cm: "Family",      tmdbMovie: 10751, tmdbTv: "10751",      lang: null, kw: ["famille","familial","enfant","enfants","jeunesse","tout public"] },
+    music:       { label: "Musique",          cm: "Music",       tmdbMovie: 10402, tmdbTv: "10402",      lang: null, kw: ["musique","musical","concert","chanson","rock","jazz","opera"] }
+  };
+
+  // Coffre cinéphile vérifié (classiques, pépites de niche, films courts & séries cultes) :
+  // garantit des conseils irréprochables et sans spoiler même sans clé TMDB !
+  const CINEPHILE_CURATED_VAULT = [
+    { id: "tt0053459", type: "movie", name: "Les Yeux sans visage", year: 1960, runtime: 88, genres: ["horror","drama","mystery"], rating: "7.6", classic: true, niche: true, lang: "fr", director: "Georges Franju", pitch: "Chef-d'œuvre poétique et glaçant du fantastique français : un chirurgien obsédé tente l'impossible pour rendre son visage à sa fille. En moins d'1h30, Franju marie grâce onirique et effroi chirurgical." },
+    { id: "tt0082933", type: "movie", name: "Possession", year: 1981, runtime: 124, genres: ["horror","drama","thriller"], rating: "7.3", classic: true, niche: true, lang: "fr", director: "Andrzej Żuławski", pitch: "Un vertige viscéral et culte dans un Berlin divisé, porté par une Isabelle Adjani habitée. Une rupture amoureuse bascule peu à peu dans l'étrange le plus magnétique." },
+    { id: "tt0055018", type: "movie", name: "Les Innocents", year: 1961, runtime: 100, genres: ["horror","mystery","thriller"], rating: "7.8", classic: true, niche: true, lang: "en", director: "Jack Clayton", pitch: "L'un des plus beaux films de maison hantée jamais tournés : un noir et blanc somptueux, une gouvernante gagnée par le doute et une tension psychologique d'une élégance rare, en 1h40." },
+    { id: "tt0055830", type: "movie", name: "Le Carnaval des âmes", year: 1962, runtime: 78, genres: ["horror","mystery"], rating: "7.1", classic: true, niche: true, lang: "en", director: "Herk Harvey", pitch: "Véritable pépite indépendante tournée en 1h18 : après un accident, une jeune organiste est attirée par un pavillon abandonné. Une atmosphère spectrale qui a inspiré David Lynch et George Romero." },
+    { id: "tt0076786", type: "movie", name: "Suspiria", year: 1977, runtime: 98, genres: ["horror","fantasy","mystery"], rating: "7.3", classic: true, niche: true, lang: "it", director: "Dario Argento", pitch: "Un cauchemar baroque en Technicolor rouge sang dans une académie de danse allemande, porté par la bande-son hypnotique des Goblin. En 1h38, un classique absolu du cinéma de genre." },
+    { id: "tt0069995", type: "movie", name: "Ne vous retournez pas", year: 1973, runtime: 110, genres: ["horror","thriller","mystery"], rating: "7.1", classic: true, niche: true, lang: "en", director: "Nicolas Roeg", pitch: "Une Venise hivernale et labyrinthique, un montage brillant et une mélancolie qui serre la gorge. Un thriller surnaturel d'une finesse rare qui dure 1h50." },
+    { id: "tt0076162", type: "movie", name: "Hausu", year: 1977, runtime: 88, genres: ["horror","comedy","fantasy"], rating: "7.2", classic: true, niche: true, lang: "ja", director: "Nobuhiko Ōbayashi", pitch: "OVNI psychédélique japonais de 1h28 totalement inclassable : sept lycéennes rendent visite à une tante dans une demeure où chaque pièce obéit à une logique de rêve fou." },
+    { id: "tt0096163", type: "movie", name: "L'Homme qui voulait savoir", year: 1988, runtime: 107, genres: ["thriller","horror","mystery"], rating: "7.7", classic: true, niche: true, lang: "fr", director: "George Sluizer", pitch: "Disparition éclair sur une aire d'autoroute et obsession méthodique : Kubrick lui-même disait n'avoir jamais vu de film aussi terrifiant. Froid, précis et inoubliable en 1h47." },
+    { id: "tt0099871", type: "movie", name: "L'Échelle de Jacob", year: 1990, runtime: 113, genres: ["horror","thriller","mystery","drama"], rating: "7.4", classic: true, niche: true, lang: "en", director: "Adrian Lyne", pitch: "Hallucinations urbaines, paranoïa et émotion brute dans le New York des années 70 : un classique de l'horreur psychologique qui a directement inspiré Silent Hill, en 1h53." },
+    { id: "tt0123948", type: "movie", name: "Cure", year: 1997, runtime: 111, genres: ["horror","thriller","crime","mystery"], rating: "7.5", classic: true, niche: true, lang: "ja", director: "Kiyoshi Kurosawa", pitch: "Un polar hypnotique japonais où des citoyens ordinaires commettent l'impensable sans savoir pourquoi. Minimaliste, obsédant et d'une maîtrise glaciale en 1h51." },
+    { id: "tt0235198", type: "movie", name: "Audition", year: 1999, runtime: 115, genres: ["horror","drama","mystery","thriller"], rating: "7.1", classic: true, niche: true, lang: "ja", director: "Takashi Miike", pitch: "Un mélodrame délicat qui glisse insensiblement vers le malaise pur. Une montée en puissance redoutable de précision, en 1h55." },
+    { id: "tt0261983", type: "movie", name: "Session 9", year: 2001, runtime: 97, genres: ["horror","mystery","thriller"], rating: "6.4", classic: false, niche: true, lang: "en", director: "Brad Anderson", pitch: "Une équipe de désamiantage dans un ancien hôpital psychiatrique abandonné et des bandes audio troublantes : un huis clos nerveux et oppressant de 1h37 sans effets gratuits." },
+    { id: "tt0046911", type: "movie", name: "Les Diaboliques", year: 1955, runtime: 117, genres: ["thriller","crime","horror","mystery"], rating: "8.1", classic: true, niche: false, lang: "fr", director: "Henri-Georges Clouzot", pitch: "Deux femmes unies contre un directeur tyrannique dans un pensionnat austère : une mécanique de suspense implacable signée Clouzot, en 1h57." },
+    { id: "tt0048424", type: "movie", name: "La Nuit du chasseur", year: 1955, runtime: 92, genres: ["thriller","crime","drama"], rating: "8.0", classic: true, niche: true, lang: "en", director: "Charles Laughton", pitch: "L'unique film réalisé par Charles Laughton : un conte expressionniste fascinant avec Robert Mitchum en faux prédicateur, d'une beauté visuelle sidérante en 1h32." },
+    { id: "tt0063032", type: "movie", name: "Le Grand Silence", year: 1968, runtime: 105, genres: ["western","drama","action"], rating: "7.6", classic: true, niche: true, lang: "it", director: "Sergio Corbucci", pitch: "Un western spaghetti enneigé, crépusculaire et radical avec Jean-Louis Trintignant et Klaus Kinski, sublimé par Ennio Morricone, en 1h45." },
+    { id: "tt0067411", type: "movie", name: "John McCabe", year: 1971, runtime: 120, genres: ["western","drama"], rating: "7.6", classic: true, niche: true, lang: "en", director: "Robert Altman", pitch: "Anti-western mélancolique et hivernal baigné par les chansons de Leonard Cohen : un regard profondément humain sur la naissance d'une ville frontière, en 2h pile." },
+    { id: "tt0062229", type: "movie", name: "Le Samouraï", year: 1967, runtime: 105, genres: ["crime","thriller","drama"], rating: "8.0", classic: true, niche: false, lang: "fr", director: "Jean-Pierre Melville", pitch: "Alain Delon en tueur méthodique dans un Paris bleu acier : un polar minimaliste d'une élégance légendaire qui a redéfini tout le cinéma criminel moderne, en 1h45." },
+    { id: "tt0118929", type: "movie", name: "Dark City", year: 1998, runtime: 100, genres: ["scifi","mystery","thriller"], rating: "7.6", classic: true, niche: true, lang: "en", director: "Alex Proyas", pitch: "Un homme se réveille amnésique dans une métropole sans soleil dont l'architecture se transforme à minuit. Un bijou néo-noir de science-fiction de 1h40, sorti juste avant Matrix." },
+    { id: "tt2866360", type: "movie", name: "Coherence", year: 2013, runtime: 89, genres: ["scifi","thriller","mystery"], rating: "7.2", classic: false, niche: true, lang: "en", director: "James Ward Byrkit", pitch: "Un dîner entre amis le soir du passage d'une comète qui vire au casse-tête vertigineux. Tourné presque sans budget mais brillamment écrit, en 1h29." },
+    { id: "tt1182345", type: "movie", name: "Moon", year: 2009, runtime: 97, genres: ["scifi","drama","mystery"], rating: "7.8", classic: false, niche: true, lang: "en", director: "Duncan Jones", pitch: "Sam Rockwell seul sur une base lunaire à la fin d'un contrat de trois ans : une science-fiction intime, intelligente et émouvante de 1h37." },
+    { id: "tt0156887", type: "movie", name: "Perfect Blue", year: 1997, runtime: 81, genres: ["anime","animation","thriller","horror","mystery"], rating: "8.0", classic: true, niche: true, lang: "ja", director: "Satoshi Kon", pitch: "Une idole japonaise qui se tourne vers le cinéma voit la frontière entre réalité et fantasme se fissurer. Un thriller animé virtuose de 1h21 qui a marqué Darren Aronofsky." },
+    { id: "tt0851578", type: "movie", name: "Paprika", year: 2006, runtime: 90, genres: ["anime","animation","scifi","fantasy","mystery"], rating: "7.7", classic: false, niche: true, lang: "ja", director: "Satoshi Kon", pitch: "Une machine permettant d'entrer dans les rêves est dérobée et fait déborder l'inconscient dans la ville. Un feu d'artifice visuel de 1h30 qui a inspiré Inception." },
+    { id: "tt0110413", type: "movie", name: "Léon", year: 1994, runtime: 110, genres: ["action","crime","drama","thriller"], rating: "8.5", classic: true, niche: false, lang: "fr", director: "Luc Besson", pitch: "Un tueur solitaire et une jeune voisine en quête de protection dans un New York fiévreux : rythme nerveux, émotion et mise en scène redoutable en 1h50." },
+    { id: "tt0353969", type: "movie", name: "Memories of Murder", year: 2003, runtime: 131, genres: ["crime","thriller","drama","mystery"], rating: "8.1", classic: false, niche: false, lang: "ko", director: "Bong Joon-ho", pitch: "L'enquête obstinée de deux détectives dans la Corée rurale des années 80 : à la fois tendu, ironique et profondément humain." },
+    { id: "tt0118694", type: "movie", name: "In the Mood for Love", year: 2000, runtime: 98, genres: ["romance","drama"], rating: "8.1", classic: true, niche: true, lang: "zh", director: "Wong Kar-wai", pitch: "Dans le Hong Kong de 1962, deux voisins découvrent la trahison de leurs conjoints et tissent une retenue bouleversante. Un poème visuel et musical de 1h38." },
+    { id: "tt0053198", type: "movie", name: "Les Quatre Cents Coups", year: 1959, runtime: 99, genres: ["drama"], rating: "8.1", classic: true, niche: false, lang: "fr", director: "François Truffaut", pitch: "L'échappée libre et tendre d'Antoine Doinel dans le Paris des années 50 : l'acte de naissance de la Nouvelle Vague, vif et intemporel en 1h39." },
+    { id: "tt0062136", type: "movie", name: "PlayTime", year: 1967, runtime: 115, genres: ["comedy"], rating: "7.8", classic: true, niche: true, lang: "fr", director: "Jacques Tati", pitch: "Monsieur Hulot égaré dans un Paris ultramoderne en verre et acier : une chorégraphie comique géniale où chaque coin de l'écran cache un gag." },
+    { id: "tt0057012", type: "movie", name: "Docteur Folamour", year: 1964, runtime: 95, genres: ["comedy","war"], rating: "8.3", classic: true, niche: false, lang: "en", director: "Stanley Kubrick", pitch: "Une satire au vitriol de la guerre froide où l'absurdité militaire frôle l'apocalypse, avec un Peter Sellers génial dans trois rôles, en 1h35." },
+    { id: "tt0098936", type: "series", name: "Twin Peaks", year: 1990, runtime: 47, genres: ["mystery","drama","thriller","horror"], rating: "8.7", classic: true, niche: false, lang: "en", director: "David Lynch", pitch: "L'agent Dale Cooper enquête dans une petite ville forestière où café noir, secrets feutrés et étrangeté onirique ont révolutionné la télévision moderne." },
+    { id: "tt0108906", type: "series", name: "L'Hôpital et ses fantômes", year: 1994, runtime: 60, genres: ["horror","comedy","mystery","drama"], rating: "8.2", classic: true, niche: true, lang: "da", director: "Lars von Trier", pitch: "Dans le plus grand hôpital de Copenhague, la science se heurte à des phénomènes étranges sur un ton à la fois glaçant et délicieusement absurde." },
+    { id: "tt7366338", type: "series", name: "Chernobyl", year: 2019, runtime: 60, genres: ["drama","history","thriller"], rating: "9.3", classic: false, niche: false, lang: "en", director: "Johan Renck", pitch: "Cinq épisodes d'une intensité stupéfiante qui retracent la catastrophe de 1986 au plus près de ceux qui ont tout risqué pour limiter l'irréparable." },
+    { id: "tt5753856", type: "series", name: "Dark", year: 2017, runtime: 55, genres: ["scifi","mystery","thriller","drama"], rating: "8.7", classic: false, niche: false, lang: "de", director: "Baran bo Odar", pitch: "Dans une petite ville allemande bordée par une centrale, la disparition d'un enfant révèle un labyrinthe familial sur plusieurs générations d'une rigueur fascinante." },
+    { id: "tt0213338", type: "series", name: "Cowboy Bebop", year: 1998, runtime: 25, genres: ["anime","animation","scifi","action","western"], rating: "8.9", classic: true, niche: false, lang: "ja", director: "Shin'ichirō Watanabe", pitch: "Chasseurs de primes désabusés, jazz incandescent et mélancolie spatiale : un classique indémodable de l'animation japonaise en 26 épisodes nerveux." },
+    { id: "tt0436992", type: "series", name: "Les Contes de la crypte", year: 1989, runtime: 28, genres: ["horror","comedy","mystery"], rating: "8.0", classic: true, niche: true, lang: "en", director: "Walter Hill", pitch: "Des histoires d'épouvante courtes, malicieuses et délicieusement rétro de moins de 30 minutes, réalisées par de grands noms du cinéma de genre." },
+    { id: "tt0052520", type: "series", name: "La Quatrième Dimension", year: 1959, runtime: 25, genres: ["scifi","horror","mystery","fantasy"], rating: "9.1", classic: true, niche: false, lang: "en", director: "Rod Serling", pitch: "Des récits courts de 25 minutes à la chute inoubliable, entre fantastique, science-fiction et satire humaine : la matrice de toute la fiction étrange moderne." }
+  ];
+
+  // Mémoire session anti-répétition infinie (ID brut + ID enrichi + titre normalisé -> 0 boucle garantie !)
+  const sessionSeenRandomIds = new Set();
+  const sessionSeenRandomTitles = new Set();
+  function normRandomTitleKey(name) {
+    return String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  }
+  function isRandomItemAlreadySeen(item, hardExcluded) {
+    if (!item) return true;
+    const k = `${item.type}:${item.id}`;
+    const nt = normRandomTitleKey(item.name);
+    if (hardExcluded.has(k) || sessionSeenRandomIds.has(k) || sessionSeenRandomIds.has(String(item.id))) return true;
+    if (nt && sessionSeenRandomTitles.has(nt)) return true;
+    return false;
+  }
+  function markRandomItemSeen(rawItem, enrichedItem) {
+    [rawItem, enrichedItem].forEach(it => {
+      if (!it) return;
+      if (it.id) {
+        sessionSeenRandomIds.add(`${it.type}:${it.id}`);
+        sessionSeenRandomIds.add(String(it.id));
+      }
+      const nt = normRandomTitleKey(it.name);
+      if (nt) sessionSeenRandomTitles.add(nt);
+    });
+    if (rawItem?.id) {
+      const k = `${rawItem.type}:${rawItem.id}`;
+      state.recentRandomKeys = [k, ...state.recentRandomKeys.filter(x => x !== k)].slice(0, 120);
+    }
+    if (enrichedItem?.id) {
+      const k2 = `${enrichedItem.type}:${enrichedItem.id}`;
+      state.recentRandomKeys = [k2, ...state.recentRandomKeys.filter(x => x !== k2)].slice(0, 120);
+    }
+  }
+  function matchesSelectedStyle(item, styleKey) {
+    if (!styleKey || styleKey === "all") return true;
+    const def = RANDOM_STYLE_DEFS[styleKey];
+    if (!def) return true;
+    const gBlob = (item.genres || []).map(g => alphanemaSortKey(g)).join(" ");
+    if (!gBlob) return true;
+    if (styleKey === "anime") {
+      return gBlob.includes("anim") || gBlob.includes("anime") || (item.originalLanguage === "ja");
+    }
+    const targetFr = alphanemaSortKey(def.label);
+    const targetEn = alphanemaSortKey(def.cm || "");
+    return gBlob.includes(targetFr) || (targetEn && gBlob.includes(targetEn)) || def.kw.slice(0, 3).some(k => gBlob.includes(k));
+  }
+  function shuffleArrayInPlace(arr) {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  let randomSelectedStyle = "all";
+  let cinephileAiMode = false;
+  let cinephileSpeechRec = null;
+  let cinephileIsListening = false;
+  let cinephileAudioEl = null;
+  let cinephileLastSpokenText = "";
+  let cinephileContext = {
+    type: null,
+    style: null,
+    maxRuntime: null,
+    minRuntime: null,
+    classic: false,
+    recent: false,
+    niche: false,
+    decadeStart: null,
+    decadeEnd: null,
+    lang: null,
+    lastQuery: "",
+    excludedIds: new Set(),
+    excludedTitles: new Set()
+  };
+
+  function stopCinephileSpeech() {
+    try { window.speechSynthesis?.cancel(); } catch {}
+    if (cinephileAudioEl) {
+      try { cinephileAudioEl.pause(); cinephileAudioEl.currentTime = 0; } catch {}
+      cinephileAudioEl = null;
+    }
+    const stopBtn = document.getElementById("btn-ai-stop-voice");
+    if (stopBtn) stopBtn.textContent = "🔊 Réécouter la voix";
+  }
+
+  async function speakCinephilePitch(text) {
+    const clean = String(text || "").trim();
+    if (!clean) return;
+    stopCinephileSpeech();
+    cinephileLastSpokenText = clean;
+    const stopBtn = document.getElementById("btn-ai-stop-voice");
+    if (stopBtn) {
+      stopBtn.classList.remove("hidden");
+      stopBtn.textContent = "⏹️ Couper la voix";
+    }
+    // 1) Voix neurale HD Edge-TTS si disponible sur le serveur remuxer/cloud configuré
+    try {
+      const base = (typeof getActiveRemuxerBase === "function" ? getActiveRemuxerBase() : "") || "";
+      if (base && state.settings?.subtitleReadMode !== "system") {
+        const voice = state.settings?.neuralTtsVoice || "fr-FR-HenriNeural";
+        const u = `${base.replace(/\/$/, "")}/tts?voice=${encodeURIComponent(voice)}&text=${encodeURIComponent(clean.slice(0, 620))}`;
+        const resp = await fetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(4500) : undefined });
+        if (resp.ok) {
+          const blob = await resp.blob();
+          if (blob.size > 800) {
+            const audio = new Audio(URL.createObjectURL(blob));
+            cinephileAudioEl = audio;
+            audio.onended = () => {
+              if (stopBtn) stopBtn.textContent = "🔊 Réécouter la voix";
+            };
+            await audio.play();
+            return;
+          }
+        }
+      }
+    } catch {}
+    // 2) Secours immédiat : synthèse vocale native française du navigateur / OS (100 % autonome hors-ligne)
+    try {
+      if ("speechSynthesis" in window) {
+        const utt = new SpeechSynthesisUtterance(clean);
+        utt.lang = "fr-FR";
+        utt.rate = 1.02;
+        const voices = window.speechSynthesis.getVoices() || [];
+        const frVoice = voices.find(v => /^fr/i.test(v.lang) && /natural|neural|google|thomas|amelie|audrey|denise|henri/i.test(v.name))
+          || voices.find(v => /^fr/i.test(v.lang));
+        if (frVoice) utt.voice = frVoice;
+        utt.onend = () => { if (stopBtn) stopBtn.textContent = "🔊 Réécouter la voix"; };
+        utt.onerror = () => { if (stopBtn) stopBtn.textContent = "🔊 Réécouter la voix"; };
+        window.speechSynthesis.speak(utt);
+      }
+    } catch {}
+  }
+
+  function parseCinephileVoiceQuery(rawText, prevCtx) {
+    const q = alphanemaSortKey(rawText);
+    const isFollowUpOnly = /\b(un autre|une autre|autre chose|pas celui|pas celle|deja vu|suivant|prochain|encore un|autre proposition|change|non autre)\b/.test(q) && q.length < 48;
+    const isRefinement = /\b(plutot|plus court|plus long|plus recent|plus vieux|plus ancien|moins connu|plus niche|moins long|en serie|en film|a la place|sinon|un peu plus)\b/.test(q);
+    const ctx = (isFollowUpOnly || isRefinement)
+      ? Object.assign({}, prevCtx, { excludedIds: prevCtx.excludedIds, excludedTitles: prevCtx.excludedTitles })
+      : {
+          type: null, style: null, maxRuntime: null, minRuntime: null,
+          classic: false, recent: false, niche: false,
+          decadeStart: null, decadeEnd: null, lang: null,
+          lastQuery: rawText, excludedIds: prevCtx.excludedIds, excludedTitles: prevCtx.excludedTitles
+        };
+
+    ctx.lastQuery = rawText;
+    // Type média
+    if (/\b(serie|series|mini-serie|mini serie|episodes?|saisons?)\b/.test(q)) ctx.type = "series";
+    else if (/\b(film|films|long metrage|long-metrage|cinema)\b/.test(q)) ctx.type = "movie";
+    if (!ctx.type) ctx.type = state.randomFilter === "series" ? "series" : "movie";
+
+    // Style / Genre
+    for (const [k, def] of Object.entries(RANDOM_STYLE_DEFS)) {
+      if (k === "all") continue;
+      if (def.kw.some(w => q.includes(w))) {
+        ctx.style = k;
+        break;
+      }
+    }
+
+    // Durée (ex: "moins de 2h", "moins de 1h40", "moins de 90 minutes", "court")
+    const mHM = q.match(/(?:moins de|max|maximum|pas plus de|sous)\s*(\d)\s*h(?:eures?)?\s*(\d{1,2})?/);
+    if (mHM) {
+      const h = parseInt(mHM[1], 10) || 0;
+      const mn = mHM[2] ? parseInt(mHM[2], 10) : 0;
+      ctx.maxRuntime = h * 60 + mn;
+    } else {
+      const mMin = q.match(/(?:moins de|max|maximum|sous)\s*(\d{2,3})\s*(?:min|minutes)/);
+      if (mMin) ctx.maxRuntime = parseInt(mMin[1], 10);
+      else if (/\b(plus court|tres court|court|rapide|pas trop long|petit film)\b/.test(q)) ctx.maxRuntime = 100;
+    }
+    if (/\b(plus long|longue duree|fresque|epique|epopee)\b/.test(q)) {
+      ctx.minRuntime = 135;
+      ctx.maxRuntime = null;
+    }
+
+    // Époque / Classique / Récent
+    if (/\b(classique|classiques|ancien|anciens|vieux|vieil|retro|patrimoine|culte|cultes)\b/.test(q)) {
+      ctx.classic = true; ctx.recent = false;
+    }
+    if (/\b(recent|recents|nouveau|nouveaux|moderne|actuel|dernier|sorti recemment)\b/.test(q)) {
+      ctx.recent = true; ctx.classic = false;
+    }
+    const decM = q.match(/annees?\s*(50|60|70|80|90|2000|2010|2020)/);
+    if (decM) {
+      const d = parseInt(decM[1], 10);
+      const baseY = d < 100 ? (1900 + d) : d;
+      ctx.decadeStart = baseY;
+      ctx.decadeEnd = baseY + 9;
+      ctx.classic = baseY < 2000;
+      ctx.recent = baseY >= 2010;
+    }
+
+    // Niche / Pépite / Indé
+    if (/\b(niche|pepite|pepites|meconnu|meconnus|peu connu|underground|inde|independant|cache|confidentiel|bizarre|ovni|original|auteur)\b/.test(q)) {
+      ctx.niche = true;
+    }
+
+    // Origine / Langue
+    if (/\b(francais|francaise|france)\b/.test(q)) ctx.lang = "fr";
+    else if (/\b(coreen|coreenne|coree)\b/.test(q)) ctx.lang = "ko";
+    else if (/\b(japonais|japonaise|japon)\b/.test(q)) ctx.lang = "ja";
+    else if (/\b(italien|italienne|italie|giallo)\b/.test(q)) ctx.lang = "it";
+    else if (/\b(espagnol|espagnole|espagne)\b/.test(q)) ctx.lang = "es";
+    else if (/\b(britannique|anglais|anglaise)\b/.test(q)) ctx.lang = "en";
+
+    return ctx;
+  }
+
+  function formatDurationFr(mins) {
+    const m = Math.round(Number(mins) || 0);
+    if (!m || m <= 0) return "";
+    if (m < 60) return `${m} min`;
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    return r ? `${h}h ${String(r).padStart(2, "0")}` : `${h}h`;
+  }
+
+  function buildCinephilePitch(pick, ctx, customNote = "") {
+    const isSer = pick.type !== "movie";
+    const yr = String(pick.releaseInfo || "").match(/\d{4}/)?.[0] || "";
+    const rtText = formatDurationFr(pick._runtimeMinutes || 0);
+    const genresFr = translateGenres(pick.genres || []).slice(0, 2);
+    const introPool = [
+      `Je vous conseille chaudement « ${pick.name} »`,
+      `Pour votre envie du moment, laissez-vous tenter par « ${pick.name} »`,
+      `Voici une superbe trouvaille : « ${pick.name} »`,
+      `Mon conseil cinéphile pour vous : « ${pick.name} »`
+    ];
+    let head = introPool[Math.floor(Math.random() * introPool.length)];
+    const tags = [];
+    if (yr) tags.push(`sorti en ${yr}`);
+    if (rtText) tags.push(isSer ? `avec des épisodes d'environ ${rtText}` : `qui dure ${rtText}`);
+    if (genresFr.length) tags.push(`dans le registre ${genresFr.join(" et ")}`);
+    if (pick.imdbRating) tags.push(`noté ${pick.imdbRating} sur 10`);
+    if (tags.length) head += `, ${tags.join(", ")}.`;
+    else head += ".";
+
+    const whyParts = [];
+    if (ctx.niche && ctx.classic) whyParts.push("C'est un vrai classique de niche apprécié des passionnés.");
+    else if (ctx.niche) whyParts.push("C'est une pépite confidentielle qui sort des sentiers battus.");
+    else if (ctx.classic) whyParts.push("C'est un classique incontournable qui a brillamment traversé le temps.");
+    if (pick._director) whyParts.push(`Réalisé par ${pick._director}.`);
+
+    const synopsis = customNote || String(pick.description || "").replace(/\s+/g, " ").trim().slice(0, 230);
+    return [head, ...whyParts, synopsis, "Souhaitez-vous le lancer, l'ajouter à votre liste, ou préférez-vous une autre proposition ?"].filter(Boolean).join(" ");
+  }
+
+  async function findCinephileRecommendation(ctx) {
+    const prof = activeProfile();
+    const key = (prof?.tmdbKey || "").trim();
+    const kidsRand = isProfileKidsMode(prof);
+    const ratingsMap = loadRatingsMap();
+    const dislikedKeys = new Set(Object.values(ratingsMap).filter(r => r.rating === "disliked").map(r => r.key));
+    const isExcluded = (id, type, name) => {
+      const k = `${type}:${id}`;
+      const nt = normRandomTitleKey(name);
+      return dislikedKeys.has(k) || ctx.excludedIds.has(k) || ctx.excludedIds.has(String(id)) || (nt && ctx.excludedTitles.has(nt));
+    };
+
+    // 1) Vérifie d'abord notre coffre cinéphile vérifié quand la demande cible classique / niche / durée précise (précision chirurgicale !)
+    const scoredVault = [];
+    for (const v of CINEPHILE_CURATED_VAULT) {
+      if (v.type !== ctx.type) continue;
+      if (isExcluded(v.id, v.type, v.name)) continue;
+      if (ctx.style && !v.genres.includes(ctx.style)) continue;
+      if (ctx.maxRuntime && v.runtime > ctx.maxRuntime) continue;
+      if (ctx.minRuntime && v.runtime < ctx.minRuntime) continue;
+      if (ctx.decadeStart && (v.year < ctx.decadeStart || v.year > ctx.decadeEnd)) continue;
+      if (ctx.classic && v.year > 2002) continue;
+      if (ctx.recent && v.year < 2015) continue;
+      if (ctx.lang && v.lang !== ctx.lang) continue;
+      let sc = 10;
+      if (ctx.niche && v.niche) sc += 25;
+      if (ctx.classic && v.classic) sc += 20;
+      if (ctx.maxRuntime && v.runtime <= ctx.maxRuntime) sc += 15;
+      sc += Math.random() * 8;
+      scoredVault.push([sc, v]);
+    }
+    if (scoredVault.length && (ctx.niche || ctx.classic || !key)) {
+      scoredVault.sort((a, b) => b[0] - a[0]);
+      const chosen = scoredVault[0][1];
+      const raw = {
+        id: chosen.id,
+        type: chosen.type,
+        name: chosen.name,
+        poster: `https://images.metahub.space/poster/medium/${chosen.id}/img`,
+        background: `https://images.metahub.space/background/medium/${chosen.id}/img`,
+        releaseInfo: String(chosen.year),
+        imdbRating: chosen.rating,
+        genres: chosen.genres.map(g => RANDOM_STYLE_DEFS[g]?.label || g),
+        description: chosen.pitch,
+        _runtimeMinutes: chosen.runtime,
+        _director: chosen.director
+      };
+      const enriched = await enrichMetaFrench(raw).catch(() => raw);
+      enriched._runtimeMinutes = enriched._runtimeMinutes || chosen.runtime;
+      enriched._director = chosen.director;
+      if (!enriched.description) enriched.description = chosen.pitch;
+      return { pick: enriched, pitch: buildCinephilePitch(enriched, ctx, chosen.pitch) };
+    }
+
+    // 2) Recherche intelligente en direct sur TMDB Discover (avec filtres exacts de genre, durée, époque, niche !)
+    const candidates = [];
+    const styleDef = ctx.style ? RANDOM_STYLE_DEFS[ctx.style] : null;
+    if (key) {
+      try {
+        const ep = ctx.type === "movie" ? "movie" : "tv";
+        const params = new URLSearchParams({
+          api_key: key,
+          language: "fr-FR",
+          include_adult: "false",
+          sort_by: ctx.niche ? "vote_average.desc" : "popularity.desc"
+        });
+        if (styleDef) {
+          const gVal = ctx.type === "movie" ? styleDef.tmdbMovie : styleDef.tmdbTv;
+          if (gVal) params.set("with_genres", String(gVal));
+          if (styleDef.lang) params.set("with_original_language", styleDef.lang);
+        }
+        if (ctx.lang) params.set("with_original_language", ctx.lang);
+        if (ctx.maxRuntime) params.set("with_runtime.lte", String(ctx.maxRuntime));
+        if (ctx.minRuntime) params.set("with_runtime.gte", String(ctx.minRuntime));
+        const dKey = ctx.type === "movie" ? "primary_release_date" : "first_air_date";
+        if (ctx.decadeStart) {
+          params.set(`${dKey}.gte`, `${ctx.decadeStart}-01-01`);
+          params.set(`${dKey}.lte`, `${ctx.decadeEnd}-12-31`);
+        } else if (ctx.classic) {
+          params.set(`${dKey}.lte`, "1999-12-31");
+        } else if (ctx.recent) {
+          params.set(`${dKey}.gte`, "2018-01-01");
+        }
+        if (ctx.niche) {
+          params.set("vote_average.gte", "6.8");
+          params.set("vote_count.gte", "60");
+          params.set("vote_count.lte", "2200");
+        } else {
+          params.set("vote_average.gte", "6.4");
+          params.set("vote_count.gte", "120");
+        }
+        const page = 1 + Math.floor(Math.random() * 6);
+        params.set("page", String(page));
+        let res = await fetchJson(`https://api.themoviedb.org/3/discover/${ep}?${params.toString()}`, 8000);
+        if (!res?.results?.length && page > 1) {
+          params.set("page", "1");
+          res = await fetchJson(`https://api.themoviedb.org/3/discover/${ep}?${params.toString()}`, 8000);
+        }
+        for (const r of (res?.results || [])) {
+          const m = tmdbResultToMeta(r, ctx.type, "");
+          if (m && (m.poster || m.background) && !isExcluded(m.id, m.type, m.name) && (!kidsRand || isAllowedInWebKidsMode(m))) {
+            candidates.push(m);
+          }
+        }
+      } catch {}
+    }
+
+    // 3) Secours en direct Cinemeta (sans clé TMDB) filtré par genre + époque
+    if (!candidates.length) {
+      const cmGenre = styleDef?.cm || DISCOVERY_GENRES[Math.floor(Math.random() * DISCOVERY_GENRES.length)];
+      const skip = Math.floor(Math.random() * 10) * 20;
+      const cm = await fetchJson(`https://v3-cinemeta.strem.io/catalog/${ctx.type}/top/genre=${encodeURIComponent(cmGenre)}&skip=${skip}.json`, 8000).catch(() => null);
+      for (const m of (cm?.metas || [])) {
+        const item = Object.assign({}, m, { type: ctx.type });
+        if (!item.id || isExcluded(item.id, item.type, item.name)) continue;
+        const yr = parseInt(String(item.releaseInfo || "").slice(0, 4), 10) || 0;
+        if (ctx.classic && yr > 2002) continue;
+        if (ctx.recent && yr && yr < 2016) continue;
+        if (ctx.decadeStart && yr && (yr < ctx.decadeStart || yr > ctx.decadeEnd)) continue;
+        if (kidsRand && !isAllowedInWebKidsMode(item)) continue;
+        candidates.push(item);
+      }
+    }
+
+    if (!candidates.length && scoredVault.length) {
+      const chosen = scoredVault[0][1];
+      const raw = {
+        id: chosen.id, type: chosen.type, name: chosen.name,
+        poster: `https://images.metahub.space/poster/medium/${chosen.id}/img`,
+        background: `https://images.metahub.space/background/medium/${chosen.id}/img`,
+        releaseInfo: String(chosen.year), imdbRating: chosen.rating,
+        genres: chosen.genres.map(g => RANDOM_STYLE_DEFS[g]?.label || g),
+        description: chosen.pitch, _runtimeMinutes: chosen.runtime, _director: chosen.director
+      };
+      return { pick: raw, pitch: buildCinephilePitch(raw, ctx, chosen.pitch) };
+    }
+    if (!candidates.length) return null;
+
+    shuffleArrayInPlace(candidates);
+    const chosenRaw = candidates[0];
+    const enriched = await enrichMetaFrench(chosenRaw).catch(() => chosenRaw);
+    // Récupère la durée exacte via TMDB si disponible
+    if (key && String(enriched.id || "").startsWith("tmdb:")) {
+      try {
+        const tid = String(enriched.id).slice(5);
+        const ep = enriched.type === "movie" ? "movie" : "tv";
+        const det = await fetchJson(`https://api.themoviedb.org/3/${ep}/${tid}?api_key=${encodeURIComponent(key)}&language=fr-FR`, 5000);
+        if (det?.runtime) enriched._runtimeMinutes = Number(det.runtime);
+        else if (Array.isArray(det?.episode_run_time) && det.episode_run_time[0]) enriched._runtimeMinutes = Number(det.episode_run_time[0]);
+      } catch {}
+    }
+    return { pick: enriched, pitch: buildCinephilePitch(enriched, ctx) };
+  }
+
+  async function renderRandomOrAiCard(pick, { fromTaste = false, aiPitch = "", styleBadge = "" } = {}) {
+    const stage = document.getElementById("random-stage");
+    if (!stage || !pick) return;
+    await fetchWebOfficialLogo(pick).catch(() => {});
+    const bg = pick.background || pick.poster || "";
+    const genresFr = translateGenres(pick.genres || []).slice(0, 3);
+    const rtBadge = formatDurationFr(pick._runtimeMinutes || 0);
+    const typeLabel = aiPitch
+      ? `🎙️ Assistant Cinéphile • ${pick.type === "movie" ? "Film" : "Série"}`
+      : ((styleBadge ? `${styleBadge} • ` : (fromTaste ? "✨ Pour vous • " : "Découverte • ")) + (pick.type === "movie" ? "Film" : "Série"));
+    const metaParts = [pick.releaseInfo, rtBadge, pick.imdbRating ? `★ ${pick.imdbRating}` : "", ...genresFr].filter(Boolean);
+    const curRate = getItemRating(pick);
+
+    stage.innerHTML = `
+      <article class="random-card">
+        <div class="random-visual" style="background-image:url('${escapeHtml(bg)}')">
+          <span class="random-type-pill">${escapeHtml(typeLabel)}</span>
+        </div>
+        <div class="random-body">
+          ${buildOfficialTitleHtml(pick, "h3", "random-title", "official-title-logo-random")}
+          ${metaParts.length ? `<div class="random-meta">${metaParts.map(x => `<span>${escapeHtml(x)}</span>`).join(" • ")}</div>` : ""}
+          ${aiPitch
+            ? `<div class="ai-pitch-box" role="region" aria-label="Conseil de l'Assistant Cinéphile"><span class="ai-pitch-label">🎙️ Avis Cinéphile (sans spoiler)</span><div>${escapeHtml(aiPitch)}</div></div>`
+            : (pick.description ? `<p class="random-desc">${escapeHtml(pick.description.slice(0, 240))}${pick.description.length > 240 ? "…" : ""}</p>` : "")}
+          <div class="random-actions">
+            <button id="random-open-btn" class="btn-nf-white" type="button">▶ Regarder</button>
+            <button id="random-fav-btn" class="btn-nf-dark" type="button">${isFav(pick) ? "✓ Ma liste" : "+ Ma liste"}</button>
+            ${aiPitch ? `<button id="random-ai-reply-btn" class="btn-nf-dark" type="button">🎙️ Répondre</button>` : ""}
+            ${aiPitch ? `<button id="random-ai-another-btn" class="btn-nf-dark" type="button">🎲 Autre proposition</button>` : ""}
+            <button id="random-like-btn" class="btn-nf-dark ${curRate === "liked" ? "btn-rate-like" : ""}" type="button" aria-label="J'aime">👍</button>
+            <button id="random-dislike-btn" class="btn-nf-dark ${curRate === "disliked" ? "btn-rate-dislike" : ""}" type="button" aria-label="Je n'aime pas, autre proposition">👎</button>
+          </div>
+        </div>
+      </article>
+    `;
+    bindOfficialLogoFallbacks(stage);
+    document.getElementById("random-open-btn")?.addEventListener("click", () => { stopCinephileSpeech(); openDetail(pick, false); });
+    document.getElementById("random-fav-btn")?.addEventListener("click", () => {
+      toggleFav(pick);
+      document.getElementById("random-fav-btn").textContent = isFav(pick) ? "✓ Ma liste" : "+ Ma liste";
+    });
+    document.getElementById("random-ai-reply-btn")?.addEventListener("click", () => startCinephileListening());
+    document.getElementById("random-ai-another-btn")?.addEventListener("click", () => runCinephileQuery("Un autre", { speakPrompt: false }));
+    document.getElementById("random-like-btn")?.addEventListener("click", () => {
+      const r = setItemRating(pick, "liked");
+      document.getElementById("random-like-btn").classList.toggle("btn-rate-like", r === "liked");
+      document.getElementById("random-dislike-btn").classList.toggle("btn-rate-dislike", r === "disliked");
+    });
+    document.getElementById("random-dislike-btn")?.addEventListener("click", () => {
+      const r = setItemRating(pick, "disliked");
+      if (r === "disliked") {
+        if (cinephileAiMode) runCinephileQuery("Un autre", { speakPrompt: false });
+        else rollRandom(false);
+      }
+    });
+  }
+
+  async function runCinephileQuery(rawText, { speakPrompt = true } = {}) {
+    const query = String(rawText || "").trim();
+    if (!query) return;
+    stopCinephileSpeech();
+    const statusEl = document.getElementById("ai-status-line");
+    const bubbleEl = document.getElementById("ai-transcript-bubble");
+    const resetBtn = document.getElementById("btn-ai-reset");
+    const stage = document.getElementById("random-stage");
+    if (bubbleEl) {
+      bubbleEl.textContent = `« ${query} »`;
+      bubbleEl.classList.remove("hidden");
+    }
+    resetBtn?.classList.remove("hidden");
+    if (statusEl) statusEl.textContent = "L'Assistant Cinéphile fouille sa vidéothèque…";
+    if (stage) {
+      const cur = stage.querySelector(".random-card");
+      if (cur) cur.style.opacity = "0.52";
+      else stage.innerHTML = '<div class="status-text" style="min-height:280px;display:flex;align-items:center;justify-content:center">Recherche d\'une pépite sur mesure…</div>';
+    }
+
+    cinephileContext = parseCinephileVoiceQuery(query, cinephileContext);
+    const res = await findCinephileRecommendation(cinephileContext);
+    if (!res || !res.pick) {
+      const msg = "Je n'ai pas trouvé de nouveau titre exact pour ces critères très précis. Essayez d'élargir un peu le style ou la durée.";
+      if (statusEl) statusEl.textContent = msg;
+      speakCinephilePitch(msg);
+      return;
+    }
+    cinephileContext.excludedIds.add(`${res.pick.type}:${res.pick.id}`);
+    cinephileContext.excludedIds.add(String(res.pick.id));
+    const nt = normRandomTitleKey(res.pick.name);
+    if (nt) cinephileContext.excludedTitles.add(nt);
+
+    if (statusEl) {
+      const criteria = [
+        cinephileContext.type === "series" ? "Série" : "Film",
+        cinephileContext.style ? RANDOM_STYLE_DEFS[cinephileContext.style]?.label : null,
+        cinephileContext.maxRuntime ? `≤ ${formatDurationFr(cinephileContext.maxRuntime)}` : null,
+        cinephileContext.classic ? "Classique" : (cinephileContext.recent ? "Récent" : null),
+        cinephileContext.niche ? "De niche" : null
+      ].filter(Boolean).join(" • ");
+      statusEl.textContent = criteria ? `Critères compris : ${criteria}` : "Voici ma proposition cinéphile :";
+    }
+    await renderRandomOrAiCard(res.pick, { aiPitch: res.pitch });
+    speakCinephilePitch(res.pitch);
+  }
+
+  function startCinephileListening() {
+    stopCinephileSpeech();
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const micBtn = document.getElementById("btn-ai-mic");
+    const micLbl = document.getElementById("ai-mic-label");
+    const statusEl = document.getElementById("ai-status-line");
+    const txtInp = document.getElementById("ai-text-input");
+    if (!SpeechRec) {
+      if (statusEl) statusEl.textContent = "Micro direct indisponible dans ce navigateur : utilisez la dictée clavier ou tapez votre envie ci-dessous.";
+      txtInp?.focus();
+      return;
+    }
+    if (cinephileIsListening && cinephileSpeechRec) {
+      try { cinephileSpeechRec.stop(); } catch {}
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      cinephileSpeechRec = rec;
+      rec.lang = "fr-FR";
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 1;
+      let finalTranscript = "";
+      rec.onstart = () => {
+        cinephileIsListening = true;
+        micBtn?.classList.add("listening");
+        if (micLbl) micLbl.textContent = "Je vous écoute… (parlez)";
+        if (statusEl) statusEl.textContent = "Écoute en cours… Décrivez votre envie à voix haute.";
+      };
+      rec.onresult = (ev) => {
+        let interim = "";
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const t = ev.results[i][0]?.transcript || "";
+          if (ev.results[i].isFinal) finalTranscript += t + " ";
+          else interim += t;
+        }
+        const live = (finalTranscript + interim).trim();
+        const bubbleEl = document.getElementById("ai-transcript-bubble");
+        if (bubbleEl && live) {
+          bubbleEl.textContent = `« ${live} »`;
+          bubbleEl.classList.remove("hidden");
+        }
+      };
+      rec.onerror = (ev) => {
+        cinephileIsListening = false;
+        micBtn?.classList.remove("listening");
+        if (micLbl) micLbl.textContent = "Parler à l'assistant";
+        if (statusEl) statusEl.textContent = ev.error === "not-allowed"
+          ? "Autorisez le microphone pour parler à l'Assistant Cinéphile (ou tapez ci-dessous)."
+          : "Je n'ai pas bien entendu. Appuyez sur le micro pour réessayer.";
+      };
+      rec.onend = () => {
+        cinephileIsListening = false;
+        micBtn?.classList.remove("listening");
+        if (micLbl) micLbl.textContent = "Parler à l'assistant";
+        const spoken = finalTranscript.trim();
+        if (spoken) runCinephileQuery(spoken);
+      };
+      rec.start();
+    } catch {
+      txtInp?.focus();
+    }
+  }
+
   async function rollRandom(keepRollFocus = false) {
+    if (cinephileAiMode) {
+      if (cinephileContext.lastQuery) {
+        await runCinephileQuery("Un autre", { speakPrompt: false });
+        return;
+      }
+    }
     if (isRollingRandom) return;
     isRollingRandom = true;
     const stage = document.getElementById("random-stage");
@@ -6560,7 +7204,6 @@
     else if (rollBtn) rollBtn.textContent = "Tirage...";
     try {
       if (!stage) return;
-      // Conserver la carte en place (opacité réduite) pour éviter tout saut de position du bouton « Autre tirage »
       const existingCard = stage.querySelector(".random-card");
       if (existingCard) {
         existingCard.style.opacity = "0.52";
@@ -6569,60 +7212,57 @@
         stage.innerHTML = '<div class="status-text" style="min-height:360px;display:flex;align-items:center;justify-content:center">Exploration d\'une découverte en français...</div>';
       }
 
-    const filter = state.randomFilter === "series" ? "series" : "movie";
-    const targetType = filter;
-    const prof = activeProfile();
-    const key = (prof?.tmdbKey || "").trim();
+      const targetType = state.randomFilter === "series" ? "series" : "movie";
+      const styleKey = randomSelectedStyle || "all";
+      const styleDef = RANDOM_STYLE_DEFS[styleKey] || RANDOM_STYLE_DEFS.all;
+      const prof = activeProfile();
+      const key = (prof?.tmdbKey || "").trim();
 
-    // Exclure Ma liste, l'historique, les derniers tirages et les titres dislikés
-    const ratingsMap = loadRatingsMap();
-    const dislikedKeys = Object.values(ratingsMap).filter(r => r.rating === "disliked").map(r => r.key);
-    const hardExcluded = new Set([
-      ...state.favs.map(f => `${f.type}:${f.id}`),
-      ...state.history.map(h => h.key),
-      ...state.recentRandomKeys,
-      ...dislikedKeys
-    ]);
-    const kidsRand = isProfileKidsMode(prof);
-    const tasteWeights = computeGenreWeights();
+      const ratingsMap = loadRatingsMap();
+      const dislikedKeys = Object.values(ratingsMap).filter(r => r.rating === "disliked").map(r => r.key);
+      const hardExcluded = new Set([
+        ...state.favs.map(f => `${f.type}:${f.id}`),
+        ...state.history.map(h => h.key),
+        ...state.recentRandomKeys,
+        ...dislikedKeys
+      ]);
+      const kidsRand = isProfileKidsMode(prof);
 
-    // 1) Pool personnalisé basé sur les contenus visionnés, aimés (👍) et Ma liste
-    const precomputed = (targetType === "movie" ? (state.recommendedMovies || []) : (state.recommendedSeries || []))
-      .filter(m => !hardExcluded.has(`${m.type}:${m.id}`) && (!kidsRand || isAllowedInWebKidsMode(m)));
-    let rawPick = null;
-    let fromTaste = false;
-    if (precomputed.length && Math.random() < 0.72) {
-      const topSlice = precomputed.slice(0, Math.min(10, precomputed.length));
-      rawPick = topSlice[Math.floor(Math.random() * topSlice.length)];
-      fromTaste = Boolean(rawPick);
-    }
-
-    if (!rawPick) {
-      const homeKeys = new Set(state.allCatalogItems.map(i => `${i.type}:${i.id}`));
-      const randGenre = DISCOVERY_GENRES[Math.floor(Math.random() * DISCOVERY_GENRES.length)];
-      const skipGenre = Math.floor(Math.random() * 14) * 20;
-      const skipRated = Math.floor(Math.random() * 24) * 20;
+      // VRAI ALÉATOIRE PROFOND (zéro boucle, zéro plafond aux 10 mêmes films !)
+      const cmGenre = styleDef.cm || DISCOVERY_GENRES[Math.floor(Math.random() * DISCOVERY_GENRES.length)];
+      const skipGenre1 = Math.floor(Math.random() * 18) * 20;
+      const skipGenre2 = Math.floor(Math.random() * 12) * 20;
+      const skipRated = Math.floor(Math.random() * 30) * 20;
 
       const discoveryCalls = [
-        fetchJson(`https://v3-cinemeta.strem.io/catalog/${targetType}/top/genre=${encodeURIComponent(randGenre)}&skip=${skipGenre}.json`)
+        fetchJson(`https://v3-cinemeta.strem.io/catalog/${targetType}/top/genre=${encodeURIComponent(cmGenre)}&skip=${skipGenre1}.json`)
           .then(d => (d.metas || []).map(m => Object.assign({}, m, { type: targetType }))),
-        fetchJson(`https://v3-cinemeta.strem.io/catalog/${targetType}/imdbRating/skip=${skipRated}.json`)
+        fetchJson(`https://v3-cinemeta.strem.io/catalog/${targetType}/top/genre=${encodeURIComponent(cmGenre)}&skip=${skipGenre2}.json`)
           .then(d => (d.metas || []).map(m => Object.assign({}, m, { type: targetType })))
       ];
-
+      if (styleKey === "all") {
+        discoveryCalls.push(
+          fetchJson(`https://v3-cinemeta.strem.io/catalog/${targetType}/imdbRating/skip=${skipRated}.json`)
+            .then(d => (d.metas || []).map(m => Object.assign({}, m, { type: targetType })))
+        );
+      }
       if (key) {
         const ep = targetType === "movie" ? "movie" : "tv";
-        const genrePool = targetType === "movie" ? TMDB_MOVIE_GENRE_IDS : TMDB_TV_GENRE_IDS;
-        const gId = genrePool[Math.floor(Math.random() * genrePool.length)];
-        const sorts = ["vote_average.desc", "vote_count.desc", "popularity.desc"];
+        const gParam = styleKey !== "all"
+          ? (targetType === "movie" ? styleDef.tmdbMovie : styleDef.tmdbTv)
+          : (targetType === "movie"
+              ? TMDB_MOVIE_GENRE_IDS[Math.floor(Math.random() * TMDB_MOVIE_GENRE_IDS.length)]
+              : TMDB_TV_GENRE_IDS[Math.floor(Math.random() * TMDB_TV_GENRE_IDS.length)]);
+        const sorts = ["vote_average.desc", "vote_count.desc", "popularity.desc", "primary_release_date.desc"];
         const sortBy = sorts[Math.floor(Math.random() * sorts.length)];
-        const page = 1 + Math.floor(Math.random() * 45);
-        const minYear = 1975 + Math.floor(Math.random() * 46);
+        const page = 1 + Math.floor(Math.random() * 35);
+        const minYear = 1965 + Math.floor(Math.random() * 56);
         const dateParam = targetType === "movie"
           ? `primary_release_date.gte=${minYear}-01-01`
           : `first_air_date.gte=${minYear}-01-01`;
+        const langParam = styleDef.lang ? `&with_original_language=${styleDef.lang}` : "";
         discoveryCalls.push(
-          fetchJson(`https://api.themoviedb.org/3/discover/${ep}?api_key=${encodeURIComponent(key)}&language=fr-FR&with_genres=${gId}&sort_by=${sortBy}&vote_count.gte=30&${dateParam}&page=${page}`)
+          fetchJson(`https://api.themoviedb.org/3/discover/${ep}?api_key=${encodeURIComponent(key)}&language=fr-FR&with_genres=${gParam}&sort_by=${sortBy}&vote_count.gte=25&${dateParam}${langParam}&page=${page}`)
             .then(d => (d.results || []).map(r => tmdbResultToMeta(r, targetType, "")))
         );
       }
@@ -6637,77 +7277,38 @@
         }
       }
 
-      let pool = candidates.filter(c => {
-        const k = `${c.type}:${c.id}`;
-        return !hardExcluded.has(k) && !homeKeys.has(k) && (!kidsRand || isAllowedInWebKidsMode(c));
-      });
-      if (!pool.length) pool = candidates.filter(c => !hardExcluded.has(`${c.type}:${c.id}`) && (!kidsRand || isAllowedInWebKidsMode(c)));
+      let pool = candidates.filter(c =>
+        !isRandomItemAlreadySeen(c, hardExcluded) &&
+        matchesSelectedStyle(c, styleKey) &&
+        (!kidsRand || isAllowedInWebKidsMode(c))
+      );
       if (!pool.length) {
         pool = state.allCatalogItems.filter(c => {
           const isSeries = c.type === "series" || c.type === "anime";
           if (targetType === "movie" && isSeries) return false;
           if (targetType === "series" && !isSeries) return false;
-          return !hardExcluded.has(`${c.type}:${c.id}`) && (!kidsRand || isAllowedInWebKidsMode(c));
+          return !isRandomItemAlreadySeen(c, hardExcluded) && matchesSelectedStyle(c, styleKey) && (!kidsRand || isAllowedInWebKidsMode(c));
         });
       }
-
       if (!pool.length) {
-        stage.innerHTML = '<div class="status-text">Aucune découverte disponible pour le moment. Réessayez.</div>';
+        // Si toute la session sur ce style a été parcourue, réinitialise uniquement le cache mémoire
+        sessionSeenRandomIds.clear();
+        sessionSeenRandomTitles.clear();
+        pool = candidates.filter(c => matchesSelectedStyle(c, styleKey) && !dislikedKeys.includes(`${c.type}:${c.id}`) && (!kidsRand || isAllowedInWebKidsMode(c)));
+      }
+      if (!pool.length) {
+        stage.innerHTML = '<div class="status-text">Aucune découverte disponible pour ce style. Essayez un autre style.</div>';
         return;
       }
 
-      rawPick = pool[Math.floor(Math.random() * pool.length)];
-      if (Object.keys(tasteWeights).length && Math.random() < 0.75) {
-        const topRanked = [...pool].sort((a, b) => computeTasteScore(b, tasteWeights) - computeTasteScore(a, tasteWeights));
-        const topSlice = topRanked.slice(0, Math.min(6, topRanked.length));
-        rawPick = topSlice[Math.floor(Math.random() * topSlice.length)];
-        fromTaste = true;
-      }
-    }
-    const pickKey = `${rawPick.type}:${rawPick.id}`;
-    state.recentRandomKeys = [pickKey, ...state.recentRandomKeys.filter(k => k !== pickKey)].slice(0, 35);
-
-    const pick = await enrichMetaFrench(rawPick);
-    await fetchWebOfficialLogo(pick).catch(() => {});
-    const bg = pick.background || pick.poster || "";
-    const genresFr = translateGenres(pick.genres).slice(0, 3);
-    const typeLabel = (fromTaste ? "✨ Pour vous • " : "Découverte • ") + (pick.type === "movie" ? "Film" : "Série");
-    const metaParts = [pick.releaseInfo, pick.imdbRating ? `★ ${pick.imdbRating}` : "", ...genresFr].filter(Boolean);
-    const curRate = getItemRating(pick);
-
-    stage.innerHTML = `
-      <article class="random-card">
-        <div class="random-visual" style="background-image:url('${escapeHtml(bg)}')">
-          <span class="random-type-pill">${typeLabel}</span>
-        </div>
-        <div class="random-body">
-          ${buildOfficialTitleHtml(pick, "h3", "random-title", "official-title-logo-random")}
-          ${metaParts.length ? `<div class="random-meta">${metaParts.map(x => `<span>${escapeHtml(x)}</span>`).join(" • ")}</div>` : ""}
-          ${pick.description ? `<p class="random-desc">${escapeHtml(pick.description.slice(0, 220))}${pick.description.length > 220 ? "…" : ""}</p>` : ""}
-          <div class="random-actions">
-            <button id="random-open-btn" class="btn-nf-white" type="button">▶ Regarder</button>
-            <button id="random-fav-btn" class="btn-nf-dark" type="button">${isFav(pick) ? "✓ Ma liste" : "+ Ma liste"}</button>
-            <button id="random-like-btn" class="btn-nf-dark ${curRate === "liked" ? "btn-rate-like" : ""}" type="button" aria-label="J'aime">👍</button>
-            <button id="random-dislike-btn" class="btn-nf-dark ${curRate === "disliked" ? "btn-rate-dislike" : ""}" type="button" aria-label="Je n'aime pas, autre proposition">👎</button>
-          </div>
-        </div>
-      </article>
-    `;
-    bindOfficialLogoFallbacks(stage);
-    document.getElementById("random-open-btn").addEventListener("click", () => openDetail(pick, false));
-    document.getElementById("random-fav-btn").addEventListener("click", () => {
-      toggleFav(pick);
-      document.getElementById("random-fav-btn").textContent = isFav(pick) ? "✓ Ma liste" : "+ Ma liste";
-    });
-    document.getElementById("random-like-btn").addEventListener("click", () => {
-      const r = setItemRating(pick, "liked");
-      document.getElementById("random-like-btn").classList.toggle("btn-rate-like", r === "liked");
-      document.getElementById("random-dislike-btn").classList.toggle("btn-rate-dislike", r === "disliked");
-    });
-    document.getElementById("random-dislike-btn").addEventListener("click", () => {
-      const r = setItemRating(pick, "disliked");
-      if (r === "disliked") rollRandom(false);
-    });
+      shuffleArrayInPlace(pool);
+      const rawPick = pool[0];
+      const pick = await enrichMetaFrench(rawPick);
+      markRandomItemSeen(rawPick, pick);
+      await renderRandomOrAiCard(pick, {
+        fromTaste: false,
+        styleBadge: styleKey !== "all" ? styleDef.label : ""
+      });
     } finally {
       isRollingRandom = false;
       if (rollBtn) {
@@ -6720,12 +7321,71 @@
     }
   }
 
+  function setCinephileAiMode(enabled) {
+    cinephileAiMode = Boolean(enabled);
+    const panel = document.getElementById("cinephile-ai-panel");
+    const toggleBtn = document.getElementById("btn-toggle-cinephile-ai");
+    const rollSpan = document.querySelector("#btn-roll-random span");
+    panel?.classList.toggle("hidden", !cinephileAiMode);
+    toggleBtn?.classList.toggle("active", cinephileAiMode);
+    toggleBtn?.setAttribute("aria-pressed", cinephileAiMode ? "true" : "false");
+    if (rollSpan) rollSpan.textContent = cinephileAiMode ? "Autre proposition" : "Nouveau tirage";
+    if (!cinephileAiMode) stopCinephileSpeech();
+  }
+
   document.querySelectorAll(".random-filter-btn").forEach(btn => {
     btn.addEventListener("click", () => {
-      state.randomFilter = btn.dataset.filter || "all";
+      state.randomFilter = btn.dataset.filter || "movie";
       document.querySelectorAll(".random-filter-btn").forEach(b => b.classList.toggle("active", b === btn));
-      rollRandom(false);
+      if (cinephileAiMode) {
+        cinephileContext.type = state.randomFilter;
+        if (cinephileContext.lastQuery) runCinephileQuery("Un autre", { speakPrompt: false });
+      } else {
+        rollRandom(false);
+      }
     });
+  });
+  document.getElementById("random-genre-select")?.addEventListener("change", (ev) => {
+    randomSelectedStyle = ev.target.value || "all";
+    if (cinephileAiMode) {
+      cinephileContext.style = randomSelectedStyle === "all" ? null : randomSelectedStyle;
+      if (cinephileContext.lastQuery) runCinephileQuery("Un autre", { speakPrompt: false });
+    } else {
+      rollRandom(false);
+    }
+  });
+  document.getElementById("btn-toggle-cinephile-ai")?.addEventListener("click", () => setCinephileAiMode(!cinephileAiMode));
+  document.getElementById("btn-ai-mic")?.addEventListener("click", () => startCinephileListening());
+  document.getElementById("btn-ai-send")?.addEventListener("click", () => {
+    const inp = document.getElementById("ai-text-input");
+    const q = inp?.value?.trim();
+    if (q) { inp.value = ""; runCinephileQuery(q); }
+  });
+  document.getElementById("ai-text-input")?.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      const q = ev.target.value.trim();
+      if (q) { ev.target.value = ""; runCinephileQuery(q); }
+    }
+  });
+  document.getElementById("btn-ai-stop-voice")?.addEventListener("click", () => {
+    const btn = document.getElementById("btn-ai-stop-voice");
+    if (btn && btn.textContent.includes("Couper")) stopCinephileSpeech();
+    else if (cinephileLastSpokenText) speakCinephilePitch(cinephileLastSpokenText);
+  });
+  document.getElementById("btn-ai-reset")?.addEventListener("click", () => {
+    stopCinephileSpeech();
+    cinephileContext = {
+      type: state.randomFilter === "series" ? "series" : "movie",
+      style: randomSelectedStyle === "all" ? null : randomSelectedStyle,
+      maxRuntime: null, minRuntime: null, classic: false, recent: false, niche: false,
+      decadeStart: null, decadeEnd: null, lang: null, lastQuery: "",
+      excludedIds: new Set(), excludedTitles: new Set()
+    };
+    document.getElementById("ai-transcript-bubble")?.classList.add("hidden");
+    document.getElementById("btn-ai-reset")?.classList.add("hidden");
+    const statusEl = document.getElementById("ai-status-line");
+    if (statusEl) statusEl.textContent = "Nouvelle discussion prête ! Appuyez sur le micro et décrivez votre envie.";
   });
   document.getElementById("btn-roll-random")?.addEventListener("click", () => rollRandom(true));
 

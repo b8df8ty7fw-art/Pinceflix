@@ -1,8 +1,17 @@
 package com.pinceflix.app.ui
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import com.pinceflix.app.data.CinephileAssistant
+import com.pinceflix.app.data.CinephileQueryContext
+import java.util.Locale
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -2085,19 +2094,203 @@ fun SearchScreen(appState: AppState) {
 
 @Composable
 fun RandomPickerScreen(appState: AppState) {
+    val context = LocalContext.current
     var filter by remember { mutableStateOf("movie") }
+    var selectedStyleKey by remember { mutableStateOf("all") }
+    var showStyleDialog by remember { mutableStateOf(false) }
+    var aiMode by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf<MetaPreview?>(null) }
-    var pickedIsPersonalized by remember { mutableStateOf(false) }
+    var pickedRuntime by remember { mutableIntStateOf(0) }
+    var pickedAiPitch by remember { mutableStateOf("") }
+    var aiStatus by remember { mutableStateOf("Appuyez sur le micro et décrivez votre envie (ex. « film d'horreur de moins de 2h, classique et de niche »).") }
+    var aiTranscript by remember { mutableStateOf("") }
+    var aiTextInput by remember { mutableStateOf("") }
+    var aiCtx by remember { mutableStateOf(CinephileQueryContext(type = "movie")) }
+    var isSpeaking by remember { mutableStateOf(false) }
+    var lastSpokenPitch by remember { mutableStateOf("") }
     var rolling by remember { mutableStateOf(false) }
-    val recent = remember { mutableStateListOf<String>() }
+
+    // Mémoire de session anti-répétition infinie (ID brut + ID enrichi + titre normalisé -> 0 boucle !)
+    val seenIds = remember { mutableSetOf<String>() }
+    val seenTitles = remember { mutableSetOf<String>() }
+    val aiExcludedIds = remember { mutableSetOf<String>() }
+    val aiExcludedTitles = remember { mutableSetOf<String>() }
+
     val scope = rememberCoroutineScope()
     val movieFilterFocus = remember { FocusRequester() }
     val seriesFilterFocus = remember { FocusRequester() }
+    val styleBtnFocus = remember { FocusRequester() }
+    val aiToggleFocus = remember { FocusRequester() }
     val rollBtnFocusRequester = remember { FocusRequester() }
+    val micBtnFocus = remember { FocusRequester() }
     val watchBtnFocusRequester = remember { FocusRequester() }
     val favBtnFocusRequester = remember { FocusRequester() }
     val likeBtnFocusRequester = remember { FocusRequester() }
     val dislikeBtnFocusRequester = remember { FocusRequester() }
+
+    // Synthèse vocale française native Android (TextToSpeech)
+    var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
+    var ttsReady by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        var engine: TextToSpeech? = null
+        engine = TextToSpeech(context.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                runCatching { engine?.language = Locale.FRENCH }
+                ttsReady = true
+            }
+        }
+        ttsEngine = engine
+        onDispose {
+            runCatching { engine?.stop() }
+            runCatching { engine?.shutdown() }
+            ttsEngine = null
+        }
+    }
+
+    fun stopVoice() {
+        runCatching { ttsEngine?.stop() }
+        isSpeaking = false
+    }
+
+    fun speakFrench(text: String) {
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        lastSpokenPitch = clean
+        if (ttsReady && ttsEngine != null) {
+            runCatching {
+                ttsEngine?.stop()
+                ttsEngine?.setSpeechRate(1.02f)
+                ttsEngine?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "pinceflix_ai_${System.currentTimeMillis()}")
+                isSpeaking = true
+            }
+        }
+    }
+
+    fun markSeen(raw: MetaPreview?, enriched: MetaPreview?) {
+        listOfNotNull(raw, enriched).forEach { it ->
+            seenIds.add(it.uniqueKey)
+            seenIds.add(it.id)
+            val nt = CinephileAssistant.normTitle(it.name)
+            if (nt.isNotBlank()) seenTitles.add(nt)
+        }
+    }
+
+    fun runAiQuery(rawText: String) {
+        val q = rawText.trim()
+        if (q.isBlank() || rolling) return
+        stopVoice()
+        aiTranscript = q
+        aiStatus = "L'Assistant Cinéphile fouille sa vidéothèque…"
+        scope.launch {
+            rolling = true
+            val parsed = CinephileAssistant.parseFrenchVoiceQuery(q, aiCtx, defaultType = filter)
+            aiCtx = parsed
+            val disliked = appState.contentRatings.values.filter { it.rating == ContentRating.DISLIKED }.map { it.key }.toSet()
+            val res = CinephileAssistant.findRecommendation(
+                ctx = parsed,
+                apiKey = appState.effectiveTmdbApiKey,
+                baseUrl = appState.activeBaseURL,
+                excludedIds = aiExcludedIds + disliked,
+                excludedTitles = aiExcludedTitles,
+                kidsMode = appState.activeProfileIsKidsMode
+            )
+            if (res == null) {
+                val msg = "Je n'ai pas trouvé de nouveau titre exact pour ces critères. Essayez d'élargir un peu le style ou la durée."
+                aiStatus = msg
+                speakFrench(msg)
+            } else {
+                picked = res.preview
+                pickedRuntime = res.runtimeMinutes
+                pickedAiPitch = res.pitch
+                aiStatus = if (res.criteriaSummary.isNotBlank()) "Critères compris : ${res.criteriaSummary}" else "Voici ma proposition cinéphile :"
+                aiExcludedIds.add(res.preview.uniqueKey)
+                aiExcludedIds.add(res.preview.id)
+                val nt = CinephileAssistant.normTitle(res.preview.name)
+                if (nt.isNotBlank()) aiExcludedTitles.add(nt)
+                speakFrench(res.pitch)
+            }
+            rolling = false
+        }
+    }
+
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+            if (!spoken.isNullOrBlank()) {
+                runAiQuery(spoken)
+            } else {
+                aiStatus = "Je n'ai pas bien entendu. Appuyez sur le micro pour réessayer."
+            }
+        }
+    }
+
+    fun launchVoiceInput() {
+        stopVoice()
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Décrivez le film ou la série que vous voulez voir…")
+        }
+        runCatching { voiceLauncher.launch(intent) }.onFailure {
+            aiStatus = "Micro système indisponible sur cet appareil : utilisez le champ texte juste dessous."
+        }
+    }
+
+    fun roll(keepRollFocus: Boolean = false) {
+        if (aiMode) {
+            if (aiCtx.lastQuery.isNotBlank()) {
+                runAiQuery("Un autre")
+                return
+            }
+        }
+        if (rolling) return
+        stopVoice()
+        scope.launch {
+            rolling = true
+            val targetType = if (filter == "series") "series" else "movie"
+            val styleKey = selectedStyleKey
+            val hardExcluded = buildSet {
+                addAll(seenIds)
+                appState.favorites.forEach { add(it.uniqueKey) }
+                appState.watchHistory.forEach { add(it.item.uniqueKey) }
+                appState.contentRatings.values.filter { it.rating == ContentRating.DISLIKED }.forEach { add(it.key) }
+            }
+            fun isSeen(m: MetaPreview): Boolean {
+                val nt = CinephileAssistant.normTitle(m.name)
+                return hardExcluded.contains(m.uniqueKey) || hardExcluded.contains(m.id) || (nt.isNotBlank() && seenTitles.contains(nt))
+            }
+
+            // Vrai aléatoire profond par pages aléatoires + style sélectionné (zéro boucle sur les 10 mêmes titres !)
+            val discovered = CinephileAssistant.fetchDeepRandomPool(targetType, styleKey, appState.effectiveTmdbApiKey)
+            var pool = discovered.filter {
+                !isSeen(it) && CinephileAssistant.matchesStyle(it, styleKey) && (!appState.activeProfileIsKidsMode || StremioClient.isAllowedInKidsMode(it))
+            }
+            if (pool.isEmpty()) {
+                pool = appState.homeRows.flatMap { it.items }.filter {
+                    val isSer = it.type == "series" || it.type == "anime"
+                    val typeOk = if (targetType == "movie") !isSer else isSer
+                    typeOk && !isSeen(it) && CinephileAssistant.matchesStyle(it, styleKey) && !appState.isDisliked(it)
+                }.shuffled()
+            }
+            if (pool.isEmpty()) {
+                seenIds.clear()
+                seenTitles.clear()
+                pool = discovered.filter { CinephileAssistant.matchesStyle(it, styleKey) && !appState.isDisliked(it) }
+            }
+            val rawChoice = pool.firstOrNull()
+            if (rawChoice != null) {
+                val enriched = StremioClient.resolveMetaPreview(appState.activeBaseURL, rawChoice.type, rawChoice.id, appState.effectiveTmdbApiKey) ?: rawChoice
+                picked = enriched
+                pickedRuntime = 0
+                pickedAiPitch = ""
+                markSeen(rawChoice, enriched)
+            }
+            rolling = false
+            if (keepRollFocus) {
+                runCatching { rollBtnFocusRequester.requestFocus() }
+            }
+        }
+    }
 
     OnNonceChange(appState.enterTabContentNonce) {
         if (appState.isTV && appState.selectedTab == 3) {
@@ -2105,83 +2298,9 @@ fun RandomPickerScreen(appState: AppState) {
         }
     }
 
-    fun roll(keepRollFocus: Boolean = false) {
-        if (rolling) return
-        scope.launch {
-            rolling = true
-            val targetType = if (filter == "series") "series" else "movie"
-            val excluded = buildSet {
-                addAll(recent)
-                appState.favorites.forEach { add(it.uniqueKey) }
-                appState.watchHistory.forEach { add(it.item.uniqueKey) }
-                appState.contentRatings.values.filter { it.rating == ContentRating.DISLIKED }.forEach { add(it.key) }
-            }
-            val weights = appState.genreAffinityWeights()
-
-            // 1. Pool personnalisé basé sur les contenus visionnés, aimés (👍) et Ma liste
-            val precomputed = (if (targetType == "movie") appState.recommendedMoviesForYou else appState.recommendedSeriesForYou)
-                .filterNot { excluded.contains(it.uniqueKey) }
-            val tasteSeeds = buildList {
-                appState.contentRatings.values
-                    .filter { it.rating == ContentRating.LIKED && (if (targetType == "movie") it.type == "movie" else it.type != "movie") }
-                    .sortedByDescending { it.updatedAtMs }
-                    .forEach { add(MetaPreview(it.itemId, it.type, it.name, genres = it.genres)) }
-                appState.watchHistory
-                    .map { it.item }
-                    .filter { if (targetType == "movie") it.type == "movie" else it.type != "movie" }
-                    .forEach { add(it) }
-                appState.favorites
-                    .filter { if (targetType == "movie") it.type == "movie" else it.type != "movie" }
-                    .forEach { add(it) }
-            }.distinctBy { it.uniqueKey }.take(2)
-
-            val seedRecs = if (tasteSeeds.isNotEmpty() && precomputed.size < 6) {
-                tasteSeeds.flatMap { StremioClient.fetchRecommendations(it, appState.effectiveTmdbApiKey) }
-                    .filter { (if (targetType == "movie") it.type == "movie" else it.type != "movie") && !excluded.contains(it.uniqueKey) }
-            } else emptyList()
-
-            val personalizedPool = (precomputed + seedRecs)
-                .distinctBy { it.uniqueKey }
-                .sortedByDescending { appState.tasteScore(it, weights) }
-
-            val wantPersonalized = personalizedPool.isNotEmpty() && Math.random() < 0.72
-            var choice: MetaPreview? = null
-            var fromTaste = false
-            if (wantPersonalized) {
-                choice = personalizedPool.take(10).randomOrNull()
-                fromTaste = choice != null
-            }
-            if (choice == null) {
-                val discovered = StremioClient.fetchRandomDiscovery(targetType, appState.effectiveTmdbApiKey)
-                var pool = discovered.filterNot { excluded.contains(it.uniqueKey) }
-                if (pool.isEmpty()) {
-                    pool = appState.homeRows.flatMap { it.items }
-                        .filter { (if (targetType == "movie") it.type == "movie" else it.type != "movie") && !excluded.contains(it.uniqueKey) && !appState.isDisliked(it) }
-                }
-                choice = if (weights.isNotEmpty() && Math.random() < 0.75 && pool.isNotEmpty()) {
-                    fromTaste = true
-                    pool.sortedByDescending { appState.tasteScore(it, weights) }.take(6).random()
-                } else {
-                    pool.randomOrNull()
-                }
-            }
-            if (choice != null) {
-                val enriched = StremioClient.resolveMetaPreview(appState.activeBaseURL, choice.type, choice.id, appState.effectiveTmdbApiKey) ?: choice
-                picked = enriched
-                pickedIsPersonalized = fromTaste
-                recent.add(0, enriched.uniqueKey)
-                if (recent.size > 35) recent.removeAt(recent.lastIndex)
-            }
-            rolling = false
-            if (keepRollFocus) {
-                try { rollBtnFocusRequester.requestFocus() } catch (_: Exception) {}
-            }
-        }
-    }
-
     LaunchedEffect(Unit) { if (picked == null) roll(keepRollFocus = false) }
 
-    val topControlsRequesters = remember { listOf(movieFilterFocus, seriesFilterFocus, rollBtnFocusRequester) }
+    val topControlsRequesters = remember { listOf(movieFilterFocus, seriesFilterFocus, styleBtnFocus, aiToggleFocus, rollBtnFocusRequester) }
     val bottomActionsRequesters = remember { listOf(watchBtnFocusRequester, favBtnFocusRequester, likeBtnFocusRequester, dislikeBtnFocusRequester) }
 
     fun topRowDpad(pos: Int): Modifier {
@@ -2191,7 +2310,8 @@ fun RandomPickerScreen(appState: AppState) {
             when (ev.key) {
                 Key.DirectionUp -> { appState.focusTopBarNonce++; true }
                 Key.DirectionDown -> {
-                    if (picked != null) runCatching { watchBtnFocusRequester.requestFocus() }
+                    if (aiMode) runCatching { micBtnFocus.requestFocus() }
+                    else if (picked != null) runCatching { watchBtnFocusRequester.requestFocus() }
                     true
                 }
                 Key.DirectionLeft -> {
@@ -2213,8 +2333,8 @@ fun RandomPickerScreen(appState: AppState) {
             if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
             when (ev.key) {
                 Key.DirectionUp -> {
-                    // Remonte TOUJOURS directement sur « Films » (puis Droite vers Séries / Autre tirage) sans jamais se décaler à droite !
-                    runCatching { movieFilterFocus.requestFocus() }
+                    if (aiMode) runCatching { micBtnFocus.requestFocus() }
+                    else runCatching { movieFilterFocus.requestFocus() }
                     true
                 }
                 Key.DirectionDown -> true
@@ -2231,52 +2351,173 @@ fun RandomPickerScreen(appState: AppState) {
         }
     }
 
+    val currentStyleLabel = CinephileAssistant.styleByKey(selectedStyleKey).label
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = if (appState.isTV) 42.dp else 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = if (appState.isTV) 42.dp else 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (!appState.isTV) {
             Text("Au hasard", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black)
         }
+        // Barre de contrôle unifiée : Films | Séries | Style ▾ | 🎙️ Assistant IA | Nouveau tirage
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 10.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 10.dp else 6.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             if (appState.isTV) {
-                Text("Au hasard", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
-                Spacer(Modifier.width(24.dp))
+                Text("Au hasard", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                Spacer(Modifier.width(12.dp))
             }
             PinceflixFocusPill(
                 text = "Films",
                 selected = filter == "movie",
-                onClick = { filter = "movie"; roll(keepRollFocus = false) },
+                onClick = {
+                    filter = "movie"
+                    if (aiMode) {
+                        aiCtx = aiCtx.copy(type = "movie")
+                        if (aiCtx.lastQuery.isNotBlank()) runAiQuery("Un autre")
+                    } else roll(keepRollFocus = false)
+                },
                 modifier = Modifier.focusRequester(movieFilterFocus).then(topRowDpad(0)),
-                fontSize = 14.sp,
-                horizontalPadding = if (appState.isTV) 16.dp else 14.dp,
-                verticalPadding = 9.dp
+                fontSize = if (appState.isTV) 13.sp else 12.sp,
+                horizontalPadding = if (appState.isTV) 14.dp else 10.dp,
+                verticalPadding = 8.dp
             )
             PinceflixFocusPill(
                 text = "Séries",
                 selected = filter == "series",
-                onClick = { filter = "series"; roll(keepRollFocus = false) },
+                onClick = {
+                    filter = "series"
+                    if (aiMode) {
+                        aiCtx = aiCtx.copy(type = "series")
+                        if (aiCtx.lastQuery.isNotBlank()) runAiQuery("Un autre")
+                    } else roll(keepRollFocus = false)
+                },
                 modifier = Modifier.focusRequester(seriesFilterFocus).then(topRowDpad(1)),
-                fontSize = 14.sp,
-                horizontalPadding = if (appState.isTV) 16.dp else 14.dp,
-                verticalPadding = 9.dp
+                fontSize = if (appState.isTV) 13.sp else 12.sp,
+                horizontalPadding = if (appState.isTV) 14.dp else 10.dp,
+                verticalPadding = 8.dp
             )
-            // Pousse le bouton « Nouveau tirage » à l'extrémité droite (portrait, paysage et TV)
+            PinceflixFocusPill(
+                text = if (selectedStyleKey == "all") "Style ▾" else "$currentStyleLabel ▾",
+                selected = selectedStyleKey != "all",
+                onClick = { showStyleDialog = true },
+                modifier = Modifier.focusRequester(styleBtnFocus).then(topRowDpad(2)),
+                fontSize = if (appState.isTV) 13.sp else 12.sp,
+                horizontalPadding = if (appState.isTV) 14.dp else 10.dp,
+                verticalPadding = 8.dp
+            )
+            PinceflixFocusPill(
+                text = "🎙️ IA",
+                selected = aiMode,
+                onClick = {
+                    aiMode = !aiMode
+                    if (!aiMode) stopVoice()
+                },
+                modifier = Modifier.focusRequester(aiToggleFocus).then(topRowDpad(3)),
+                fontSize = if (appState.isTV) 13.sp else 12.sp,
+                horizontalPadding = if (appState.isTV) 14.dp else 10.dp,
+                verticalPadding = 8.dp
+            )
             Spacer(Modifier.weight(1f))
-            // Toujours enabled = true + FocusRequester : le focus reste collé sur « Nouveau tirage » sans jamais repartir sur Accueil !
             PinceflixFocusButton(
-                text = if (rolling) "Tirage..." else "Nouveau tirage",
+                text = if (rolling) "…" else if (aiMode) "Autre" else "Nouveau tirage",
                 icon = Icons.Default.Shuffle,
                 primary = true,
                 onClick = { if (!rolling) roll(keepRollFocus = true) },
-                modifier = Modifier.focusRequester(rollBtnFocusRequester).then(topRowDpad(2))
+                modifier = Modifier.focusRequester(rollBtnFocusRequester).then(topRowDpad(4))
             )
+        }
+
+        // Panneau Assistant Cinéphile vocal intégré directement dans Au hasard
+        if (aiMode) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(AppBrandTheme.accentSelectedBg)
+                    .border(1.dp, PinceflixRed.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    .padding(if (appState.isTV) 14.dp else 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    PinceflixFocusButton(
+                        text = "🎙️ Parler à l'assistant",
+                        icon = Icons.Default.Mic,
+                        primary = true,
+                        modifier = Modifier
+                            .focusRequester(micBtnFocus)
+                            .onPreviewKeyEvent { ev ->
+                                if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (ev.key) {
+                                    Key.DirectionUp -> { runCatching { aiToggleFocus.requestFocus() }; true }
+                                    Key.DirectionDown -> { if (picked != null) runCatching { watchBtnFocusRequester.requestFocus() }; true }
+                                    else -> false
+                                }
+                            },
+                        onClick = { launchVoiceInput() }
+                    )
+                    if (lastSpokenPitch.isNotBlank()) {
+                        PinceflixFocusPill(
+                            text = if (isSpeaking) "⏹️ Couper voix" else "🔊 Réécouter",
+                            selected = isSpeaking,
+                            onClick = { if (isSpeaking) stopVoice() else speakFrench(lastSpokenPitch) },
+                            fontSize = 12.sp,
+                            horizontalPadding = 12.dp,
+                            verticalPadding = 7.dp
+                        )
+                    }
+                    if (!appState.isTV) {
+                        OutlinedTextField(
+                            value = aiTextInput,
+                            onValueChange = { aiTextInput = it },
+                            singleLine = true,
+                            placeholder = { Text("Ou tapez votre envie…", fontSize = 12.sp) },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = {
+                                if (aiTextInput.isNotBlank()) {
+                                    val q = aiTextInput
+                                    aiTextInput = ""
+                                    runAiQuery(q)
+                                }
+                            }),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                focusedBorderColor = PinceflixRed,
+                                unfocusedBorderColor = Color.White.copy(alpha = 0.25f)
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                    } else {
+                        Text(
+                            if (aiTranscript.isNotBlank()) "« $aiTranscript » — $aiStatus" else aiStatus,
+                            color = Color.White.copy(alpha = 0.88f),
+                            fontSize = 13.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                if (!appState.isTV) {
+                    Text(
+                        if (aiTranscript.isNotBlank()) "« $aiTranscript » • $aiStatus" else aiStatus,
+                        color = Color.White.copy(alpha = 0.84f),
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
 
         val item = picked
@@ -2286,7 +2527,7 @@ fun RandomPickerScreen(appState: AppState) {
                 .weight(1f)
                 .clip(RoundedCornerShape(18.dp))
                 .background(Color(0xFF14141D))
-                .padding(if (appState.isTV) 22.dp else 14.dp)
+                .padding(if (appState.isTV) 20.dp else 14.dp)
         ) {
             if (item == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -2295,7 +2536,7 @@ fun RandomPickerScreen(appState: AppState) {
             } else {
                 Row(
                     modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(22.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 22.dp else 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     AsyncImage(
@@ -2303,12 +2544,11 @@ fun RandomPickerScreen(appState: AppState) {
                         contentDescription = item.name,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .width(if (appState.isTV) 210.dp else 120.dp)
+                            .width(if (appState.isTV) 210.dp else 118.dp)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(14.dp))
-                            .then(if (!appState.isTV) Modifier.clickable { appState.openDetail(item) } else Modifier)
+                            .then(if (!appState.isTV) Modifier.clickable { stopVoice(); appState.openDetail(item) } else Modifier)
                     )
-                    // Colonne droite : infos en haut (weight 1f) + barre de boutons épinglée en bas (JAMAIS coupée hors-écran !)
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -2317,12 +2557,13 @@ fun RandomPickerScreen(appState: AppState) {
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             Text(
-                                buildString {
-                                    append(if (pickedIsPersonalized) "✨ POUR VOUS • " else "DÉCOUVERTE • ")
-                                    append(if (item.type == "movie") "FILM" else "SÉRIE")
+                                when {
+                                    pickedAiPitch.isNotBlank() -> "🎙️ ASSISTANT CINÉPHILE • ${if (item.type == "movie") "FILM" else "SÉRIE"}"
+                                    selectedStyleKey != "all" -> "${currentStyleLabel.uppercase()} • ${if (item.type == "movie") "FILM" else "SÉRIE"}"
+                                    else -> "DÉCOUVERTE • ${if (item.type == "movie") "FILM" else "SÉRIE"}"
                                 },
                                 color = PinceflixRed,
                                 fontSize = 11.sp,
@@ -2331,29 +2572,35 @@ fun RandomPickerScreen(appState: AppState) {
                             OfficialTitleLogo(
                                 item = item,
                                 apiKey = appState.effectiveTmdbApiKey,
-                                maxHeight = if (appState.isTV) 64.dp else 46.dp,
+                                maxHeight = if (appState.isTV) 58.dp else 44.dp,
                                 maxWidth = if (appState.isTV) 360.dp else 210.dp,
-                                fallbackFontSize = if (appState.isTV) 26.sp else 19.sp
+                                fallbackFontSize = if (appState.isTV) 25.sp else 18.sp
                             )
+                            val rtBadge = CinephileAssistant.formatDuration(pickedRuntime).takeIf { it.isNotBlank() }
                             Text(
-                                listOfNotNull(item.releaseInfo, item.imdbRating?.let { "★ $it" }, item.genres.take(3).joinToString(" • ").takeIf { it.isNotBlank() }).joinToString(" • "),
-                                color = Color.White.copy(alpha = 0.72f),
+                                listOfNotNull(
+                                    item.releaseInfo,
+                                    rtBadge,
+                                    item.imdbRating?.let { "★ $it" },
+                                    item.genres.take(3).joinToString(" • ").takeIf { it.isNotBlank() }
+                                ).joinToString(" • "),
+                                color = Color.White.copy(alpha = 0.74f),
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                item.description?.takeIf { it.isNotBlank() } ?: "Aucun résumé disponible.",
-                                color = Color.White.copy(alpha = 0.85f),
+                                pickedAiPitch.takeIf { it.isNotBlank() } ?: item.description?.takeIf { it.isNotBlank() } ?: "Aucun résumé disponible.",
+                                color = Color.White.copy(alpha = 0.88f),
                                 fontSize = 13.sp,
                                 lineHeight = 18.sp,
-                                maxLines = if (appState.isTV) 3 else 3,
+                                maxLines = if (appState.isTV) 4 else 4,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(8.dp))
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             PinceflixFocusButton(
@@ -2361,7 +2608,7 @@ fun RandomPickerScreen(appState: AppState) {
                                 icon = Icons.Default.PlayArrow,
                                 primary = true,
                                 modifier = Modifier.focusRequester(watchBtnFocusRequester).then(bottomRowDpad(0)),
-                                onClick = { appState.openDetail(item) }
+                                onClick = { stopVoice(); appState.openDetail(item) }
                             )
                             PinceflixFocusButton(
                                 text = if (appState.isFavorite(item)) "✓ Ma liste" else "+ Ma liste",
@@ -2391,5 +2638,41 @@ fun RandomPickerScreen(appState: AppState) {
                 }
             }
         }
+    }
+
+    if (showStyleDialog) {
+        AlertDialog(
+            onDismissRequest = { showStyleDialog = false },
+            containerColor = Color(0xFF14141D),
+            titleContentColor = Color.White,
+            title = { Text("Choisir un style (${if (filter == "series") "Séries" else "Films"})", fontWeight = FontWeight.Black) },
+            text = {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.heightIn(max = 380.dp)
+                ) {
+                    items(CinephileAssistant.styles, key = { it.key }) { opt ->
+                        PinceflixFocusPill(
+                            text = opt.label,
+                            selected = selectedStyleKey == opt.key,
+                            onClick = {
+                                selectedStyleKey = opt.key
+                                showStyleDialog = false
+                                if (aiMode) {
+                                    aiCtx = aiCtx.copy(styleKey = if (opt.key == "all") null else opt.key)
+                                    if (aiCtx.lastQuery.isNotBlank()) runAiQuery("Un autre")
+                                } else {
+                                    roll(keepRollFocus = false)
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                PinceflixFocusPill(text = "Fermer", onClick = { showStyleDialog = false })
+            }
+        )
     }
 }

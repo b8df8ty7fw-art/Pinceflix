@@ -12,16 +12,34 @@ struct RandomPickerView: View {
     @Environment(\.horizontalSizeClass) private var hSizeClass
     #endif
 
+    @StateObject private var voice = CinephileVoiceController()
     @State private var filter: RandomMediaFilter = .movie
+    @State private var selectedStyleKey: String = "all"
+    @State private var showStyleSheet: Bool = false
+    @State private var aiMode: Bool = false
+
     @State private var pickedItem: MetaPreview?
-    @State private var pickedIsPersonalized: Bool = false
+    @State private var pickedRuntime: Int = 0
+    @State private var pickedAiPitch: String = ""
     @State private var selectedItemForDetail: MetaPreview?
     @State private var isRolling = false
-    @State private var recentKeys: [String] = []
     @State private var rollGeneration: Int = 0
+
+    // Mémoire session anti-répétition infinie (ID brut + ID enrichi + titre normalisé -> 0 boucle !)
+    @State private var seenIds: Set<String> = []
+    @State private var seenTitles: Set<String> = []
+
+    // État conversationnel Assistant Cinéphile IA
+    @State private var aiCtx = CinephileQueryContext(type: "movie")
+    @State private var aiExcludedIds: Set<String> = []
+    @State private var aiExcludedTitles: Set<String> = []
+    @State private var aiTranscript: String = ""
+    @State private var aiStatus: String = "Décrivez à voix haute votre envie (ex. « film d'horreur de moins de 2h, classique et de niche »)."
+    @State private var aiTextInput: String = ""
+
     #if os(tvOS)
     private enum RandomTvFocus: Hashable {
-        case movie, series, roll, watch, fav, like, dislike
+        case movie, series, style, aiToggle, roll, dictation, voiceToggle, watch, fav, like, dislike
     }
     @FocusState private var tvFocus: RandomTvFocus?
     #endif
@@ -34,12 +52,17 @@ struct RandomPickerView: View {
         #endif
     }
 
+    private var currentStyleLabel: String {
+        CinephileAssistant.style(for: selectedStyleKey).label
+    }
+
     var body: some View {
         #if os(tvOS)
         randomContent
             .navigationDestination(item: $selectedItemForDetail) { item in
                 DetailView(preview: item)
             }
+            .onDisappear { voice.stopSpeaking() }
         #else
         NavigationStack {
             randomContent
@@ -49,6 +72,10 @@ struct RandomPickerView: View {
                     }
                 }
         }
+        .onDisappear {
+            voice.stopSpeaking()
+            voice.stopListeningInternal()
+        }
         #endif
     }
 
@@ -57,113 +84,231 @@ struct RandomPickerView: View {
             Color(red: 0.05, green: 0.05, blue: 0.07).ignoresSafeArea()
 
             #if os(tvOS)
-            // Mise en page Apple TV 4K 100 % fixe (sans scroll, zéro saut de position, focus toujours stable !)
-            VStack(spacing: 24) {
-                // Barre de contrôle fixe en haut : Titre + Filtres + Bouton « Autre tirage » alignés vers la gauche/centre (juste au-dessus de Regarder !)
-                HStack(spacing: 24) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Au hasard")
-                            .font(.title2.bold())
-                            .foregroundStyle(.white)
-                        Text("Découverte hors de votre liste et de vos habitudes.")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
+            VStack(spacing: 16) {
+                // Barre de contrôle unifiée : Films | Séries | Style ▾ | 🎙️ IA | Nouveau tirage
+                HStack(spacing: 14) {
+                    Text("Au hasard")
+                        .font(.title2.weight(.black))
+                        .foregroundStyle(.white)
 
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         ForEach(RandomMediaFilter.allCases) { f in
                             let fTarget: RandomTvFocus = (f == .movie) ? .movie : .series
                             Button {
                                 filter = f
-                                Task { await rollRandom() }
+                                if aiMode {
+                                    aiCtx.type = (f == .series) ? "series" : "movie"
+                                    if !aiCtx.lastQuery.isEmpty { Task { await runAiQuery("Un autre") } }
+                                } else {
+                                    Task { await rollRandom() }
+                                }
                             } label: {
-                                Text(f.rawValue)
-                                    .font(.headline.bold())
+                                Text(f.rawValue).font(.callout.bold())
                             }
                             .focused($tvFocus, equals: fTarget)
                             .onMoveCommand { dir in
-                                if dir == .down && pickedItem != nil {
-                                    tvFocus = .watch
-                                }
+                                if dir == .down { tvFocus = aiMode ? .dictation : (pickedItem != nil ? .watch : nil) }
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == f, horizontalPadding: 22, verticalPadding: 12))
+                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: filter == f, horizontalPadding: 18, verticalPadding: 10))
                         }
+
+                        Button {
+                            showStyleSheet = true
+                        } label: {
+                            Text(selectedStyleKey == "all" ? "Style ▾" : "\(currentStyleLabel) ▾")
+                                .font(.callout.bold())
+                                .lineLimit(1)
+                        }
+                        .focused($tvFocus, equals: .style)
+                        .onMoveCommand { dir in
+                            if dir == .down { tvFocus = aiMode ? .dictation : (pickedItem != nil ? .watch : nil) }
+                        }
+                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: selectedStyleKey != "all", horizontalPadding: 18, verticalPadding: 10))
+
+                        Button {
+                            aiMode.toggle()
+                            if !aiMode { voice.stopSpeaking() }
+                        } label: {
+                            Label("IA Vocale", systemImage: "mic.fill")
+                                .font(.callout.bold())
+                        }
+                        .focused($tvFocus, equals: .aiToggle)
+                        .onMoveCommand { dir in
+                            if dir == .down { tvFocus = aiMode ? .dictation : (pickedItem != nil ? .watch : nil) }
+                        }
+                        .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: aiMode, accentColor: AppBrandTheme.accent, horizontalPadding: 18, verticalPadding: 10))
                     }
 
-                    // Pousse le bouton « Nouveau tirage » à l'extrémité droite de la barre
-                    Spacer(minLength: 16)
+                    Spacer(minLength: 10)
 
-                    // Jamais .disabled(isRolling) sur tvOS : sinon le focus quitte le bouton et remonte sur « Accueil » !
                     Button {
                         guard !isRolling else { return }
                         Task { await rollRandom(keepRollFocus: true) }
                     } label: {
-                        Label(isRolling ? "Tirage..." : "Nouveau tirage", systemImage: "shuffle")
-                            .font(.headline.bold())
+                        Label(isRolling ? "…" : (aiMode ? "Autre proposition" : "Nouveau tirage"), systemImage: "shuffle")
+                            .font(.callout.bold())
                     }
                     .focused($tvFocus, equals: .roll)
                     .onMoveCommand { dir in
-                        if dir == .down && pickedItem != nil {
-                            tvFocus = .watch
-                        }
+                        if dir == .down { tvFocus = aiMode ? .dictation : (pickedItem != nil ? .watch : nil) }
                     }
-                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 28, verticalPadding: 14))
+                    .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, horizontalPadding: 22, verticalPadding: 11))
                 }
-                .padding(.horizontal, 48)
+                .padding(.horizontal, 44)
                 .focusSection()
 
-                // Carte cinéma horizontale à hauteur STRICTEMENT FIXE (ne disparaît et ne bouge jamais pendant le tirage)
+                // Panneau Assistant Cinéphile vocal Apple TV (Dictée Micro Siri Remote native + réponse vocale automatique !)
+                if aiMode {
+                    HStack(spacing: 16) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "mic.circle.fill")
+                                .font(.title2)
+                                .foregroundStyle(AppBrandTheme.accent)
+                            TextField("Maintenez Micro Siri Remote et parlez (ex : film d'horreur < 2h classique niche)…", text: $aiTextInput)
+                                .focused($tvFocus, equals: .dictation)
+                                .onSubmit {
+                                    let q = aiTextInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if !q.isEmpty {
+                                        aiTextInput = ""
+                                        Task { await runAiQuery(q) }
+                                    }
+                                }
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background(Color.white.opacity(0.09))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .frame(maxWidth: .infinity)
+
+                        if !voice.lastSpokenText.isEmpty {
+                            Button {
+                                if voice.isSpeaking { voice.stopSpeaking() }
+                                else { voice.speak(voice.lastSpokenText) }
+                            } label: {
+                                Label(voice.isSpeaking ? "Couper voix" : "Réécouter", systemImage: voice.isSpeaking ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                    .font(.callout.bold())
+                            }
+                            .focused($tvFocus, equals: .voiceToggle)
+                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: voice.isSpeaking, horizontalPadding: 18, verticalPadding: 11))
+                        }
+                    }
+                    .padding(.horizontal, 44)
+                    .focusSection()
+                }
+
                 tvFixedCinemaCard
-                    .padding(.horizontal, 48)
+                    .padding(.horizontal, 44)
                     .focusSection()
 
-                Spacer(minLength: 10)
+                Spacer(minLength: 6)
             }
-            .padding(.top, 12)
+            .padding(.top, 10)
+            .sheet(isPresented: $showStyleSheet) {
+                stylePickerSheet
+            }
             #else
-            // Mise en page iPhone / iPad / Mac à hauteur de carte fixe (aucun décalage du bouton « Autre tirage »)
             ScrollView {
-                VStack(spacing: 16) {
+                VStack(spacing: 14) {
                     VStack(spacing: 4) {
                         Text("Au hasard")
                             .font(.title2.bold())
                             .foregroundStyle(.white)
-                        Text("Découvrez un film ou une série hors de votre liste.")
-                            .font(.subheadline)
+                        Text("Vrai aléatoire sans répétition par style, ou discutez vocalement avec votre Assistant Cinéphile.")
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
-                    .padding(.top, 8)
-
-                    HStack(spacing: 8) {
-                        ForEach(RandomMediaFilter.allCases) { f in
-                            Button(f.rawValue) {
-                                filter = f
-                                Task { await rollRandom() }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(filter == f ? AppBrandTheme.accent : Color.white.opacity(0.14))
-                            .foregroundStyle(.white)
-                        }
-
-                        Spacer(minLength: 8)
-
-                        Button {
-                            guard !isRolling else { return }
-                            Task { await rollRandom() }
-                        } label: {
-                            Label(isRolling ? "Tirage..." : "Nouveau tirage", systemImage: "shuffle")
-                                .font(.subheadline.bold())
-                                .lineLimit(1)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 10)
-                                .background(AppBrandTheme.accent)
-                                .foregroundStyle(.white)
-                                .clipShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    .padding(.top, 6)
                     .padding(.horizontal)
+
+                    // Barre compacte : Films | Séries | Style ▾ | 🎙️ IA | Nouveau tirage
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(RandomMediaFilter.allCases) { f in
+                                Button(f.rawValue) {
+                                    filter = f
+                                    if aiMode {
+                                        aiCtx.type = (f == .series) ? "series" : "movie"
+                                        if !aiCtx.lastQuery.isEmpty { Task { await runAiQuery("Un autre") } }
+                                    } else {
+                                        Task { await rollRandom() }
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(filter == f ? AppBrandTheme.accent : Color.white.opacity(0.14))
+                                .foregroundStyle(.white)
+                            }
+
+                            Menu {
+                                ForEach(CinephileAssistant.styles) { opt in
+                                    Button {
+                                        selectedStyleKey = opt.key
+                                        if aiMode {
+                                            aiCtx.styleKey = (opt.key == "all") ? nil : opt.key
+                                            if !aiCtx.lastQuery.isEmpty { Task { await runAiQuery("Un autre") } }
+                                        } else {
+                                            Task { await rollRandom() }
+                                        }
+                                    } label: {
+                                        if selectedStyleKey == opt.key {
+                                            Label(opt.label, systemImage: "checkmark")
+                                        } else {
+                                            Text(opt.label)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(selectedStyleKey == "all" ? "Style" : currentStyleLabel)
+                                    Image(systemName: "chevron.down").font(.caption2)
+                                }
+                                .font(.subheadline.bold())
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 8)
+                                .background(selectedStyleKey == "all" ? Color.white.opacity(0.14) : AppBrandTheme.accent)
+                                .foregroundStyle(.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 9))
+                            }
+
+                            Button {
+                                aiMode.toggle()
+                                if !aiMode {
+                                    voice.stopSpeaking()
+                                    voice.stopListeningInternal()
+                                }
+                            } label: {
+                                Label("IA", systemImage: "mic.fill")
+                                    .font(.subheadline.bold())
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .background(aiMode ? AppBrandTheme.accent : Color.white.opacity(0.16))
+                                    .foregroundStyle(.white)
+                                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                guard !isRolling else { return }
+                                Task { await rollRandom() }
+                            } label: {
+                                Label(isRolling ? "…" : (aiMode ? "Autre" : "Nouveau tirage"), systemImage: "shuffle")
+                                    .font(.subheadline.bold())
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .background(AppBrandTheme.accent)
+                                    .foregroundStyle(.white)
+                                    .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal)
+                    }
+
+                    if aiMode {
+                        mobileCinephilePanel
+                            .padding(.horizontal)
+                    }
 
                     mobileFixedCard
                         .padding(.horizontal)
@@ -179,24 +324,133 @@ struct RandomPickerView: View {
         }
     }
 
+    #if os(iOS)
+    private var mobileCinephilePanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Button {
+                    voice.toggleListening { spoken in
+                        Task { await runAiQuery(spoken) }
+                    }
+                } label: {
+                    Label(voice.isListening ? "Je vous écoute… (stop)" : "Parler à l'assistant", systemImage: voice.isListening ? "waveform.circle.fill" : "mic.fill")
+                        .font(.subheadline.bold())
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .background(voice.isListening ? Color.red : AppBrandTheme.accent)
+                        .foregroundStyle(.white)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                if !voice.lastSpokenText.isEmpty {
+                    Button {
+                        if voice.isSpeaking { voice.stopSpeaking() }
+                        else { voice.speak(voice.lastSpokenText) }
+                    } label: {
+                        Image(systemName: voice.isSpeaking ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                            .font(.subheadline.bold())
+                            .padding(10)
+                            .background(Color.white.opacity(0.14))
+                            .foregroundStyle(.white)
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(voice.isSpeaking ? "Couper la voix" : "Réécouter le conseil")
+                }
+            }
+
+            if !voice.liveTranscript.isEmpty {
+                Text("« \(voice.liveTranscript) »")
+                    .font(.subheadline.italic())
+                    .foregroundStyle(.white)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            } else if !aiTranscript.isEmpty {
+                Text("« \(aiTranscript) »")
+                    .font(.caption.italic())
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+
+            Text(voice.voiceError ?? aiStatus)
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.78))
+
+            HStack(spacing: 8) {
+                TextField("Ou tapez votre envie (ex : horreur < 2h classique niche)…", text: $aiTextInput)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(Color.white.opacity(0.08))
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .onSubmit {
+                        let q = aiTextInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !q.isEmpty { aiTextInput = ""; Task { await runAiQuery(q) } }
+                    }
+                Button("Envoyer") {
+                    let q = aiTextInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !q.isEmpty { aiTextInput = ""; Task { await runAiQuery(q) } }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(AppBrandTheme.accent)
+            }
+        }
+        .padding(14)
+        .background(AppBrandTheme.accent.opacity(0.14))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(AppBrandTheme.accent.opacity(0.40), lineWidth: 1))
+    }
+    #endif
+
     #if os(tvOS)
-    // MARK: - Carte Apple TV 4K horizontale à hauteur fixe (zéro saut)
+    private var stylePickerSheet: some View {
+        NavigationStack {
+            ZStack {
+                Color(red: 0.05, green: 0.05, blue: 0.08).ignoresSafeArea()
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 18)], spacing: 18) {
+                        ForEach(CinephileAssistant.styles) { opt in
+                            Button {
+                                selectedStyleKey = opt.key
+                                showStyleSheet = false
+                                if aiMode {
+                                    aiCtx.styleKey = (opt.key == "all") ? nil : opt.key
+                                    if !aiCtx.lastQuery.isEmpty { Task { await runAiQuery("Un autre") } }
+                                } else {
+                                    Task { await rollRandom() }
+                                }
+                            } label: {
+                                Text(opt.label)
+                                    .font(.headline.bold())
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: selectedStyleKey == opt.key, horizontalPadding: 20, verticalPadding: 14))
+                        }
+                    }
+                    .padding(40)
+                }
+            }
+            .navigationTitle("Choisir un style")
+        }
+    }
+
     private var tvFixedCinemaCard: some View {
-        ZStack {
+        let cardH: CGFloat = aiMode ? 480 : 530
+        return ZStack {
             HStack(spacing: 0) {
-                // Visuel HD fixe à gauche
                 ZStack(alignment: .topLeading) {
                     if let item = pickedItem {
                         let visualURL = item.background ?? item.poster ?? ""
                         CachedAsyncImage(urlString: visualURL) {
                             Rectangle().fill(Color.white.opacity(0.08))
                         }
-                        .frame(width: 720, height: 540)
+                        .frame(width: 680, height: cardH)
                         .clipped()
                     } else {
-                        Rectangle()
-                            .fill(Color.white.opacity(0.06))
-                            .frame(width: 720, height: 540)
+                        Rectangle().fill(Color.white.opacity(0.06)).frame(width: 680, height: cardH)
                     }
 
                     LinearGradient(
@@ -204,10 +458,15 @@ struct RandomPickerView: View {
                         startPoint: .leading,
                         endPoint: .trailing
                     )
-                    .frame(width: 720, height: 540)
+                    .frame(width: 680, height: cardH)
 
                     if let item = pickedItem {
-                        Text((pickedIsPersonalized ? "✨ POUR VOUS • " : "DÉCOUVERTE • ") + (item.type == "movie" ? "FILM" : "SÉRIE"))
+                        let badge: String = {
+                            if !pickedAiPitch.isEmpty { return "🎙️ ASSISTANT CINÉPHILE • \(item.type == "movie" ? "FILM" : "SÉRIE")" }
+                            if selectedStyleKey != "all" { return "\(currentStyleLabel.uppercased()) • \(item.type == "movie" ? "FILM" : "SÉRIE")" }
+                            return "DÉCOUVERTE • \(item.type == "movie" ? "FILM" : "SÉRIE")"
+                        }()
+                        Text(badge)
                             .font(.caption.bold())
                             .padding(.horizontal, 14)
                             .padding(.vertical, 7)
@@ -217,27 +476,25 @@ struct RandomPickerView: View {
                             .padding(22)
                     }
                 }
-                .frame(width: 720, height: 540)
+                .frame(width: 680, height: cardH)
 
-                // Infos + synopsis FR + actions fixes à droite
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
                     if let item = pickedItem {
                         OfficialTitleLogoView(
                             item: item,
-                            maxHeight: 110,
+                            maxHeight: 96,
                             maxWidth: 460,
-                            fallbackFont: .system(size: 40, weight: .black),
+                            fallbackFont: .system(size: 38, weight: .black),
                             alignment: .leading
                         )
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                         HStack(spacing: 12) {
-                            if let year = item.releaseInfo, !year.isEmpty {
-                                Text(year)
-                            }
+                            if let year = item.releaseInfo, !year.isEmpty { Text(year) }
+                            let rt = CinephileAssistant.formatDuration(pickedRuntime)
+                            if !rt.isEmpty { Text(rt) }
                             if let rating = item.imdbRating, !rating.isEmpty {
-                                Text("★ \(rating)")
-                                    .foregroundStyle(.green)
+                                Text("★ \(rating)").foregroundStyle(.green)
                             }
                             if let genres = item.genres, !genres.isEmpty {
                                 Text(StremioClient.translateGenres(genres)?.prefix(3).joined(separator: " • ") ?? "")
@@ -247,49 +504,43 @@ struct RandomPickerView: View {
                         .font(.callout.weight(.semibold))
                         .foregroundStyle(.secondary)
 
-                        Text((item.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
-                             ? item.description!
-                             : "Aucun résumé disponible pour ce titre.")
+                        let bodyTxt = !pickedAiPitch.isEmpty
+                            ? pickedAiPitch
+                            : ((item.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                                ? item.description!
+                                : "Aucun résumé disponible pour ce titre.")
+                        Text(bodyTxt)
                             .font(.callout)
-                            .foregroundStyle(.white.opacity(0.88))
+                            .foregroundStyle(.white.opacity(0.90))
                             .lineLimit(6)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
 
-                        Spacer(minLength: 8)
+                        Spacer(minLength: 6)
 
-                        HStack(spacing: 16) {
+                        HStack(spacing: 14) {
                             Button {
+                                voice.stopSpeaking()
                                 selectedItemForDetail = item
                             } label: {
-                                Label("Regarder", systemImage: "play.fill")
-                                    .font(.headline.bold())
+                                Label("Regarder", systemImage: "play.fill").font(.headline.bold())
                             }
                             .focused($tvFocus, equals: .watch)
                             .onMoveCommand { dir in
-                                if dir == .up { tvFocus = .movie }
+                                if dir == .up { tvFocus = aiMode ? .dictation : .movie }
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(
-                                isSelected: true,
-                                accentColor: AppBrandTheme.accent,
-                                cornerRadius: 12,
-                                horizontalPadding: 28,
-                                verticalPadding: 16
-                            ))
+                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: true, accentColor: AppBrandTheme.accent, cornerRadius: 12, horizontalPadding: 26, verticalPadding: 15))
 
                             Button {
                                 appState.toggleFavorite(item)
                             } label: {
-                                Label(
-                                    "Ma liste",
-                                    systemImage: appState.isFavorite(item) ? "checkmark" : "plus"
-                                )
-                                .font(.headline.bold())
+                                Label("Ma liste", systemImage: appState.isFavorite(item) ? "checkmark" : "plus")
+                                    .font(.headline.bold())
                             }
                             .focused($tvFocus, equals: .fav)
                             .onMoveCommand { dir in
-                                if dir == .up { tvFocus = .movie }
+                                if dir == .up { tvFocus = aiMode ? .dictation : .movie }
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isFavorite(item), cornerRadius: 12, horizontalPadding: 24, verticalPadding: 16))
+                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isFavorite(item), cornerRadius: 12, horizontalPadding: 22, verticalPadding: 15))
 
                             Button {
                                 appState.setRating(.liked, for: item)
@@ -299,64 +550,59 @@ struct RandomPickerView: View {
                             }
                             .focused($tvFocus, equals: .like)
                             .onMoveCommand { dir in
-                                if dir == .up { tvFocus = .movie }
+                                if dir == .up { tvFocus = aiMode ? .dictation : .movie }
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isLiked(item), accentColor: Color.green.opacity(0.85), cornerRadius: 12, horizontalPadding: 20, verticalPadding: 16))
+                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isLiked(item), accentColor: Color.green.opacity(0.85), cornerRadius: 12, horizontalPadding: 18, verticalPadding: 15))
                             .accessibilityLabel(appState.isLiked(item) ? "Retirer J'aime" : "J'aime ce titre")
 
                             Button {
                                 appState.setRating(.disliked, for: item)
-                                if appState.isDisliked(item) {
-                                    Task { await rollRandom() }
-                                }
+                                if appState.isDisliked(item) { Task { await rollRandom() } }
                             } label: {
                                 Image(systemName: appState.isDisliked(item) ? "hand.thumbsdown.fill" : "hand.thumbsdown")
                                     .font(.headline.bold())
                             }
                             .focused($tvFocus, equals: .dislike)
                             .onMoveCommand { dir in
-                                if dir == .up { tvFocus = .movie }
+                                if dir == .up { tvFocus = aiMode ? .dictation : .movie }
                             }
-                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isDisliked(item), accentColor: Color.red.opacity(0.85), cornerRadius: 12, horizontalPadding: 20, verticalPadding: 16))
+                            .buttonStyle(PinceflixFocusPillButtonStyle(isSelected: appState.isDisliked(item), accentColor: Color.red.opacity(0.85), cornerRadius: 12, horizontalPadding: 18, verticalPadding: 15))
                             .accessibilityLabel("Je n'aime pas, passer à une autre proposition")
                         }
                     } else {
                         Spacer()
-                        Text("Appuyez sur « Autre tirage » pour lancer une découverte.")
+                        Text("Appuyez sur « Nouveau tirage » ou parlez à l'Assistant Cinéphile.")
                             .font(.headline)
                             .foregroundStyle(.secondary)
                         Spacer()
                     }
                 }
-                .padding(36)
-                .frame(maxWidth: .infinity, maxHeight: 540, alignment: .topLeading)
+                .padding(32)
+                .frame(maxWidth: .infinity, maxHeight: cardH, alignment: .topLeading)
             }
-            .frame(maxWidth: .infinity, minHeight: 540, maxHeight: 540)
+            .frame(maxWidth: .infinity, minHeight: cardH, maxHeight: cardH)
             .background(Color(red: 0.10, green: 0.10, blue: 0.13))
             .clipShape(RoundedRectangle(cornerRadius: 22))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22)
-                    .stroke(Color.white.opacity(0.12), lineWidth: 1)
-            )
+            .overlay(RoundedRectangle(cornerRadius: 22).stroke(Color.white.opacity(0.12), lineWidth: 1))
             .opacity(isRolling ? 0.55 : 1.0)
             .animation(.easeInOut(duration: 0.18), value: isRolling)
 
             if isRolling {
                 ProgressView("Recherche d'une découverte en français...")
-                    .tint(.red)
+                    .tint(AppBrandTheme.accent)
                     .foregroundStyle(.white)
                     .padding(24)
                     .background(Color.black.opacity(0.82))
                     .clipShape(RoundedRectangle(cornerRadius: 16))
             }
         }
-        .frame(height: 540)
+        .frame(height: cardH)
     }
     #else
-    // MARK: - Carte Mobile / iPad à hauteur fixe (zéro saut)
     private var mobileFixedCard: some View {
         let imgH = cardImageHeight
-        let totalH = imgH + 250
+        let bodyH: CGFloat = pickedAiPitch.isEmpty ? 250 : 300
+        let totalH = imgH + bodyH
         return ZStack {
             VStack(alignment: .leading, spacing: 0) {
                 ZStack(alignment: .topLeading) {
@@ -368,9 +614,7 @@ struct RandomPickerView: View {
                         .frame(height: imgH)
                         .clipped()
                     } else {
-                        Rectangle()
-                            .fill(Color.white.opacity(0.06))
-                            .frame(height: imgH)
+                        Rectangle().fill(Color.white.opacity(0.06)).frame(height: imgH)
                     }
 
                     LinearGradient(
@@ -381,7 +625,12 @@ struct RandomPickerView: View {
                     .frame(height: imgH)
 
                     if let item = pickedItem {
-                        Text((pickedIsPersonalized ? "✨ POUR VOUS • " : "DÉCOUVERTE • ") + (item.type == "movie" ? "FILM" : "SÉRIE"))
+                        let badge: String = {
+                            if !pickedAiPitch.isEmpty { return "🎙️ ASSISTANT CINÉPHILE • \(item.type == "movie" ? "FILM" : "SÉRIE")" }
+                            if selectedStyleKey != "all" { return "\(currentStyleLabel.uppercased()) • \(item.type == "movie" ? "FILM" : "SÉRIE")" }
+                            return "DÉCOUVERTE • \(item.type == "movie" ? "FILM" : "SÉRIE")"
+                        }()
+                        Text(badge)
                             .font(.caption2.bold())
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
@@ -401,12 +650,11 @@ struct RandomPickerView: View {
                             .lineLimit(1)
 
                         HStack(spacing: 10) {
-                            if let year = item.releaseInfo, !year.isEmpty {
-                                Text(year)
-                            }
+                            if let year = item.releaseInfo, !year.isEmpty { Text(year) }
+                            let rt = CinephileAssistant.formatDuration(pickedRuntime)
+                            if !rt.isEmpty { Text(rt) }
                             if let rating = item.imdbRating, !rating.isEmpty {
-                                Text("★ \(rating)")
-                                    .foregroundStyle(.green)
+                                Text("★ \(rating)").foregroundStyle(.green)
                             }
                             if let genres = item.genres, !genres.isEmpty {
                                 Text(StremioClient.translateGenres(genres)?.prefix(3).joined(separator: " • ") ?? "")
@@ -416,16 +664,19 @@ struct RandomPickerView: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
 
-                        Text((item.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
-                             ? item.description!
-                             : "Aucun résumé disponible.")
+                        let bodyTxt = !pickedAiPitch.isEmpty
+                            ? pickedAiPitch
+                            : ((item.description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                                ? item.description!
+                                : "Aucun résumé disponible.")
+                        Text(bodyTxt)
                             .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.86))
-                            .lineLimit(4)
+                            .foregroundStyle(.white.opacity(0.88))
+                            .lineLimit(pickedAiPitch.isEmpty ? 4 : 6)
 
                         Spacer(minLength: 4)
 
-                        HStack(spacing: 12) {
+                        HStack(spacing: 10) {
                             NavigationLink(destination: DetailView(preview: item)) {
                                 Label("Regarder", systemImage: "play.fill")
                                     .font(.subheadline.bold())
@@ -436,20 +687,18 @@ struct RandomPickerView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                             }
                             .buttonStyle(.plain)
+                            .simultaneousGesture(TapGesture().onEnded { voice.stopSpeaking() })
 
                             Button {
                                 appState.toggleFavorite(item)
                             } label: {
-                                Label(
-                                    "Ma liste",
-                                    systemImage: appState.isFavorite(item) ? "checkmark" : "plus"
-                                )
-                                .font(.subheadline.bold())
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(Color.white.opacity(0.16))
-                                .foregroundStyle(.white)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                Label("Ma liste", systemImage: appState.isFavorite(item) ? "checkmark" : "plus")
+                                    .font(.subheadline.bold())
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 12)
+                                    .background(Color.white.opacity(0.16))
+                                    .foregroundStyle(.white)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
                             }
                             .buttonStyle(.plain)
 
@@ -458,31 +707,27 @@ struct RandomPickerView: View {
                             } label: {
                                 Image(systemName: appState.isLiked(item) ? "hand.thumbsup.fill" : "hand.thumbsup")
                                     .font(.subheadline.bold())
-                                    .padding(.horizontal, 14)
+                                    .padding(.horizontal, 12)
                                     .padding(.vertical, 12)
                                     .background(appState.isLiked(item) ? Color.green.opacity(0.85) : Color.white.opacity(0.16))
                                     .foregroundStyle(.white)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(appState.isLiked(item) ? "Retirer J'aime" : "J'aime ce titre")
 
                             Button {
                                 appState.setRating(.disliked, for: item)
-                                if appState.isDisliked(item) {
-                                    Task { await rollRandom() }
-                                }
+                                if appState.isDisliked(item) { Task { await rollRandom() } }
                             } label: {
                                 Image(systemName: appState.isDisliked(item) ? "hand.thumbsdown.fill" : "hand.thumbsdown")
                                     .font(.subheadline.bold())
-                                    .padding(.horizontal, 14)
+                                    .padding(.horizontal, 12)
                                     .padding(.vertical, 12)
                                     .background(appState.isDisliked(item) ? Color.red.opacity(0.85) : Color.white.opacity(0.16))
                                     .foregroundStyle(.white)
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Je n'aime pas, passer à une autre proposition")
                         }
                     } else {
                         Spacer()
@@ -492,21 +737,18 @@ struct RandomPickerView: View {
                     }
                 }
                 .padding(18)
-                .frame(maxWidth: .infinity, maxHeight: 250, alignment: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: bodyH, alignment: .topLeading)
             }
             .frame(maxWidth: 620, minHeight: totalH, maxHeight: totalH)
             .background(Color(red: 0.10, green: 0.10, blue: 0.13))
             .clipShape(RoundedRectangle(cornerRadius: 18))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18)
-                    .stroke(Color.white.opacity(0.10), lineWidth: 1)
-            )
+            .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.white.opacity(0.10), lineWidth: 1))
             .opacity(isRolling ? 0.55 : 1.0)
             .animation(.easeInOut(duration: 0.18), value: isRolling)
 
             if isRolling {
                 ProgressView()
-                    .tint(.red)
+                    .tint(AppBrandTheme.accent)
                     .scaleEffect(1.25)
                     .padding(18)
                     .background(Color.black.opacity(0.75))
@@ -519,13 +761,68 @@ struct RandomPickerView: View {
 
     private var cardImageHeight: CGFloat {
         #if os(tvOS)
-        return 540
+        return 520
         #else
-        return hSizeClass == .regular ? 300 : 210
+        return hSizeClass == .regular ? 290 : 200
         #endif
     }
 
+    private func markSeen(raw: MetaPreview?, enriched: MetaPreview?) {
+        for it in [raw, enriched].compactMap({ $0 }) {
+            seenIds.insert(it.uniqueKey)
+            seenIds.insert(it.id)
+            let nt = CinephileAssistant.normTitle(it.name)
+            if !nt.isEmpty { seenTitles.insert(nt) }
+        }
+    }
+
+    private func runAiQuery(_ rawText: String) async {
+        let q = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return }
+        voice.stopSpeaking()
+        aiTranscript = q
+        aiStatus = "L'Assistant Cinéphile fouille sa vidéothèque…"
+        rollGeneration &+= 1
+        let gen = rollGeneration
+        isRolling = true
+        defer { if gen == rollGeneration { isRolling = false } }
+
+        let parsed = CinephileAssistant.parseFrenchVoiceQuery(q, previous: aiCtx, defaultType: filter == .series ? "series" : "movie")
+        aiCtx = parsed
+        var excl = aiExcludedIds
+        for entry in appState.contentRatings.values where entry.rating == .disliked { excl.insert(entry.key) }
+
+        let res = await CinephileAssistant.findRecommendation(
+            ctx: parsed,
+            apiKey: appState.effectiveTmdbApiKey,
+            excludedIds: excl,
+            excludedTitles: aiExcludedTitles,
+            kidsMode: appState.activeProfileIsKidsMode
+        )
+        guard gen == rollGeneration else { return }
+        if let res {
+            pickedItem = res.preview
+            pickedRuntime = res.runtimeMinutes
+            pickedAiPitch = res.pitch
+            aiStatus = res.criteriaSummary.isEmpty ? "Voici ma proposition cinéphile :" : "Critères compris : \(res.criteriaSummary)"
+            aiExcludedIds.insert(res.preview.uniqueKey)
+            aiExcludedIds.insert(res.preview.id)
+            let nt = CinephileAssistant.normTitle(res.preview.name)
+            if !nt.isEmpty { aiExcludedTitles.insert(nt) }
+            voice.speak(res.pitch)
+        } else {
+            let msg = "Je n'ai pas trouvé de nouveau titre exact pour ces critères. Essayez d'élargir un peu le style ou la durée."
+            aiStatus = msg
+            voice.speak(msg)
+        }
+    }
+
     private func rollRandom(keepRollFocus: Bool = false) async {
+        if aiMode && !aiCtx.lastQuery.isEmpty {
+            await runAiQuery("Un autre")
+            return
+        }
+        voice.stopSpeaking()
         rollGeneration &+= 1
         let gen = rollGeneration
         isRolling = true
@@ -534,109 +831,56 @@ struct RandomPickerView: View {
                 isRolling = false
                 #if os(tvOS)
                 if keepRollFocus {
-                    DispatchQueue.main.async {
-                        tvFocus = .roll
-                    }
+                    DispatchQueue.main.async { tvFocus = .roll }
                 }
                 #endif
             }
         }
 
         let targetType: String = (filter == .series) ? "series" : "movie"
+        let styleKey = selectedStyleKey
 
-        // Exclure Ma liste, l'historique, les derniers tirages et TOUS les titres dislikés
-        var hardExcluded = Set(recentKeys)
+        var hardExcluded = seenIds
         for fav in appState.favorites { hardExcluded.insert(fav.uniqueKey) }
         for hist in appState.watchHistory { hardExcluded.insert(hist.item.uniqueKey) }
-        for entry in appState.contentRatings.values where entry.rating == .disliked {
-            hardExcluded.insert(entry.key)
-        }
-        let weights = appState.genreAffinityWeights()
+        for entry in appState.contentRatings.values where entry.rating == .disliked { hardExcluded.insert(entry.key) }
 
-        // 1) Pool personnalisé basé sur les contenus visionnés, aimés (👍) et Ma liste
-        let precomputed = (targetType == "movie" ? appState.recommendedMoviesForYou : appState.recommendedSeriesForYou)
-            .filter { !hardExcluded.contains($0.uniqueKey) }
+        func isAlreadySeen(_ m: MetaPreview) -> Bool {
+            let nt = CinephileAssistant.normTitle(m.name)
+            return hardExcluded.contains(m.uniqueKey) || hardExcluded.contains(m.id) || (!nt.isEmpty && seenTitles.contains(nt))
+        }
 
-        var tasteSeeds: [MetaPreview] = []
-        var seedSeen = Set<String>()
-        func addSeed(_ m: MetaPreview) {
-            let match = (targetType == "movie") ? (m.type == "movie") : (m.type != "movie")
-            if match && seedSeen.insert(m.uniqueKey).inserted { tasteSeeds.append(m) }
-        }
-        for e in appState.contentRatings.values.filter({ $0.rating == .liked }).sorted(by: { $0.updatedAt > $1.updatedAt }) {
-            addSeed(MetaPreview(id: e.itemId, type: e.type, name: e.name, poster: nil, background: nil, description: nil, releaseInfo: nil, imdbRating: nil, genres: e.genres))
-        }
-        for h in appState.watchHistory { addSeed(h.item) }
-        for f in appState.favorites { addSeed(f) }
-
-        var seedRecs: [MetaPreview] = []
-        if precomputed.count < 6 && !tasteSeeds.isEmpty {
-            for s in tasteSeeds.prefix(2) {
-                let batch = await StremioClient.shared.fetchRecommendations(for: s, apiKey: appState.effectiveTmdbApiKey)
-                seedRecs.append(contentsOf: batch.filter {
-                    ((targetType == "movie") ? ($0.type == "movie") : ($0.type != "movie")) && !hardExcluded.contains($0.uniqueKey)
-                })
-            }
-        }
+        // Vrai aléatoire profond par pages aléatoires + style sélectionné (zéro boucle !)
+        let discovered = await CinephileAssistant.fetchDeepRandomPool(
+            type: targetType,
+            styleKey: styleKey,
+            apiKey: appState.effectiveTmdbApiKey
+        )
         guard gen == rollGeneration else { return }
 
-        var pSeen = Set<String>()
-        let personalizedPool = (precomputed + seedRecs)
-            .filter { pSeen.insert($0.uniqueKey).inserted }
-            .sorted { appState.tasteScore(for: $0, weights: weights) > appState.tasteScore(for: $1, weights: weights) }
-
-        var rawChoice: MetaPreview? = nil
-        var fromTaste = false
-        if !personalizedPool.isEmpty && Double.random(in: 0...1) < 0.72 {
-            rawChoice = Array(personalizedPool.prefix(min(10, personalizedPool.count))).randomElement()
-            fromTaste = (rawChoice != nil)
+        var pool = discovered.filter {
+            !isAlreadySeen($0) && CinephileAssistant.matchesStyle($0, styleKey: styleKey) && (!appState.activeProfileIsKidsMode || StremioClient.isAllowedInKidsMode($0))
+        }
+        if pool.isEmpty {
+            pool = appState.homeRows.flatMap(\.items).filter { item in
+                let isSer = item.type == "series" || item.type == "anime"
+                let typeOk = (targetType == "movie") ? !isSer : isSer
+                return typeOk && !isAlreadySeen(item) && CinephileAssistant.matchesStyle(item, styleKey: styleKey) && !appState.isDisliked(item)
+            }.shuffled()
+        }
+        if pool.isEmpty {
+            seenIds.removeAll()
+            seenTitles.removeAll()
+            pool = discovered.filter { CinephileAssistant.matchesStyle($0, styleKey: styleKey) && !appState.isDisliked($0) }
         }
 
-        if rawChoice == nil {
-            let homeKeys = Set(appState.homeRows.flatMap(\.items).map(\.uniqueKey))
-            let discovered = await StremioClient.shared.fetchRandomDiscovery(
-                type: targetType,
-                apiKey: appState.effectiveTmdbApiKey
-            )
-            guard gen == rollGeneration else { return }
-
-            var pool = discovered.filter { !hardExcluded.contains($0.uniqueKey) && !homeKeys.contains($0.uniqueKey) }
-            if pool.isEmpty {
-                pool = discovered.filter { !hardExcluded.contains($0.uniqueKey) }
-            }
-            if pool.isEmpty {
-                pool = appState.homeRows.flatMap(\.items).filter { item in
-                    let isSeries = item.type == "series" || item.type == "anime"
-                    if targetType == "movie" && isSeries { return false }
-                    if targetType == "series" && !isSeries { return false }
-                    return !recentKeys.contains(item.uniqueKey) && !appState.isDisliked(item)
-                }
-            }
-            if pool.isEmpty {
-                recentKeys = []
-                pool = (discovered.isEmpty ? appState.homeRows.flatMap(\.items) : discovered).filter { !appState.isDisliked($0) }
-            }
-
-            if !weights.isEmpty && Double.random(in: 0...1) < 0.75 {
-                let topRanked = pool.sorted { appState.tasteScore(for: $0, weights: weights) > appState.tasteScore(for: $1, weights: weights) }
-                rawChoice = Array(topRanked.prefix(max(1, min(6, topRanked.count)))).randomElement()
-                fromTaste = (rawChoice != nil)
-            } else {
-                rawChoice = pool.randomElement()
-            }
-        }
-
-        if let rawChoice {
-            // Enrichir systématiquement en français (titre + synopsis + genres FR) avant affichage !
-            let frenchChoice = await StremioClient.shared.enrichPreviewFrench(
-                rawChoice,
-                apiKey: appState.effectiveTmdbApiKey
-            )
+        if let rawChoice = pool.first {
+            let frenchChoice = await StremioClient.shared.enrichPreviewFrench(rawChoice, apiKey: appState.effectiveTmdbApiKey)
             guard gen == rollGeneration else { return }
             pickedItem = frenchChoice
-            pickedIsPersonalized = fromTaste
-            recentKeys.append(frenchChoice.uniqueKey)
-            if recentKeys.count > 40 { recentKeys.removeFirst(recentKeys.count - 40) }
+            pickedRuntime = 0
+            pickedAiPitch = ""
+            markSeen(raw: rawChoice, enriched: frenchChoice)
         }
     }
 }
