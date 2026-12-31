@@ -16,13 +16,13 @@
   <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="manifest" href="manifest.webmanifest?v=5.4.0" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=5.4.0" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=5.4.0" />
-  <link rel="stylesheet" href="styles.css?v=5.4.0" />
+  <link rel="manifest" href="manifest.webmanifest?v=5.5.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=5.5.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=5.5.0" />
+  <link rel="stylesheet" href="styles.css?v=5.5.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=5.4.0" preload="none"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=5.5.0" preload="none"></audio>
   <!-- Ancre technique hors-écran (strictement masquée à VoiceOver / TalkBack) -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-hidden="true"></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -70,45 +70,65 @@
 
   <!-- MODAL AJOUT / ÉDITION PROFIL -->
   <div id="profile-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-card">
-      <h2 id="modal-title">Ajouter un profil</h2>
-      <label class="field-label" for="input-prof-name">Nom du profil</label>
-      <input id="input-prof-name" class="input" type="text" placeholder="Ex. Enfant, Invité, Salon, TV..." autocomplete="off" />
-
-      <div id="modal-sources-wrap" class="hidden">
-        <div class="field-label">Catalogues &amp; sources à activer</div>
-        <div id="modal-sources-list" class="modal-sources-list"></div>
+    <div class="modal-card profile-modal-card">
+      <div class="profile-modal-header">
+        <h2 id="modal-title">Ajouter un profil</h2>
+        <button id="btn-close-profile-x" class="btn-icon-close" type="button" aria-label="Fermer">✕</button>
       </div>
 
-      <div id="modal-kids-wrap" class="modal-kids-wrap">
-        <label class="toggle-row">
-          <span>🧸 Mode Enfant (Jeunesse filtrée)</span>
-          <input id="input-prof-kids" type="checkbox" />
-        </label>
-      </div>
+      <div class="profile-modal-body">
+        <section class="profile-modal-section">
+          <div class="profile-modal-section-title">Identité &amp; Photo</div>
+          <div class="avatar-preview-row profile-avatar-hero">
+            <div id="modal-avatar-preview" class="avatar-preview-box" style="background:#b91c1c"></div>
+            <div class="avatar-preview-actions">
+              <input id="input-prof-photo" type="file" accept="image/*" class="hidden" />
+              <input id="input-prof-camera" type="file" accept="image/*" capture="user" class="hidden" />
+              <div class="profile-photo-btn-row">
+                <button id="btn-pick-prof-photo" class="btn-secondary btn-photo-compact" type="button">📷 Photothèque</button>
+                <button id="btn-camera-prof-photo" class="btn-secondary btn-photo-compact" type="button">📸 Prendre une photo</button>
+              </div>
+              <button id="btn-clear-prof-photo" class="btn-ghost btn-photo-clear hidden" type="button">🗑 Retirer la photo</button>
+            </div>
+          </div>
 
-      <div id="modal-nuvio-needed" class="status-text hidden" style="padding:8px 0;color:#fbbf24">
-        Connectez d'abord votre compte Nuvio (QR Code ou e-mail) pour activer automatiquement vos catalogues.
-      </div>
+          <label class="field-label" for="input-prof-name">Nom du profil</label>
+          <input id="input-prof-name" class="input" type="text" placeholder="Ex. Yanis, Salon, Enfant, TV..." autocomplete="off" />
 
-      <label class="field-label" for="input-prof-tmdb">Clé API TMDB (isolée uniquement à ce profil)</label>
-      <input id="input-prof-tmdb" class="input" type="text" placeholder="Optionnel : clé API TMDB dédiée à ce profil (non partagée)" autocomplete="off" autocapitalize="none" spellcheck="false" />
+          <div class="field-label">Couleur d'avatar (si pas de photo)</div>
+          <div id="color-picker" class="color-picker" role="radiogroup" aria-label="Couleur de l'avatar"></div>
+        </section>
 
-      <div class="field-label">Photo de profil (Médiathèque ou lien image)</div>
-      <div class="avatar-preview-row">
-        <div id="modal-avatar-preview" class="avatar-preview-box" style="background:#b91c1c"></div>
-        <div class="avatar-preview-actions">
-          <input id="input-prof-photo" type="file" accept="image/*" class="hidden" />
-          <button id="btn-pick-prof-photo" class="btn-secondary" type="button">📷 Choisir dans ma médiathèque</button>
-          <button id="btn-clear-prof-photo" class="btn-ghost hidden" type="button">Supprimer la photo</button>
+        <section id="modal-kids-wrap" class="profile-modal-section modal-kids-wrap">
+          <div class="profile-modal-section-title">Mode d'affichage</div>
+          <label class="toggle-row">
+            <span>🧸 Mode Enfant (Jeunesse filtrée)</span>
+            <input id="input-prof-kids" type="checkbox" />
+          </label>
+        </section>
+
+        <div id="modal-nuvio-needed" class="status-text hidden" style="padding:8px 12px;color:#fbbf24;background:rgba(251,191,36,0.08);border-radius:10px">
+          Connectez d'abord votre compte Nuvio (QR Code ou e-mail) pour activer automatiquement vos catalogues.
         </div>
+
+        <details id="modal-advanced-details" class="profile-modal-advanced">
+          <summary>⚙️ Options avancées (Lien photo URL, Catalogues, Clé TMDB)</summary>
+          <div class="profile-modal-advanced-inner">
+            <label class="field-label" for="input-prof-avatar-url">Lien URL d'image (optionnel)</label>
+            <input id="input-prof-avatar-url" class="input" type="url" placeholder="https://..." autocomplete="off" autocapitalize="none" spellcheck="false" />
+
+            <div id="modal-sources-wrap" class="hidden">
+              <div class="field-label">Catalogues &amp; sources à activer</div>
+              <div id="modal-sources-list" class="modal-sources-list"></div>
+            </div>
+
+            <label class="field-label" for="input-prof-tmdb">Clé API TMDB (isolée uniquement à ce profil)</label>
+            <input id="input-prof-tmdb" class="input" type="text" placeholder="Optionnel : clé API TMDB dédiée à ce profil" autocomplete="off" autocapitalize="none" spellcheck="false" />
+          </div>
+        </details>
       </div>
-      <input id="input-prof-avatar-url" class="input" type="url" placeholder="Ou coller un lien URL d'image (optionnel)" autocomplete="off" autocapitalize="none" spellcheck="false" />
 
-      <div class="field-label">Couleur d'avatar (si pas de photo)</div>
-      <div id="color-picker" class="color-picker" role="radiogroup" aria-label="Couleur de l'avatar"></div>
-
-      <div class="modal-actions">
+      <div class="modal-actions profile-modal-footer">
         <button id="btn-save-profile" class="btn-primary" type="button">Enregistrer</button>
         <button id="btn-delete-profile" class="btn-danger hidden" type="button">Supprimer</button>
         <button id="btn-cancel-profile" class="btn-secondary" type="button">Annuler</button>
@@ -1152,6 +1172,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=5.4.0" defer></script>
+  <script src="app.js?v=5.5.0" defer></script>
 </body>
 </html>

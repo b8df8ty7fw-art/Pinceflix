@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "5.5.0",
+          "date": "2026-12-31",
+          "localizedDescription": "v5.5.0 : Édition complète des profils (nom libre synchronisé multi-appareils, Photothèque + Appareil photo + URL, mise en page aérée), double-tap -10s/+10s actif même HUD masqué, lecteur vidéo automatiquement en paysage (rotation gauche/droite libre), et refonte universelle de CinéChat IA (comprend tous les thèmes : yakuza, mafieux, super-héros, braquage, sous-marin, acteurs, réalisateurs, etc.).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "5.4.0",
           "date": "2026-12-31",
           "localizedDescription": "v5.4.0 : Barre de navigation basse épurée (icônes seules + nom affiché uniquement sur l'onglet actif), nouvel onglet dédié « CinéChat » (icône pop-corn + micro) avec réponse vocale automatique ultra-naturelle HD (activée par défaut + option dans Réglages), bandes-annonces officielles intégrées au lecteur (VF en priorité -> VO en secours, ST/Voix ST/AD), et fluidité Android TV / Freebox Pop optimisée.",

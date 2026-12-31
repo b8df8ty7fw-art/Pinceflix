@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "5.4.0";
+  const APP_VERSION = "5.5.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -2923,6 +2923,30 @@
     });
   }
   hydrateScopedTmdbKeys();
+  const CUSTOM_NAMES_KEY = "pinceflix_profile_custom_names_v1";
+  function loadCustomNamesMap() {
+    try { return JSON.parse(localStorage.getItem(CUSTOM_NAMES_KEY) || "{}") || {}; } catch { return {}; }
+  }
+  function saveCustomNameForProfile(prof, name) {
+    if (!prof) return;
+    const clean = String(name || "").trim();
+    const map = loadCustomNamesMap();
+    if (clean) {
+      map[prof.id] = clean;
+      if (prof.nuvioProfileIndex != null) map[`nuvio_${prof.nuvioProfileIndex}`] = clean;
+    } else {
+      delete map[prof.id];
+      if (prof.nuvioProfileIndex != null) delete map[`nuvio_${prof.nuvioProfileIndex}`];
+    }
+    try { localStorage.setItem(CUSTOM_NAMES_KEY, JSON.stringify(map)); } catch {}
+  }
+  function getCustomNameForProfile(prof) {
+    if (!prof) return "";
+    const map = loadCustomNamesMap();
+    if (map[prof.id]) return String(map[prof.id]).trim();
+    if (prof.nuvioProfileIndex != null && map[`nuvio_${prof.nuvioProfileIndex}`]) return String(map[`nuvio_${prof.nuvioProfileIndex}`]).trim();
+    return "";
+  }
   function loadCustomAvatarsMap() {
     try { return JSON.parse(localStorage.getItem(CUSTOM_AVATARS_KEY) || "{}") || {}; } catch { return {}; }
   }
@@ -3192,9 +3216,24 @@
   const btnDeleteProfile = document.getElementById("btn-delete-profile");
   const modalAvatarPreview = document.getElementById("modal-avatar-preview");
   const inputProfPhoto = document.getElementById("input-prof-photo");
+  const inputProfCamera = document.getElementById("input-prof-camera");
   const btnPickProfPhoto = document.getElementById("btn-pick-prof-photo");
+  const btnCameraProfPhoto = document.getElementById("btn-camera-prof-photo");
   const btnClearProfPhoto = document.getElementById("btn-clear-prof-photo");
   const inputProfAvatarUrl = document.getElementById("input-prof-avatar-url");
+  const modalAdvancedDetails = document.getElementById("modal-advanced-details");
+
+  async function handlePickedAvatarFile(file) {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 256);
+      state.selectedAvatarImage = dataUrl;
+      if (inputProfAvatarUrl) inputProfAvatarUrl.value = "";
+      refreshModalAvatarPreview();
+    } catch (e) {
+      alert("Impossible d'importer cette image : " + (e?.message || e));
+    }
+  }
 
   function refreshModalAvatarPreview() {
     if (!modalAvatarPreview) return;
@@ -3220,18 +3259,16 @@
   }
 
   btnPickProfPhoto?.addEventListener("click", () => inputProfPhoto?.click());
+  btnCameraProfPhoto?.addEventListener("click", () => inputProfCamera?.click());
   inputProfPhoto?.addEventListener("change", async (ev) => {
     const file = ev.target.files?.[0];
     ev.target.value = "";
-    if (!file) return;
-    try {
-      const dataUrl = await compressImageFileToDataUrl(file, 256);
-      state.selectedAvatarImage = dataUrl;
-      if (inputProfAvatarUrl) inputProfAvatarUrl.value = "";
-      refreshModalAvatarPreview();
-    } catch (e) {
-      alert("Impossible d'importer cette image : " + (e?.message || e));
-    }
+    await handlePickedAvatarFile(file);
+  });
+  inputProfCamera?.addEventListener("change", async (ev) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = "";
+    await handlePickedAvatarFile(file);
   });
   btnClearProfPhoto?.addEventListener("click", () => {
     state.selectedAvatarImage = "";
@@ -3311,13 +3348,20 @@
       }
     }
     syncModalKidsVisibility();
+    if (modalAdvancedDetails) modalAdvancedDetails.open = false;
     btnDeleteProfile.classList.toggle("hidden", !prof);
     renderColorPicker();
     refreshModalAvatarPreview();
     profileModal.classList.remove("hidden");
+    const bodyEl = profileModal.querySelector(".profile-modal-body");
+    if (bodyEl) bodyEl.scrollTop = 0;
     inputProfName.focus();
   }
 
+  document.getElementById("btn-close-profile-x")?.addEventListener("click", () => {
+    profileModal.classList.add("hidden");
+    focusActiveProfileTile();
+  });
   document.getElementById("btn-cancel-profile").addEventListener("click", () => {
     profileModal.classList.add("hidden");
     focusActiveProfileTile();
@@ -3350,6 +3394,7 @@
 
     if (editingExisting) {
       editingExisting.name = name;
+      saveCustomNameForProfile(editingExisting, name);
       editingExisting.manifestUrl = finalUrl;
       editingExisting.extraManifestUrls = extraManifestUrls;
       editingExisting.color = state.selectedColor;
@@ -7015,26 +7060,445 @@
     }
   }
 
+  const CINECHAT_TOPIC_LIBRARIES = [
+    {
+      key: "yakuza", label: "Yakuza",
+      triggers: ["yakuza", "yakusa", "yakuzas", "triade", "triades", "mafia japonaise", "gokudo", "pègre japonaise", "pegre japonaise"],
+      tmdbKeywords: ["yakuza", "japanese mafia"],
+      items: [
+        { id: "tt1462667", type: "movie", name: "Outrage", year: 2010, runtime: 109, rating: "6.8", director: "Takeshi Kitano", pitch: "Guerre impitoyable de trahisons au sein d'un clan yakuza à Tokyo, orchestrée avec une froideur chirurgicale par Takeshi Kitano." },
+        { id: "tt0108188", type: "movie", name: "Sonatine, mélodie mortelle", year: 1993, runtime: 94, rating: "7.5", director: "Takeshi Kitano", pitch: "Un yakuza désabusé envoyé à Okinawa comprend qu'il a été piégé par son propre clan : un joyau culte, mélancolique et fulgurant." },
+        { id: "tt0070246", type: "movie", name: "Combat sans code d'honneur", year: 1973, runtime: 99, rating: "7.4", director: "Kinji Fukasaku", pitch: "Le Parrain japonais : l'ascension sanglante des clans yakuzas dans l'Hiroshima d'après-guerre, caméra à l'épaule." },
+        { id: "tt0119250", type: "movie", name: "Hana-bi", year: 1997, runtime: 103, rating: "7.7", director: "Takeshi Kitano", pitch: "Lion d'Or à Venise : un ex-flic poursuivi par les yakuzas offre un dernier voyage silencieux à son épouse." },
+        { id: "tt0096933", type: "movie", name: "Black Rain", year: 1989, runtime: 125, rating: "6.7", director: "Ridley Scott", pitch: "Deux policiers new-yorkais plongés dans les bas-fonds yakuzas d'Osaka sous néons et pluie battante." },
+        { id: "tt0296042", type: "movie", name: "Ichi the Killer", year: 2001, runtime: 129, rating: "6.9", director: "Takashi Miike", pitch: "Un chef yakuza disparaît et déclenche un jeu de piste extrême dans les rues de Shinjuku." },
+        { id: "tt1292648", type: "movie", name: "Tokyo Vice", year: 2022, runtime: 55, rating: "8.1", director: "Michael Mann", pitch: "Un jeune journaliste américain infiltre le milieu des yakuzas dans le Tokyo de la fin des années 90." },
+        { id: "tt12624392", type: "movie", name: "A Family (Yakuza and the Family)", year: 2021, runtime: 136, rating: "6.9", director: "Michihito Fujii", pitch: "Vingt ans de vie d'un jeune homme recueilli par un parrain yakuza, entre loyauté et monde qui change." },
+        { id: "tt2887954", type: "series", name: "Tokyo Vice", year: 2022, runtime: 55, rating: "8.1", director: "Michael Mann", pitch: "Un journaliste américain plonge dans les guerres secrètes des clans yakuzas à Tokyo." },
+        { id: "tt7908628", type: "series", name: "Giri/Haji", year: 2019, runtime: 58, rating: "7.8", director: "Julian Farino", pitch: "Un détective tokyoïte enquête à Londres sur son frère mêlé aux yakuzas, un thriller virtuose." }
+      ]
+    },
+    {
+      key: "mafia", label: "Mafia & Gangsters",
+      triggers: ["mafia", "mafieux", "gangster", "gangsters", "parrain", "cosa nostra", "mob", "pègre", "pegre", "truand", "bandit", "caid"],
+      tmdbKeywords: ["mafia", "gangster", "organized crime"],
+      items: [
+        { id: "tt0099685", type: "movie", name: "Les Affranchis", year: 1990, runtime: 146, rating: "8.7", director: "Martin Scorsese", pitch: "L'ascension euphorique puis la chute vertigineuse d'un petit truand au cœur de la mafia new-yorkaise." },
+        { id: "tt0068646", type: "movie", name: "Le Parrain", year: 1972, runtime: 175, rating: "9.2", director: "Francis Ford Coppola", pitch: "La fresque absolue sur le pouvoir, la famille et la tragédie d'un héritier rattrapé par l'empire Corleone." },
+        { id: "tt0112641", type: "movie", name: "Casino", year: 1995, runtime: 178, rating: "8.2", director: "Martin Scorsese", pitch: "Argent, trahisons et démesure dans le Las Vegas contrôlé par la pègre des années 70." },
+        { id: "tt0119008", type: "movie", name: "Donnie Brasco", year: 1997, runtime: 127, rating: "7.7", director: "Mike Newell", pitch: "Un agent du FBI infiltre la mafia si profondément qu'il se lie d'amitié avec le vétéran qui l'a parrainé." },
+        { id: "tt0086250", type: "movie", name: "Scarface", year: 1983, runtime: 170, rating: "8.3", director: "Brian De Palma", pitch: "L'ascension furieuse de Tony Montana dans le Miami des années 80 : culte et incandescent." },
+        { id: "tt0087843", type: "movie", name: "Il était une fois en Amérique", year: 1984, runtime: 229, rating: "8.3", director: "Sergio Leone", pitch: "L'amitié, l'amour et la trahison d'une bande de gosses devenus rois de la prohibition à New York." },
+        { id: "tt1235166", type: "movie", name: "Un prophète", year: 2009, runtime: 155, rating: "7.8", director: "Jacques Audiard", pitch: "En prison, un jeune homme solitaire apprend les codes du milieu corse et bâtit son propre empire." },
+        { id: "tt0141842", type: "series", name: "Les Soprano", year: 1999, runtime: 55, rating: "9.2", director: "David Chase", pitch: "Le chef-d'œuvre absolu : un parrain du New Jersey jongle entre sa famille criminelle et ses séances de psy." },
+        { id: "tt2049116", type: "series", name: "Gomorra", year: 2014, runtime: 50, rating: "8.6", director: "Stefano Sollima", pitch: "Immersion glaçante et ultra-réaliste dans la guerre des clans de la Camorra à Naples." },
+        { id: "tt2442560", type: "series", name: "Peaky Blinders", year: 2013, runtime: 58, rating: "8.8", director: "Steven Knight", pitch: "Dans le Birmingham d'après-guerre, Tommy Shelby hisse son gang de rue au sommet." }
+      ]
+    },
+    {
+      key: "superhero", label: "Super-héros",
+      triggers: ["super-heros", "super heros", "superheros", "super-hero", "superhero", "marvel", "dc comics", "batman", "spider-man", "spiderman", "avengers", "x-men", "justicier"],
+      tmdbKeywords: ["superhero", "based on comic"],
+      items: [
+        { id: "tt0468569", type: "movie", name: "The Dark Knight : Le Chevalier noir", year: 2008, runtime: 152, rating: "9.0", director: "Christopher Nolan", pitch: "Un polar monumental où Batman affronte le chaos absolu incarné par un Joker inoubliable." },
+        { id: "tt1877830", type: "movie", name: "The Batman", year: 2022, runtime: 176, rating: "7.8", director: "Matt Reeves", pitch: "Un polar noir pluvieux où un jeune Batman enquête sur un tueur à énigmes dans une Gotham crépusculaire." },
+        { id: "tt4633694", type: "movie", name: "Spider-Man : New Generation", year: 2018, runtime: 117, rating: "8.4", director: "Bob Persichetti", pitch: "Une révolution visuelle et émotionnelle où Miles Morales découvre le multivers des Spider-Man." },
+        { id: "tt3315342", type: "movie", name: "Logan", year: 2017, runtime: 137, rating: "8.1", director: "James Mangold", pitch: "Un western crépusculaire bouleversant où un Wolverine vieillissant escorte une jeune mutante." },
+        { id: "tt0409459", type: "movie", name: "Watchmen : Les Gardiens", year: 2009, runtime: 162, rating: "7.6", director: "Zack Snyder", pitch: "Dans une Amérique alternative des années 80, un ancien justicier enquête sur l'assassinat d'un héros." },
+        { id: "tt2015381", type: "movie", name: "Les Gardiens de la Galaxie", year: 2014, runtime: 121, rating: "8.0", director: "James Gunn", pitch: "Une bande de hors-la-loi cosmiques improbables portée par un humour irrésistible et une BO culte." },
+        { id: "tt1190634", type: "series", name: "The Boys", year: 2019, runtime: 60, rating: "8.7", director: "Eric Kripke", pitch: "Et si les super-héros étaient corrompus et gérés par une multinationale ? Satire mordante et explosive." },
+        { id: "tt3322312", type: "series", name: "Daredevil", year: 2015, runtime: 54, rating: "8.6", director: "Drew Goddard", pitch: "Avocat aveugle le jour, justicier implacable la nuit dans Hell's Kitchen, aux combats chorégraphiés." },
+        { id: "tt6741278", type: "series", name: "Invincible", year: 2021, runtime: 48, rating: "8.7", director: "Robert Kirkman", pitch: "Un ado hérite des pouvoirs du plus grand héros de la Terre… mais découvre un secret terrifiant." },
+        { id: "tt15435876", type: "series", name: "The Penguin", year: 2024, runtime: 58, rating: "8.7", director: "Lauren LeFranc", pitch: "L'ascension impitoyable d'Oz Cobb dans les bas-fonds mafieux de Gotham juste après The Batman." }
+      ]
+    },
+    {
+      key: "heist", label: "Braquage & Casse",
+      triggers: ["braquage", "casse", "cambriolage", "voleur", "voleurs", "banque", "heist", "arnaque", "escroc"],
+      tmdbKeywords: ["heist", "bank robbery"],
+      items: [
+        { id: "tt0113277", type: "movie", name: "Heat", year: 1995, runtime: 170, rating: "8.3", director: "Michael Mann", pitch: "Le face-à-face légendaire entre un braqueur méthodique et un inspecteur aussi obsessionnel que lui." },
+        { id: "tt0454848", type: "movie", name: "Inside Man : L'Homme de l'intérieur", year: 2006, runtime: 129, rating: "7.6", director: "Spike Lee", pitch: "Un braquage de banque d'une intelligence redoutable qui vire au duel psychologique avec un négociateur." },
+        { id: "tt0240772", type: "movie", name: "Ocean's Eleven", year: 2001, runtime: 116, rating: "7.7", director: "Steven Soderbergh", pitch: "Onze virtuoses de l'arnaque planifient le casse le plus élégant de l'histoire à Las Vegas." },
+        { id: "tt0840361", type: "movie", name: "The Town", year: 2010, runtime: 125, rating: "7.5", director: "Ben Affleck", pitch: "À Boston, un chef de gang de braqueurs tombe amoureux de l'otage de son dernier casse." },
+        { id: "tt3890160", type: "movie", name: "Baby Driver", year: 2017, runtime: 113, rating: "7.5", director: "Edgar Wright", pitch: "Un jeune pilote de braquage virtuose synchronise chaque course-poursuite sur sa playlist." },
+        { id: "tt6468322", type: "series", name: "La Casa de Papel", year: 2017, runtime: 50, rating: "8.2", director: "Álex Pina", pitch: "Un stratège mystérieux recrute huit spécialistes pour braquer la Fabrique nationale de la monnaie." },
+        { id: "tt2531336", type: "series", name: "Lupin", year: 2021, runtime: 48, rating: "7.5", director: "George Kay", pitch: "Inspiré par Arsène Lupin, Assane Diop multiplie les coups de maître élégants dans Paris." }
+      ]
+    },
+    {
+      key: "samurai", label: "Samouraï & Arts martiaux",
+      triggers: ["samourai", "samourais", "sabre", "katana", "ninja", "ronin", "shogun", "arts martiaux", "kung fu", "kung-fu", "karate", "boxe", "boxeur", "mma"],
+      tmdbKeywords: ["samurai", "martial arts", "boxing"],
+      items: [
+        { id: "tt0047478", type: "movie", name: "Les Sept Samouraïs", year: 1954, runtime: 207, rating: "8.6", director: "Akira Kurosawa", pitch: "Sept guerriers sans maître défendent un village paysan : le monument absolu du cinéma d'aventure." },
+        { id: "tt0056058", type: "movie", name: "Harakiri", year: 1962, runtime: 133, rating: "8.6", director: "Masaki Kobayashi", pitch: "Un samouraï déchu demande à accomplir le rituel dans la cour d'un clan et dévoile un récit glaçant." },
+        { id: "tt1436045", type: "movie", name: "13 Assassins", year: 2010, runtime: 141, rating: "7.5", director: "Takashi Miike", pitch: "Treize samouraïs préparent une embuscade héroïque contre un seigneur sadique : grandiose et nerveux." },
+        { id: "tt1899353", type: "movie", name: "The Raid", year: 2011, runtime: 101, rating: "7.6", director: "Gareth Evans", pitch: "Une unité d'élite piégée dans une tour de Jakarta : le sommet mondial de la chorégraphie martiale." },
+        { id: "tt1220719", type: "movie", name: "Ip Man", year: 2008, runtime: 106, rating: "8.0", director: "Wilson Yip", pitch: "La légende du maître de Wing Chun qui forma Bruce Lee, aux combats d'une grâce fulgurante." },
+        { id: "tt1291584", type: "movie", name: "Warrior", year: 2011, runtime: 140, rating: "8.1", director: "Gavin O'Connor", pitch: "Deux frères brisés se retrouvent dans le même tournoi de MMA : intense et incroyablement émouvant." },
+        { id: "tt2788316", type: "series", name: "Shōgun", year: 2024, runtime: 60, rating: "8.6", director: "Rachel Kondo", pitch: "Dans le Japon féodal de 1600, jeux politiques impitoyables, honneur samouraï et destin d'un navigateur." },
+        { id: "tt5743796", type: "series", name: "Warrior", year: 2019, runtime: 52, rating: "8.4", director: "Jonathan Tropper", pitch: "Imaginée par Bruce Lee : un prodige des arts martiaux plonge dans les guerres de gangs du San Francisco de 1878." }
+      ]
+    },
+    {
+      key: "timetravel", label: "Voyage dans le temps",
+      triggers: ["voyage dans le temps", "voyage temporel", "boucle temporelle", "remonter le temps", "machine a remonter", "paradoxe"],
+      tmdbKeywords: ["time travel", "time loop"],
+      items: [
+        { id: "tt0088763", type: "movie", name: "Retour vers le futur", year: 1985, runtime: 116, rating: "8.5", director: "Robert Zemeckis", pitch: "Un scénario d'horlogerie parfait où Marty McFly doit sauver sa propre existence en 1955." },
+        { id: "tt0114746", type: "movie", name: "L'Armée des douze singes", year: 1995, runtime: 129, rating: "8.0", director: "Terry Gilliam", pitch: "Un prisonnier du futur est renvoyé dans le passé pour retrouver l'origine d'un virus dévastateur." },
+        { id: "tt1276104", type: "movie", name: "Looper", year: 2012, runtime: 119, rating: "7.4", director: "Rian Johnson", pitch: "Un tueur à gages exécute des cibles envoyées du futur… jusqu'au jour où sa cible est lui-même." },
+        { id: "tt2397535", type: "movie", name: "Predestination", year: 2014, runtime: 97, rating: "7.4", director: "Peter & Michael Spierig", pitch: "Un agent temporel traque un poseur de bombe dans le paradoxe le plus vertigineux du cinéma." },
+        { id: "tt1631867", type: "movie", name: "Edge of Tomorrow", year: 2014, runtime: 113, rating: "7.9", director: "Doug Liman", pitch: "Un soldat revit sans cesse la même journée de débarquement contre des envahisseurs extraterrestres." },
+        { id: "tt5753856", type: "series", name: "Dark", year: 2017, runtime: 55, rating: "8.7", director: "Baran bo Odar", pitch: "La disparition d'enfants dans une ville allemande révèle un labyrinthe temporel reliant quatre familles." }
+      ]
+    },
+    {
+      key: "prison", label: "Prison & Évasion",
+      triggers: ["prison", "evasion", "evader", "carceral", "penitencier", "alcatraz", "cellule", "detenu"],
+      tmdbKeywords: ["prison", "prison escape"],
+      items: [
+        { id: "tt0111161", type: "movie", name: "Les Évadés", year: 1994, runtime: 142, rating: "9.3", director: "Frank Darabont", pitch: "Un banquier condamné à tort tisse une amitié lumineuse derrière les barreaux et garde un espoir indestructible." },
+        { id: "tt0054407", type: "movie", name: "Le Trou", year: 1960, runtime: 131, rating: "8.5", director: "Jacques Becker", pitch: "Quatre détenus creusent leur liberté à la Santé : un chef-d'œuvre français d'un suspense insoutenable." },
+        { id: "tt0079116", type: "movie", name: "L'Évadé d'Alcatraz", year: 1979, runtime: 112, rating: "7.6", director: "Don Siegel", pitch: "Clint Eastwood prépare minutieusement l'évasion impossible de la forteresse d'Alcatraz." },
+        { id: "tt0120689", type: "movie", name: "La Ligne verte", year: 1999, runtime: 189, rating: "8.6", director: "Frank Darabont", pitch: "Dans le couloir de la mort, un gardien découvre le don miraculeux d'un géant accusé d'un crime terrible." },
+        { id: "tt0455275", type: "series", name: "Prison Break", year: 2005, runtime: 44, rating: "8.3", director: "Paul Scheuring", pitch: "Un ingénieur se fait tatouer les plans de la prison pour faire évader son frère condamné à mort." },
+        { id: "tt0118421", type: "series", name: "Oz", year: 1997, runtime: 56, rating: "8.7", director: "Tom Fontana", pitch: "La série culte qui a réinventé la télévision : la survie au quotidien dans une unité pénitentiaire expérimentale." }
+      ]
+    },
+    {
+      key: "submarine", label: "Sous-marin",
+      triggers: ["sous-marin", "sous marin", "sous-marins", "torpille", "sonar", "abysses"],
+      tmdbKeywords: ["submarine"],
+      items: [
+        { id: "tt0082096", type: "movie", name: "Das Boot (Le Bateau)", year: 1981, runtime: 149, rating: "8.4", director: "Wolfgang Petersen", pitch: "Huis clos suffocant dans les entrailles d'un sous-marin pendant la bataille de l'Atlantique." },
+        { id: "tt0099810", type: "movie", name: "À la poursuite d'Octobre rouge", year: 1990, runtime: 135, rating: "7.5", director: "John McTiernan", pitch: "Duel stratégique haletant autour d'un sous-marin soviétique furtif commandé par Sean Connery." },
+        { id: "tt7458762", type: "movie", name: "Le Chant du loup", year: 2019, runtime: 115, rating: "6.9", director: "Antonin Baudry", pitch: "Un jeune analyste à l'oreille d'or tente d'éviter le pire à bord d'un sous-marin nucléaire français." },
+        { id: "tt0112740", type: "movie", name: "USS Alabama", year: 1995, runtime: 116, rating: "7.3", director: "Tony Scott", pitch: "Duel électrique entre Gene Hackman et Denzel Washington au bord de la guerre nucléaire." },
+        { id: "tt11846996", type: "series", name: "Vigil", year: 2021, runtime: 58, rating: "7.4", director: "Tom Edge", pitch: "Une policière enquête sur un meurtre à bord d'un sous-marin nucléaire britannique en plongée." }
+      ]
+    },
+    {
+      key: "shark", label: "Requins & Survie marine",
+      triggers: ["requin", "requins", "dents de la mer", "shark", "squale"],
+      tmdbKeywords: ["shark"],
+      items: [
+        { id: "tt0073195", type: "movie", name: "Les Dents de la mer", year: 1975, runtime: 124, rating: "8.1", director: "Steven Spielberg", pitch: "Le maître-étalon du suspense marin : trois hommes partent traquer un grand requin blanc." },
+        { id: "tt4052882", type: "movie", name: "Instinct de survie", year: 2016, runtime: 86, rating: "6.3", director: "Jaume Collet-Serra", pitch: "Une surfeuse blessée coincée sur un rocher à 200 mètres du rivage face à un prédateur tenace." },
+        { id: "tt0149261", type: "movie", name: "Peur bleue", year: 1999, runtime: 105, rating: "5.9", director: "Renny Harlin", pitch: "Une station marine isolée envahie par des requins génétiquement modifiés : fun et efficace." },
+        { id: "tt2932536", type: "movie", name: "47 Meters Down", year: 2017, runtime: 89, rating: "5.6", director: "Johannes Roberts", pitch: "Deux sœurs coincées au fond de l'océan dans une cage d'observation avec de moins en moins d'oxygène." }
+      ]
+    },
+    {
+      key: "pirate", label: "Pirates & Corsaires",
+      triggers: ["pirate", "pirates", "corsaire", "galion", "flibustier", "caraibes"],
+      tmdbKeywords: ["pirate"],
+      items: [
+        { id: "tt0325980", type: "movie", name: "Pirates des Caraïbes : La Malédiction du Black Pearl", year: 2003, runtime: 143, rating: "8.1", director: "Gore Verbinski", pitch: "Aventure virevoltante, humour et frissons fantastiques menés par l'incomparable Jack Sparrow." },
+        { id: "tt0311113", type: "movie", name: "Master and Commander : De l'autre côté du monde", year: 2003, runtime: 138, rating: "7.5", director: "Peter Weir", pitch: "Traque navale épique d'un corsaire fantôme au large du cap Horn." },
+        { id: "tt1535109", type: "movie", name: "Capitaine Phillips", year: 2013, runtime: 134, rating: "7.8", director: "Paul Greengrass", pitch: "Tension réaliste extrême lors de la prise d'otage d'un porte-conteneurs par des pirates modernes." },
+        { id: "tt2375692", type: "series", name: "Black Sails", year: 2014, runtime: 56, rating: "8.2", director: "Jonathan E. Steinberg", pitch: "Préquelle adulte et grandiose de L'Île au trésor autour du capitaine Flint à Nassau." }
+      ]
+    },
+    {
+      key: "space", label: "Espace & Cosmos",
+      triggers: ["espace", "spatial", "astronaute", "vaisseau", "planete", "planetes", "galaxie", "mars", "lune", "alien", "extraterrestre"],
+      tmdbKeywords: ["space", "astronaut", "alien"],
+      items: [
+        { id: "tt0816692", type: "movie", name: "Interstellar", year: 2014, runtime: 169, rating: "8.7", director: "Christopher Nolan", pitch: "Une odyssée spatiale bouleversante à travers un trou de ver pour offrir un avenir à l'humanité." },
+        { id: "tt0078748", type: "movie", name: "Alien, le huitième passager", year: 1979, runtime: 117, rating: "8.5", director: "Ridley Scott", pitch: "Dans l'espace, personne ne vous entendra crier : huis clos spatial et terreur organique absolue." },
+        { id: "tt3659388", type: "movie", name: "Seul sur Mars", year: 2015, runtime: 144, rating: "8.0", director: "Ridley Scott", pitch: "Laissé pour mort sur la planète rouge, un botaniste improvise sa survie avec ingéniosité et humour." },
+        { id: "tt2543164", type: "movie", name: "Premier Contact", year: 2016, runtime: 116, rating: "7.9", director: "Denis Villeneuve", pitch: "Une linguiste tente de déchiffrer la langue de vaisseaux venus d'ailleurs : poétique et fascinant." },
+        { id: "tt0448134", type: "movie", name: "Sunshine", year: 2007, runtime: 107, rating: "7.2", director: "Danny Boyle", pitch: "Une mission désespérée vers un soleil mourant : visuellement somptueux et hypnotique." },
+        { id: "tt3230854", type: "series", name: "The Expanse", year: 2015, runtime: 48, rating: "8.5", director: "Mark Fergus", pitch: "La référence absolue de la science-fiction spatiale réaliste, entre polar et géopolitique interstellaire." },
+        { id: "tt7772588", type: "series", name: "For All Mankind", year: 2019, runtime: 60, rating: "8.1", director: "Ronald D. Moore", pitch: "Et si la course à l'espace ne s'était jamais arrêtée ? Une uchronie spatiale passionnante." }
+      ]
+    },
+    {
+      key: "zombie", label: "Zombies & Post-apo",
+      triggers: ["zombie", "zombies", "mort-vivant", "morts-vivants", "apocalypse", "post-apo", "post apo", "epidemie", "virus", "infecte"],
+      tmdbKeywords: ["zombie", "post-apocalyptic"],
+      items: [
+        { id: "tt5700672", type: "movie", name: "Dernier train pour Busan", year: 2016, runtime: 118, rating: "7.6", director: "Yeon Sang-ho", pitch: "Un train à grande vitesse envahi par une épidémie foudroyante : haletant et bouleversant." },
+        { id: "tt0289043", type: "movie", name: "28 jours plus tard", year: 2002, runtime: 113, rating: "7.5", director: "Danny Boyle", pitch: "Un homme se réveille dans un Londres désert ravagé par un virus de fureur : électrique et viscéral." },
+        { id: "tt0365748", type: "movie", name: "Shaun of the Dead", year: 2004, runtime: 99, rating: "7.9", director: "Edgar Wright", pitch: "Deux trentenaires londoniens tentent de survivre à l'apocalypse zombie en se réfugiant au pub." },
+        { id: "tt1392190", type: "movie", name: "Mad Max : Fury Road", year: 2015, runtime: 120, rating: "8.1", director: "George Miller", pitch: "Une poursuite furieuse dans un désert post-apocalyptique : un opéra d'action pur." },
+        { id: "tt3581920", type: "series", name: "The Last of Us", year: 2023, runtime: 58, rating: "8.7", director: "Craig Mazin", pitch: "Un survivant endurci traverse une Amérique dévastée pour escorter une adolescente qui porte un espoir." },
+        { id: "tt6611916", type: "series", name: "Kingdom", year: 2019, runtime: 50, rating: "8.3", director: "Kim Eun-hee", pitch: "Une épidémie terrifiante frappe la Corée médiévale sur fond d'intrigues royales." }
+      ]
+    },
+    {
+      key: "spy", label: "Espionnage & Complot",
+      triggers: ["espion", "espions", "espionnage", "agent secret", "cia", "dgse", "mi6", "james bond", "infiltration"],
+      tmdbKeywords: ["spy", "espionage"],
+      items: [
+        { id: "tt0258463", type: "movie", name: "La Mémoire dans la peau", year: 2002, runtime: 119, rating: "7.9", director: "Doug Liman", pitch: "Un homme amnésique repêché en mer découvre ses réflexes d'agent d'élite traqué à travers l'Europe." },
+        { id: "tt0381061", type: "movie", name: "Casino Royale", year: 2006, runtime: 144, rating: "8.0", director: "Martin Campbell", pitch: "La première mission de 007 : nerveuse, élégante et portée par une partie de poker mémorable." },
+        { id: "tt1340800", type: "movie", name: "La Taupe", year: 2011, runtime: 127, rating: "7.0", director: "Tomas Alfredson", pitch: "Guerre froide feutrée où un vétéran du renseignement débusque une taupe au sommet du MI6." },
+        { id: "tt0405094", type: "movie", name: "La Vie des autres", year: 2006, runtime: 137, rating: "8.4", director: "Florian Henckel von Donnersmarck", pitch: "À Berlin-Est, un agent de la Stasi chargé d'écouter un couple d'artistes se laisse gagner par leur humanité." },
+        { id: "tt4063800", type: "series", name: "Le Bureau des légendes", year: 2015, runtime: 52, rating: "8.7", director: "Éric Rochant", pitch: "Le sommet mondial de la série d'espionnage réaliste, au cœur des agents clandestins de la DGSE." },
+        { id: "tt5875444", type: "series", name: "Slow Horses", year: 2022, runtime: 48, rating: "8.3", director: "Will Smith", pitch: "Des espions britanniques mis au placard mènent malgré eux des enquêtes explosives avec humour noir." }
+      ]
+    },
+    {
+      key: "racing", label: "Sport & Course Auto",
+      triggers: ["formule 1", "f1", "course auto", "voiture", "voitures", "racing", "sport", "football", "foot", "basket", "tennis"],
+      tmdbKeywords: ["car race", "formula one", "sports"],
+      items: [
+        { id: "tt1979320", type: "movie", name: "Rush", year: 2013, runtime: 123, rating: "8.1", director: "Ron Howard", pitch: "La rivalité électrisante entre Niki Lauda et James Hunt en Formule 1 dans les années 70." },
+        { id: "tt1950186", type: "movie", name: "Le Mans 66", year: 2019, runtime: 152, rating: "8.1", director: "James Mangold", pitch: "L'aventure folle d'un ingénieur visionnaire et d'un pilote rebelle prêts à défier Ferrari au Mans." },
+        { id: "tt1210166", type: "movie", name: "Le Stratège (Moneyball)", year: 2011, runtime: 133, rating: "7.6", director: "Bennett Miller", pitch: "Comment un directeur sportif sans budget révolutionne le baseball grâce aux statistiques." },
+        { id: "tt10986410", type: "series", name: "Ted Lasso", year: 2020, runtime: 35, rating: "8.8", director: "Bill Lawrence", pitch: "Un coach américain au cœur d'or reprend un club de foot anglais sans rien connaître aux règles." }
+      ]
+    },
+    {
+      key: "investigation", label: "Enquête & Serial Killer",
+      triggers: ["serial killer", "tueur en serie", "enquete", "detective", "inspecteur", "meurtre", "whodunit", "polar", "fbi", "cold case"],
+      tmdbKeywords: ["serial killer", "detective", "murder mystery"],
+      items: [
+        { id: "tt0114369", type: "movie", name: "Seven", year: 1995, runtime: 127, rating: "8.6", director: "David Fincher", pitch: "Deux détectives traquent un tueur méthodique inspiré par les sept péchés capitaux." },
+        { id: "tt0443706", type: "movie", name: "Zodiac", year: 2007, runtime: 157, rating: "7.7", director: "David Fincher", pitch: "La traque obsessionnelle d'un tueur insaisissable dans le San Francisco des années 70." },
+        { id: "tt0353969", type: "movie", name: "Memories of Murder", year: 2003, runtime: 131, rating: "8.1", director: "Bong Joon-ho", pitch: "Deux inspecteurs aux méthodes opposées face à la première affaire de tueur en série en Corée." },
+        { id: "tt1392214", type: "movie", name: "Prisoners", year: 2013, runtime: 153, rating: "8.2", director: "Denis Villeneuve", pitch: "Après la disparition de deux fillettes, un père désespéré et un détective mènent chacun leur enquête." },
+        { id: "tt8946378", type: "movie", name: "À couteaux tirés", year: 2019, runtime: 130, rating: "7.9", director: "Rian Johnson", pitch: "Un détective excentrique démêle les secrets d'une famille excentrique après la mort de son patriarche." },
+        { id: "tt2356777", type: "series", name: "True Detective", year: 2014, runtime: 58, rating: "8.9", director: "Nic Pizzolatto", pitch: "Deux détectives hantés revisitent sur dix-sept ans une enquête occulte en Louisiane." },
+        { id: "tt5290382", type: "series", name: "Mindhunter", year: 2017, runtime: 54, rating: "8.6", director: "Joe Penhall", pitch: "À la fin des années 70, deux agents du FBI inventent le profilage criminel en interviewant des tueurs." }
+      ]
+    },
+    {
+      key: "cooking", label: "Cuisine & Gastronomie",
+      triggers: ["cuisine", "cuisinier", "chef", "restaurant", "gastronomie", "patisserie"],
+      tmdbKeywords: ["cooking", "chef", "restaurant"],
+      items: [
+        { id: "tt2883512", type: "movie", name: "Chef", year: 2014, runtime: 114, rating: "7.3", director: "Jon Favreau", pitch: "Un grand chef plaque tout pour sillonner l'Amérique en food truck avec son fils : solaire et gourmand." },
+        { id: "tt9764362", type: "movie", name: "Le Menu", year: 2022, runtime: 107, rating: "7.2", director: "Mark Mylod", pitch: "Un dîner gastronomique sur une île isolée qui réserve des plats très inattendus." },
+        { id: "tt11127680", type: "movie", name: "The Chef (Boiling Point)", year: 2021, runtime: 92, rating: "7.5", director: "Philip Barantini", pitch: "Un plan-séquence hallucinant au cœur d'un service sous haute tension dans un restaurant londonien." },
+        { id: "tt14452776", type: "series", name: "The Bear", year: 2022, runtime: 35, rating: "8.6", director: "Christopher Storer", pitch: "Un jeune prodige de la haute gastronomie reprend la sandwicherie familiale à Chicago." }
+      ]
+    },
+    {
+      key: "chess", label: "Échecs & Génie",
+      triggers: ["echecs", "echec", "chess", "mathematiques", "genie", "hacker", "hackers", "informatique", "cyber"],
+      tmdbKeywords: ["chess", "hacker", "genius"],
+      items: [
+        { id: "tt1596345", type: "movie", name: "Le Prodige", year: 2014, runtime: 115, rating: "7.0", director: "Edward Zwick", pitch: "Le duel mythique de Bobby Fischer contre le champion soviétique en pleine guerre froide." },
+        { id: "tt0108065", type: "movie", name: "À la recherche de Bobby Fischer", year: 1993, runtime: 109, rating: "7.4", director: "Steven Zaillian", pitch: "Un jeune garçon doté d'un don stupéfiant pour les échecs découvre la pression du haut niveau." },
+        { id: "tt2084970", type: "movie", name: "Imitation Game", year: 2014, runtime: 114, rating: "8.0", director: "Morten Tyldum", pitch: "Alan Turing et son équipe tentent de casser le code secret Enigma pendant la Seconde Guerre mondiale." },
+        { id: "tt0119217", type: "movie", name: "Will Hunting", year: 1997, runtime: 126, rating: "8.3", director: "Gus Van Sant", pitch: "Un jeune homme rebelle doté d'un génie mathématique hors norme fait une rencontre décisive." },
+        { id: "tt10048342", type: "series", name: "Le Jeu de la dame", year: 2020, runtime: 56, rating: "8.5", director: "Scott Frank", pitch: "L'ascension fulgurante d'une orpheline prodige des échecs dans les années 60." },
+        { id: "tt4158110", type: "series", name: "Mr. Robot", year: 2015, runtime: 48, rating: "8.5", director: "Sam Esmail", pitch: "Un ingénieur en cybersécurité solitaire est recruté par un mystérieux collectif de hackers." }
+      ]
+    },
+    {
+      key: "cyberpunk", label: "Cyberpunk & IA",
+      triggers: ["cyberpunk", "intelligence artificielle", "robot", "robots", "androide", "dystopie", "matrice", "futuriste"],
+      tmdbKeywords: ["cyberpunk", "artificial intelligence", "dystopia"],
+      items: [
+        { id: "tt0083658", type: "movie", name: "Blade Runner", year: 1982, runtime: 117, rating: "8.1", director: "Ridley Scott", pitch: "Dans un Los Angeles pluvieux et néon, un détective traque des androïdes en quête d'humanité." },
+        { id: "tt1856101", type: "movie", name: "Blade Runner 2049", year: 2017, runtime: 164, rating: "8.0", director: "Denis Villeneuve", pitch: "Une enquête crépusculaire somptueuse sur un secret capable de bouleverser l'équilibre du monde." },
+        { id: "tt0470752", type: "movie", name: "Ex Machina", year: 2014, runtime: 108, rating: "7.7", director: "Alex Garland", pitch: "Un jeune programmeur est invité à tester une intelligence artificielle troublante dans une maison isolée." },
+        { id: "tt0133093", type: "movie", name: "Matrix", year: 1999, runtime: 136, rating: "8.7", director: "Lana & Lilly Wachowski", pitch: "Un hacker découvre que le monde dans lequel il vit est une simulation contrôlée par les machines." },
+        { id: "tt11280740", type: "series", name: "Severance", year: 2022, runtime: 50, rating: "8.7", director: "Dan Erickson", pitch: "Des employés ont dissocié chirurgicalement leurs souvenirs professionnels et personnels : fascinant." },
+        { id: "tt2085059", type: "series", name: "Black Mirror", year: 2011, runtime: 55, rating: "8.7", director: "Charlie Brooker", pitch: "Chaque épisode indépendant explore avec finesse les dérives troublantes de nos technologies." }
+      ]
+    },
+    {
+      key: "medieval", label: "Médiéval & Vikings",
+      triggers: ["medieval", "moyen age", "chevalier", "chevaliers", "viking", "vikings", "gladiateur", "rome", "antique", "peplum"],
+      tmdbKeywords: ["medieval", "viking", "roman empire"],
+      items: [
+        { id: "tt0172495", type: "movie", name: "Gladiator", year: 2000, runtime: 155, rating: "8.5", director: "Ridley Scott", pitch: "Un général romain trahi devient gladiateur pour affronter l'empereur qui a détruit sa famille." },
+        { id: "tt0320661", type: "movie", name: "Kingdom of Heaven", year: 2005, runtime: 144, rating: "7.3", director: "Ridley Scott", pitch: "Un jeune forgeron français se retrouve au cœur de la défense de Jérusalem au XIIe siècle." },
+        { id: "tt11138512", type: "movie", name: "The Northman", year: 2022, runtime: 137, rating: "7.0", director: "Robert Eggers", pitch: "Une fresque viking viscérale et mythologique portée par une quête de vengeance implacable." },
+        { id: "tt2306299", type: "series", name: "Vikings", year: 2013, runtime: 45, rating: "8.5", director: "Michael Hirst", pitch: "L'épopée légendaire de Ragnar Lothbrok, explorateur et guerrier intrépide." },
+        { id: "tt4179452", type: "series", name: "The Last Kingdom", year: 2015, runtime: 55, rating: "8.5", director: "Stephen Butchard", pitch: "Élevé par les Vikings mais né Saxon, Uhtred combat pour reprendre la terre de ses ancêtres." }
+      ]
+    },
+    {
+      key: "mindbend", label: "Twist & Thriller Psychologique",
+      triggers: ["twist", "retournement", "retourne le cerveau", "mindfuck", "psychologique", "paranoia", "manipulateur", "labyrinthe"],
+      tmdbKeywords: ["plot twist", "psychological thriller"],
+      items: [
+        { id: "tt1130884", type: "movie", name: "Shutter Island", year: 2010, runtime: 138, rating: "8.2", director: "Martin Scorsese", pitch: "Un marshal enquête sur une disparition dans un hôpital psychiatrique insulaire où rien n'est ce qu'il paraît." },
+        { id: "tt0482571", type: "movie", name: "Le Prestige", year: 2006, runtime: 130, rating: "8.5", director: "Christopher Nolan", pitch: "Deux magiciens rivaux du Londres victorien basculent dans l'obsession pour créer l'illusion ultime." },
+        { id: "tt0209144", type: "movie", name: "Memento", year: 2000, runtime: 113, rating: "8.4", director: "Christopher Nolan", pitch: "Un homme atteint d'amnésie immédiate traque un meurtrier grâce à ses Polaroïds et tatouages." },
+        { id: "tt0364569", type: "movie", name: "Old Boy", year: 2003, runtime: 120, rating: "8.3", director: "Park Chan-wook", pitch: "Séquestré 15 ans sans explication puis libéré soudainement, un homme a cinq jours pour comprendre pourquoi." },
+        { id: "tt4857264", type: "movie", name: "L'Accusé (Contratiempo)", year: 2016, runtime: 106, rating: "8.0", director: "Oriol Paulo", pitch: "Un entrepreneur prépare sa défense avec une avocate redoutable : chaque détail renverse le précédent." },
+        { id: "tt2267998", type: "movie", name: "Gone Girl", year: 2014, runtime: 149, rating: "8.1", director: "David Fincher", pitch: "La disparition soudaine d'une épouse transforme son mari en cible médiatique dans un jeu retors." }
+      ]
+    },
+    {
+      key: "cartel", label: "Cartel & Narcos",
+      triggers: ["cartel", "cartels", "narco", "narcos", "drogue", "colombie", "mexique", "trafic", "dea"],
+      tmdbKeywords: ["drug cartel", "drug trafficking"],
+      items: [
+        { id: "tt3397884", type: "movie", name: "Sicario", year: 2015, runtime: 121, rating: "7.7", director: "Denis Villeneuve", pitch: "Une agente du FBI idéaliste découvre la brutalité grise de la guerre secrète contre les cartels." },
+        { id: "tt0181865", type: "movie", name: "Traffic", year: 2000, runtime: 147, rating: "7.6", director: "Steven Soderbergh", pitch: "Trois destins croisés de part et d'autre de la frontière autour du trafic de stupéfiants." },
+        { id: "tt2707408", type: "series", name: "Narcos", year: 2015, runtime: 50, rating: "8.8", director: "Chris Brancato", pitch: "La traque haletante de Pablo Escobar et du cartel de Medellín par la DEA." },
+        { id: "tt0903747", type: "series", name: "Breaking Bad", year: 2008, runtime: 48, rating: "9.5", director: "Vince Gilligan", pitch: "La métamorphose vertigineuse d'un professeur de chimie en baron incontournable du Nouveau-Mexique." },
+        { id: "tt5071412", type: "series", name: "Ozark", year: 2017, runtime: 58, rating: "8.5", director: "Bill Dubuque", pitch: "Un conseiller financier déplace sa famille dans le Missouri pour blanchir l'argent d'un cartel." }
+      ]
+    },
+    {
+      key: "monster", label: "Monstres, Dinosaures & Kaiju",
+      triggers: ["dinosaure", "dinosaures", "godzilla", "kaiju", "monstre", "monstres", "creature", "jurassic", "king kong"],
+      tmdbKeywords: ["dinosaur", "monster", "kaiju"],
+      items: [
+        { id: "tt0107290", type: "movie", name: "Jurassic Park", year: 1993, runtime: 127, rating: "8.2", director: "Steven Spielberg", pitch: "L'émerveillement absolu qui bascule dans le frisson sur une île peuplée de dinosaures ressuscités." },
+        { id: "tt23289160", type: "movie", name: "Godzilla Minus One", year: 2023, runtime: 124, rating: "7.7", director: "Takashi Yamazaki", pitch: "Dans le Japon dévasté de 1947, un drame humain vibrant face à un Godzilla terrifiant." },
+        { id: "tt0468492", type: "movie", name: "The Host", year: 2006, runtime: 120, rating: "7.1", director: "Bong Joon-ho", pitch: "Une famille coréenne ordinaire se lance à la poursuite d'une créature sortie du fleuve Han." },
+        { id: "tt1663662", type: "movie", name: "Pacific Rim", year: 2013, runtime: 131, rating: "6.9", director: "Guillermo del Toro", pitch: "Des robots géants pilotés en duo affrontent des monstres colossaux surgis des abysses." }
+      ]
+    },
+    {
+      key: "vampire", label: "Vampires, Démons & Occulte",
+      triggers: ["vampire", "vampires", "dracula", "exorcisme", "exorciste", "demon", "demons", "fantome", "fantomes", "maison hantee", "paranormal"],
+      tmdbKeywords: ["vampire", "exorcism", "haunted house"],
+      items: [
+        { id: "tt0103874", type: "movie", name: "Dracula", year: 1992, runtime: 128, rating: "7.4", director: "Francis Ford Coppola", pitch: "Un opéra gothique somptueux, sensuel et baroque autour de la légende immortelle." },
+        { id: "tt1139797", type: "movie", name: "Morse (Let the Right One In)", year: 2008, runtime: 114, rating: "7.9", director: "Tomas Alfredson", pitch: "Dans une banlieue suédoise enneigée, un garçon solitaire se lie d'amitié avec une étrange voisine." },
+        { id: "tt1457767", type: "movie", name: "Conjuring : Les Dossiers Warren", year: 2013, runtime: 112, rating: "7.5", director: "James Wan", pitch: "Un couple d'enquêteurs du paranormal confronté à une présence maléfique dans une ferme isolée." },
+        { id: "tt6763664", type: "series", name: "The Haunting of Hill House", year: 2018, runtime: 55, rating: "8.6", director: "Mike Flanagan", pitch: "Une famille marquée à jamais par la demeure hantée de son enfance : effrayant et déchirant." },
+        { id: "tt10574558", type: "series", name: "Sermons de minuit", year: 2021, runtime: 60, rating: "7.7", director: "Mike Flanagan", pitch: "L'arrivée d'un jeune prêtre charismatique sur une île isolée déclenche des prodiges troublants." }
+      ]
+    },
+    {
+      key: "legal", label: "Justice & Procès",
+      triggers: ["proces", "avocat", "avocats", "tribunal", "juge", "justice", "juridique", "medical", "hopital", "medecin", "docteur"],
+      tmdbKeywords: ["courtroom", "lawyer", "hospital"],
+      items: [
+        { id: "tt0050083", type: "movie", name: "12 Hommes en colère", year: 1957, runtime: 96, rating: "9.0", director: "Sidney Lumet", pitch: "Un juré unique fait vaciller les certitudes de onze autres dans un huis clos judiciaire absolu." },
+        { id: "tt17009710", type: "movie", name: "Anatomie d'une chute", year: 2023, runtime: 151, rating: "7.7", director: "Justine Triet", pitch: "Palme d'Or : un procès captivant dissèque chaque recoin d'un couple après une chute mystérieuse." },
+        { id: "tt3032476", type: "series", name: "Better Call Saul", year: 2015, runtime: 50, rating: "9.0", director: "Vince Gilligan", pitch: "La transformation d'un petit avocat débrouillard en maître de l'esquive juridique." },
+        { id: "tt0412142", type: "series", name: "Dr House", year: 2004, runtime: 44, rating: "8.7", director: "David Shore", pitch: "Un diagnosticien brillant et misanthrope résout les énigmes médicales les plus impossibles." },
+        { id: "tt31938062", type: "series", name: "The Pitt", year: 2025, runtime: 50, rating: "8.9", director: "R. Scott Gemmill", pitch: "Une garde de 15 heures en temps réel aux urgences de Pittsburgh : haletant et humain." }
+      ]
+    },
+    {
+      key: "feelgood", label: "Feel-good & Comédie culte",
+      triggers: ["feel good", "feel-good", "remonter le moral", "bonne humeur", "rigoler", "marrant", "drole", "comedie francaise", "rire"],
+      tmdbKeywords: ["feel good", "comedy"],
+      items: [
+        { id: "tt1675434", type: "movie", name: "Intouchables", year: 2011, runtime: 112, rating: "8.5", director: "Éric Toledano & Olivier Nakache", pitch: "Une rencontre improbable pleine d'humour, d'énergie et de tendresse entre deux univers opposés." },
+        { id: "tt0119038", type: "movie", name: "Le Dîner de cons", year: 1998, runtime: 80, rating: "7.7", director: "Francis Veber", pitch: "Une mécanique comique irrésistible portée par Jacques Villeret et Thierry Lhermitte." },
+        { id: "tt0250223", type: "movie", name: "Astérix & Obélix : Mission Cléopâtre", year: 2002, runtime: 107, rating: "6.7", director: "Alain Chabat", pitch: "Un festival de répliques cultes et d'inventivité comique devenu incontournable." },
+        { id: "tt0449059", type: "movie", name: "Little Miss Sunshine", year: 2006, runtime: 101, rating: "7.8", director: "Jonathan Dayton", pitch: "Une famille attachante et dysfonctionnelle traverse l'Amérique en combi jaune pour un concours." },
+        { id: "tt2467372", type: "series", name: "Brooklyn Nine-Nine", year: 2013, runtime: 22, rating: "8.4", director: "Dan Goor", pitch: "Un commissariat de Brooklyn délirant où les enquêtes riment avec bonne humeur permanente." }
+      ]
+    }
+  ];
+
+  function detectCinechatTopics(qNorm) {
+    const matched = [];
+    for (const lib of CINECHAT_TOPIC_LIBRARIES) {
+      let bestLen = 0;
+      for (const kw of lib.triggers) {
+        const nk = alphanemaSortKey(kw);
+        if (nk && qNorm.includes(nk) && nk.length > bestLen) bestLen = nk.length;
+      }
+      if (bestLen > 0) matched.push({ lib, score: bestLen });
+    }
+    matched.sort((a, b) => b.score - a.score);
+    return matched.map(x => x.lib);
+  }
+
+  function extractCinechatReferenceAndPerson(rawText) {
+    const text = String(rawText || "").trim();
+    let referenceTitle = "";
+    let personName = "";
+    const refPatterns = [
+      /(?:comme|dans le style de|du style de|similaire [àa]|proche de|dans la veine de|fa[çc]on|genre)\s+[«"']?([A-Za-zÀ-ÿ0-9:.'’\- ]{2,42}?)[»"']?(?:\s+(?:mais|avec|en|plus|moins|sans|ou|et)\b|[,.!?]|$)/i
+    ];
+    for (const re of refPatterns) {
+      const m = text.match(re);
+      if (m && m[1]) {
+        const cand = m[1].trim();
+        const cn = alphanemaSortKey(cand);
+        if (cn.length >= 3 && !/^(horreur|action|comedie|drame|thriller|sf|science fiction|fantastique|western|guerre|animation|policier|film|serie|un|une|le|la|les|des|du)$/.test(cn)) {
+          referenceTitle = cand;
+          break;
+        }
+      }
+    }
+    const personPatterns = [
+      /(?:avec|r[ée]alis[ée] par|film de|s[ée]rie de|sign[ée] par)\s+([A-ZÀ-Ý][a-zà-ÿ'\-]+(?:\s+[A-ZÀ-Ýa-zà-ÿ'\-]+){0,2})/
+    ];
+    for (const re of personPatterns) {
+      const m = text.match(re);
+      if (m && m[1]) {
+        const cand = m[1].trim();
+        const cn = alphanemaSortKey(cand);
+        if (cn.length >= 4 && !detectCinechatTopics(cn).length && !/^(yakuza|mafia|mafieux|super|braquage|guerre|horreur|science|action|comedie|drame|thriller|noel|noël|france|japon|coree)$/.test(cn)) {
+          personName = cand;
+          break;
+        }
+      }
+    }
+    return { referenceTitle, personName };
+  }
+
+  function extractFreeTopicKeywords(rawText) {
+    const q = alphanemaSortKey(rawText);
+    const stop = new Set([
+      "je","tu","il","elle","nous","vous","ils","veux","voudrais","cherche","aimerais","propose","conseille",
+      "donne","trouve","moi","un","une","des","du","de","la","le","les","au","aux","en","et","ou","sur","dans",
+      "avec","sans","pour","par","qui","que","quoi","est","sont","soit","etre","film","films","serie","series",
+      "bon","bonne","bons","super","bien","vrai","vraie","petit","grand","plus","moins","tres","trop","peu",
+      "autre","encore","plutot","style","genre","theme","sujet","histoire","regarder","voir","ce","soir","maintenant",
+      "classique","classiques","recent","recents","vieux","ancien","niche","culte","court","long","heures","heure","minutes","min"
+    ]);
+    return q.split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !stop.has(w) && !/^\d+$/.test(w)).slice(0, 4);
+  }
+
   function parseCinephileVoiceQuery(rawText, prevCtx) {
     const q = alphanemaSortKey(rawText);
-    const isFollowUpOnly = /\b(un autre|une autre|autre chose|pas celui|pas celle|deja vu|suivant|prochain|encore un|autre proposition|change|non autre)\b/.test(q) && q.length < 48;
-    const isRefinement = /\b(plutot|plus court|plus long|plus recent|plus vieux|plus ancien|moins connu|plus niche|moins long|en serie|en film|a la place|sinon|un peu plus)\b/.test(q);
+    const isFollowUpOnly = /\b(un autre|une autre|autre chose|pas celui|pas celle|deja vu|suivant|prochain|encore un|autre proposition|change|non autre)\b/.test(q) && q.length < 52;
+    const isRefinement = /\b(plutot|plus court|plus long|plus recent|plus vieux|plus ancien|moins connu|plus niche|moins long|en serie|en film|a la place|sinon|un peu plus|plus sombre|plus drole|plus violent|plus recent)\b/.test(q);
     const ctx = (isFollowUpOnly || isRefinement)
-      ? Object.assign({}, prevCtx, { excludedIds: prevCtx.excludedIds, excludedTitles: prevCtx.excludedTitles })
+      ? Object.assign({}, prevCtx, {
+          excludedIds: prevCtx.excludedIds,
+          excludedTitles: prevCtx.excludedTitles
+        })
       : {
-          type: null, style: null, maxRuntime: null, minRuntime: null,
+          type: null, explicitType: false, style: null, maxRuntime: null, minRuntime: null,
           classic: false, recent: false, niche: false,
           decadeStart: null, decadeEnd: null, lang: null,
-          lastQuery: rawText, excludedIds: prevCtx.excludedIds, excludedTitles: prevCtx.excludedTitles
+          topics: [], referenceTitle: "", personName: "", freeKeywords: [],
+          topicQuery: rawText, lastQuery: rawText,
+          excludedIds: prevCtx.excludedIds, excludedTitles: prevCtx.excludedTitles
         };
 
     ctx.lastQuery = rawText;
-    // Type média
-    if (/\b(serie|series|mini-serie|mini serie|episodes?|saisons?)\b/.test(q)) ctx.type = "series";
-    else if (/\b(film|films|long metrage|long-metrage|cinema)\b/.test(q)) ctx.type = "movie";
-    if (!ctx.type) ctx.type = state.randomFilter === "series" ? "series" : "movie";
+    if (!isFollowUpOnly && !isRefinement) ctx.topicQuery = rawText;
+    else if (isRefinement && !isFollowUpOnly) ctx.topicQuery = `${ctx.topicQuery || ""} ${rawText}`.trim();
 
-    // Style / Genre
+    // Type média
+    if (/\b(serie|series|mini-serie|mini serie|episodes?|saisons?)\b/.test(q)) {
+      ctx.type = "series";
+      ctx.explicitType = true;
+    } else if (/\b(film|films|long metrage|long-metrage|cinema)\b/.test(q)) {
+      ctx.type = "movie";
+      ctx.explicitType = true;
+    }
+    if (!ctx.type) ctx.type = "movie";
+
+    // Thèmes riches universels (Yakuza, Mafia, Super-héros, Braquage, Sous-marin, Échecs, etc.)
+    const detectedTopics = detectCinechatTopics(q);
+    if (detectedTopics.length) ctx.topics = detectedTopics.map(t => t.key);
+
+    // Référence ("comme Breaking Bad") & Personne ("avec De Niro" / "de Nolan")
+    const { referenceTitle, personName } = extractCinechatReferenceAndPerson(rawText);
+    if (referenceTitle) ctx.referenceTitle = referenceTitle;
+    if (personName) ctx.personName = personName;
+
+    // Mots-clés libres (pour tout sujet imprévu : "sous-marin", "alpinisme", "alchimie", "skate"...)
+    if (!isFollowUpOnly) {
+      const fkw = extractFreeTopicKeywords(rawText);
+      if (fkw.length) ctx.freeKeywords = fkw;
+    }
+
+    // Style / Genre large
     for (const [k, def] of Object.entries(RANDOM_STYLE_DEFS)) {
       if (k === "all") continue;
       if (def.kw.some(w => q.includes(w))) {
@@ -7131,6 +7595,32 @@
     return [head, ...whyParts, synopsis, "Souhaitez-vous le lancer, l'ajouter à votre liste, ou préférez-vous une autre proposition ?"].filter(Boolean).join(" ");
   }
 
+  async function searchWikipediaFrForCinechat(queryText, wantType) {
+    try {
+      const searchQ = `${queryText} ${wantType === "series" ? "série télévisée" : "film"}`;
+      const sUrl = `https://fr.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchQ)}&srlimit=6&format=json&origin=*`;
+      const sr = await fetchJson(sUrl, 4500);
+      const titles = (sr?.query?.search || []).map(x => x.title).filter(Boolean);
+      if (!titles.length) return [];
+      const pUrl = `https://fr.wikipedia.org/w/api.php?action=query&prop=pageprops&ppprop=wikibase_item&titles=${encodeURIComponent(titles.join("|"))}&format=json&origin=*`;
+      const pr = await fetchJson(pUrl, 4500);
+      const qids = Object.values(pr?.query?.pages || {}).map(p => p?.pageprops?.wikibase_item).filter(Boolean);
+      if (!qids.length) return [];
+      const wdUrl = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent(qids.join("|"))}&props=claims|labels&languages=fr|en&format=json&origin=*`;
+      const wd = await fetchJson(wdUrl, 4500);
+      const out = [];
+      for (const qid of qids) {
+        const ent = wd?.entities?.[qid];
+        const imdb = ent?.claims?.P345?.[0]?.mainsnak?.datavalue?.value;
+        if (imdb && /^tt\d+$/i.test(imdb)) {
+          const title = ent?.labels?.fr?.value || ent?.labels?.en?.value || imdb;
+          out.push({ id: imdb, type: wantType, name: title, poster: `https://images.metahub.space/poster/medium/${imdb}/img`, background: `https://images.metahub.space/background/medium/${imdb}/img` });
+        }
+      }
+      return out;
+    } catch { return []; }
+  }
+
   async function findCinephileRecommendation(ctx) {
     const prof = activeProfile();
     const key = (prof?.tmdbKey || "").trim();
@@ -7143,7 +7633,165 @@
       return dislikedKeys.has(k) || ctx.excludedIds.has(k) || ctx.excludedIds.has(String(id)) || (nt && ctx.excludedTitles.has(nt));
     };
 
-    // 1) Vérifie d'abord notre coffre cinéphile vérifié quand la demande cible classique / niche / durée précise (précision chirurgicale !)
+    // 0) Cerveau Universel CinéChat serveur (30+ univers thématiques + TMDB + Wikipédia FR/Wikidata + Cinemeta)
+    const gw = getHealthyGateway() || getActiveGateway();
+    if (gw && !kidsRand) {
+      try {
+        const ctrl = new AbortController();
+        const tm = setTimeout(() => ctrl.abort(), 5500);
+        const resp = await fetch(`${gw}/cinechat/recommend`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            query: ctx.topicQuery || ctx.lastQuery || "",
+            type: ctx.explicitType ? ctx.type : "",
+            tmdbKey: key,
+            excludedIds: Array.from(ctx.excludedIds || []),
+            excludedTitles: Array.from(ctx.excludedTitles || []),
+            maxRuntime: ctx.maxRuntime || null,
+            classic: Boolean(ctx.classic),
+            recent: Boolean(ctx.recent)
+          }),
+          signal: ctrl.signal
+        });
+        clearTimeout(tm);
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data?.ok && data?.pick?.id && !isExcluded(data.pick.id, data.pick.type || ctx.type, data.pick.name)) {
+            const p = Object.assign({}, data.pick, {
+              type: data.pick.type || ctx.type,
+              poster: data.pick.poster || (String(data.pick.id).startsWith("tt") ? `https://images.metahub.space/poster/medium/${data.pick.id}/img` : ""),
+              background: data.pick.background || (String(data.pick.id).startsWith("tt") ? `https://images.metahub.space/background/medium/${data.pick.id}/img` : ""),
+              _runtimeMinutes: data.pick.runtime || 0,
+              _director: data.pick.director || ""
+            });
+            const enriched = await enrichMetaFrench(p).catch(() => p);
+            enriched._runtimeMinutes = enriched._runtimeMinutes || p._runtimeMinutes || 0;
+            enriched._director = p._director || enriched._director || "";
+            return { pick: enriched, pitch: data.pitch || buildCinephilePitch(enriched, ctx, data.pick.description || "") };
+          }
+        }
+      } catch {}
+    }
+
+    // 1) Bibliothèques thématiques universelles intégrées (Yakuza, Mafia, Super-héros, Braquage, Samouraï, Sous-marin, Échecs, etc.)
+    if (Array.isArray(ctx.topics) && ctx.topics.length) {
+      const topicItems = [];
+      for (const tKey of ctx.topics) {
+        const lib = CINECHAT_TOPIC_LIBRARIES.find(l => l.key === tKey);
+        if (!lib) continue;
+        for (const it of lib.items) {
+          if (ctx.explicitType && it.type !== ctx.type) continue;
+          if (isExcluded(it.id, it.type, it.name)) continue;
+          if (ctx.maxRuntime && it.runtime && it.runtime > ctx.maxRuntime) continue;
+          if (ctx.classic && it.year > 2005) continue;
+          if (ctx.recent && it.year < 2015) continue;
+          let sc = (it.type === ctx.type ? 25 : 10) + (parseFloat(it.rating) || 7) * 2 + Math.random() * 6;
+          if (ctx.topics[0] === tKey) sc += 20;
+          topicItems.push([sc, it, lib.label]);
+        }
+      }
+      if (topicItems.length) {
+        topicItems.sort((a, b) => b[0] - a[0]);
+        const chosen = topicItems[0][1];
+        const raw = {
+          id: chosen.id, type: chosen.type, name: chosen.name,
+          poster: `https://images.metahub.space/poster/medium/${chosen.id}/img`,
+          background: `https://images.metahub.space/background/medium/${chosen.id}/img`,
+          releaseInfo: String(chosen.year), imdbRating: chosen.rating,
+          genres: [topicItems[0][2]], description: chosen.pitch,
+          _runtimeMinutes: chosen.runtime, _director: chosen.director
+        };
+        const enriched = await enrichMetaFrench(raw).catch(() => raw);
+        enriched._runtimeMinutes = enriched._runtimeMinutes || chosen.runtime;
+        enriched._director = chosen.director;
+        if (!enriched.description) enriched.description = chosen.pitch;
+        return { pick: enriched, pitch: buildCinephilePitch(enriched, ctx, chosen.pitch) };
+      }
+    }
+
+    // 2) Recherche « comme [Titre] » ou « avec / de [Personne] » ou Mots-clés libres (TMDB + Wikipédia FR/Wikidata + Cinemeta)
+    const specificCandidates = [];
+    const ep = ctx.type === "movie" ? "movie" : "tv";
+    if (key && ctx.referenceTitle) {
+      try {
+        const sr = await fetchJson(`https://api.themoviedb.org/3/search/multi?api_key=${encodeURIComponent(key)}&language=fr-FR&query=${encodeURIComponent(ctx.referenceTitle)}`, 6000);
+        const seed = (sr?.results || []).find(r => r.media_type === "movie" || r.media_type === "tv");
+        if (seed) {
+          const recEp = seed.media_type === "tv" ? "tv" : "movie";
+          const rec = await fetchJson(`https://api.themoviedb.org/3/${recEp}/${seed.id}/recommendations?api_key=${encodeURIComponent(key)}&language=fr-FR`, 6000);
+          for (const r of (rec?.results || [])) {
+            const m = tmdbResultToMeta(r, recEp === "tv" ? "series" : "movie", "");
+            if (m && !isExcluded(m.id, m.type, m.name) && (!kidsRand || isAllowedInWebKidsMode(m))) specificCandidates.push(m);
+          }
+        }
+      } catch {}
+    }
+    if (key && ctx.personName && !specificCandidates.length) {
+      try {
+        const pr = await fetchJson(`https://api.themoviedb.org/3/search/person?api_key=${encodeURIComponent(key)}&language=fr-FR&query=${encodeURIComponent(ctx.personName)}`, 6000);
+        const person = (pr?.results || [])[0];
+        if (person?.id) {
+          const cr = await fetchJson(`https://api.themoviedb.org/3/person/${person.id}/combined_credits?api_key=${encodeURIComponent(key)}&language=fr-FR`, 6000);
+          const allWorks = [...(cr?.crew || []).filter(w => w.job === "Director"), ...(cr?.cast || [])]
+            .sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0));
+          for (const r of allWorks.slice(0, 20)) {
+            const t = r.media_type === "tv" ? "series" : "movie";
+            if (ctx.explicitType && t !== ctx.type) continue;
+            const m = tmdbResultToMeta(r, t, "");
+            if (m && !isExcluded(m.id, m.type, m.name) && (!kidsRand || isAllowedInWebKidsMode(m))) specificCandidates.push(m);
+          }
+        }
+      } catch {}
+    }
+    const freeTerm = (ctx.freeKeywords || []).join(" ").trim();
+    const hasSpecificTopic = Boolean((ctx.topics && ctx.topics.length) || ctx.referenceTitle || ctx.personName || (freeTerm && !ctx.style));
+    if (freeTerm && !specificCandidates.length) {
+      // TMDB Keyword + Search
+      if (key) {
+        try {
+          const kwRes = await fetchJson(`https://api.themoviedb.org/3/search/keyword?api_key=${encodeURIComponent(key)}&query=${encodeURIComponent(freeTerm)}`, 5000);
+          const kwIds = (kwRes?.results || []).slice(0, 3).map(k => k.id).join("|");
+          if (kwIds) {
+            const disc = await fetchJson(`https://api.themoviedb.org/3/discover/${ep}?api_key=${encodeURIComponent(key)}&language=fr-FR&with_keywords=${encodeURIComponent(kwIds)}&sort_by=vote_count.desc&vote_average.gte=6.0`, 6000);
+            for (const r of (disc?.results || [])) {
+              const m = tmdbResultToMeta(r, ctx.type, "");
+              if (m && !isExcluded(m.id, m.type, m.name) && (!kidsRand || isAllowedInWebKidsMode(m))) specificCandidates.push(m);
+            }
+          }
+        } catch {}
+      }
+      // Wikipédia FR -> Wikidata P345 (fonctionne même sans clé TMDB !)
+      if (!specificCandidates.length) {
+        const wikiItems = await searchWikipediaFrForCinechat(freeTerm, ctx.type);
+        for (const w of wikiItems) {
+          if (!isExcluded(w.id, w.type, w.name)) specificCandidates.push(w);
+        }
+      }
+      // Cinemeta direct search
+      if (!specificCandidates.length) {
+        try {
+          const cmS = await fetchJson(`https://v3-cinemeta.strem.io/catalog/${ctx.type}/top/search=${encodeURIComponent(freeTerm)}.json`, 5500);
+          for (const m of (cmS?.metas || []).slice(0, 12)) {
+            const item = Object.assign({}, m, { type: ctx.type });
+            if (item.id && !isExcluded(item.id, item.type, item.name)) specificCandidates.push(item);
+          }
+        } catch {}
+      }
+    }
+    if (specificCandidates.length) {
+      const topPool = specificCandidates.slice(0, Math.min(6, specificCandidates.length));
+      shuffleArrayInPlace(topPool);
+      const chosenRaw = topPool[0];
+      const enriched = await enrichMetaFrench(chosenRaw).catch(() => chosenRaw);
+      return { pick: enriched, pitch: buildCinephilePitch(enriched, ctx) };
+    }
+    if (hasSpecificTopic && !ctx.style) {
+      // Ne JAMAIS retourner un film générique hors-sujet (ex: Le Seigneur des Anneaux pour Yakuza) !
+      return null;
+    }
+
+    // 3) Coffre cinéphile vérifié pour demandes générales par genre/classique/niche
     const scoredVault = [];
     for (const v of CINEPHILE_CURATED_VAULT) {
       if (v.type !== ctx.type) continue;
@@ -7185,12 +7833,11 @@
       return { pick: enriched, pitch: buildCinephilePitch(enriched, ctx, chosen.pitch) };
     }
 
-    // 2) Recherche intelligente en direct sur TMDB Discover (avec filtres exacts de genre, durée, époque, niche !)
+    // 4) Recherche en direct sur TMDB Discover (filtres exacts de genre, durée, époque, niche)
     const candidates = [];
     const styleDef = ctx.style ? RANDOM_STYLE_DEFS[ctx.style] : null;
     if (key) {
       try {
-        const ep = ctx.type === "movie" ? "movie" : "tv";
         const params = new URLSearchParams({
           api_key: key,
           language: "fr-FR",
@@ -7238,7 +7885,7 @@
       } catch {}
     }
 
-    // 3) Secours en direct Cinemeta (sans clé TMDB) filtré par genre + époque
+    // 5) Secours en direct Cinemeta filtré par genre + époque
     if (!candidates.length) {
       const cmGenre = styleDef?.cm || DISCOVERY_GENRES[Math.floor(Math.random() * DISCOVERY_GENRES.length)];
       const skip = Math.floor(Math.random() * 10) * 20;
@@ -7272,11 +7919,9 @@
     shuffleArrayInPlace(candidates);
     const chosenRaw = candidates[0];
     const enriched = await enrichMetaFrench(chosenRaw).catch(() => chosenRaw);
-    // Récupère la durée exacte via TMDB si disponible
     if (key && String(enriched.id || "").startsWith("tmdb:")) {
       try {
         const tid = String(enriched.id).slice(5);
-        const ep = enriched.type === "movie" ? "movie" : "tv";
         const det = await fetchJson(`https://api.themoviedb.org/3/${ep}/${tid}?api_key=${encodeURIComponent(key)}&language=fr-FR`, 5000);
         if (det?.runtime) enriched._runtimeMinutes = Number(det.runtime);
         else if (Array.isArray(det?.episode_run_time) && det.episode_run_time[0]) enriched._runtimeMinutes = Number(det.episode_run_time[0]);
@@ -9910,9 +10555,44 @@
   if (nfVoRevealHudBtn) {
     nfVoRevealHudBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      showHud(true);
-      try { document.getElementById("btn-play-pause")?.focus({ preventScroll: true }); } catch {}
+      // Activation clavier / lecteur d'écran VoiceOver (detail === 0 ou mode voiceover) -> réafficher immédiatement le HUD
+      if (e.detail === 0 || (voiceOverDetected && state.settings.mode === "voiceover")) {
+        showHud(true);
+        try { document.getElementById("btn-play-pause")?.focus({ preventScroll: true }); } catch {}
+        return;
+      }
+      // Sur tactile/souris quand le HUD est masqué : laisser le double-tap gauche/droite (-10s/+10s) fonctionner !
+      handlePlayerStageTap(e, true);
     });
+  }
+
+  let webDidLockLandscape = false;
+  async function tryLockPlayerLandscape() {
+    const isTouchDevice = ("ontouchstart" in window) || (navigator.maxTouchPoints > 0);
+    if (!isTouchDevice) return;
+    try {
+      const target = playerOverlay || document.documentElement;
+      if (!document.fullscreenElement && target.requestFullscreen) {
+        await target.requestFullscreen().catch(() => {});
+      }
+      if (screen?.orientation?.lock) {
+        await screen.orientation.lock("landscape");
+        webDidLockLandscape = true;
+      }
+    } catch {}
+  }
+  function unlockPlayerLandscape() {
+    try {
+      if (webDidLockLandscape && screen?.orientation?.unlock) {
+        screen.orientation.unlock();
+      }
+    } catch {}
+    webDidLockLandscape = false;
+    try {
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch {}
   }
 
   function applySubtitleBannerSize() {
@@ -11803,6 +12483,7 @@
       title: sanitizeCleanMetaTitle(meta?.name, preview?.name) || "Bande-annonce"
     });
     playerOverlay.classList.remove("hidden");
+    tryLockPlayerLandscape();
     mkvNotice.classList.add("hidden");
     sourcesDrawer.classList.add("hidden");
     avDrawer.classList.add("hidden");
@@ -12343,6 +13024,7 @@
     subBanner.textContent = "";
     setBackgroundInertForPlayer(true);
     playerOverlay.classList.remove("hidden");
+    tryLockPlayerLandscape();
     showHud(true);
 
     playStreamAtIndex(startIdx, {
@@ -13807,9 +14489,9 @@
     }, 650);
   }
 
-  playerStage.addEventListener("click", (e) => {
+  function handlePlayerStageTap(e, fromRevealBtn = false) {
     if (webPointerHoldBoosted) { webPointerHoldBoosted = false; return; }
-    if (e.target.closest("button, input, a, label, .nf-sheet, .mkv-notice, .nf-skip-btn, .nf-next-ep-card, .nf-end-suggestions, .tv-epg-drawer, .tv-box-bottom")) return;
+    if (!fromRevealBtn && e.target.closest("button, input, a, label, .nf-sheet, .mkv-notice, .nf-skip-btn, .nf-next-ep-card, .nf-end-suggestions, .tv-epg-drawer, .tv-box-bottom")) return;
 
     // Fermer d'abord un tiroir ouvert (Audio & ST, Sources ou Guide EPG) au clic à l'extérieur
     const tvEpgDr = document.getElementById("tv-epg-drawer");
@@ -13835,13 +14517,13 @@
       return;
     }
 
-    // Double-tap gauche (< 35 %) = -10s, double-tap droite (> 65 %) = +10s (cumulables) ; tap simple = afficher/masquer HUD !
+    // Double-tap gauche (< 35 %) = -10s, double-tap droite (> 65 %) = +10s (cumulables, même HUD masqué !)
     const rect = playerStage.getBoundingClientRect();
     const xRatio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
     const side = xRatio < 0.35 ? "left" : (xRatio > 0.65 ? "right" : "center");
     const now = Date.now();
 
-    if (side !== "center" && lastStageTapSide === side && (now - lastStageTapTs) < 330) {
+    if (side !== "center" && lastStageTapSide === side && (now - lastStageTapTs) < 360) {
       clearTimeout(singleTapHudTimer);
       lastStageTapTs = now;
       triggerDoubleTapSeek(side === "left" ? -10 : 10);
@@ -13863,7 +14545,9 @@
       if (nfHud.classList.contains("hud-hidden")) showHud(true);
       else hideHud(true);
     }, 230);
-  });
+  }
+
+  playerStage.addEventListener("click", (e) => handlePlayerStageTap(e, false));
 
   // Contrôles centraux style Netflix : mise à jour visuelle instantanée + reprise fluide sans conflit VoiceOver
   btnPlayPause.addEventListener("click", (e) => {
@@ -15417,6 +16101,7 @@
     subLoadGen++;
     destroyHls();
     clearVideoFreezeFrame(true);
+    unlockPlayerLandscape();
     playerOverlay.classList.add("hidden");
     resetWebActivity();
     setBackgroundInertForPlayer(false);
@@ -16896,7 +17581,8 @@
           }
           const remoteAvatarUrl = (rp.avatar_url && /^https?:\/\//i.test(String(rp.avatar_url).trim())) ? String(rp.avatar_url).trim() : "";
           if (existing) {
-            existing.name = displayName;
+            const customLocalName = getCustomNameForProfile(existing);
+            existing.name = customLocalName || displayName;
             existing.manifestUrl = manifestUrl;
             existing.extraManifestUrls = extraUrls;
             if (!existing.color && rp.avatar_color_hex) existing.color = rp.avatar_color_hex;
@@ -16907,9 +17593,10 @@
           } else {
             const avatarMap = loadCustomAvatarsMap();
             const tmdbMap = loadCustomTmdbMap();
+            const customNameMap = loadCustomNamesMap();
             state.profiles.push({
               id: `nuvio_${rp.profile_index}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              name: displayName,
+              name: customNameMap[`nuvio_${rp.profile_index}`] || displayName,
               manifestUrl,
               extraManifestUrls: extraUrls,
               tmdbKey: tmdbMap[`nuvio_${rp.profile_index}`] || "",
@@ -17304,6 +17991,7 @@
       screensaverDelaySeconds: Number.isFinite(Number(s.screensaverDelaySeconds)) ? Number(s.screensaverDelaySeconds) : 300,
       posterCardSize: s.posterCardSize || "standard",
       tmdbApiKey: (prof.tmdbKey || "").trim(),
+      customDisplayName: getCustomNameForProfile(prof) || prof.name || "",
       avatarColorHex: prof.color || "#b91c1c",
       avatarImageUrl: avatarUrl,
       avatarImageBase64: avatarB64,
@@ -17429,6 +18117,11 @@
       }
       if ("tmdbApiKey" in cfg) {
         saveScopedTmdbForProfile(prof, String(cfg.tmdbApiKey || "").trim());
+      }
+      if (cfg.customDisplayName && String(cfg.customDisplayName).trim()) {
+        const cn = String(cfg.customDisplayName).trim();
+        prof.name = cn;
+        saveCustomNameForProfile(prof, cn);
       }
       if (cfg.avatarColorHex && /^#[0-9a-f]{3,8}$/i.test(String(cfg.avatarColorHex).trim())) {
         prof.color = String(cfg.avatarColorHex).trim();

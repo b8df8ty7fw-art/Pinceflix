@@ -1250,9 +1250,11 @@ class AppState(application: Application) : AndroidViewModel(application) {
         val cleanExtras = extraManifestUrls.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
         val ed = prefs.edit()
+            .putString("custom_name_${profile.id}", cleanName)
             .putBoolean("tv_mode_${profile.id}", isTvMode)
             .putBoolean("kids_mode_${profile.id}", effKids)
         profile.nuvioProfileIndex?.let { idx ->
+            ed.putString("custom_name_nuvio_$idx", cleanName)
             ed.putBoolean("tv_mode_nuvio_$idx", isTvMode)
             ed.putBoolean("kids_mode_nuvio_$idx", effKids)
         }
@@ -2434,8 +2436,10 @@ class AppState(application: Application) : AndroidViewModel(application) {
                             val ex = current[idxMatch]
                             val keepAvatarUrl = ex.avatarImageUrl?.takeIf { it.isNotBlank() }
                                 ?: if (ex.avatarImageBase64.isNullOrBlank()) rp.avatarUrl else null
+                            val savedCustomName = prefs.getString("custom_name_nuvio_${rp.profileIndex}", null)?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: prefs.getString("custom_name_${ex.id}", null)?.trim()?.takeIf { it.isNotEmpty() }
                             current[idxMatch] = ex.copy(
-                                name = rp.name,
+                                name = savedCustomName ?: rp.name,
                                 manifestURL = rp.manifestURL,
                                 colorHex = ex.colorHex.takeIf { it.isNotBlank() } ?: color,
                                 extraManifestURLs = rp.extraManifestURLs,
@@ -2443,13 +2447,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
                             )
                         } else {
                             val persistedTv = prefs.getBoolean("tv_mode_nuvio_${rp.profileIndex}", false)
+                            val savedCustomName = prefs.getString("custom_name_nuvio_${rp.profileIndex}", null)?.trim()?.takeIf { it.isNotEmpty() }
                             val savedB64 = prefs.getString("avatar_b64_nuvio_${rp.profileIndex}", null)?.takeIf { it.isNotBlank() }
                             val savedUrl = prefs.getString("avatar_url_nuvio_${rp.profileIndex}", null)?.takeIf { it.isNotBlank() }
                                 ?: if (savedB64.isNullOrBlank()) rp.avatarUrl else null
                             val savedTmdb = prefs.getString("tmdb_key_nuvio_${rp.profileIndex}", null)?.trim()?.takeIf { it.isNotEmpty() }
                             current.add(
                                 AddonProfile(
-                                    name = rp.name,
+                                    name = savedCustomName ?: rp.name,
                                     manifestURL = rp.manifestURL,
                                     colorHex = color,
                                     tmdbApiKey = savedTmdb,
@@ -2675,6 +2680,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         cfg.put("screensaverDelaySeconds", rawSettings.optInt("screensaver_delay_sec", 300))
         cfg.put("posterCardSize", rawSettings.optString("poster_card_size", PosterCardSize.STANDARD.id))
         cfg.put("tmdbApiKey", profile.tmdbApiKey ?: "")
+        cfg.put("customDisplayName", profile.name)
         cfg.put("avatarColorHex", profile.colorHex)
         cfg.put("avatarImageUrl", profile.avatarImageUrl ?: "")
         val b64 = profile.avatarImageBase64?.takeIf { it.length <= 320_000 } ?: ""
@@ -2871,6 +2877,11 @@ class AppState(application: Application) : AndroidViewModel(application) {
             profile.nuvioProfileIndex?.let { ed.remove("avatar_b64_nuvio_$it") }
         }
         val remoteColor = cfg.optString("avatarColorHex", "").trim().takeIf { it.startsWith("#") } ?: profile.colorHex
+        val remoteCustomName = cfg.optString("customDisplayName", "").trim().takeIf { it.isNotEmpty() }
+        if (remoteCustomName != null) {
+            ed.putString("custom_name_${profile.id}", remoteCustomName)
+            profile.nuvioProfileIndex?.let { ed.putString("custom_name_nuvio_$it", remoteCustomName) }
+        }
 
         cfg.optJSONArray("contentRatings")?.let { arr ->
             val merged = (if (isActive) contentRatings else decodeRatings(prefs.getString("ratings_${profile.id}", null))).toMutableMap()
@@ -2932,6 +2943,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         profiles = profiles.map { p ->
             if (p.id == profile.id) {
                 p.copy(
+                    name = remoteCustomName ?: p.name,
                     colorHex = remoteColor,
                     isTvMode = finalTv,
                     isKidsMode = finalKids,

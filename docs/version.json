@@ -1,8 +1,8 @@
 {
-  "version": "5.4.0",
-  "build": 183,
+  "version": "5.5.0",
+  "build": 184,
   "releaseDate": "2026-12-31",
-  "notes": "v5.4.0 — Barre de navigation basse épurée (icônes seules + nom déployé uniquement sur l'onglet actif), nouvel onglet dédié « CinéChat » (icône seau de pop-corn + micro) avec micro corrigé et réponse vocale automatique ultra-naturelle HD (activée par défaut + réglage dédié), bouton « Bande-annonce » (VF en priorité -> VO en secours) intégrée directement dans notre lecteur avec VF/VO, ST, Voix ST et AD, et optimisation majeure Android TV / Freebox Pop (intro matérielle fluide 60 FPS + focus D-Pad Style verrouillé).",
+  "notes": "v5.5.0 — Éditeur complet de profil depuis « Modifier » (nom libre synchronisé multi-appareils sans écrasement Nuvio, choix photo Photothèque + Appareil photo + lien URL, interface repensée claire et aérée avec options avancées repliables), double-tap gauche/droite (-10s / +10s) rétabli et garanti même quand l'interface lecteur est masquée, verrouillage automatique du lecteur vidéo en format paysage (rotation gauche/droite libre) sur mobile et tablette, et refonte complète du cerveau IA CinéChat (compréhension universelle de n'importe quel thème — yakuza, mafieux, super-héros, braquage, sous-marin, échecs, « comme X », « avec/de Y », recherche TMDB + Wikipédia/Wikidata — zéro recommandation hors-sujet).",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

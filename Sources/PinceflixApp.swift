@@ -397,8 +397,48 @@ private struct TVRootShell: View {
 }
 #endif
 
+#if os(iOS)
+final class OrientationLockManager {
+    static let shared = OrientationLockManager()
+    var supportedMask: UIInterfaceOrientationMask = .allButUpsideDown
+
+    @MainActor
+    func lockLandscape() {
+        supportedMask = .landscape
+        applyMask(.landscape)
+    }
+
+    @MainActor
+    func unlockAll() {
+        supportedMask = .allButUpsideDown
+        applyMask(.allButUpsideDown)
+    }
+
+    @MainActor
+    private func applyMask(_ mask: UIInterfaceOrientationMask) {
+        guard let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }) ?? UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
+        for win in scene.windows {
+            win.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
+        let prefs = UIWindowScene.GeometryPreferences.iOS(interfaceOrientations: mask)
+        scene.requestGeometryUpdate(prefs) { _ in }
+    }
+}
+
+final class PinceflixAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        OrientationLockManager.shared.supportedMask
+    }
+}
+#endif
+
 @main
 struct PinceflixApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(PinceflixAppDelegate.self) private var appDelegate
+    #endif
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var appState = AppState()
     @State private var didRunInitialNuvioSync = false

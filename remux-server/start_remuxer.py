@@ -1773,6 +1773,22 @@ class HLSHandler(BaseHTTPRequestHandler):
                 results = list(ex.map(lambda p: _probe_one(p[0], p[1]), enumerate(urls)))
             self.send_json({"ok": True, "results": results})
             return
+        if path == "/cinechat/recommend":
+            try:
+                clen = min(int(self.headers.get("Content-Length") or 0), 128 * 1024)
+                raw = self.rfile.read(clen) if clen > 0 else b"{}"
+                payload = json.loads(raw.decode("utf-8", errors="replace"))
+            except Exception as e:
+                self.send_json({"ok": False, "error": f"JSON invalide: {e}"}, status=400)
+                return
+            try:
+                import cinechat_brain
+                res = cinechat_brain.recommend_universal(payload)
+                self.send_json(res, status=200)
+            except Exception as e:
+                log(f"[CinéChat] Erreur : {e}")
+                self.send_json({"ok": False, "error": str(e)}, status=500)
+            return
         if path in ("/hls/find-ad", "/hls/prewarm-ad"):
             try:
                 clen = min(int(self.headers.get("Content-Length") or 0), 256 * 1024)

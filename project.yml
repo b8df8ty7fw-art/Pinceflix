@@ -13,8 +13,8 @@ settings:
     SWIFT_VERSION: "5.10"
     DEVELOPMENT_REGION: fr
     INFOPLIST_KEY_CFBundleDevelopmentRegion: fr
-    MARKETING_VERSION: "5.4.0"
-    CURRENT_PROJECT_VERSION: "183"
+    MARKETING_VERSION: "5.5.0"
+    CURRENT_PROJECT_VERSION: "184"
     GENERATE_INFOPLIST_FILE: YES
     CODE_SIGNING_ALLOWED: NO
     CODE_SIGNING_REQUIRED: NO
@@ -54,6 +54,7 @@ targets:
         INFOPLIST_KEY_NSAppTransportSecurity_NSAllowsArbitraryLoads: YES
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "PirateFlix utilise le microphone pour discuter vocalement avec l'Assistant Cinéphile IA."
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: "PirateFlix utilise la reconnaissance vocale pour comprendre vos envies de films et séries en français."
+        INFOPLIST_KEY_NSCameraUsageDescription: "PirateFlix utilise l'appareil photo pour personnaliser votre photo de profil."
 
   TopShelf:
     type: tv-app-extension

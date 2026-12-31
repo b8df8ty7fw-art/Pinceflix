@@ -3726,6 +3726,9 @@ struct PlayerScreen: View {
         }
         #endif
         .onAppear {
+            #if os(iOS)
+            OrientationLockManager.shared.lockLandscape()
+            #endif
             appState.isVideoPlayerActive = true
             appState.showScreensaverNow = false
             activeStreams = request.streams
@@ -3914,6 +3917,9 @@ struct PlayerScreen: View {
             }
         }
         .onDisappear {
+            #if os(iOS)
+            OrientationLockManager.shared.unlockAll()
+            #endif
             appState.isVideoPlayerActive = false
             appState.recordUserActivity()
             persistProgressNow()

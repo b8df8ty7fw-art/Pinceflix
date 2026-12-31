@@ -33,6 +33,7 @@ data class CinephileVaultItem(
 
 data class CinephileQueryContext(
     val type: String = "movie",
+    val explicitType: Boolean = false,
     val styleKey: String? = null,
     val maxRuntime: Int? = null,
     val minRuntime: Int? = null,
@@ -42,6 +43,11 @@ data class CinephileQueryContext(
     val decadeStart: Int? = null,
     val decadeEnd: Int? = null,
     val lang: String? = null,
+    val topics: List<String> = emptyList(),
+    val referenceTitle: String = "",
+    val personName: String = "",
+    val freeKeywords: List<String> = emptyList(),
+    val topicQuery: String = "",
     val lastQuery: String = ""
 )
 
@@ -203,14 +209,246 @@ object CinephileAssistant {
         Triple("tt0386064", "Frères de sang", "2004" to "8.0")
     )
 
+    private data class TopicEntry(
+        val id: String, val type: String, val name: String, val year: Int,
+        val runtime: Int, val rating: String, val director: String, val pitch: String
+    )
+    private data class TopicLibrary(
+        val key: String, val label: String, val triggers: List<String>, val items: List<TopicEntry>
+    )
+
+    private val topicLibraries: List<TopicLibrary> = listOf(
+        TopicLibrary("yakuza", "Yakuza", listOf("yakuza", "yakusa", "yakuzas", "triade", "triades", "mafia japonaise", "gokudo", "pegre japonaise"), listOf(
+            TopicEntry("tt1462667", "movie", "Outrage", 2010, 109, "6.8", "Takeshi Kitano", "Guerre impitoyable de trahisons au sein d'un clan yakuza à Tokyo, orchestrée avec une froideur chirurgicale par Takeshi Kitano."),
+            TopicEntry("tt0108188", "movie", "Sonatine, mélodie mortelle", 1993, 94, "7.5", "Takeshi Kitano", "Un yakuza désabusé envoyé à Okinawa comprend qu'il a été piégé par son propre clan : un joyau culte, mélancolique et fulgurant."),
+            TopicEntry("tt0070246", "movie", "Combat sans code d'honneur", 1973, 99, "7.4", "Kinji Fukasaku", "Le Parrain japonais : l'ascension sanglante des clans yakuzas dans l'Hiroshima d'après-guerre, caméra à l'épaule."),
+            TopicEntry("tt0119250", "movie", "Hana-bi", 1997, 103, "7.7", "Takeshi Kitano", "Lion d'Or à Venise : un ex-flic poursuivi par les yakuzas offre un dernier voyage silencieux à son épouse."),
+            TopicEntry("tt0096933", "movie", "Black Rain", 1989, 125, "6.7", "Ridley Scott", "Deux policiers new-yorkais plongés dans les bas-fonds yakuzas d'Osaka sous néons et pluie battante."),
+            TopicEntry("tt0296042", "movie", "Ichi the Killer", 2001, 129, "6.9", "Takashi Miike", "Un chef yakuza disparaît et déclenche un jeu de piste extrême dans les rues de Shinjuku."),
+            TopicEntry("tt2887954", "series", "Tokyo Vice", 2022, 55, "8.1", "Michael Mann", "Un journaliste américain infiltre le milieu secret des yakuzas dans le Tokyo de la fin des années 90."),
+            TopicEntry("tt7908628", "series", "Giri/Haji", 2019, 58, "7.8", "Julian Farino", "Un détective tokyoïte enquête à Londres sur son frère mêlé aux yakuzas, un thriller virtuose.")
+        )),
+        TopicLibrary("mafia", "Mafia & Gangsters", listOf("mafia", "mafieux", "gangster", "gangsters", "parrain", "cosa nostra", "mob", "pegre", "truand", "bandit", "caid"), listOf(
+            TopicEntry("tt0099685", "movie", "Les Affranchis", 1990, 146, "8.7", "Martin Scorsese", "L'ascension euphorique puis la chute vertigineuse d'un petit truand au cœur de la mafia new-yorkaise."),
+            TopicEntry("tt0068646", "movie", "Le Parrain", 1972, 175, "9.2", "Francis Ford Coppola", "La fresque absolue sur le pouvoir, la famille et la tragédie d'un héritier rattrapé par l'empire Corleone."),
+            TopicEntry("tt0112641", "movie", "Casino", 1995, 178, "8.2", "Martin Scorsese", "Argent, trahisons et démesure dans le Las Vegas contrôlé par la pègre des années 70."),
+            TopicEntry("tt0119008", "movie", "Donnie Brasco", 1997, 127, "7.7", "Mike Newell", "Un agent du FBI infiltre la mafia si profondément qu'il se lie d'amitié avec le vétéran qui l'a parrainé."),
+            TopicEntry("tt0086250", "movie", "Scarface", 1983, 170, "8.3", "Brian De Palma", "L'ascension furieuse de Tony Montana dans le Miami des années 80 : culte et incandescent."),
+            TopicEntry("tt1235166", "movie", "Un prophète", 2009, 155, "7.8", "Jacques Audiard", "En prison, un jeune homme solitaire apprend les codes du milieu corse et bâtit son propre empire."),
+            TopicEntry("tt0141842", "series", "Les Soprano", 1999, 55, "9.2", "David Chase", "Un parrain du New Jersey jongle entre sa famille criminelle et ses séances de psychothérapie."),
+            TopicEntry("tt2049116", "series", "Gomorra", 2014, 50, "8.6", "Stefano Sollima", "Immersion glaçante et ultra-réaliste dans la guerre des clans de la Camorra à Naples."),
+            TopicEntry("tt2442560", "series", "Peaky Blinders", 2013, 58, "8.8", "Steven Knight", "Dans le Birmingham d'après-guerre, Tommy Shelby hisse son gang de rue au sommet.")
+        )),
+        TopicLibrary("superhero", "Super-héros", listOf("super-heros", "super heros", "superheros", "super-hero", "superhero", "marvel", "dc comics", "batman", "spider-man", "spiderman", "avengers", "x-men", "justicier"), listOf(
+            TopicEntry("tt0468569", "movie", "The Dark Knight : Le Chevalier noir", 2008, 152, "9.0", "Christopher Nolan", "Un polar monumental où Batman affronte le chaos absolu incarné par un Joker inoubliable."),
+            TopicEntry("tt1877830", "movie", "The Batman", 2022, 176, "7.8", "Matt Reeves", "Un polar noir pluvieux où un jeune Batman enquête sur un tueur à énigmes dans une Gotham crépusculaire."),
+            TopicEntry("tt4633694", "movie", "Spider-Man : New Generation", 2018, 117, "8.4", "Bob Persichetti", "Une révolution visuelle et émotionnelle où Miles Morales découvre le multivers des Spider-Man."),
+            TopicEntry("tt3315342", "movie", "Logan", 2017, 137, "8.1", "James Mangold", "Un western crépusculaire bouleversant où un Wolverine vieillissant escorte une jeune mutante."),
+            TopicEntry("tt0409459", "movie", "Watchmen : Les Gardiens", 2009, 162, "7.6", "Zack Snyder", "Dans une Amérique alternative des années 80, un ancien justicier enquête sur l'assassinat d'un héros."),
+            TopicEntry("tt2015381", "movie", "Les Gardiens de la Galaxie", 2014, 121, "8.0", "James Gunn", "Une bande de hors-la-loi cosmiques improbables portée par un humour irrésistible et une BO culte."),
+            TopicEntry("tt1190634", "series", "The Boys", 2019, 60, "8.7", "Eric Kripke", "Et si les super-héros étaient corrompus et gérés par une multinationale ? Satire mordante et explosive."),
+            TopicEntry("tt3322312", "series", "Daredevil", 2015, 54, "8.6", "Drew Goddard", "Avocat aveugle le jour, justicier implacable la nuit dans Hell's Kitchen."),
+            TopicEntry("tt6741278", "series", "Invincible", 2021, 48, "8.7", "Robert Kirkman", "Un ado hérite des pouvoirs du plus grand héros de la Terre… mais découvre un secret terrifiant."),
+            TopicEntry("tt15435876", "series", "The Penguin", 2024, 58, "8.7", "Lauren LeFranc", "L'ascension impitoyable d'Oz Cobb dans les bas-fonds mafieux de Gotham.")
+        )),
+        TopicLibrary("heist", "Braquage & Casse", listOf("braquage", "casse", "cambriolage", "voleur", "voleurs", "banque", "heist", "arnaque", "escroc"), listOf(
+            TopicEntry("tt0113277", "movie", "Heat", 1995, 170, "8.3", "Michael Mann", "Le face-à-face légendaire entre un braqueur méthodique et un inspecteur aussi obsessionnel que lui."),
+            TopicEntry("tt0454848", "movie", "Inside Man : L'Homme de l'intérieur", 2006, 129, "7.6", "Spike Lee", "Un braquage de banque d'une intelligence redoutable qui vire au duel psychologique."),
+            TopicEntry("tt0240772", "movie", "Ocean's Eleven", 2001, 116, "7.7", "Steven Soderbergh", "Onze virtuoses de l'arnaque planifient le casse le plus élégant de l'histoire à Las Vegas."),
+            TopicEntry("tt0840361", "movie", "The Town", 2010, 125, "7.5", "Ben Affleck", "À Boston, un chef de gang de braqueurs tombe amoureux de l'otage de son dernier casse."),
+            TopicEntry("tt3890160", "movie", "Baby Driver", 2017, 113, "7.5", "Edgar Wright", "Un jeune pilote de braquage virtuose synchronise chaque course-poursuite sur sa playlist."),
+            TopicEntry("tt6468322", "series", "La Casa de Papel", 2017, 50, "8.2", "Álex Pina", "Un stratège recrute huit spécialistes pour braquer la Fabrique nationale de la monnaie."),
+            TopicEntry("tt2531336", "series", "Lupin", 2021, 48, "7.5", "George Kay", "Inspiré par Arsène Lupin, Assane Diop multiplie les coups de maître élégants dans Paris.")
+        )),
+        TopicLibrary("samurai", "Samouraï & Arts martiaux", listOf("samourai", "samourais", "sabre", "katana", "ninja", "ronin", "shogun", "arts martiaux", "kung fu", "kung-fu", "karate", "boxe", "boxeur", "mma"), listOf(
+            TopicEntry("tt0047478", "movie", "Les Sept Samouraïs", 1954, 207, "8.6", "Akira Kurosawa", "Sept guerriers sans maître défendent un village paysan : le monument absolu du cinéma d'aventure."),
+            TopicEntry("tt0056058", "movie", "Harakiri", 1962, 133, "8.6", "Masaki Kobayashi", "Un samouraï déchu demande à accomplir le rituel dans la cour d'un clan et dévoile un récit glaçant."),
+            TopicEntry("tt1436045", "movie", "13 Assassins", 2010, 141, "7.5", "Takashi Miike", "Treize samouraïs préparent une embuscade héroïque contre un seigneur sadique : grandiose et nerveux."),
+            TopicEntry("tt1899353", "movie", "The Raid", 2011, 101, "7.6", "Gareth Evans", "Une unité d'élite piégée dans une tour de Jakarta : le sommet mondial de la chorégraphie martiale."),
+            TopicEntry("tt1220719", "movie", "Ip Man", 2008, 106, "8.0", "Wilson Yip", "La légende du maître de Wing Chun qui forma Bruce Lee, aux combats d'une grâce fulgurante."),
+            TopicEntry("tt1291584", "movie", "Warrior", 2011, 140, "8.1", "Gavin O'Connor", "Deux frères brisés se retrouvent dans le même tournoi de MMA : intense et incroyablement émouvant."),
+            TopicEntry("tt2788316", "series", "Shōgun", 2024, 60, "8.6", "Rachel Kondo", "Dans le Japon féodal de 1600, jeux politiques impitoyables et honneur samouraï.")
+        )),
+        TopicLibrary("timetravel", "Voyage dans le temps", listOf("voyage dans le temps", "voyage temporel", "boucle temporelle", "remonter le temps", "paradoxe"), listOf(
+            TopicEntry("tt0088763", "movie", "Retour vers le futur", 1985, 116, "8.5", "Robert Zemeckis", "Un scénario d'horlogerie parfait où Marty McFly doit sauver sa propre existence en 1955."),
+            TopicEntry("tt0114746", "movie", "L'Armée des douze singes", 1995, 129, "8.0", "Terry Gilliam", "Un prisonnier du futur est renvoyé dans le passé pour retrouver l'origine d'un virus dévastateur."),
+            TopicEntry("tt1276104", "movie", "Looper", 2012, 119, "7.4", "Rian Johnson", "Un tueur à gages exécute des cibles envoyées du futur… jusqu'au jour où sa cible est lui-même."),
+            TopicEntry("tt2397535", "movie", "Predestination", 2014, 97, "7.4", "Peter & Michael Spierig", "Un agent temporel traque un poseur de bombe dans le paradoxe le plus vertigineux du cinéma."),
+            TopicEntry("tt5753856", "series", "Dark", 2017, 55, "8.7", "Baran bo Odar", "La disparition d'enfants dans une ville allemande révèle un labyrinthe temporel fascinant.")
+        )),
+        TopicLibrary("prison", "Prison & Évasion", listOf("prison", "evasion", "evader", "carceral", "alcatraz", "detenu"), listOf(
+            TopicEntry("tt0111161", "movie", "Les Évadés", 1994, 142, "9.3", "Frank Darabont", "Un banquier condamné à tort tisse une amitié lumineuse derrière les barreaux."),
+            TopicEntry("tt0054407", "movie", "Le Trou", 1960, 131, "8.5", "Jacques Becker", "Quatre détenus creusent leur liberté à la Santé : chef-d'œuvre français d'un suspense insoutenable."),
+            TopicEntry("tt0079116", "movie", "L'Évadé d'Alcatraz", 1979, 112, "7.6", "Don Siegel", "Clint Eastwood prépare minutieusement l'évasion impossible de la forteresse d'Alcatraz."),
+            TopicEntry("tt0455275", "series", "Prison Break", 2005, 44, "8.3", "Paul Scheuring", "Un ingénieur se fait tatouer les plans de la prison pour faire évader son frère.")
+        )),
+        TopicLibrary("submarine", "Sous-marin", listOf("sous-marin", "sous marin", "sous-marins", "torpille", "sonar"), listOf(
+            TopicEntry("tt0082096", "movie", "Das Boot (Le Bateau)", 1981, 149, "8.4", "Wolfgang Petersen", "Huis clos suffocant dans les entrailles d'un sous-marin pendant la bataille de l'Atlantique."),
+            TopicEntry("tt0099810", "movie", "À la poursuite d'Octobre rouge", 1990, 135, "7.5", "John McTiernan", "Duel stratégique haletant autour d'un sous-marin soviétique furtif."),
+            TopicEntry("tt7458762", "movie", "Le Chant du loup", 2019, 115, "6.9", "Antonin Baudry", "Un analyste à l'oreille d'or tente d'éviter le pire à bord d'un sous-marin nucléaire français."),
+            TopicEntry("tt11846996", "series", "Vigil", 2021, 58, "7.4", "Tom Edge", "Une policière enquête sur un meurtre à bord d'un sous-marin nucléaire en plongée.")
+        )),
+        TopicLibrary("shark", "Requins", listOf("requin", "requins", "dents de la mer", "shark"), listOf(
+            TopicEntry("tt0073195", "movie", "Les Dents de la mer", 1975, 124, "8.1", "Steven Spielberg", "Le maître-étalon du suspense marin : trois hommes partent traquer un grand requin blanc."),
+            TopicEntry("tt4052882", "movie", "Instinct de survie", 2016, 86, "6.3", "Jaume Collet-Serra", "Une surfeuse blessée coincée sur un rocher à 200 mètres du rivage face à un prédateur tenace."),
+            TopicEntry("tt0149261", "movie", "Peur bleue", 1999, 105, "5.9", "Renny Harlin", "Une station marine isolée envahie par des requins génétiquement modifiés.")
+        )),
+        TopicLibrary("pirate", "Pirates & Corsaires", listOf("pirate", "pirates", "corsaire", "galion", "flibustier"), listOf(
+            TopicEntry("tt0325980", "movie", "Pirates des Caraïbes", 2003, 143, "8.1", "Gore Verbinski", "Aventure virevoltante, humour et frissons fantastiques menés par Jack Sparrow."),
+            TopicEntry("tt0311113", "movie", "Master and Commander", 2003, 138, "7.5", "Peter Weir", "Traque navale épique d'un corsaire fantôme au large du cap Horn."),
+            TopicEntry("tt2375692", "series", "Black Sails", 2014, 56, "8.2", "Jonathan E. Steinberg", "Préquelle adulte et grandiose de L'Île au trésor autour du capitaine Flint.")
+        )),
+        TopicLibrary("space", "Espace & Cosmos", listOf("espace", "spatial", "astronaute", "vaisseau", "planete", "galaxie", "mars", "alien", "extraterrestre"), listOf(
+            TopicEntry("tt0816692", "movie", "Interstellar", 2014, 169, "8.7", "Christopher Nolan", "Une odyssée spatiale bouleversante à travers un trou de ver pour sauver l'humanité."),
+            TopicEntry("tt0078748", "movie", "Alien, le huitième passager", 1979, 117, "8.5", "Ridley Scott", "Huis clos spatial et terreur organique absolue à bord du Nostromo."),
+            TopicEntry("tt3659388", "movie", "Seul sur Mars", 2015, 144, "8.0", "Ridley Scott", "Laissé pour mort sur Mars, un botaniste improvise sa survie avec ingéniosité et humour."),
+            TopicEntry("tt2543164", "movie", "Premier Contact", 2016, 116, "7.9", "Denis Villeneuve", "Une linguiste tente de déchiffrer la langue de vaisseaux venus d'ailleurs."),
+            TopicEntry("tt3230854", "series", "The Expanse", 2015, 48, "8.5", "Mark Fergus", "La référence absolue de la science-fiction spatiale réaliste.")
+        )),
+        TopicLibrary("zombie", "Zombies & Post-apo", listOf("zombie", "zombies", "mort-vivant", "apocalypse", "post-apo", "post apo", "epidemie", "virus"), listOf(
+            TopicEntry("tt5700672", "movie", "Dernier train pour Busan", 2016, 118, "7.6", "Yeon Sang-ho", "Un train à grande vitesse envahi par une épidémie foudroyante : haletant et bouleversant."),
+            TopicEntry("tt0289043", "movie", "28 jours plus tard", 2002, 113, "7.5", "Danny Boyle", "Un homme se réveille dans un Londres désert ravagé par un virus de fureur."),
+            TopicEntry("tt1392190", "movie", "Mad Max : Fury Road", 2015, 120, "8.1", "George Miller", "Une poursuite furieuse dans un désert post-apocalyptique : un opéra d'action pur."),
+            TopicEntry("tt3581920", "series", "The Last of Us", 2023, 58, "8.7", "Craig Mazin", "Un survivant endurci traverse une Amérique dévastée pour escorter une adolescente.")
+        )),
+        TopicLibrary("spy", "Espionnage", listOf("espion", "espions", "espionnage", "agent secret", "cia", "dgse", "mi6", "james bond", "infiltration"), listOf(
+            TopicEntry("tt0258463", "movie", "La Mémoire dans la peau", 2002, 119, "7.9", "Doug Liman", "Un homme amnésique repêché en mer découvre ses réflexes d'agent d'élite."),
+            TopicEntry("tt0381061", "movie", "Casino Royale", 2006, 144, "8.0", "Martin Campbell", "La première mission de 007 : nerveuse, élégante et portée par un duel de poker mémorable."),
+            TopicEntry("tt0405094", "movie", "La Vie des autres", 2006, 137, "8.4", "Florian Henckel von Donnersmarck", "À Berlin-Est, un agent de la Stasi chargé d'écouter un couple d'artistes bascule."),
+            TopicEntry("tt4063800", "series", "Le Bureau des légendes", 2015, 52, "8.7", "Éric Rochant", "Le sommet mondial de la série d'espionnage réaliste au cœur de la DGSE."),
+            TopicEntry("tt5875444", "series", "Slow Horses", 2022, 48, "8.3", "Will Smith", "Des espions britanniques mis au placard mènent malgré eux des enquêtes explosives.")
+        )),
+        TopicLibrary("racing", "Sport & Course Auto", listOf("formule 1", "f1", "course auto", "voiture", "racing", "sport", "football", "foot", "basket"), listOf(
+            TopicEntry("tt1979320", "movie", "Rush", 2013, 123, "8.1", "Ron Howard", "La rivalité électrisante entre Niki Lauda et James Hunt en Formule 1."),
+            TopicEntry("tt1950186", "movie", "Le Mans 66", 2019, 152, "8.1", "James Mangold", "Un ingénieur visionnaire et un pilote rebelle défient Ferrari aux 24 Heures du Mans."),
+            TopicEntry("tt10986410", "series", "Ted Lasso", 2020, 35, "8.8", "Bill Lawrence", "Un coach américain au cœur d'or reprend un club de football anglais.")
+        )),
+        TopicLibrary("investigation", "Enquête & Serial Killer", listOf("serial killer", "tueur en serie", "enquete", "detective", "inspecteur", "meurtre", "polar", "fbi"), listOf(
+            TopicEntry("tt0114369", "movie", "Seven", 1995, 127, "8.6", "David Fincher", "Deux détectives traquent un tueur méthodique inspiré par les sept péchés capitaux."),
+            TopicEntry("tt0443706", "movie", "Zodiac", 2007, 157, "7.7", "David Fincher", "La traque obsessionnelle d'un tueur insaisissable dans le San Francisco des années 70."),
+            TopicEntry("tt1392214", "movie", "Prisoners", 2013, 153, "8.2", "Denis Villeneuve", "Après la disparition de deux fillettes, un père désespéré et un détective mènent l'enquête."),
+            TopicEntry("tt8946378", "movie", "À couteaux tirés", 2019, 130, "7.9", "Rian Johnson", "Un détective excentrique démêle les secrets d'une famille après la mort de son patriarche."),
+            TopicEntry("tt2356777", "series", "True Detective", 2014, 58, "8.9", "Nic Pizzolatto", "Deux détectives hantés revisitent sur dix-sept ans une enquête occulte en Louisiane."),
+            TopicEntry("tt5290382", "series", "Mindhunter", 2017, 54, "8.6", "Joe Penhall", "Deux agents du FBI inventent le profilage criminel en interviewant des tueurs.")
+        )),
+        TopicLibrary("chess", "Échecs & Génie", listOf("echecs", "echec", "chess", "mathematiques", "genie", "hacker", "hackers", "informatique"), listOf(
+            TopicEntry("tt1596345", "movie", "Le Prodige", 2014, 115, "7.0", "Edward Zwick", "Le duel mythique de Bobby Fischer contre le champion soviétique en pleine guerre froide."),
+            TopicEntry("tt0108065", "movie", "À la recherche de Bobby Fischer", 1993, 109, "7.4", "Steven Zaillian", "Un jeune garçon doté d'un don stupéfiant pour les échecs découvre la pression du haut niveau."),
+            TopicEntry("tt2084970", "movie", "Imitation Game", 2014, 114, "8.0", "Morten Tyldum", "Alan Turing et son équipe tentent de casser le code secret Enigma."),
+            TopicEntry("tt10048342", "series", "Le Jeu de la dame", 2020, 56, "8.5", "Scott Frank", "L'ascension fulgurante d'une orpheline prodige des échecs dans les années 60."),
+            TopicEntry("tt4158110", "series", "Mr. Robot", 2015, 48, "8.5", "Sam Esmail", "Un ingénieur en cybersécurité solitaire est recruté par un collectif de hackers.")
+        )),
+        TopicLibrary("cooking", "Cuisine & Gastronomie", listOf("cuisine", "cuisinier", "chef", "restaurant", "gastronomie"), listOf(
+            TopicEntry("tt2883512", "movie", "Chef", 2014, 114, "7.3", "Jon Favreau", "Un grand chef plaque tout pour sillonner l'Amérique en food truck avec son fils."),
+            TopicEntry("tt9764362", "movie", "Le Menu", 2022, 107, "7.2", "Mark Mylod", "Un dîner gastronomique sur une île isolée qui réserve des plats très inattendus."),
+            TopicEntry("tt14452776", "series", "The Bear", 2022, 35, "8.6", "Christopher Storer", "Un prodige de la haute gastronomie reprend la sandwicherie familiale à Chicago.")
+        )),
+        TopicLibrary("cartel", "Cartel & Narcos", listOf("cartel", "cartels", "narco", "narcos", "drogue", "colombie", "mexique", "trafic"), listOf(
+            TopicEntry("tt3397884", "movie", "Sicario", 2015, 121, "7.7", "Denis Villeneuve", "Une agente du FBI découvre la brutalité grise de la guerre secrète contre les cartels."),
+            TopicEntry("tt2707408", "series", "Narcos", 2015, 50, "8.8", "Chris Brancato", "La traque haletante de Pablo Escobar et du cartel de Medellín par la DEA."),
+            TopicEntry("tt0903747", "series", "Breaking Bad", 2008, 48, "9.5", "Vince Gilligan", "La métamorphose vertigineuse d'un professeur de chimie en baron du Nouveau-Mexique."),
+            TopicEntry("tt5071412", "series", "Ozark", 2017, 58, "8.5", "Bill Dubuque", "Un conseiller financier déplace sa famille pour blanchir l'argent d'un cartel.")
+        )),
+        TopicLibrary("mindbend", "Twist & Psychologique", listOf("twist", "retournement", "retourne le cerveau", "mindfuck", "psychologique", "paranoia"), listOf(
+            TopicEntry("tt1130884", "movie", "Shutter Island", 2010, 138, "8.2", "Martin Scorsese", "Un marshal enquête dans un hôpital psychiatrique insulaire où rien n'est ce qu'il paraît."),
+            TopicEntry("tt0482571", "movie", "Le Prestige", 2006, 130, "8.5", "Christopher Nolan", "Deux magiciens rivaux du Londres victorien basculent dans l'obsession pour créer l'illusion ultime."),
+            TopicEntry("tt0209144", "movie", "Memento", 2000, 113, "8.4", "Christopher Nolan", "Un homme atteint d'amnésie immédiate traque un meurtrier grâce à ses Polaroïds."),
+            TopicEntry("tt4857264", "movie", "L'Accusé (Contratiempo)", 2016, 106, "8.0", "Oriol Paulo", "Un entrepreneur prépare sa défense avec une avocate : chaque détail renverse le précédent.")
+        )),
+        TopicLibrary("medieval", "Médiéval & Vikings", listOf("medieval", "moyen age", "chevalier", "viking", "vikings", "gladiateur", "rome", "peplum"), listOf(
+            TopicEntry("tt0172495", "movie", "Gladiator", 2000, 155, "8.5", "Ridley Scott", "Un général romain trahi devient gladiateur pour affronter l'empereur."),
+            TopicEntry("tt11138512", "movie", "The Northman", 2022, 137, "7.0", "Robert Eggers", "Une fresque viking viscérale portée par une quête de vengeance implacable."),
+            TopicEntry("tt2306299", "series", "Vikings", 2013, 45, "8.5", "Michael Hirst", "L'épopée légendaire de Ragnar Lothbrok, explorateur et guerrier intrépide.")
+        )),
+        TopicLibrary("cyberpunk", "Cyberpunk & IA", listOf("cyberpunk", "intelligence artificielle", "robot", "robots", "androide", "dystopie", "matrice"), listOf(
+            TopicEntry("tt0083658", "movie", "Blade Runner", 1982, 117, "8.1", "Ridley Scott", "Dans un Los Angeles pluvieux et néon, un détective traque des androïdes."),
+            TopicEntry("tt1856101", "movie", "Blade Runner 2049", 2017, 164, "8.0", "Denis Villeneuve", "Une enquête crépusculaire somptueuse sur un secret capable de bouleverser le monde."),
+            TopicEntry("tt0470752", "movie", "Ex Machina", 2014, 108, "7.7", "Alex Garland", "Un programmeur est invité à tester une intelligence artificielle troublante."),
+            TopicEntry("tt11280740", "series", "Severance", 2022, 50, "8.7", "Dan Erickson", "Des employés ont dissocié chirurgicalement leurs souvenirs professionnels et personnels.")
+        )),
+        TopicLibrary("monster", "Monstres & Dinosaures", listOf("dinosaure", "dinosaures", "godzilla", "kaiju", "monstre", "monstres", "jurassic", "king kong"), listOf(
+            TopicEntry("tt0107290", "movie", "Jurassic Park", 1993, 127, "8.2", "Steven Spielberg", "L'émerveillement absolu qui bascule dans le frisson sur une île peuplée de dinosaures."),
+            TopicEntry("tt23289160", "movie", "Godzilla Minus One", 2023, 124, "7.7", "Takashi Yamazaki", "Dans le Japon de 1947, un drame humain vibrant face à un Godzilla terrifiant."),
+            TopicEntry("tt0468492", "movie", "The Host", 2006, 120, "7.1", "Bong Joon-ho", "Une famille coréenne se lance à la poursuite d'une créature sortie du fleuve Han.")
+        )),
+        TopicLibrary("vampire", "Vampires & Occulte", listOf("vampire", "vampires", "dracula", "exorcisme", "exorciste", "demon", "fantome", "maison hantee", "paranormal"), listOf(
+            TopicEntry("tt0103874", "movie", "Dracula", 1992, 128, "7.4", "Francis Ford Coppola", "Un opéra gothique somptueux autour de la légende immortelle."),
+            TopicEntry("tt1139797", "movie", "Morse", 2008, 114, "7.9", "Tomas Alfredson", "Dans une banlieue suédoise enneigée, un garçon solitaire se lie avec une étrange voisine."),
+            TopicEntry("tt1457767", "movie", "Conjuring : Les Dossiers Warren", 2013, 112, "7.5", "James Wan", "Un couple d'enquêteurs du paranormal confronté à une présence dans une ferme isolée."),
+            TopicEntry("tt6763664", "series", "The Haunting of Hill House", 2018, 55, "8.6", "Mike Flanagan", "Une famille marquée à jamais par la demeure hantée de son enfance.")
+        )),
+        TopicLibrary("legal", "Justice & Médical", listOf("proces", "avocat", "avocats", "tribunal", "juge", "justice", "medical", "hopital", "medecin", "docteur"), listOf(
+            TopicEntry("tt0050083", "movie", "12 Hommes en colère", 1957, 96, "9.0", "Sidney Lumet", "Un juré unique fait vaciller les certitudes de onze autres dans un huis clos judiciaire absolu."),
+            TopicEntry("tt17009710", "movie", "Anatomie d'une chute", 2023, 151, "7.7", "Justine Triet", "Palme d'Or : un procès captivant dissèque chaque recoin d'un couple."),
+            TopicEntry("tt3032476", "series", "Better Call Saul", 2015, 50, "9.0", "Vince Gilligan", "La transformation d'un petit avocat débrouillard en maître de l'esquive juridique."),
+            TopicEntry("tt0412142", "series", "Dr House", 2004, 44, "8.7", "David Shore", "Un diagnosticien brillant et misanthrope résout les énigmes médicales impossibles.")
+        )),
+        TopicLibrary("feelgood", "Feel-good & Comédie", listOf("feel good", "feel-good", "remonter le moral", "bonne humeur", "rigoler", "marrant", "drole", "comedie francaise", "rire"), listOf(
+            TopicEntry("tt1675434", "movie", "Intouchables", 2011, 112, "8.5", "Éric Toledano & Olivier Nakache", "Une rencontre improbable pleine d'humour, d'énergie et de tendresse."),
+            TopicEntry("tt0119038", "movie", "Le Dîner de cons", 1998, 80, "7.7", "Francis Veber", "Une mécanique comique irrésistible portée par Jacques Villeret et Thierry Lhermitte."),
+            TopicEntry("tt0250223", "movie", "Astérix & Obélix : Mission Cléopâtre", 2002, 107, "6.7", "Alain Chabat", "Un festival de répliques cultes et d'inventivité comique."),
+            TopicEntry("tt2467372", "series", "Brooklyn Nine-Nine", 2013, 22, "8.4", "Dan Goor", "Un commissariat de Brooklyn délirant où les enquêtes riment avec bonne humeur.")
+        ))
+    )
+
+    private fun detectTopics(qNorm: String): List<TopicLibrary> =
+        topicLibraries.mapNotNull { lib ->
+            val best = lib.triggers.map { foldText(it) }.filter { it.isNotEmpty() && qNorm.contains(it) }.maxOfOrNull { it.length } ?: 0
+            if (best > 0) lib to best else null
+        }.sortedByDescending { it.second }.map { it.first }
+
+    private fun extractFreeKeywords(rawText: String): List<String> {
+        val stop = setOf(
+            "je","tu","il","elle","nous","vous","ils","veux","voudrais","cherche","aimerais","propose","conseille",
+            "donne","trouve","moi","un","une","des","du","de","la","le","les","au","aux","en","et","ou","sur","dans",
+            "avec","sans","pour","par","qui","que","quoi","est","sont","soit","etre","film","films","serie","series",
+            "bon","bonne","bons","super","bien","vrai","vraie","petit","grand","plus","moins","tres","trop","peu",
+            "autre","encore","plutot","style","genre","theme","sujet","histoire","regarder","voir","ce","soir",
+            "classique","classiques","recent","recents","vieux","ancien","niche","culte","court","long","heures","heure","minutes","min"
+        )
+        return foldText(rawText).split(Regex("[^a-z0-9]+")).filter { it.length >= 3 && it !in stop && !it.all(Char::isDigit) }.take(4)
+    }
+
     fun parseFrenchVoiceQuery(rawText: String, prev: CinephileQueryContext, defaultType: String): CinephileQueryContext {
         val q = foldText(rawText)
-        val isFollowUp = Regex("\\b(un autre|une autre|autre chose|pas celui|pas celle|deja vu|suivant|prochain|encore un|autre proposition|change)\\b").containsMatchIn(q) && q.length < 48
-        val isRefine = Regex("\\b(plutot|plus court|plus long|plus recent|plus vieux|plus ancien|moins connu|plus niche|en serie|en film|a la place|sinon|un peu plus)\\b").containsMatchIn(q)
-        var ctx = if (isFollowUp || isRefine) prev.copy(lastQuery = rawText) else CinephileQueryContext(type = defaultType, lastQuery = rawText)
+        val isFollowUp = Regex("\\b(un autre|une autre|autre chose|pas celui|pas celle|deja vu|suivant|prochain|encore un|autre proposition|change)\\b").containsMatchIn(q) && q.length < 52
+        val isRefine = Regex("\\b(plutot|plus court|plus long|plus recent|plus vieux|plus ancien|moins connu|plus niche|en serie|en film|a la place|sinon|un peu plus|plus sombre|plus drole)\\b").containsMatchIn(q)
+        var ctx = if (isFollowUp || isRefine) {
+            prev.copy(
+                lastQuery = rawText,
+                topicQuery = if (isRefine && !isFollowUp) "${prev.topicQuery} $rawText".trim() else prev.topicQuery
+            )
+        } else {
+            CinephileQueryContext(type = defaultType, topicQuery = rawText, lastQuery = rawText)
+        }
 
-        if (Regex("\\b(serie|series|mini-serie|mini serie|episodes?|saisons?)\\b").containsMatchIn(q)) ctx = ctx.copy(type = "series")
-        else if (Regex("\\b(film|films|long metrage|long-metrage|cinema)\\b").containsMatchIn(q)) ctx = ctx.copy(type = "movie")
+        if (Regex("\\b(serie|series|mini-serie|mini serie|episodes?|saisons?)\\b").containsMatchIn(q)) {
+            ctx = ctx.copy(type = "series", explicitType = true)
+        } else if (Regex("\\b(film|films|long metrage|long-metrage|cinema)\\b").containsMatchIn(q)) {
+            ctx = ctx.copy(type = "movie", explicitType = true)
+        }
+
+        val matchedTopics = detectTopics(q)
+        if (matchedTopics.isNotEmpty()) {
+            ctx = ctx.copy(topics = matchedTopics.map { it.key })
+        }
+
+        val refMatch = Regex("(?:comme|dans le style de|similaire [àa]|proche de|fa[çc]on)\\s+[«\"']?([A-Za-zÀ-ÿ0-9:.'’\\- ]{2,42}?)[»\"']?(?:\\s+(?:mais|avec|en|plus|moins|ou|et)\\b|[,.!?]|$)", RegexOption.IGNORE_CASE).find(rawText)
+        if (refMatch != null) {
+            val cand = refMatch.groupValues[1].trim()
+            if (foldText(cand).length >= 3) ctx = ctx.copy(referenceTitle = cand)
+        }
+        val personMatch = Regex("(?:avec|r[ée]alis[ée] par|film de|s[ée]rie de|sign[ée] par)\\s+([A-ZÀ-Ý][a-zà-ÿ'\\-]+(?:\\s+[A-ZÀ-Ýa-zà-ÿ'\\-]+){0,2})").find(rawText)
+        if (personMatch != null) {
+            val cand = personMatch.groupValues[1].trim()
+            if (foldText(cand).length >= 4 && detectTopics(foldText(cand)).isEmpty()) {
+                ctx = ctx.copy(personName = cand)
+            }
+        }
+        if (!isFollowUp) {
+            val fkw = extractFreeKeywords(rawText)
+            if (fkw.isNotEmpty()) ctx = ctx.copy(freeKeywords = fkw)
+        }
 
         for (opt in styles) {
             if (opt.key == "all") continue
@@ -362,6 +600,35 @@ object CinephileAssistant {
             .shuffled()
     }
 
+    private suspend fun searchWikipediaFrImdb(queryText: String, wantType: String): List<MetaPreview> = runCatching {
+        val q = URLEncoder.encode("$queryText ${if (wantType == "series") "série télévisée" else "film"}", "UTF-8")
+        val sr = StremioClient.getString("https://fr.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&srlimit=6&format=json") ?: return emptyList()
+        val arr = JSONObject(sr).optJSONObject("query")?.optJSONArray("search") ?: return emptyList()
+        val titles = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("title")?.takeIf(String::isNotBlank) }
+        if (titles.isEmpty()) return emptyList()
+        val pr = StremioClient.getString("https://fr.wikipedia.org/w/api.php?action=query&prop=pageprops&ppprop=wikibase_item&titles=${URLEncoder.encode(titles.joinToString("|"), "UTF-8")}&format=json") ?: return emptyList()
+        val pages = JSONObject(pr).optJSONObject("query")?.optJSONObject("pages") ?: return emptyList()
+        val qids = mutableListOf<String>()
+        val itKeys = pages.keys()
+        while (itKeys.hasNext()) {
+            pages.optJSONObject(itKeys.next())?.optJSONObject("pageprops")?.optString("wikibase_item")?.takeIf { it.startsWith("Q") }?.let(qids::add)
+        }
+        if (qids.isEmpty()) return emptyList()
+        val wd = StremioClient.getString("https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${URLEncoder.encode(qids.joinToString("|"), "UTF-8")}&props=claims|labels&languages=fr|en&format=json") ?: return emptyList()
+        val ents = JSONObject(wd).optJSONObject("entities") ?: return emptyList()
+        val out = mutableListOf<MetaPreview>()
+        for (qid in qids) {
+            val e = ents.optJSONObject(qid) ?: continue
+            val imdb = e.optJSONObject("claims")?.optJSONArray("P345")?.optJSONObject(0)?.optJSONObject("mainsnak")?.optJSONObject("datavalue")?.optString("value") ?: continue
+            if (Regex("^tt\\d+$").matches(imdb)) {
+                val lbl = e.optJSONObject("labels")?.optJSONObject("fr")?.optString("value")
+                    ?: e.optJSONObject("labels")?.optJSONObject("en")?.optString("value") ?: imdb
+                out.add(MetaPreview(id = imdb, type = wantType, name = lbl, poster = "https://images.metahub.space/poster/medium/$imdb/img", background = "https://images.metahub.space/background/medium/$imdb/img"))
+            }
+        }
+        out
+    }.getOrDefault(emptyList())
+
     suspend fun findRecommendation(
         ctx: CinephileQueryContext,
         apiKey: String?,
@@ -376,15 +643,137 @@ object CinephileAssistant {
             return excludedIds.contains(k) || excludedIds.contains(id) || (nt.isNotBlank() && excludedTitles.contains(nt))
         }
 
+        val topicLabels = ctx.topics.mapNotNull { k -> topicLibraries.firstOrNull { it.key == k }?.label }
         val summary = buildList {
             add(if (ctx.type == "series") "Série" else "Film")
-            ctx.styleKey?.let { add(styleByKey(it).label) }
+            if (topicLabels.isNotEmpty()) add(topicLabels.first())
+            else ctx.styleKey?.let { add(styleByKey(it).label) }
             ctx.maxRuntime?.let { add("≤ ${formatDuration(it)}") }
             if (ctx.classic) add("Classique") else if (ctx.recent) add("Récent")
             if (ctx.niche) add("De niche")
         }.joinToString(" • ")
 
         val key = apiKey?.trim()
+
+        // 1) Bibliothèques thématiques universelles (Yakuza, Mafia, Super-héros, Braquage, Sous-marin, Échecs, etc.)
+        if (ctx.topics.isNotEmpty()) {
+            val scored = mutableListOf<Pair<Double, Pair<TopicEntry, String>>>()
+            for ((tIdx, tKey) in ctx.topics.withIndex()) {
+                val lib = topicLibraries.firstOrNull { it.key == tKey } ?: continue
+                for (entry in lib.items) {
+                    if (ctx.explicitType && entry.type != ctx.type) continue
+                    if (isExcl(entry.id, entry.type, entry.name)) continue
+                    if (ctx.maxRuntime != null && entry.runtime > ctx.maxRuntime) continue
+                    if (ctx.classic && entry.year > 2005) continue
+                    if (ctx.recent && entry.year < 2015) continue
+                    val sc = (if (tIdx == 0) 25.0 else 5.0) + (if (entry.type == ctx.type) 20.0 else 5.0) + (entry.rating.toDoubleOrNull() ?: 7.0) * 2.0 + Math.random() * 5.0
+                    scored.add(sc to (entry to lib.label))
+                }
+            }
+            if (scored.isNotEmpty()) {
+                val (chosen, label) = scored.maxBy { it.first }.second
+                val raw = MetaPreview(
+                    id = chosen.id, type = chosen.type, name = chosen.name,
+                    poster = "https://images.metahub.space/poster/medium/${chosen.id}/img",
+                    background = "https://images.metahub.space/background/medium/${chosen.id}/img",
+                    description = chosen.pitch, releaseInfo = chosen.year.toString(),
+                    imdbRating = chosen.rating, genres = listOf(label)
+                )
+                val enriched = StremioClient.resolveMetaPreview(baseUrl, raw.type, raw.id, apiKey) ?: raw
+                val merged = enriched.copy(
+                    description = enriched.description?.takeIf { it.isNotBlank() } ?: chosen.pitch,
+                    releaseInfo = enriched.releaseInfo ?: chosen.year.toString(),
+                    imdbRating = enriched.imdbRating ?: chosen.rating
+                )
+                return@coroutineScope CinephileRecommendationResult(merged, chosen.runtime, buildPitch(merged, chosen.runtime, ctx, chosen.director, chosen.pitch), summary)
+            }
+        }
+
+        // 2) Recherche universelle « comme X », « avec/de Personne » ou mots-clés libres (TMDB + Wikipédia FR/Wikidata + Cinemeta)
+        val specificCandidates = mutableListOf<MetaPreview>()
+        val ep = if (ctx.type == "movie") "movie" else "tv"
+        if (!key.isNullOrEmpty() && ctx.referenceTitle.isNotBlank()) {
+            val sr = StremioClient.getString("https://api.themoviedb.org/3/search/multi?api_key=$key&language=fr-FR&query=${URLEncoder.encode(ctx.referenceTitle, "UTF-8")}")
+            if (!sr.isNullOrBlank()) {
+                runCatching {
+                    val arr = JSONObject(sr).optJSONArray("results")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val mt = o.optString("media_type")
+                            if (mt == "movie" || mt == "tv") {
+                                val rec = StremioClient.getString("https://api.themoviedb.org/3/$mt/${o.optInt("id")}/recommendations?api_key=$key&language=fr-FR")
+                                specificCandidates.addAll(parseTmdbSimple(rec, if (mt == "tv") "series" else "movie").filter { !isExcl(it.id, it.type, it.name) })
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!key.isNullOrEmpty() && ctx.personName.isNotBlank() && specificCandidates.isEmpty()) {
+            val pr = StremioClient.getString("https://api.themoviedb.org/3/search/person?api_key=$key&language=fr-FR&query=${URLEncoder.encode(ctx.personName, "UTF-8")}")
+            if (!pr.isNullOrBlank()) {
+                runCatching {
+                    val pid = JSONObject(pr).optJSONArray("results")?.optJSONObject(0)?.optInt("id", 0) ?: 0
+                    if (pid > 0) {
+                        val cr = StremioClient.getString("https://api.themoviedb.org/3/person/$pid/combined_credits?api_key=$key&language=fr-FR")
+                        if (!cr.isNullOrBlank()) {
+                            val root = JSONObject(cr)
+                            val works = mutableListOf<Pair<Int, JSONObject>>()
+                            root.optJSONArray("crew")?.let { a -> for (i in 0 until a.length()) { val o = a.optJSONObject(i) ?: continue; if (o.optString("job") == "Director") works.add((o.optInt("vote_count", 0) + 500) to o) } }
+                            root.optJSONArray("cast")?.let { a -> for (i in 0 until a.length()) { val o = a.optJSONObject(i) ?: continue; works.add(o.optInt("vote_count", 0) to o) } }
+                            for ((_, o) in works.sortedByDescending { it.first }.take(20)) {
+                                val mt = if (o.optString("media_type") == "tv") "series" else "movie"
+                                if (ctx.explicitType && mt != ctx.type) continue
+                                val id = o.optInt("id", 0)
+                                val title = o.optString(if (mt == "movie") "title" else "name").trim()
+                                if (id > 0 && title.isNotBlank() && !isExcl("tmdb:$id", mt, title)) {
+                                    specificCandidates.add(MetaPreview(
+                                        id = "tmdb:$id", type = mt, name = title,
+                                        poster = o.optString("poster_path").takeIf(String::isNotBlank)?.let { "https://image.tmdb.org/t/p/w500$it" },
+                                        background = o.optString("backdrop_path").takeIf(String::isNotBlank)?.let { "https://image.tmdb.org/t/p/w1280$it" },
+                                        description = o.optString("overview").takeIf(String::isNotBlank),
+                                        releaseInfo = o.optString(if (mt == "movie") "release_date" else "first_air_date").take(4).takeIf { it.length == 4 }
+                                    ))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val freeTerm = ctx.freeKeywords.joinToString(" ").trim()
+        val hasSpecificTopic = ctx.topics.isNotEmpty() || ctx.referenceTitle.isNotBlank() || ctx.personName.isNotBlank() || (freeTerm.isNotBlank() && ctx.styleKey == null)
+        if (freeTerm.isNotBlank() && specificCandidates.isEmpty()) {
+            if (!key.isNullOrEmpty()) {
+                val kwRes = StremioClient.getString("https://api.themoviedb.org/3/search/keyword?api_key=$key&query=${URLEncoder.encode(freeTerm, "UTF-8")}")
+                val kwIds = runCatching {
+                    val a = JSONObject(kwRes ?: "").optJSONArray("results") ?: return@runCatching ""
+                    (0 until minOf(3, a.length())).mapNotNull { a.optJSONObject(it)?.optInt("id", 0)?.takeIf { id -> id > 0 } }.joinToString("|")
+                }.getOrDefault("")
+                if (kwIds.isNotBlank()) {
+                    val disc = StremioClient.getString("https://api.themoviedb.org/3/discover/$ep?api_key=$key&language=fr-FR&with_keywords=${URLEncoder.encode(kwIds, "UTF-8")}&sort_by=vote_count.desc&vote_average.gte=6.0")
+                    specificCandidates.addAll(parseTmdbSimple(disc, ctx.type).filter { !isExcl(it.id, it.type, it.name) })
+                }
+            }
+            if (specificCandidates.isEmpty()) {
+                specificCandidates.addAll(searchWikipediaFrImdb(freeTerm, ctx.type).filter { !isExcl(it.id, it.type, it.name) })
+            }
+            if (specificCandidates.isEmpty()) {
+                val cmS = StremioClient.getString("https://v3-cinemeta.strem.io/catalog/${ctx.type}/top/search=${URLEncoder.encode(freeTerm, "UTF-8")}.json")
+                if (!cmS.isNullOrBlank()) specificCandidates.addAll(parseCinemetaMetas(cmS, ctx.type).filter { !isExcl(it.id, it.type, it.name) }.take(10))
+            }
+        }
+        if (specificCandidates.isNotEmpty()) {
+            val chosen = specificCandidates.take(6).shuffled().first()
+            val enriched = StremioClient.resolveMetaPreview(baseUrl, chosen.type, chosen.id, apiKey) ?: chosen
+            return@coroutineScope CinephileRecommendationResult(enriched, 0, buildPitch(enriched, 0, ctx), summary)
+        }
+        if (hasSpecificTopic && ctx.styleKey == null) {
+            return@coroutineScope null
+        }
+
         val vaultMatches = curatedVault.filter { v ->
             v.type == ctx.type &&
                 !isExcl(v.id, v.type, v.name) &&

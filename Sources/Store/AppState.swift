@@ -2813,7 +2813,12 @@ final class AppState: ObservableObject {
         isKidsMode: Bool? = nil
     ) {
         guard let idx = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
-        profiles[idx].name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? profile.name : name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? profile.name : name.trimmingCharacters(in: .whitespacesAndNewlines)
+        profiles[idx].name = finalName
+        var nameMap = UserDefaults.standard.dictionary(forKey: "pf_custom_names_map_v1") as? [String: String] ?? [:]
+        nameMap[profile.id.uuidString] = finalName
+        if let nIdx = profile.nuvioProfileIndex { nameMap["nuvio_\(nIdx)"] = finalName }
+        UserDefaults.standard.set(nameMap, forKey: "pf_custom_names_map_v1")
         let cleanUrl = manifestURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cleanUrl.isEmpty { profiles[idx].manifestURL = cleanUrl }
         if let extras = extraManifestURLs {
@@ -3445,8 +3450,10 @@ final class AppState: ObservableObject {
 
                         // 1) Correspondance stricte par index Nuvio (#1, #2, #3...) :
                         // ne jamais écraser un autre profil Nuvio même s'ils partagent la même URL AIOStreams !
+                        let savedNamesMap = UserDefaults.standard.dictionary(forKey: "pf_custom_names_map_v1") as? [String: String] ?? [:]
                         if let idx = profiles.firstIndex(where: { $0.nuvioProfileIndex == rp.profileIndex }) {
-                            profiles[idx].name = displayName
+                            let customLocal = savedNamesMap["nuvio_\(rp.profileIndex)"] ?? savedNamesMap[profiles[idx].id.uuidString]
+                            profiles[idx].name = (customLocal?.isEmpty == false) ? customLocal! : displayName
                             profiles[idx].manifestURL = manifestURL
                             profiles[idx].extraManifestURLs = extraURLs
                             if (profiles[idx].colorHex?.isEmpty ?? true), let c = rp.avatarColorHex, !c.isEmpty { profiles[idx].colorHex = c }
@@ -3460,7 +3467,8 @@ final class AppState: ObservableObject {
                                 let idx = profiles.firstIndex(where: {
                                     $0.nuvioProfileIndex == nil && $0.name.caseInsensitiveCompare(cleanName) == .orderedSame
                                 }) {
-                            profiles[idx].name = displayName
+                            let customLocal = savedNamesMap["nuvio_\(rp.profileIndex)"] ?? savedNamesMap[profiles[idx].id.uuidString]
+                            profiles[idx].name = (customLocal?.isEmpty == false) ? customLocal! : displayName
                             profiles[idx].manifestURL = manifestURL
                             profiles[idx].extraManifestURLs = extraURLs
                             if (profiles[idx].colorHex?.isEmpty ?? true), let c = rp.avatarColorHex, !c.isEmpty { profiles[idx].colorHex = c }
@@ -3479,8 +3487,9 @@ final class AppState: ObservableObject {
                             let savedTmdbKeys = UserDefaults.standard.dictionary(forKey: profileTmdbKeysMapKey) as? [String: String] ?? [:]
                             let b64 = savedAvatars["nuvio_\(rp.profileIndex)"]
                             let fallbackUrl = savedAvatarUrls["nuvio_\(rp.profileIndex)"] ?? ((b64?.isEmpty ?? true) ? rp.avatarUrl : nil)
+                            let customLocal = savedNamesMap["nuvio_\(rp.profileIndex)"]
                             profiles.append(AddonProfile(
-                                name: displayName,
+                                name: (customLocal?.isEmpty == false) ? customLocal! : displayName,
                                 manifestURL: manifestURL,
                                 colorHex: colorHex,
                                 tmdbApiKey: savedTmdbKeys["nuvio_\(rp.profileIndex)"],
@@ -3939,6 +3948,7 @@ final class AppState: ObservableObject {
             "screensaverDelaySeconds": (sDict["screensaverDelaySeconds"] as? NSNumber)?.intValue ?? 300,
             "posterCardSize": (sDict["posterCardSize"] as? String) ?? PosterCardSize.standard.rawValue,
             "tmdbApiKey": profile.tmdbApiKey ?? "",
+            "customDisplayName": profile.name,
             "avatarColorHex": profile.colorHex ?? "",
             "avatarImageUrl": profile.avatarImageUrl ?? "",
             "avatarImageBase64": b64,
@@ -4189,7 +4199,18 @@ final class AppState: ObservableObject {
 
         setProfileConfigUpdatedAt(for: profile, ts: remoteTs)
 
+        let remoteCustomName = (cfg["customDisplayName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let rName = remoteCustomName, !rName.isEmpty {
+            var nameMap = UserDefaults.standard.dictionary(forKey: "pf_custom_names_map_v1") as? [String: String] ?? [:]
+            nameMap[profile.id.uuidString] = rName
+            if let nIdx = profile.nuvioProfileIndex { nameMap["nuvio_\(nIdx)"] = rName }
+            UserDefaults.standard.set(nameMap, forKey: "pf_custom_names_map_v1")
+        }
+
         if let idx = profiles.firstIndex(where: { $0.id == profile.id }) {
+            if let rName = remoteCustomName, !rName.isEmpty {
+                profiles[idx].name = rName
+            }
             profiles[idx].colorHex = remoteColor
             profiles[idx].isTvMode = remoteTv
             profiles[idx].isKidsMode = remoteKids

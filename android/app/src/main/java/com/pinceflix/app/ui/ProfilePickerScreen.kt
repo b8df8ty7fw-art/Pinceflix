@@ -26,13 +26,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -80,6 +84,21 @@ object ProfilePhotoUtils {
             }
             val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
             val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decOpts) ?: return null
+            val side = minOf(bmp.width, bmp.height).coerceAtLeast(1)
+            val x = (bmp.width - side) / 2
+            val y = (bmp.height - side) / 2
+            val cropped = Bitmap.createBitmap(bmp, x, y, side, side)
+            val scaled = if (side > maxDim) Bitmap.createScaledBitmap(cropped, maxDim, maxDim, true) else cropped
+            val baos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 82, baos)
+            Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun encodeBitmapToSquareBase64(bmp: Bitmap, maxDim: Int = 256): String? {
+        return try {
             val side = minOf(bmp.width, bmp.height).coerceAtLeast(1)
             val x = (bmp.width - side) / 2
             val y = (bmp.height - side) / 2
@@ -164,6 +183,7 @@ fun ProfilePickerScreen(appState: AppState) {
     var draftAvatarUrl by remember { mutableStateOf("") }
     var draftSelectedSourceIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var draftKidsMode by remember { mutableStateOf(false) }
+    var showAdvancedOptions by remember { mutableStateOf(false) }
     var photoStatusMsg by remember { mutableStateOf("") }
     val scroll = rememberScrollState()
     val rowListState = rememberLazyListState()
@@ -182,6 +202,7 @@ fun ProfilePickerScreen(appState: AppState) {
         draftAvatarB64 = null
         draftAvatarUrl = ""
         draftKidsMode = false
+        showAdvancedOptions = false
         photoStatusMsg = ""
         val defaultSrc = catalogSources.firstOrNull { !it.isTvSource } ?: catalogSources.firstOrNull()
         draftSelectedSourceIds = if (defaultSrc != null) setOf(defaultSrc.id) else emptySet()
@@ -198,6 +219,7 @@ fun ProfilePickerScreen(appState: AppState) {
         draftAvatarB64 = profile.avatarImageBase64
         draftAvatarUrl = profile.avatarImageUrl ?: ""
         draftKidsMode = appState.isProfileKidsMode(profile)
+        showAdvancedOptions = false
         photoStatusMsg = ""
         val profUrls = (listOf(profile.manifestURL) + profile.extraManifestURLs).map { it.trim().lowercase() }.toSet()
         val matched = catalogSources.filter { src ->
@@ -227,9 +249,21 @@ fun ProfilePickerScreen(appState: AppState) {
             if (b64 != null) {
                 draftAvatarB64 = b64
                 draftAvatarUrl = ""
-                photoStatusMsg = "Photo sélectionnée !"
+                photoStatusMsg = "Photo sélectionnée depuis la photothèque !"
             } else {
                 photoStatusMsg = "Impossible de lire cette image."
+            }
+        }
+    }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp ->
+        if (bmp != null) {
+            val b64 = ProfilePhotoUtils.encodeBitmapToSquareBase64(bmp)
+            if (b64 != null) {
+                draftAvatarB64 = b64
+                draftAvatarUrl = ""
+                photoStatusMsg = "Photo prise avec l'appareil photo !"
+            } else {
+                photoStatusMsg = "Impossible d'enregistrer la photo."
             }
         }
     }
@@ -594,8 +628,8 @@ fun ProfilePickerScreen(appState: AppState) {
                         profile = previewObj,
                         letterFontSize = 32.sp,
                         modifier = Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(76.dp)
+                            .clip(RoundedCornerShape(16.dp))
                     )
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -605,58 +639,62 @@ fun ProfilePickerScreen(appState: AppState) {
                             fontSize = 18.sp
                         )
                         Text(
-                            "Choisissez les catalogues à activer, la photo et la couleur.",
+                            "Nom, photo, couleur et modes d'affichage.",
                             color = Color.White.copy(alpha = 0.70f),
                             fontSize = 12.sp
                         )
                     }
                 }
 
-                PinceflixTvTextField(
-                    value = draftName,
-                    onValueChange = { draftName = it },
-                    label = "Nom du profil (ex. Enfant, Invité, Salon, TV...)",
-                    isTV = appState.isTV,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (catalogSources.isNotEmpty()) {
-                    Text("Catalogues & sources à activer", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    catalogSources.forEach { src ->
-                        val checked = draftSelectedSourceIds.contains(src.id)
-                        PinceflixFocusButton(
-                            text = "${if (checked) "✓ " else ""}${src.label}",
-                            icon = if (checked) Icons.Default.Check else Icons.Default.Add,
-                            primary = checked,
-                            onClick = {
-                                draftSelectedSourceIds = if (checked) draftSelectedSourceIds - src.id else draftSelectedSourceIds + src.id
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                if (hasStreamingSelected && !hasTvOnlySelected) {
-                    PinceflixFocusButton(
-                        text = if (draftKidsMode) "✓ Mode Enfant (Jeunesse filtrée) : ACTIVÉ" else "Mode Enfant (Jeunesse filtrée) : Désactivé",
-                        primary = draftKidsMode,
-                        onClick = { draftKidsMode = !draftKidsMode },
+                // Section 1 : Identité & Photo
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.04f))
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "IDENTITÉ & PHOTO",
+                        color = AppBrandTheme.accentBright,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.sp
+                    )
+                    PinceflixTvTextField(
+                        value = draftName,
+                        onValueChange = { draftName = it },
+                        label = "Nom du profil",
+                        isTV = appState.isTV,
                         modifier = Modifier.fillMaxWidth()
                     )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    PinceflixFocusButton(
-                        text = "Photo médiathèque",
-                        icon = Icons.Default.PhotoLibrary,
-                        onClick = {
-                            runCatching { photoPickerLauncher.launch("image/*") }
-                                .onFailure { photoStatusMsg = "Aucune galerie sur cet appareil TV — utilisez un lien URL ci-dessous." }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        PinceflixFocusButton(
+                            text = "Photothèque",
+                            icon = Icons.Default.PhotoLibrary,
+                            onClick = {
+                                runCatching { photoPickerLauncher.launch("image/*") }
+                                    .onFailure { photoStatusMsg = "Aucune galerie sur cet appareil TV — ouvrez Options avancées pour coller une URL." }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (!appState.isTV) {
+                            PinceflixFocusButton(
+                                text = "Appareil photo",
+                                icon = Icons.Default.CameraAlt,
+                                onClick = {
+                                    runCatching { cameraLauncher.launch(null) }
+                                        .onFailure { photoStatusMsg = "Appareil photo indisponible sur cet appareil." }
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                    )
+                    }
                     if (!draftAvatarB64.isNullOrBlank() || draftAvatarUrl.isNotBlank()) {
                         PinceflixFocusButton(
-                            text = "Supprimer photo",
+                            text = "Retirer la photo",
                             icon = Icons.Default.Delete,
                             onClick = {
                                 draftAvatarB64 = null
@@ -665,33 +703,84 @@ fun ProfilePickerScreen(appState: AppState) {
                             }
                         )
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Couleur :", color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp)
+                        palette.forEach { hex ->
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(parseHexColor(hex))
+                                    .border(
+                                        width = if (draftColor.equals(hex, true)) 3.dp else 1.dp,
+                                        color = if (draftColor.equals(hex, true)) Color.White else Color.White.copy(alpha = 0.3f),
+                                        shape = CircleShape
+                                    )
+                                    .clickable { draftColor = hex }
+                            )
+                        }
+                    }
                 }
 
-                PinceflixTvTextField(
-                    value = draftAvatarUrl,
-                    onValueChange = {
-                        draftAvatarUrl = it
-                        if (it.trim().isNotEmpty()) draftAvatarB64 = null
-                    },
-                    label = "Ou lien URL d'une photo (optionnel)",
-                    isTV = appState.isTV,
+                // Section 2 : Mode Enfant (si streaming sélectionné)
+                if (hasStreamingSelected && !hasTvOnlySelected) {
+                    PinceflixFocusButton(
+                        text = if (draftKidsMode) "✓ Mode Enfant (Jeunesse filtrée) : ACTIVÉ" else "🧸 Mode Enfant (Jeunesse filtrée) : Désactivé",
+                        primary = draftKidsMode,
+                        onClick = { draftKidsMode = !draftKidsMode },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // Section 3 : Options avancées repliables (Lien URL, Catalogues, Clé TMDB)
+                PinceflixFocusButton(
+                    text = if (showAdvancedOptions) "Masquer les options avancées" else "Options avancées (URL photo, Catalogues, Clé TMDB)",
+                    icon = if (showAdvancedOptions) Icons.Default.ExpandLess else Icons.Default.Tune,
+                    onClick = { showAdvancedOptions = !showAdvancedOptions },
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Couleur :", color = Color.White.copy(alpha = 0.78f), fontSize = 13.sp)
-                    palette.forEach { hex ->
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(parseHexColor(hex))
-                                .border(
-                                    width = if (draftColor.equals(hex, true)) 3.dp else 1.dp,
-                                    color = if (draftColor.equals(hex, true)) Color.White else Color.White.copy(alpha = 0.3f),
-                                    shape = CircleShape
+                if (showAdvancedOptions) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.03f))
+                            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        PinceflixTvTextField(
+                            value = draftAvatarUrl,
+                            onValueChange = {
+                                draftAvatarUrl = it
+                                if (it.trim().isNotEmpty()) draftAvatarB64 = null
+                            },
+                            label = "Lien URL d'une photo (optionnel)",
+                            isTV = appState.isTV,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (catalogSources.isNotEmpty()) {
+                            Text("Catalogues & sources à activer", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            catalogSources.forEach { src ->
+                                val checked = draftSelectedSourceIds.contains(src.id)
+                                PinceflixFocusButton(
+                                    text = "${if (checked) "✓ " else ""}${src.label}",
+                                    icon = if (checked) Icons.Default.Check else Icons.Default.Add,
+                                    primary = checked,
+                                    onClick = {
+                                        draftSelectedSourceIds = if (checked) draftSelectedSourceIds - src.id else draftSelectedSourceIds + src.id
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
                                 )
-                                .clickable { draftColor = hex }
+                            }
+                        }
+                        PinceflixTvTextField(
+                            value = draftTmdbKey,
+                            onValueChange = { draftTmdbKey = it },
+                            label = "Clé API TMDB isolée à ce profil (optionnel)",
+                            isTV = appState.isTV,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
@@ -712,14 +801,6 @@ fun ProfilePickerScreen(appState: AppState) {
                         }
                     )
                 }
-
-                PinceflixTvTextField(
-                    value = draftTmdbKey,
-                    onValueChange = { draftTmdbKey = it },
-                    label = "Clé API TMDB isolée à ce profil (optionnel)",
-                    isTV = appState.isTV,
-                    modifier = Modifier.fillMaxWidth()
-                )
 
                 if (photoStatusMsg.isNotBlank()) {
                     Text(photoStatusMsg, color = Color(0xFF4ADE80), fontSize = 12.sp)

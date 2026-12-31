@@ -32,6 +32,7 @@ struct CinephileVaultItem {
 
 struct CinephileQueryContext {
     var type: String = "movie"
+    var explicitType: Bool = false
     var styleKey: String? = nil
     var maxRuntime: Int? = nil
     var minRuntime: Int? = nil
@@ -41,6 +42,11 @@ struct CinephileQueryContext {
     var decadeStart: Int? = nil
     var decadeEnd: Int? = nil
     var lang: String? = nil
+    var topics: [String] = []
+    var referenceTitle: String = ""
+    var personName: String = ""
+    var freeKeywords: [String] = []
+    var topicQuery: String = ""
     var lastQuery: String = ""
 }
 
@@ -200,17 +206,254 @@ enum CinephileAssistant {
         ("tt0386064", "Frères de sang", "2004", "8.0")
     ]
 
+    private struct TopicEntry {
+        let id: String
+        let type: String
+        let name: String
+        let year: Int
+        let runtime: Int
+        let rating: String
+        let director: String
+        let pitch: String
+    }
+
+    private struct TopicLibrary {
+        let key: String
+        let label: String
+        let triggers: [String]
+        let items: [TopicEntry]
+    }
+
+    private static let topicLibraries: [TopicLibrary] = [
+        TopicLibrary(key: "yakuza", label: "Yakuza", triggers: ["yakuza", "yakusa", "yakuzas", "triade", "triades", "mafia japonaise", "gokudo", "pegre japonaise"], items: [
+            TopicEntry(id: "tt1462667", type: "movie", name: "Outrage", year: 2010, runtime: 109, rating: "6.8", director: "Takeshi Kitano", pitch: "Guerre impitoyable de trahisons au sein d'un clan yakuza à Tokyo, orchestrée avec une froideur chirurgicale par Takeshi Kitano."),
+            TopicEntry(id: "tt0108188", type: "movie", name: "Sonatine, mélodie mortelle", year: 1993, runtime: 94, rating: "7.5", director: "Takeshi Kitano", pitch: "Un yakuza désabusé envoyé à Okinawa comprend qu'il a été piégé par son propre clan : un joyau culte, mélancolique et fulgurant."),
+            TopicEntry(id: "tt0070246", type: "movie", name: "Combat sans code d'honneur", year: 1973, runtime: 99, rating: "7.4", director: "Kinji Fukasaku", pitch: "Le Parrain japonais : l'ascension sanglante des clans yakuzas dans l'Hiroshima d'après-guerre."),
+            TopicEntry(id: "tt0119250", type: "movie", name: "Hana-bi", year: 1997, runtime: 103, rating: "7.7", director: "Takeshi Kitano", pitch: "Lion d'Or à Venise : un ex-flic poursuivi par les yakuzas offre un dernier voyage silencieux à son épouse."),
+            TopicEntry(id: "tt0096933", type: "movie", name: "Black Rain", year: 1989, runtime: 125, rating: "6.7", director: "Ridley Scott", pitch: "Deux policiers new-yorkais plongés dans les bas-fonds yakuzas d'Osaka sous néons et pluie battante."),
+            TopicEntry(id: "tt0296042", type: "movie", name: "Ichi the Killer", year: 2001, runtime: 129, rating: "6.9", director: "Takashi Miike", pitch: "Un chef yakuza disparaît et déclenche un jeu de piste extrême dans les rues de Shinjuku."),
+            TopicEntry(id: "tt2887954", type: "series", name: "Tokyo Vice", year: 2022, runtime: 55, rating: "8.1", director: "Michael Mann", pitch: "Un journaliste américain infiltre le milieu secret des yakuzas dans le Tokyo de la fin des années 90."),
+            TopicEntry(id: "tt7908628", type: "series", name: "Giri/Haji", year: 2019, runtime: 58, rating: "7.8", director: "Julian Farino", pitch: "Un détective tokyoïte enquête à Londres sur son frère mêlé aux yakuzas.")
+        ]),
+        TopicLibrary(key: "mafia", label: "Mafia & Gangsters", triggers: ["mafia", "mafieux", "gangster", "gangsters", "parrain", "cosa nostra", "mob", "pegre", "truand", "bandit", "caid"], items: [
+            TopicEntry(id: "tt0099685", type: "movie", name: "Les Affranchis", year: 1990, runtime: 146, rating: "8.7", director: "Martin Scorsese", pitch: "L'ascension euphorique puis la chute vertigineuse d'un petit truand au cœur de la mafia new-yorkaise."),
+            TopicEntry(id: "tt0068646", type: "movie", name: "Le Parrain", year: 1972, runtime: 175, rating: "9.2", director: "Francis Ford Coppola", pitch: "La fresque absolue sur le pouvoir, la famille et la tragédie d'un héritier rattrapé par l'empire Corleone."),
+            TopicEntry(id: "tt0112641", type: "movie", name: "Casino", year: 1995, runtime: 178, rating: "8.2", director: "Martin Scorsese", pitch: "Argent, trahisons et démesure dans le Las Vegas contrôlé par la pègre des années 70."),
+            TopicEntry(id: "tt0119008", type: "movie", name: "Donnie Brasco", year: 1997, runtime: 127, rating: "7.7", director: "Mike Newell", pitch: "Un agent du FBI infiltre la mafia si profondément qu'il se lie d'amitié avec le vétéran qui l'a parrainé."),
+            TopicEntry(id: "tt0086250", type: "movie", name: "Scarface", year: 1983, runtime: 170, rating: "8.3", director: "Brian De Palma", pitch: "L'ascension furieuse de Tony Montana dans le Miami des années 80 : culte et incandescent."),
+            TopicEntry(id: "tt1235166", type: "movie", name: "Un prophète", year: 2009, runtime: 155, rating: "7.8", director: "Jacques Audiard", pitch: "En prison, un jeune homme solitaire apprend les codes du milieu corse et bâtit son propre empire."),
+            TopicEntry(id: "tt0141842", type: "series", name: "Les Soprano", year: 1999, runtime: 55, rating: "9.2", director: "David Chase", pitch: "Un parrain du New Jersey jongle entre sa famille criminelle et ses séances de psy."),
+            TopicEntry(id: "tt2049116", type: "series", name: "Gomorra", year: 2014, runtime: 50, rating: "8.6", director: "Stefano Sollima", pitch: "Immersion glaçante et ultra-réaliste dans la guerre des clans de la Camorra à Naples."),
+            TopicEntry(id: "tt2442560", type: "series", name: "Peaky Blinders", year: 2013, runtime: 58, rating: "8.8", director: "Steven Knight", pitch: "Dans le Birmingham d'après-guerre, Tommy Shelby hisse son gang de rue au sommet.")
+        ]),
+        TopicLibrary(key: "superhero", label: "Super-héros", triggers: ["super-heros", "super heros", "superheros", "super-hero", "superhero", "marvel", "dc comics", "batman", "spider-man", "spiderman", "avengers", "x-men", "justicier"], items: [
+            TopicEntry(id: "tt0468569", type: "movie", name: "The Dark Knight : Le Chevalier noir", year: 2008, runtime: 152, rating: "9.0", director: "Christopher Nolan", pitch: "Un polar monumental où Batman affronte le chaos absolu incarné par un Joker inoubliable."),
+            TopicEntry(id: "tt1877830", type: "movie", name: "The Batman", year: 2022, runtime: 176, rating: "7.8", director: "Matt Reeves", pitch: "Un polar noir pluvieux où un jeune Batman enquête sur un tueur à énigmes dans une Gotham crépusculaire."),
+            TopicEntry(id: "tt4633694", type: "movie", name: "Spider-Man : New Generation", year: 2018, runtime: 117, rating: "8.4", director: "Bob Persichetti", pitch: "Une révolution visuelle et émotionnelle où Miles Morales découvre le multivers des Spider-Man."),
+            TopicEntry(id: "tt3315342", type: "movie", name: "Logan", year: 2017, runtime: 137, rating: "8.1", director: "James Mangold", pitch: "Un western crépusculaire bouleversant où un Wolverine vieillissant escorte une jeune mutante."),
+            TopicEntry(id: "tt0409459", type: "movie", name: "Watchmen : Les Gardiens", year: 2009, runtime: 162, rating: "7.6", director: "Zack Snyder", pitch: "Dans une Amérique alternative des années 80, un ancien justicier enquête sur l'assassinat d'un héros."),
+            TopicEntry(id: "tt2015381", type: "movie", name: "Les Gardiens de la Galaxie", year: 2014, runtime: 121, rating: "8.0", director: "James Gunn", pitch: "Une bande de hors-la-loi cosmiques improbables portée par un humour irrésistible."),
+            TopicEntry(id: "tt1190634", type: "series", name: "The Boys", year: 2019, runtime: 60, rating: "8.7", director: "Eric Kripke", pitch: "Et si les super-héros étaient corrompus et gérés par une multinationale ? Satire mordante et explosive."),
+            TopicEntry(id: "tt3322312", type: "series", name: "Daredevil", year: 2015, runtime: 54, rating: "8.6", director: "Drew Goddard", pitch: "Avocat aveugle le jour, justicier implacable la nuit dans Hell's Kitchen."),
+            TopicEntry(id: "tt6741278", type: "series", name: "Invincible", year: 2021, runtime: 48, rating: "8.7", director: "Robert Kirkman", pitch: "Un ado hérite des pouvoirs du plus grand héros de la Terre… mais découvre un secret terrifiant."),
+            TopicEntry(id: "tt15435876", type: "series", name: "The Penguin", year: 2024, runtime: 58, rating: "8.7", director: "Lauren LeFranc", pitch: "L'ascension impitoyable d'Oz Cobb dans les bas-fonds mafieux de Gotham.")
+        ]),
+        TopicLibrary(key: "heist", label: "Braquage & Casse", triggers: ["braquage", "casse", "cambriolage", "voleur", "voleurs", "banque", "heist", "arnaque", "escroc"], items: [
+            TopicEntry(id: "tt0113277", type: "movie", name: "Heat", year: 1995, runtime: 170, rating: "8.3", director: "Michael Mann", pitch: "Le face-à-face légendaire entre un braqueur méthodique et un inspecteur aussi obsessionnel que lui."),
+            TopicEntry(id: "tt0454848", type: "movie", name: "Inside Man : L'Homme de l'intérieur", year: 2006, runtime: 129, rating: "7.6", director: "Spike Lee", pitch: "Un braquage de banque d'une intelligence redoutable qui vire au duel psychologique."),
+            TopicEntry(id: "tt0240772", type: "movie", name: "Ocean's Eleven", year: 2001, runtime: 116, rating: "7.7", director: "Steven Soderbergh", pitch: "Onze virtuoses de l'arnaque planifient le casse le plus élégant de l'histoire à Las Vegas."),
+            TopicEntry(id: "tt0840361", type: "movie", name: "The Town", year: 2010, runtime: 125, rating: "7.5", director: "Ben Affleck", pitch: "À Boston, un chef de gang de braqueurs tombe amoureux de l'otage de son dernier casse."),
+            TopicEntry(id: "tt6468322", type: "series", name: "La Casa de Papel", year: 2017, runtime: 50, rating: "8.2", director: "Álex Pina", pitch: "Un stratège recrute huit spécialistes pour braquer la Fabrique nationale de la monnaie."),
+            TopicEntry(id: "tt2531336", type: "series", name: "Lupin", year: 2021, runtime: 48, rating: "7.5", director: "George Kay", pitch: "Inspiré par Arsène Lupin, Assane Diop multiplie les coups de maître élégants dans Paris.")
+        ]),
+        TopicLibrary(key: "samurai", label: "Samouraï & Arts martiaux", triggers: ["samourai", "samourais", "sabre", "katana", "ninja", "ronin", "shogun", "arts martiaux", "kung fu", "kung-fu", "karate", "boxe", "boxeur", "mma"], items: [
+            TopicEntry(id: "tt0047478", type: "movie", name: "Les Sept Samouraïs", year: 1954, runtime: 207, rating: "8.6", director: "Akira Kurosawa", pitch: "Sept guerriers sans maître défendent un village paysan : le monument absolu du cinéma d'aventure."),
+            TopicEntry(id: "tt0056058", type: "movie", name: "Harakiri", year: 1962, runtime: 133, rating: "8.6", director: "Masaki Kobayashi", pitch: "Un samouraï déchu demande à accomplir le rituel dans la cour d'un clan et dévoile un récit glaçant."),
+            TopicEntry(id: "tt1436045", type: "movie", name: "13 Assassins", year: 2010, runtime: 141, rating: "7.5", director: "Takashi Miike", pitch: "Treize samouraïs préparent une embuscade héroïque contre un seigneur sadique."),
+            TopicEntry(id: "tt1899353", type: "movie", name: "The Raid", year: 2011, runtime: 101, rating: "7.6", director: "Gareth Evans", pitch: "Une unité d'élite piégée dans une tour de Jakarta : le sommet mondial de la chorégraphie martiale."),
+            TopicEntry(id: "tt1220719", type: "movie", name: "Ip Man", year: 2008, runtime: 106, rating: "8.0", director: "Wilson Yip", pitch: "La légende du maître de Wing Chun qui forma Bruce Lee."),
+            TopicEntry(id: "tt1291584", type: "movie", name: "Warrior", year: 2011, runtime: 140, rating: "8.1", director: "Gavin O'Connor", pitch: "Deux frères brisés se retrouvent dans le même tournoi de MMA : intense et émouvant."),
+            TopicEntry(id: "tt2788316", type: "series", name: "Shōgun", year: 2024, runtime: 60, rating: "8.6", director: "Rachel Kondo", pitch: "Dans le Japon féodal de 1600, jeux politiques impitoyables et honneur samouraï.")
+        ]),
+        TopicLibrary(key: "timetravel", label: "Voyage dans le temps", triggers: ["voyage dans le temps", "voyage temporel", "boucle temporelle", "remonter le temps", "paradoxe"], items: [
+            TopicEntry(id: "tt0088763", type: "movie", name: "Retour vers le futur", year: 1985, runtime: 116, rating: "8.5", director: "Robert Zemeckis", pitch: "Un scénario d'horlogerie parfait où Marty McFly doit sauver sa propre existence en 1955."),
+            TopicEntry(id: "tt0114746", type: "movie", name: "L'Armée des douze singes", year: 1995, runtime: 129, rating: "8.0", director: "Terry Gilliam", pitch: "Un prisonnier du futur est renvoyé dans le passé pour retrouver l'origine d'un virus dévastateur."),
+            TopicEntry(id: "tt1276104", type: "movie", name: "Looper", year: 2012, runtime: 119, rating: "7.4", director: "Rian Johnson", pitch: "Un tueur à gages exécute des cibles envoyées du futur… jusqu'au jour où sa cible est lui-même."),
+            TopicEntry(id: "tt2397535", type: "movie", name: "Predestination", year: 2014, runtime: 97, rating: "7.4", director: "Peter & Michael Spierig", pitch: "Un agent temporel traque un poseur de bombe dans un paradoxe vertigineux."),
+            TopicEntry(id: "tt5753856", type: "series", name: "Dark", year: 2017, runtime: 55, rating: "8.7", director: "Baran bo Odar", pitch: "La disparition d'enfants révèle un labyrinthe temporel reliant quatre familles.")
+        ]),
+        TopicLibrary(key: "prison", label: "Prison & Évasion", triggers: ["prison", "evasion", "evader", "carceral", "alcatraz", "detenu"], items: [
+            TopicEntry(id: "tt0111161", type: "movie", name: "Les Évadés", year: 1994, runtime: 142, rating: "9.3", director: "Frank Darabont", pitch: "Un banquier condamné à tort tisse une amitié lumineuse derrière les barreaux."),
+            TopicEntry(id: "tt0054407", type: "movie", name: "Le Trou", year: 1960, runtime: 131, rating: "8.5", director: "Jacques Becker", pitch: "Quatre détenus creusent leur liberté à la Santé : chef-d'œuvre français d'un suspense insoutenable."),
+            TopicEntry(id: "tt0079116", type: "movie", name: "L'Évadé d'Alcatraz", year: 1979, runtime: 112, rating: "7.6", director: "Don Siegel", pitch: "Clint Eastwood prépare minutieusement l'évasion impossible de la forteresse d'Alcatraz."),
+            TopicEntry(id: "tt0455275", type: "series", name: "Prison Break", year: 2005, runtime: 44, rating: "8.3", director: "Paul Scheuring", pitch: "Un ingénieur se fait tatouer les plans de la prison pour faire évader son frère.")
+        ]),
+        TopicLibrary(key: "submarine", label: "Sous-marin", triggers: ["sous-marin", "sous marin", "sous-marins", "torpille", "sonar"], items: [
+            TopicEntry(id: "tt0082096", type: "movie", name: "Das Boot (Le Bateau)", year: 1981, runtime: 149, rating: "8.4", director: "Wolfgang Petersen", pitch: "Huis clos suffocant dans les entrailles d'un sous-marin pendant la bataille de l'Atlantique."),
+            TopicEntry(id: "tt0099810", type: "movie", name: "À la poursuite d'Octobre rouge", year: 1990, runtime: 135, rating: "7.5", director: "John McTiernan", pitch: "Duel stratégique haletant autour d'un sous-marin soviétique furtif."),
+            TopicEntry(id: "tt7458762", type: "movie", name: "Le Chant du loup", year: 2019, runtime: 115, rating: "6.9", director: "Antonin Baudry", pitch: "Un analyste à l'oreille d'or tente d'éviter le pire à bord d'un sous-marin nucléaire français."),
+            TopicEntry(id: "tt11846996", type: "series", name: "Vigil", year: 2021, runtime: 58, rating: "7.4", director: "Tom Edge", pitch: "Une policière enquête sur un meurtre à bord d'un sous-marin nucléaire en plongée.")
+        ]),
+        TopicLibrary(key: "shark", label: "Requins", triggers: ["requin", "requins", "dents de la mer", "shark"], items: [
+            TopicEntry(id: "tt0073195", type: "movie", name: "Les Dents de la mer", year: 1975, runtime: 124, rating: "8.1", director: "Steven Spielberg", pitch: "Le maître-étalon du suspense marin : trois hommes partent traquer un grand requin blanc."),
+            TopicEntry(id: "tt4052882", type: "movie", name: "Instinct de survie", year: 2016, runtime: 86, rating: "6.3", director: "Jaume Collet-Serra", pitch: "Une surfeuse blessée coincée sur un rocher à 200 mètres du rivage face à un prédateur tenace."),
+            TopicEntry(id: "tt0149261", type: "movie", name: "Peur bleue", year: 1999, runtime: 105, rating: "5.9", director: "Renny Harlin", pitch: "Une station marine isolée envahie par des requins génétiquement modifiés.")
+        ]),
+        TopicLibrary(key: "pirate", label: "Pirates & Corsaires", triggers: ["pirate", "pirates", "corsaire", "galion", "flibustier"], items: [
+            TopicEntry(id: "tt0325980", type: "movie", name: "Pirates des Caraïbes", year: 2003, runtime: 143, rating: "8.1", director: "Gore Verbinski", pitch: "Aventure virevoltante, humour et frissons fantastiques menés par Jack Sparrow."),
+            TopicEntry(id: "tt0311113", type: "movie", name: "Master and Commander", year: 2003, runtime: 138, rating: "7.5", director: "Peter Weir", pitch: "Traque navale épique d'un corsaire fantôme au large du cap Horn."),
+            TopicEntry(id: "tt2375692", type: "series", name: "Black Sails", year: 2014, runtime: 56, rating: "8.2", director: "Jonathan E. Steinberg", pitch: "Préquelle adulte et grandiose de L'Île au trésor autour du capitaine Flint.")
+        ]),
+        TopicLibrary(key: "space", label: "Espace & Cosmos", triggers: ["espace", "spatial", "astronaute", "vaisseau", "planete", "galaxie", "mars", "alien", "extraterrestre"], items: [
+            TopicEntry(id: "tt0816692", type: "movie", name: "Interstellar", year: 2014, runtime: 169, rating: "8.7", director: "Christopher Nolan", pitch: "Une odyssée spatiale bouleversante à travers un trou de ver pour sauver l'humanité."),
+            TopicEntry(id: "tt0078748", type: "movie", name: "Alien, le huitième passager", year: 1979, runtime: 117, rating: "8.5", director: "Ridley Scott", pitch: "Huis clos spatial et terreur organique absolue à bord du Nostromo."),
+            TopicEntry(id: "tt3659388", type: "movie", name: "Seul sur Mars", year: 2015, runtime: 144, rating: "8.0", director: "Ridley Scott", pitch: "Laissé pour mort sur Mars, un botaniste improvise sa survie avec ingéniosité et humour."),
+            TopicEntry(id: "tt2543164", type: "movie", name: "Premier Contact", year: 2016, runtime: 116, rating: "7.9", director: "Denis Villeneuve", pitch: "Une linguiste tente de déchiffrer la langue de vaisseaux venus d'ailleurs."),
+            TopicEntry(id: "tt3230854", type: "series", name: "The Expanse", year: 2015, runtime: 48, rating: "8.5", director: "Mark Fergus", pitch: "La référence absolue de la science-fiction spatiale réaliste.")
+        ]),
+        TopicLibrary(key: "zombie", label: "Zombies & Post-apo", triggers: ["zombie", "zombies", "mort-vivant", "apocalypse", "post-apo", "post apo", "epidemie", "virus"], items: [
+            TopicEntry(id: "tt5700672", type: "movie", name: "Dernier train pour Busan", year: 2016, runtime: 118, rating: "7.6", director: "Yeon Sang-ho", pitch: "Un train à grande vitesse envahi par une épidémie foudroyante : haletant et bouleversant."),
+            TopicEntry(id: "tt0289043", type: "movie", name: "28 jours plus tard", year: 2002, runtime: 113, rating: "7.5", director: "Danny Boyle", pitch: "Un homme se réveille dans un Londres désert ravagé par un virus de fureur."),
+            TopicEntry(id: "tt1392190", type: "movie", name: "Mad Max : Fury Road", year: 2015, runtime: 120, rating: "8.1", director: "George Miller", pitch: "Une poursuite furieuse dans un désert post-apocalyptique : un opéra d'action pur."),
+            TopicEntry(id: "tt3581920", type: "series", name: "The Last of Us", year: 2023, runtime: 58, rating: "8.7", director: "Craig Mazin", pitch: "Un survivant endurci traverse une Amérique dévastée pour escorter une adolescente.")
+        ]),
+        TopicLibrary(key: "spy", label: "Espionnage", triggers: ["espion", "espions", "espionnage", "agent secret", "cia", "dgse", "mi6", "james bond", "infiltration"], items: [
+            TopicEntry(id: "tt0258463", type: "movie", name: "La Mémoire dans la peau", year: 2002, runtime: 119, rating: "7.9", director: "Doug Liman", pitch: "Un homme amnésique repêché en mer découvre ses réflexes d'agent d'élite."),
+            TopicEntry(id: "tt0381061", type: "movie", name: "Casino Royale", year: 2006, runtime: 144, rating: "8.0", director: "Martin Campbell", pitch: "La première mission de 007 : nerveuse, élégante et portée par un duel de poker mémorable."),
+            TopicEntry(id: "tt0405094", type: "movie", name: "La Vie des autres", year: 2006, runtime: 137, rating: "8.4", director: "Florian Henckel von Donnersmarck", pitch: "À Berlin-Est, un agent de la Stasi chargé d'écouter un couple d'artistes bascule."),
+            TopicEntry(id: "tt4063800", type: "series", name: "Le Bureau des légendes", year: 2015, runtime: 52, rating: "8.7", director: "Éric Rochant", pitch: "Le sommet mondial de la série d'espionnage réaliste au cœur de la DGSE."),
+            TopicEntry(id: "tt5875444", type: "series", name: "Slow Horses", year: 2022, runtime: 48, rating: "8.3", director: "Will Smith", pitch: "Des espions britanniques mis au placard mènent malgré eux des enquêtes explosives.")
+        ]),
+        TopicLibrary(key: "racing", label: "Sport & Course Auto", triggers: ["formule 1", "f1", "course auto", "voiture", "racing", "sport", "football", "foot", "basket"], items: [
+            TopicEntry(id: "tt1979320", type: "movie", name: "Rush", year: 2013, runtime: 123, rating: "8.1", director: "Ron Howard", pitch: "La rivalité électrisante entre Niki Lauda et James Hunt en Formule 1."),
+            TopicEntry(id: "tt1950186", type: "movie", name: "Le Mans 66", year: 2019, runtime: 152, rating: "8.1", director: "James Mangold", pitch: "Un ingénieur visionnaire et un pilote rebelle défient Ferrari aux 24 Heures du Mans."),
+            TopicEntry(id: "tt10986410", type: "series", name: "Ted Lasso", year: 2020, runtime: 35, rating: "8.8", director: "Bill Lawrence", pitch: "Un coach américain au cœur d'or reprend un club de football anglais.")
+        ]),
+        TopicLibrary(key: "investigation", label: "Enquête & Serial Killer", triggers: ["serial killer", "tueur en serie", "enquete", "detective", "inspecteur", "meurtre", "polar", "fbi"], items: [
+            TopicEntry(id: "tt0114369", type: "movie", name: "Seven", year: 1995, runtime: 127, rating: "8.6", director: "David Fincher", pitch: "Deux détectives traquent un tueur méthodique inspiré par les sept péchés capitaux."),
+            TopicEntry(id: "tt0443706", type: "movie", name: "Zodiac", year: 2007, runtime: 157, rating: "7.7", director: "David Fincher", pitch: "La traque obsessionnelle d'un tueur insaisissable dans le San Francisco des années 70."),
+            TopicEntry(id: "tt1392214", type: "movie", name: "Prisoners", year: 2013, runtime: 153, rating: "8.2", director: "Denis Villeneuve", pitch: "Après la disparition de deux fillettes, un père désespéré et un détective mènent l'enquête."),
+            TopicEntry(id: "tt8946378", type: "movie", name: "À couteaux tirés", year: 2019, runtime: 130, rating: "7.9", director: "Rian Johnson", pitch: "Un détective excentrique démêle les secrets d'une famille après la mort de son patriarche."),
+            TopicEntry(id: "tt2356777", type: "series", name: "True Detective", year: 2014, runtime: 58, rating: "8.9", director: "Nic Pizzolatto", pitch: "Deux détectives hantés revisitent sur dix-sept ans une enquête occulte en Louisiane."),
+            TopicEntry(id: "tt5290382", type: "series", name: "Mindhunter", year: 2017, runtime: 54, rating: "8.6", director: "Joe Penhall", pitch: "Deux agents du FBI inventent le profilage criminel en interviewant des tueurs.")
+        ]),
+        TopicLibrary(key: "chess", label: "Échecs & Génie", triggers: ["echecs", "echec", "chess", "mathematiques", "genie", "hacker", "hackers", "informatique"], items: [
+            TopicEntry(id: "tt1596345", type: "movie", name: "Le Prodige", year: 2014, runtime: 115, rating: "7.0", director: "Edward Zwick", pitch: "Le duel mythique de Bobby Fischer contre le champion soviétique en pleine guerre froide."),
+            TopicEntry(id: "tt0108065", type: "movie", name: "À la recherche de Bobby Fischer", year: 1993, runtime: 109, rating: "7.4", director: "Steven Zaillian", pitch: "Un jeune garçon doté d'un don stupéfiant pour les échecs découvre la pression du haut niveau."),
+            TopicEntry(id: "tt2084970", type: "movie", name: "Imitation Game", year: 2014, runtime: 114, rating: "8.0", director: "Morten Tyldum", pitch: "Alan Turing et son équipe tentent de casser le code secret Enigma."),
+            TopicEntry(id: "tt10048342", type: "series", name: "Le Jeu de la dame", year: 2020, runtime: 56, rating: "8.5", director: "Scott Frank", pitch: "L'ascension fulgurante d'une orpheline prodige des échecs dans les années 60."),
+            TopicEntry(id: "tt4158110", type: "series", name: "Mr. Robot", year: 2015, runtime: 48, rating: "8.5", director: "Sam Esmail", pitch: "Un ingénieur en cybersécurité solitaire est recruté par un collectif de hackers.")
+        ]),
+        TopicLibrary(key: "cooking", label: "Cuisine & Gastronomie", triggers: ["cuisine", "cuisinier", "chef", "restaurant", "gastronomie"], items: [
+            TopicEntry(id: "tt2883512", type: "movie", name: "Chef", year: 2014, runtime: 114, rating: "7.3", director: "Jon Favreau", pitch: "Un grand chef plaque tout pour sillonner l'Amérique en food truck avec son fils."),
+            TopicEntry(id: "tt9764362", type: "movie", name: "Le Menu", year: 2022, runtime: 107, rating: "7.2", director: "Mark Mylod", pitch: "Un dîner gastronomique sur une île isolée qui réserve des plats très inattendus."),
+            TopicEntry(id: "tt14452776", type: "series", name: "The Bear", year: 2022, runtime: 35, rating: "8.6", director: "Christopher Storer", pitch: "Un prodige de la haute gastronomie reprend la sandwicherie familiale à Chicago.")
+        ]),
+        TopicLibrary(key: "cartel", label: "Cartel & Narcos", triggers: ["cartel", "cartels", "narco", "narcos", "drogue", "colombie", "mexique", "trafic"], items: [
+            TopicEntry(id: "tt3397884", type: "movie", name: "Sicario", year: 2015, runtime: 121, rating: "7.7", director: "Denis Villeneuve", pitch: "Une agente du FBI découvre la brutalité grise de la guerre secrète contre les cartels."),
+            TopicEntry(id: "tt2707408", type: "series", name: "Narcos", year: 2015, runtime: 50, rating: "8.8", director: "Chris Brancato", pitch: "La traque haletante de Pablo Escobar et du cartel de Medellín par la DEA."),
+            TopicEntry(id: "tt0903747", type: "series", name: "Breaking Bad", year: 2008, runtime: 48, rating: "9.5", director: "Vince Gilligan", pitch: "La métamorphose vertigineuse d'un professeur de chimie en baron du Nouveau-Mexique."),
+            TopicEntry(id: "tt5071412", type: "series", name: "Ozark", year: 2017, runtime: 58, rating: "8.5", director: "Bill Dubuque", pitch: "Un conseiller financier déplace sa famille pour blanchir l'argent d'un cartel.")
+        ]),
+        TopicLibrary(key: "mindbend", label: "Twist & Psychologique", triggers: ["twist", "retournement", "retourne le cerveau", "mindfuck", "psychologique", "paranoia"], items: [
+            TopicEntry(id: "tt1130884", type: "movie", name: "Shutter Island", year: 2010, runtime: 138, rating: "8.2", director: "Martin Scorsese", pitch: "Un marshal enquête dans un hôpital psychiatrique insulaire où rien n'est ce qu'il paraît."),
+            TopicEntry(id: "tt0482571", type: "movie", name: "Le Prestige", year: 2006, runtime: 130, rating: "8.5", director: "Christopher Nolan", pitch: "Deux magiciens rivaux du Londres victorien basculent dans l'obsession pour créer l'illusion ultime."),
+            TopicEntry(id: "tt0209144", type: "movie", name: "Memento", year: 2000, runtime: 113, rating: "8.4", director: "Christopher Nolan", pitch: "Un homme atteint d'amnésie immédiate traque un meurtrier grâce à ses Polaroïds."),
+            TopicEntry(id: "tt4857264", type: "movie", name: "L'Accusé (Contratiempo)", year: 2016, runtime: 106, rating: "8.0", director: "Oriol Paulo", pitch: "Un entrepreneur prépare sa défense avec une avocate : chaque détail renverse le précédent.")
+        ]),
+        TopicLibrary(key: "medieval", label: "Médiéval & Vikings", triggers: ["medieval", "moyen age", "chevalier", "viking", "vikings", "gladiateur", "rome", "peplum"], items: [
+            TopicEntry(id: "tt0172495", type: "movie", name: "Gladiator", year: 2000, runtime: 155, rating: "8.5", director: "Ridley Scott", pitch: "Un général romain trahi devient gladiateur pour affronter l'empereur."),
+            TopicEntry(id: "tt11138512", type: "movie", name: "The Northman", year: 2022, runtime: 137, rating: "7.0", director: "Robert Eggers", pitch: "Une fresque viking viscérale portée par une quête de vengeance implacable."),
+            TopicEntry(id: "tt2306299", type: "series", name: "Vikings", year: 2013, runtime: 45, rating: "8.5", director: "Michael Hirst", pitch: "L'épopée légendaire de Ragnar Lothbrok, explorateur et guerrier intrépide.")
+        ]),
+        TopicLibrary(key: "cyberpunk", label: "Cyberpunk & IA", triggers: ["cyberpunk", "intelligence artificielle", "robot", "robots", "androide", "dystopie", "matrice"], items: [
+            TopicEntry(id: "tt0083658", type: "movie", name: "Blade Runner", year: 1982, runtime: 117, rating: "8.1", director: "Ridley Scott", pitch: "Dans un Los Angeles pluvieux et néon, un détective traque des androïdes."),
+            TopicEntry(id: "tt1856101", type: "movie", name: "Blade Runner 2049", year: 2017, runtime: 164, rating: "8.0", director: "Denis Villeneuve", pitch: "Une enquête crépusculaire somptueuse sur un secret capable de bouleverser le monde."),
+            TopicEntry(id: "tt0470752", type: "movie", name: "Ex Machina", year: 2014, runtime: 108, rating: "7.7", director: "Alex Garland", pitch: "Un programmeur est invité à tester une intelligence artificielle troublante."),
+            TopicEntry(id: "tt11280740", type: "series", name: "Severance", year: 2022, runtime: 50, rating: "8.7", director: "Dan Erickson", pitch: "Des employés ont dissocié chirurgicalement leurs souvenirs professionnels et personnels.")
+        ]),
+        TopicLibrary(key: "monster", label: "Monstres & Dinosaures", triggers: ["dinosaure", "dinosaures", "godzilla", "kaiju", "monstre", "monstres", "jurassic", "king kong"], items: [
+            TopicEntry(id: "tt0107290", type: "movie", name: "Jurassic Park", year: 1993, runtime: 127, rating: "8.2", director: "Steven Spielberg", pitch: "L'émerveillement absolu qui bascule dans le frisson sur une île peuplée de dinosaures."),
+            TopicEntry(id: "tt23289160", type: "movie", name: "Godzilla Minus One", year: 2023, runtime: 124, rating: "7.7", director: "Takashi Yamazaki", pitch: "Dans le Japon de 1947, un drame humain vibrant face à un Godzilla terrifiant."),
+            TopicEntry(id: "tt0468492", type: "movie", name: "The Host", year: 2006, runtime: 120, rating: "7.1", director: "Bong Joon-ho", pitch: "Une famille coréenne se lance à la poursuite d'une créature sortie du fleuve Han.")
+        ]),
+        TopicLibrary(key: "vampire", label: "Vampires & Occulte", triggers: ["vampire", "vampires", "dracula", "exorcisme", "exorciste", "demon", "fantome", "maison hantee", "paranormal"], items: [
+            TopicEntry(id: "tt0103874", type: "movie", name: "Dracula", year: 1992, runtime: 128, rating: "7.4", director: "Francis Ford Coppola", pitch: "Un opéra gothique somptueux autour de la légende immortelle."),
+            TopicEntry(id: "tt1139797", type: "movie", name: "Morse", year: 2008, runtime: 114, rating: "7.9", director: "Tomas Alfredson", pitch: "Dans une banlieue suédoise enneigée, un garçon solitaire se lie avec une étrange voisine."),
+            TopicEntry(id: "tt1457767", type: "movie", name: "Conjuring : Les Dossiers Warren", year: 2013, runtime: 112, rating: "7.5", director: "James Wan", pitch: "Un couple d'enquêteurs du paranormal confronté à une présence dans une ferme isolée."),
+            TopicEntry(id: "tt6763664", type: "series", name: "The Haunting of Hill House", year: 2018, runtime: 55, rating: "8.6", director: "Mike Flanagan", pitch: "Une famille marquée à jamais par la demeure hantée de son enfance.")
+        ]),
+        TopicLibrary(key: "legal", label: "Justice & Médical", triggers: ["proces", "avocat", "avocats", "tribunal", "juge", "justice", "medical", "hopital", "medecin", "docteur"], items: [
+            TopicEntry(id: "tt0050083", type: "movie", name: "12 Hommes en colère", year: 1957, runtime: 96, rating: "9.0", director: "Sidney Lumet", pitch: "Un juré unique fait vaciller les certitudes de onze autres dans un huis clos judiciaire absolu."),
+            TopicEntry(id: "tt17009710", type: "movie", name: "Anatomie d'une chute", year: 2023, runtime: 151, rating: "7.7", director: "Justine Triet", pitch: "Palme d'Or : un procès captivant dissèque chaque recoin d'un couple."),
+            TopicEntry(id: "tt3032476", type: "series", name: "Better Call Saul", year: 2015, runtime: 50, rating: "9.0", director: "Vince Gilligan", pitch: "La transformation d'un petit avocat débrouillard en maître de l'esquive juridique."),
+            TopicEntry(id: "tt0412142", type: "series", name: "Dr House", year: 2004, runtime: 44, rating: "8.7", director: "David Shore", pitch: "Un diagnosticien brillant et misanthrope résout les énigmes médicales impossibles.")
+        ]),
+        TopicLibrary(key: "feelgood", label: "Feel-good & Comédie", triggers: ["feel good", "feel-good", "remonter le moral", "bonne humeur", "rigoler", "marrant", "drole", "comedie francaise", "rire"], items: [
+            TopicEntry(id: "tt1675434", type: "movie", name: "Intouchables", year: 2011, runtime: 112, rating: "8.5", director: "Éric Toledano & Olivier Nakache", pitch: "Une rencontre improbable pleine d'humour, d'énergie et de tendresse."),
+            TopicEntry(id: "tt0119038", type: "movie", name: "Le Dîner de cons", year: 1998, runtime: 80, rating: "7.7", director: "Francis Veber", pitch: "Une mécanique comique irrésistible portée par Jacques Villeret et Thierry Lhermitte."),
+            TopicEntry(id: "tt0250223", type: "movie", name: "Astérix & Obélix : Mission Cléopâtre", year: 2002, runtime: 107, rating: "6.7", director: "Alain Chabat", pitch: "Un festival de répliques cultes et d'inventivité comique."),
+            TopicEntry(id: "tt2467372", type: "series", name: "Brooklyn Nine-Nine", year: 2013, runtime: 22, rating: "8.4", director: "Dan Goor", pitch: "Un commissariat de Brooklyn délirant où les enquêtes riment avec bonne humeur.")
+        ])
+    ]
+
+    private static func detectTopics(_ qNorm: String) -> [TopicLibrary] {
+        topicLibraries.compactMap { lib in
+            let best = lib.triggers.map { fold($0) }.filter { !$0.isEmpty && qNorm.contains($0) }.map(\.count).max() ?? 0
+            return best > 0 ? (lib, best) : nil
+        }.sorted { $0.1 > $1.1 }.map(\.0)
+    }
+
+    private static func extractFreeKeywords(_ rawText: String) -> [String] {
+        let stop: Set<String> = [
+            "je","tu","il","elle","nous","vous","ils","veux","voudrais","cherche","aimerais","propose","conseille",
+            "donne","trouve","moi","un","une","des","du","de","la","le","les","au","aux","en","et","ou","sur","dans",
+            "avec","sans","pour","par","qui","que","quoi","est","sont","soit","etre","film","films","serie","series",
+            "bon","bonne","bons","super","bien","vrai","vraie","petit","grand","plus","moins","tres","trop","peu",
+            "autre","encore","plutot","style","genre","theme","sujet","histoire","regarder","voir","ce","soir",
+            "classique","classiques","recent","recents","vieux","ancien","niche","culte","court","long","heures","heure","minutes","min"
+        ]
+        return Array(fold(rawText)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { $0.count >= 3 && !stop.contains($0) && !$0.allSatisfy(\.isNumber) }
+            .prefix(4))
+    }
+
     static func parseFrenchVoiceQuery(_ rawText: String, previous: CinephileQueryContext, defaultType: String) -> CinephileQueryContext {
         let q = fold(rawText)
-        let isFollowUp = q.range(of: #"\b(un autre|une autre|autre chose|pas celui|pas celle|deja vu|suivant|prochain|encore un|autre proposition|change)\b"#, options: .regularExpression) != nil && q.count < 48
-        let isRefine = q.range(of: #"\b(plutot|plus court|plus long|plus recent|plus vieux|plus ancien|moins connu|plus niche|en serie|en film|a la place|sinon|un peu plus)\b"#, options: .regularExpression) != nil
-        var ctx = (isFollowUp || isRefine) ? previous : CinephileQueryContext(type: defaultType)
+        let isFollowUp = q.range(of: #"\b(un autre|une autre|autre chose|pas celui|pas celle|deja vu|suivant|prochain|encore un|autre proposition|change)\b"#, options: .regularExpression) != nil && q.count < 52
+        let isRefine = q.range(of: #"\b(plutot|plus court|plus long|plus recent|plus vieux|plus ancien|moins connu|plus niche|en serie|en film|a la place|sinon|un peu plus|plus sombre|plus drole)\b"#, options: .regularExpression) != nil
+        var ctx = (isFollowUp || isRefine) ? previous : CinephileQueryContext(type: defaultType, topicQuery: rawText)
         ctx.lastQuery = rawText
+        if isRefine && !isFollowUp {
+            ctx.topicQuery = "\(ctx.topicQuery) \(rawText)".trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if !isFollowUp {
+            ctx.topicQuery = rawText
+        }
 
         if q.range(of: #"\b(serie|series|mini-serie|mini serie|episodes?|saisons?)\b"#, options: .regularExpression) != nil {
             ctx.type = "series"
+            ctx.explicitType = true
         } else if q.range(of: #"\b(film|films|long metrage|long-metrage|cinema)\b"#, options: .regularExpression) != nil {
             ctx.type = "movie"
+            ctx.explicitType = true
+        }
+
+        let matchedTopics = detectTopics(q)
+        if !matchedTopics.isEmpty {
+            ctx.topics = matchedTopics.map(\.key)
+        }
+        if let m = firstMatch(#"(?:comme|dans le style de|similaire [àa]|proche de|fa[çc]on)\s+[«"']?([A-Za-zÀ-ÿ0-9:.'’\- ]{2,42}?)[»"']?(?:\s+(?:mais|avec|en|plus|moins|ou|et)\b|[,.!?]|$)"#, in: rawText), m.count > 1 {
+            let cand = m[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if fold(cand).count >= 3 { ctx.referenceTitle = cand }
+        }
+        if let m = firstMatch(#"(?:avec|r[ée]alis[ée] par|film de|s[ée]rie de|sign[ée] par)\s+([A-ZÀ-Ý][a-zà-ÿ'\-]+(?:\s+[A-ZÀ-Ýa-zà-ÿ'\-]+){0,2})"#, in: rawText), m.count > 1 {
+            let cand = m[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if fold(cand).count >= 4 && detectTopics(fold(cand)).isEmpty { ctx.personName = cand }
+        }
+        if !isFollowUp {
+            let fkw = extractFreeKeywords(rawText)
+            if !fkw.isEmpty { ctx.freeKeywords = fkw }
         }
 
         for opt in styles where opt.key != "all" {
@@ -360,6 +603,50 @@ enum CinephileAssistant {
         return merged.shuffled()
     }
 
+    private static func searchWikipediaFrImdb(_ queryText: String, wantType: String) async -> [MetaPreview] {
+        let suffix = (wantType == "series") ? "série télévisée" : "film"
+        guard let qEnc = "\(queryText) \(suffix)".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let sr = await StremioClient.shared.fetchRawString("https://fr.wikipedia.org/w/api.php?action=query&list=search&srsearch=\(qEnc)&srlimit=6&format=json"),
+              let sData = sr.data(using: .utf8),
+              let sRoot = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
+              let sQuery = sRoot["query"] as? [String: Any],
+              let sArr = sQuery["search"] as? [[String: Any]] else { return [] }
+        let titles = sArr.compactMap { $0["title"] as? String }.filter { !$0.isEmpty }
+        guard !titles.isEmpty,
+              let tEnc = titles.joined(separator: "|").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let pr = await StremioClient.shared.fetchRawString("https://fr.wikipedia.org/w/api.php?action=query&prop=pageprops&ppprop=wikibase_item&titles=\(tEnc)&format=json"),
+              let pData = pr.data(using: .utf8),
+              let pRoot = try? JSONSerialization.jsonObject(with: pData) as? [String: Any],
+              let pQuery = pRoot["query"] as? [String: Any],
+              let pages = pQuery["pages"] as? [String: [String: Any]] else { return [] }
+        let qids = pages.values.compactMap { ($0["pageprops"] as? [String: Any])?["wikibase_item"] as? String }.filter { $0.hasPrefix("Q") }
+        guard !qids.isEmpty,
+              let qidEnc = qids.joined(separator: "|").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let wd = await StremioClient.shared.fetchRawString("https://www.wikidata.org/w/api.php?action=wbgetentities&ids=\(qidEnc)&props=claims|labels&languages=fr|en&format=json"),
+              let wData = wd.data(using: .utf8),
+              let wRoot = try? JSONSerialization.jsonObject(with: wData) as? [String: Any],
+              let ents = wRoot["entities"] as? [String: [String: Any]] else { return [] }
+        var out: [MetaPreview] = []
+        for qid in qids {
+            guard let ent = ents[qid],
+                  let claims = ent["claims"] as? [String: Any],
+                  let p345 = claims["P345"] as? [[String: Any]],
+                  let snak = p345.first?["mainsnak"] as? [String: Any],
+                  let dv = snak["datavalue"] as? [String: Any],
+                  let imdb = dv["value"] as? String,
+                  imdb.range(of: #"^tt\d+$"#, options: .regularExpression) != nil else { continue }
+            let labels = ent["labels"] as? [String: [String: Any]]
+            let lbl = (labels?["fr"]?["value"] as? String) ?? (labels?["en"]?["value"] as? String) ?? imdb
+            out.append(MetaPreview(
+                id: imdb, type: wantType, name: lbl,
+                poster: "https://images.metahub.space/poster/medium/\(imdb)/img",
+                background: "https://images.metahub.space/background/medium/\(imdb)/img",
+                description: nil, releaseInfo: nil, imdbRating: nil, genres: nil
+            ))
+        }
+        return out
+    }
+
     static func findRecommendation(
         ctx: CinephileQueryContext,
         apiKey: String?,
@@ -373,14 +660,123 @@ enum CinephileAssistant {
             return excludedIds.contains(k) || excludedIds.contains(id) || (!nt.isEmpty && excludedTitles.contains(nt))
         }
 
+        let topicLabels = ctx.topics.compactMap { k in topicLibraries.first { $0.key == k }?.label }
         var sumParts = [ctx.type == "series" ? "Série" : "Film"]
-        if let sk = ctx.styleKey { sumParts.append(style(for: sk).label) }
+        if let firstTopic = topicLabels.first { sumParts.append(firstTopic) }
+        else if let sk = ctx.styleKey { sumParts.append(style(for: sk).label) }
         if let mr = ctx.maxRuntime { sumParts.append("≤ \(formatDuration(mr))") }
         if ctx.classic { sumParts.append("Classique") } else if ctx.recent { sumParts.append("Récent") }
         if ctx.niche { sumParts.append("De niche") }
         let summary = sumParts.joined(separator: " • ")
 
         let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        // 1) Bibliothèques thématiques universelles (Yakuza, Mafia, Super-héros, Braquage, Sous-marin, Échecs, etc.)
+        if !ctx.topics.isEmpty {
+            var scored: [(Double, TopicEntry, String)] = []
+            for (tIdx, tKey) in ctx.topics.enumerated() {
+                guard let lib = topicLibraries.first(where: { $0.key == tKey }) else { continue }
+                for entry in lib.items {
+                    if ctx.explicitType && entry.type != ctx.type { continue }
+                    if isExcl(entry.id, entry.type, entry.name) { continue }
+                    if let mr = ctx.maxRuntime, entry.runtime > mr { continue }
+                    if ctx.classic && entry.year > 2005 { continue }
+                    if ctx.recent && entry.year < 2015 { continue }
+                    let sc = (tIdx == 0 ? 25.0 : 5.0) + (entry.type == ctx.type ? 20.0 : 5.0) + (Double(entry.rating) ?? 7.0) * 2.0 + Double.random(in: 0...5)
+                    scored.append((sc, entry, lib.label))
+                }
+            }
+            if let best = scored.max(by: { $0.0 < $1.0 }) {
+                let chosen = best.1
+                let raw = MetaPreview(
+                    id: chosen.id, type: chosen.type, name: chosen.name,
+                    poster: "https://images.metahub.space/poster/medium/\(chosen.id)/img",
+                    background: "https://images.metahub.space/background/medium/\(chosen.id)/img",
+                    description: chosen.pitch, releaseInfo: String(chosen.year),
+                    imdbRating: chosen.rating, genres: [best.2]
+                )
+                let enriched = await StremioClient.shared.enrichPreviewFrench(raw, apiKey: apiKey)
+                let pitch = buildPitch(preview: enriched, runtime: chosen.runtime, ctx: ctx, director: chosen.director, customNote: chosen.pitch)
+                return CinephileRecommendationResult(preview: enriched, runtimeMinutes: chosen.runtime, pitch: pitch, criteriaSummary: summary)
+            }
+        }
+
+        // 2) Recherche universelle « comme X », « avec/de Personne » ou mots-clés libres (TMDB + Wikipédia FR/Wikidata + Cinemeta)
+        var specificCandidates: [MetaPreview] = []
+        let epName = (ctx.type == "movie") ? "movie" : "tv"
+        if !key.isEmpty && !ctx.referenceTitle.isEmpty,
+           let qEnc = ctx.referenceTitle.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let sr = await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/search/multi?api_key=\(key)&language=fr-FR&query=\(qEnc)"),
+           let sData = sr.data(using: .utf8),
+           let sRoot = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
+           let arr = sRoot["results"] as? [[String: Any]],
+           let seed = arr.first(where: { let mt = $0["media_type"] as? String; return mt == "movie" || mt == "tv" }),
+           let mt = seed["media_type"] as? String,
+           let sid = seed["id"] as? Int {
+            let recTxt = await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/\(mt)/\(sid)/recommendations?api_key=\(key)&language=fr-FR")
+            specificCandidates.append(contentsOf: parseTmdbSimple(recTxt, type: mt == "tv" ? "series" : "movie").filter { !isExcl($0.id, $0.type, $0.name) })
+        }
+        if !key.isEmpty && !ctx.personName.isEmpty && specificCandidates.isEmpty,
+           let pEnc = ctx.personName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let pr = await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/search/person?api_key=\(key)&language=fr-FR&query=\(pEnc)"),
+           let pData = pr.data(using: .utf8),
+           let pRoot = try? JSONSerialization.jsonObject(with: pData) as? [String: Any],
+           let pid = (pRoot["results"] as? [[String: Any]])?.first?["id"] as? Int,
+           let cr = await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/person/\(pid)/combined_credits?api_key=\(key)&language=fr-FR"),
+           let cData = cr.data(using: .utf8),
+           let cRoot = try? JSONSerialization.jsonObject(with: cData) as? [String: Any] {
+            var works: [(Int, [String: Any])] = []
+            for o in (cRoot["crew"] as? [[String: Any]]) ?? [] where (o["job"] as? String) == "Director" {
+                works.append((((o["vote_count"] as? Int) ?? 0) + 500, o))
+            }
+            for o in (cRoot["cast"] as? [[String: Any]]) ?? [] {
+                works.append(((o["vote_count"] as? Int) ?? 0, o))
+            }
+            for (_, o) in works.sorted(by: { $0.0 > $1.0 }).prefix(20) {
+                let mt = ((o["media_type"] as? String) == "tv") ? "series" : "movie"
+                if ctx.explicitType && mt != ctx.type { continue }
+                guard let id = o["id"] as? Int else { continue }
+                let title = ((mt == "movie" ? o["title"] : o["name"]) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if !title.isEmpty && !isExcl("tmdb:\(id)", mt, title) {
+                    let poster = (o["poster_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w500\($0)" }
+                    let bg = (o["backdrop_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w1280\($0)" }
+                    let rel = ((mt == "movie" ? o["release_date"] : o["first_air_date"]) as? String).map { String($0.prefix(4)) }
+                    specificCandidates.append(MetaPreview(id: "tmdb:\(id)", type: mt, name: title, poster: poster, background: bg, description: o["overview"] as? String, releaseInfo: rel, imdbRating: nil, genres: nil))
+                }
+            }
+        }
+        let freeTerm = ctx.freeKeywords.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasSpecificTopic = !ctx.topics.isEmpty || !ctx.referenceTitle.isEmpty || !ctx.personName.isEmpty || (!freeTerm.isEmpty && ctx.styleKey == nil)
+        if !freeTerm.isEmpty && specificCandidates.isEmpty {
+            if !key.isEmpty,
+               let fEnc = freeTerm.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+               let kwTxt = await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/search/keyword?api_key=\(key)&query=\(fEnc)"),
+               let kData = kwTxt.data(using: .utf8),
+               let kRoot = try? JSONSerialization.jsonObject(with: kData) as? [String: Any],
+               let kArr = kRoot["results"] as? [[String: Any]] {
+                let ids = kArr.prefix(3).compactMap { $0["id"] as? Int }.map(String.init).joined(separator: "|")
+                if !ids.isEmpty, let idEnc = ids.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+                    let disc = await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/discover/\(epName)?api_key=\(key)&language=fr-FR&with_keywords=\(idEnc)&sort_by=vote_count.desc&vote_average.gte=6.0")
+                    specificCandidates.append(contentsOf: parseTmdbSimple(disc, type: ctx.type).filter { !isExcl($0.id, $0.type, $0.name) })
+                }
+            }
+            if specificCandidates.isEmpty {
+                let wiki = await searchWikipediaFrImdb(freeTerm, wantType: ctx.type)
+                specificCandidates.append(contentsOf: wiki.filter { !isExcl($0.id, $0.type, $0.name) })
+            }
+            if specificCandidates.isEmpty, let fEnc = freeTerm.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) {
+                let cmTxt = await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/catalog/\(ctx.type)/top/search=\(fEnc).json")
+                specificCandidates.append(contentsOf: parseCinemeta(cmTxt, type: ctx.type).filter { !isExcl($0.id, $0.type, $0.name) }.prefix(10))
+            }
+        }
+        if !specificCandidates.isEmpty, let chosen = specificCandidates.prefix(6).shuffled().first {
+            let enriched = await StremioClient.shared.enrichPreviewFrench(chosen, apiKey: apiKey)
+            return CinephileRecommendationResult(preview: enriched, runtimeMinutes: 0, pitch: buildPitch(preview: enriched, runtime: 0, ctx: ctx), criteriaSummary: summary)
+        }
+        if hasSpecificTopic && ctx.styleKey == nil {
+            return nil
+        }
+
         let vaultMatches = curatedVault.filter { v in
             v.type == ctx.type &&
             !isExcl(v.id, v.type, v.name) &&

@@ -8,6 +8,10 @@ import PhotosUI
 enum ProfilePhotoHelper {
     static func compressToSquareBase64(_ data: Data, maxDimension: CGFloat = 256, quality: CGFloat = 0.82) -> String? {
         guard let image = UIImage(data: data) else { return nil }
+        return compressImageToSquareBase64(image, maxDimension: maxDimension, quality: quality)
+    }
+
+    static func compressImageToSquareBase64(_ image: UIImage, maxDimension: CGFloat = 256, quality: CGFloat = 0.82) -> String? {
         let origSize = image.size
         guard origSize.width > 0 && origSize.height > 0 else { return nil }
         let side = min(origSize.width, origSize.height)
@@ -103,6 +107,41 @@ struct SmileArc: Shape {
     }
 }
 
+#if os(iOS)
+private struct CameraImagePicker: UIViewControllerRepresentable {
+    var onPicked: (UIImage) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.allowsEditing = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+
+    final class Coordinator: NSObject, UINavigationControllerDelegate, UIImagePickerControllerDelegate {
+        let parent: CameraImagePicker
+        init(parent: CameraImagePicker) { self.parent = parent }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let img = (info[.editedImage] as? UIImage) ?? (info[.originalImage] as? UIImage) {
+                parent.onPicked(img)
+            }
+            parent.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.dismiss()
+        }
+    }
+}
+#endif
+
 struct ProfilePickerView: View {
     @EnvironmentObject var appState: AppState
     #if os(iOS)
@@ -121,8 +160,10 @@ struct ProfilePickerView: View {
     @State private var draftSelectedSourceIds: Set<String> = []
     @State private var draftKidsMode: Bool = false
     @State private var draftShowCustomUrl: Bool = false
+    @State private var showAdvancedSection: Bool = false
     #if os(iOS)
     @State private var pickedPhotoItem: PhotosPickerItem? = nil
+    @State private var showCameraPicker: Bool = false
     #endif
     @State private var showNuvioLogin = false
     @State private var nuvioLoginMode = "qr" // "qr" (prioritaire) | "email"
@@ -250,40 +291,74 @@ struct ProfilePickerView: View {
 
                 NavigationStack {
                     Form {
-                        Section("Informations du profil") {
-                            TextField("Nom du profil (ex. Enfant, Invité, Salon, TV...)", text: $draftName)
-                            TextField("Clé API TMDB isolée à ce profil (optionnel)", text: $draftTmdbKey)
-                                #if os(iOS)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                #endif
-                        }
-
-                        if !sources.isEmpty {
-                            Section("Catalogues & sources à activer") {
-                                ForEach(sources) { src in
-                                    Toggle(isOn: Binding(
-                                        get: { draftSelectedSourceIds.contains(src.id) },
-                                        set: { on in
-                                            if on { draftSelectedSourceIds.insert(src.id) }
-                                            else { draftSelectedSourceIds.remove(src.id) }
-                                        }
-                                    )) {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(src.label).font(.subheadline.bold())
-                                            Text(src.subtitle).font(.caption).foregroundStyle(.secondary)
+                        Section("Identité & Photo") {
+                            HStack(spacing: 16) {
+                                ProfileAvatarView(
+                                    colorHex: draftColor,
+                                    avatarImageBase64: draftAvatarBase64,
+                                    avatarImageUrl: draftAvatarUrl.isEmpty ? nil : draftAvatarUrl,
+                                    size: 84,
+                                    isEditing: false
+                                )
+                                VStack(alignment: .leading, spacing: 10) {
+                                    #if os(iOS)
+                                    PhotosPicker(selection: $pickedPhotoItem, matching: .images, photoLibrary: .shared()) {
+                                        Label("Photothèque", systemImage: "photo.on.rectangle.angled")
+                                            .font(.subheadline.bold())
+                                    }
+                                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                                        Button {
+                                            showCameraPicker = true
+                                        } label: {
+                                            Label("Prendre une photo", systemImage: "camera.fill")
+                                                .font(.subheadline.bold())
                                         }
                                     }
+                                    #endif
+                                    if draftAvatarBase64 != nil || !draftAvatarUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        Button("Retirer la photo", role: .destructive) {
+                                            draftAvatarBase64 = nil
+                                            draftAvatarUrl = ""
+                                        }
+                                        .font(.caption.bold())
+                                    } else {
+                                        Text("Personnalisez votre profil.")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 4)
+
+                            TextField("Nom du profil (ex. Yanis, Salon, Enfant, TV...)", text: $draftName)
+
+                            HStack(spacing: 12) {
+                                Text("Couleur")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                ForEach(palette, id: \.self) { hex in
+                                    Button {
+                                        draftColor = hex
+                                    } label: {
+                                        Circle()
+                                            .fill(Color(hex: hex))
+                                            .frame(width: 30, height: 30)
+                                            .overlay(
+                                                Circle().stroke(.white, lineWidth: draftColor == hex ? 3 : 0)
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                         }
 
                         if hasStreamingSelected && !hasTvOnlySelected {
-                            Section("Options du profil") {
+                            Section("Mode d'affichage") {
                                 Toggle(isOn: $draftKidsMode) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("Mode Enfant (Jeunesse filtrée)").font(.subheadline.bold())
-                                        Text("N'affiche que les dessins animés et contenus jeunesse adaptés aux enfants.").font(.caption).foregroundStyle(.secondary)
+                                        Text("N'affiche que les dessins animés et contenus jeunesse adaptés.").font(.caption).foregroundStyle(.secondary)
                                     }
                                 }
                             }
@@ -301,65 +376,42 @@ struct ProfilePickerView: View {
                             }
                         }
 
-                        Section("Photo & Icône du profil") {
-                            HStack(spacing: 16) {
-                                ProfileAvatarView(
-                                    colorHex: draftColor,
-                                    avatarImageBase64: draftAvatarBase64,
-                                    avatarImageUrl: draftAvatarUrl.isEmpty ? nil : draftAvatarUrl,
-                                    size: 86,
-                                    isEditing: false
-                                )
-                                VStack(alignment: .leading, spacing: 8) {
+                        Section {
+                            DisclosureGroup("Options avancées (URL photo, Catalogues, Clé TMDB)", isExpanded: $showAdvancedSection) {
+                                TextField("Lien URL d'une photo (optionnel)", text: $draftAvatarUrl)
                                     #if os(iOS)
-                                    PhotosPicker(selection: $pickedPhotoItem, matching: .images, photoLibrary: .shared()) {
-                                        Label("Choisir dans ma médiathèque", systemImage: "photo.on.rectangle.angled")
-                                            .font(.subheadline.bold())
-                                    }
+                                    .keyboardType(.URL)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
                                     #endif
-                                    if draftAvatarBase64 != nil || !draftAvatarUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                        Button("Supprimer la photo", role: .destructive) {
+                                    .onChange(of: draftAvatarUrl) { _, newVal in
+                                        if !newVal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                                             draftAvatarBase64 = nil
-                                            draftAvatarUrl = ""
                                         }
-                                        .font(.caption.bold())
-                                    } else {
-                                        Text("Personnalisez votre profil avec une photo.")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
                                     }
-                                }
-                            }
-                            .padding(.vertical, 4)
 
-                            TextField("Ou lien URL d'une photo (optionnel)", text: $draftAvatarUrl)
-                                #if os(iOS)
-                                .keyboardType(.URL)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                #endif
-                                .onChange(of: draftAvatarUrl) { _, newVal in
-                                    if !newVal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                        draftAvatarBase64 = nil
+                                if !sources.isEmpty {
+                                    ForEach(sources) { src in
+                                        Toggle(isOn: Binding(
+                                            get: { draftSelectedSourceIds.contains(src.id) },
+                                            set: { on in
+                                                if on { draftSelectedSourceIds.insert(src.id) }
+                                                else { draftSelectedSourceIds.remove(src.id) }
+                                            }
+                                        )) {
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(src.label).font(.subheadline.bold())
+                                                Text(src.subtitle).font(.caption).foregroundStyle(.secondary)
+                                            }
+                                        }
                                     }
                                 }
-                        }
 
-                        Section("Couleur d'avatar (si pas de photo)") {
-                            HStack(spacing: 12) {
-                                ForEach(palette, id: \.self) { hex in
-                                    Button {
-                                        draftColor = hex
-                                    } label: {
-                                        Circle()
-                                            .fill(Color(hex: hex))
-                                            .frame(width: 36, height: 36)
-                                            .overlay(
-                                                Circle().stroke(.white, lineWidth: draftColor == hex ? 3 : 0)
-                                            )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
+                                TextField("Clé API TMDB isolée à ce profil (optionnel)", text: $draftTmdbKey)
+                                    #if os(iOS)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    #endif
                             }
                         }
 
@@ -423,6 +475,15 @@ struct ProfilePickerView: View {
                         }
                     }
                     #if os(iOS)
+                    .fullScreenCover(isPresented: $showCameraPicker) {
+                        CameraImagePicker { img in
+                            if let b64 = ProfilePhotoHelper.compressImageToSquareBase64(img) {
+                                draftAvatarBase64 = b64
+                                draftAvatarUrl = ""
+                            }
+                        }
+                        .ignoresSafeArea()
+                    }
                     .onChange(of: pickedPhotoItem) { _, newItem in
                         guard let newItem else { return }
                         Task {
@@ -665,6 +726,7 @@ struct ProfilePickerView: View {
             draftSelectedSourceIds = []
         }
         draftShowCustomUrl = sources.isEmpty
+        showAdvancedSection = false
         showEditor = true
     }
 
@@ -691,6 +753,7 @@ struct ProfilePickerView: View {
             draftSelectedSourceIds = []
         }
         draftShowCustomUrl = sources.isEmpty
+        showAdvancedSection = false
         showEditor = true
     }
 

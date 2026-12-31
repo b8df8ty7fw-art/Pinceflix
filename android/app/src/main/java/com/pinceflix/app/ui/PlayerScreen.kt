@@ -1,7 +1,10 @@
 @file:kotlin.OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 package com.pinceflix.app.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -173,6 +176,28 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     var holdOkDownActive by remember { mutableStateOf(false) }
     var holdOkJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var seekPreviewMs by remember { mutableLongStateOf(-1L) }
+    var doubleTapSeekDeltaSec by remember { mutableIntStateOf(0) }
+    var doubleTapSeekSide by remember { mutableStateOf("") }
+    var doubleTapSeekJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    // Verrouillage automatique au format paysage dès le lancement vidéo sur mobile/tablette (rotation gauche/droite libre !)
+    DisposableEffect(appState.isTV) {
+        var act: Activity? = null
+        var c: Context? = context
+        while (c is ContextWrapper) {
+            if (c is Activity) { act = c; break }
+            c = c.baseContext
+        }
+        val prevOrientation = act?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (!appState.isTV && act != null) {
+            runCatching { act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+        }
+        onDispose {
+            if (!appState.isTV && act != null) {
+                runCatching { act.requestedOrientation = prevOrientation }
+            }
+        }
+    }
     var seekPreviewHideJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val screenCaps = remember { StremioClient.detectScreenCapabilities(context) }
 
@@ -1740,6 +1765,35 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                         if (!isHoldSpeedActive && !showNextEpOverlay && !showEndSuggestions && !showAudioSubModal && !showSourcesModal && !showTvEpgDrawer) {
                             showControls = !showControls
                         }
+                    },
+                    onDoubleTap = { offset ->
+                        lastInteractionMs = System.currentTimeMillis()
+                        if (!isLiveTv && !showNextEpOverlay && !showEndSuggestions && !showAudioSubModal && !showSourcesModal && !showTvEpgDrawer && size.width > 0) {
+                            val ratio = offset.x / size.width.toFloat()
+                            val deltaSec = when {
+                                ratio < 0.35f -> -10
+                                ratio > 0.65f -> 10
+                                else -> 0
+                            }
+                            if (deltaSec != 0) {
+                                val maxDur = exoPlayer.duration.takeIf { it > 0L } ?: Long.MAX_VALUE
+                                val target = (exoPlayer.currentPosition + deltaSec * 1000L).coerceIn(0L, maxDur)
+                                exoPlayer.seekTo(target)
+                                currentPosMs = target
+                                subEngine.resetLastSpoken()
+                                val side = if (deltaSec < 0) "left" else "right"
+                                doubleTapSeekDeltaSec = if (doubleTapSeekSide == side) doubleTapSeekDeltaSec + deltaSec else deltaSec
+                                doubleTapSeekSide = side
+                                doubleTapSeekJob?.cancel()
+                                doubleTapSeekJob = scope.launch {
+                                    delay(700L)
+                                    doubleTapSeekDeltaSec = 0
+                                    doubleTapSeekSide = ""
+                                }
+                            } else {
+                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            }
+                        }
                     }
                 )
             }
@@ -1791,6 +1845,35 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 color = PinceflixRed,
                 modifier = Modifier.align(Alignment.Center)
             )
+        }
+
+        if (doubleTapSeekDeltaSec != 0 && doubleTapSeekSide.isNotEmpty()) {
+            val isLeft = doubleTapSeekSide == "left"
+            Box(
+                modifier = Modifier
+                    .align(if (isLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 42.dp)
+                    .size(88.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.66f))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        if (isLeft) Icons.Default.FastRewind else Icons.Default.FastForward,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Text(
+                        "${if (doubleTapSeekDeltaSec > 0) "+" else ""}${doubleTapSeekDeltaSec}s",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 15.sp
+                    )
+                }
+            }
         }
 
         if (isHoldSpeedActive) {
