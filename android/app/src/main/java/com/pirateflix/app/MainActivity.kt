@@ -129,6 +129,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.pirateflix.app.data.ReleaseNotificationManager.ensureChannel(applicationContext)
+        if (!appState.isTV && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                runCatching { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 6101) }
+            }
+        }
         // Optimisation RAM Chromecast 4K / Android TV (2 Go RAM) :
         // Bitmaps RGB_565 (-50 % RAM), cache mémoire plafonné à 14 % (TV) / 22 % (mobile), zéro crossfade lourd sur TV !
         val tvMode = appState.isTV
@@ -500,6 +506,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
         // Barre unique tout en haut sur Android TV / Google TV :
         // Ne force le focus sur l'onglet actif qu'au tout premier lancement (jamais de retour involontaire vers Accueil !)
         val tabRequesters = remember(tvProfile) { tabs.associate { it.first to FocusRequester() } }
+        val profileFocusRequester = remember { FocusRequester() }
         var didInitialTabFocus by remember { mutableStateOf(false) }
         var topBarHasFocus by remember { mutableStateOf(false) }
         var anyFocusInShell by remember { mutableStateOf(true) }
@@ -592,85 +599,109 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
         ) {
             Column(Modifier.fillMaxSize()) {
                 val tabsHandledByEnterNonce = true
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color(0xFF08080D))
-                        .onFocusChanged {
-                            val wasInTop = topBarHasFocus
-                            topBarHasFocus = it.hasFocus
-                            // Ne remonte l'Accueil en haut qu'en entrant dans la barre haute depuis le contenu (pas en naviguant d'un onglet à l'autre !)
-                            if (!wasInTop && it.hasFocus && appState.selectedTab == 0) {
-                                appState.homeScrollToTopNonce++
-                            }
-                        }
-                        .onPreviewKeyEvent { ev ->
-                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                            when (ev.key) {
-                                Key.DirectionLeft, Key.DirectionRight -> {
-                                    // Anti-saut télécommande : 1 appui = exactement 1 case (absorbe les rebonds < 110 ms)
-                                    val now = android.os.SystemClock.uptimeMillis()
-                                    if (now - lastTopBarLRMs < 110L) true
-                                    else {
-                                        lastTopBarLRMs = now
-                                        false
-                                    }
-                                }
-                                Key.DirectionUp -> true // Verrouille le bord supérieur : jamais de perte de bulle blanche !
-                                Key.DirectionDown -> {
-                                    if (tabsHandledByEnterNonce) {
-                                        appState.enterTabContentNonce++
-                                        true
-                                    } else false
-                                }
-                                else -> false
-                            }
-                        }
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
                 ) {
-                    Text(
-                        if (tvProfile) "${AppBrandTheme.brandUpper} TV" else AppBrandTheme.brandUpper,
-                        color = if (AppBrandTheme.isPirateFlix) AppBrandTheme.accentBright else PirateFlixAccent,
-                        fontFamily = AppBrandTheme.brandFontFamily,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.4.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Spacer(Modifier.weight(1f))
+                    val isCompactTv = maxWidth < 1060.dp && !tvProfile
+                    val pillFont = if (isCompactTv) 10.5.sp else 12.sp
+                    val pillIcon = if (isCompactTv) 12.dp else 14.dp
+                    val pillPadH = if (isCompactTv) 7.dp else 10.dp
+                    val pillPadV = if (isCompactTv) 6.dp else 8.dp
+                    val pillGap = if (isCompactTv) 4.dp else 6.dp
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompactTv) 6.dp else 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged {
+                                val wasInTop = topBarHasFocus
+                                topBarHasFocus = it.hasFocus
+                                // Ne remonte l'Accueil en haut qu'en entrant dans la barre haute depuis le contenu (pas en naviguant d'un onglet à l'autre !)
+                                if (!wasInTop && it.hasFocus && appState.selectedTab == 0) {
+                                    appState.homeScrollToTopNonce++
+                                }
+                            }
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (ev.key) {
+                                    Key.DirectionLeft, Key.DirectionRight -> {
+                                        // Anti-saut télécommande : 1 appui = exactement 1 case (absorbe les rebonds < 110 ms)
+                                        val now = android.os.SystemClock.uptimeMillis()
+                                        if (now - lastTopBarLRMs < 110L) true
+                                        else {
+                                            lastTopBarLRMs = now
+                                            false
+                                        }
+                                    }
+                                    Key.DirectionUp -> true // Verrouille le bord supérieur : jamais de perte de bulle blanche !
+                                    Key.DirectionDown -> {
+                                        if (tabsHandledByEnterNonce) {
+                                            appState.enterTabContentNonce++
+                                            true
+                                        } else false
+                                    }
+                                    else -> false
+                                }
+                            }
+                            .padding(horizontal = if (isCompactTv) 12.dp else 20.dp, vertical = 10.dp)
                     ) {
-                        tabs.forEachIndexed { pos, (idx, title, icon) ->
-                            val tabReq = tabRequesters[idx]
-                            val edgeMod = if (pos == 0) Modifier.focusProperties { left = FocusRequester.Cancel } else Modifier
-                            PirateFlixFocusPill(
-                                text = title,
-                                icon = icon,
-                                selected = appState.selectedTab == idx,
-                                onClick = {
-                                    appState.recordUserActivity()
-                                    if (idx == 0 && appState.selectedTab == 0) appState.homeScrollToTopNonce++
-                                    appState.selectedTab = idx
-                                },
-                                modifier = (if (tabReq != null) Modifier.focusRequester(tabReq) else Modifier).then(edgeMod),
-                                fontSize = 12.sp,
-                                iconSize = 14.dp,
-                                iconSpacing = 5.dp,
-                                horizontalPadding = 10.dp,
-                                verticalPadding = 8.dp
-                            )
+                        Text(
+                            if (tvProfile) "${AppBrandTheme.brandUpper} TV" else AppBrandTheme.brandUpper,
+                            color = if (AppBrandTheme.isPirateFlix) AppBrandTheme.accentBright else PirateFlixAccent,
+                            fontFamily = AppBrandTheme.brandFontFamily,
+                            fontSize = if (isCompactTv) 13.5.sp else 17.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = if (isCompactTv) 0.8.sp else 1.4.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(pillGap, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            tabs.forEachIndexed { pos, (idx, title, icon) ->
+                                val tabReq = tabRequesters[idx]
+                                val prevReq = if (pos > 0) tabRequesters[tabs[pos - 1].first] else null
+                                val nextReq = if (pos < tabs.lastIndex) tabRequesters[tabs[pos + 1].first] else profileFocusRequester
+                                val displayTitle = if (isCompactTv && idx == 4) "Réglages" else title
+                                val navMod = Modifier.focusProperties {
+                                    left = prevReq ?: FocusRequester.Cancel
+                                    if (nextReq != null) right = nextReq
+                                }
+                                PirateFlixFocusPill(
+                                    text = displayTitle,
+                                    icon = icon,
+                                    selected = appState.selectedTab == idx,
+                                    onClick = {
+                                        appState.recordUserActivity()
+                                        if (idx == 0 && appState.selectedTab == 0) appState.homeScrollToTopNonce++
+                                        appState.selectedTab = idx
+                                    },
+                                    modifier = (if (tabReq != null) Modifier.focusRequester(tabReq) else Modifier).then(navMod),
+                                    fontSize = pillFont,
+                                    iconSize = pillIcon,
+                                    iconSpacing = if (isCompactTv) 4.dp else 5.dp,
+                                    horizontalPadding = pillPadH,
+                                    verticalPadding = pillPadV
+                                )
+                            }
                         }
+                        val lastTabReq = tabRequesters[tabs.last().first]
+                        ProfileTopRightAvatar(
+                            appState = appState,
+                            compact = isCompactTv,
+                            modifier = Modifier
+                                .focusRequester(profileFocusRequester)
+                                .focusProperties {
+                                    if (lastTabReq != null) left = lastTabReq
+                                    right = FocusRequester.Cancel
+                                    up = FocusRequester.Cancel
+                                }
+                        )
                     }
-                    Spacer(Modifier.weight(1f))
-                    ProfileTopRightAvatar(
-                        appState = appState,
-                        modifier = Modifier.focusProperties { right = FocusRequester.Cancel }
-                    )
                 }
                 HorizontalDivider(color = Color.White.copy(alpha = 0.08f), thickness = 1.dp)
                 Box(Modifier.weight(1f)) {
@@ -706,10 +737,35 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                         .padding(horizontal = 20.dp, vertical = 10.dp)
                 ) {
                     Text(
-                        "Appuyez à nouveau sur Retour pour quitter Pinceflix",
+                        "Appuyez à nouveau sur Retour pour quitter PirateFlix",
                         color = Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            val relBanner = appState.releaseAlertBanner
+            if (!relBanner.isNullOrBlank()) {
+                LaunchedEffect(relBanner) {
+                    kotlinx.coroutines.delay(5500L)
+                    if (appState.releaseAlertBanner == relBanner) appState.releaseAlertBanner = null
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 66.dp, start = 24.dp, end = 24.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xF0121B28))
+                        .border(1.5.dp, AppBrandTheme.accentBright, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        relBanner,
+                        color = Color.White,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -823,24 +879,49 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                         else -> SettingsScreen(appState)
                     }
                 }
+                val mobRelBanner = appState.releaseAlertBanner
+                if (!mobRelBanner.isNullOrBlank()) {
+                    LaunchedEffect(mobRelBanner) {
+                        kotlinx.coroutines.delay(5500L)
+                        if (appState.releaseAlertBanner == mobRelBanner) appState.releaseAlertBanner = null
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp, start = 16.dp, end = 16.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xF0121B28))
+                            .border(1.5.dp, AppBrandTheme.accentBright, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            mobRelBanner,
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ProfileTopRightAvatar(appState: AppState, modifier: Modifier = Modifier) {
+private fun ProfileTopRightAvatar(appState: AppState, modifier: Modifier = Modifier, compact: Boolean = false) {
     val prof = appState.activeProfile
     val interactionSource = remember { MutableInteractionSource() }
     var isFocused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) 1.045f else 1.0f,
+        targetValue = if (isFocused) 1.06f else 1.0f,
         animationSpec = tween(durationMillis = 115, easing = FastOutSlowInEasing),
         label = "profileTopFocusScale"
     )
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp),
         modifier = modifier
             .wrapContentWidth(unbounded = false)
             .zIndex(if (isFocused) 10f else 0f)
@@ -861,22 +942,24 @@ private fun ProfileTopRightAvatar(appState: AppState, modifier: Modifier = Modif
                 indication = null,
                 onClick = { appState.showProfilePicker = true }
             )
-            .padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp)
+            .padding(start = 4.dp, end = if (compact) 9.dp else 12.dp, top = 4.dp, bottom = 4.dp)
     ) {
         ProfileAvatarContent(
             profile = prof,
-            letterFontSize = 12.sp,
+            letterFontSize = if (compact) 11.sp else 12.sp,
             modifier = Modifier
-                .size(26.dp)
+                .size(if (compact) 23.dp else 26.dp)
                 .clip(CircleShape)
         )
         Text(
             prof?.name ?: "Profil",
             color = if (isFocused) Color.Black else Color.White,
             fontWeight = FontWeight.Bold,
-            fontSize = 13.sp,
+            fontSize = if (compact) 11.5.sp else 13.sp,
             maxLines = 1,
-            softWrap = false
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = if (compact) 74.dp else 110.dp)
         )
     }
 }

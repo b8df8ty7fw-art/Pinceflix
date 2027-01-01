@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "6.0.0";
+  const APP_VERSION = "6.1.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -709,6 +709,7 @@
       remuxUrl: "",
       autoRead: false,
       cinechatAutoVoice: true,
+      releaseNotifications: false,
       mode: "neural",
       ttsVoice: "fr-FR-HenriNeural",
       ttsVolume: 0.65,
@@ -9042,11 +9043,81 @@
       webCalendarEntries = entries;
       webCalendarLoadedAt = Date.now();
       webCalendarLoadedProfileId = pid;
+      if (state.settings?.releaseNotifications) {
+        checkAndNotifyWebReleases(entries);
+      }
     } finally {
       webCalendarLoading = false;
       renderWebCalendar();
     }
   }
+
+  const WEB_NOTIFIED_RELEASES_KEY = "pf_notified_releases_v1";
+  let webReleaseNotifInterval = null;
+
+  function showWebReleaseNotification(title, body, preview) {
+    try {
+      if ("Notification" in window && Notification.permission === "granted") {
+        const n = new Notification(title, {
+          body,
+          icon: "icon-512.png",
+          badge: "icon-512.png",
+          tag: `pf_rel_${preview?.id || title}`
+        });
+        n.onclick = () => {
+          try { window.focus(); } catch {}
+          if (preview) openDetail(preview, false);
+        };
+      }
+    } catch {}
+    showToast(`${title} — ${body}`, 5500);
+  }
+
+  function checkAndNotifyWebReleases(entries) {
+    if (!state.settings?.releaseNotifications || !Array.isArray(entries) || !entries.length) return 0;
+    const todayIso = webTodayFranceIso();
+    const todayMs = webParseIsoDateMs(todayIso);
+    const twoDaysAgoMs = todayMs - (48 * 3600 * 1000);
+    let sentMap = {};
+    try { sentMap = JSON.parse(localStorage.getItem(WEB_NOTIFIED_RELEASES_KEY) || "{}") || {}; } catch { sentMap = {}; }
+    let sentCount = 0;
+    for (const e of entries) {
+      if (!e || !e.isFollowed || !e.dateIso) continue;
+      const dMs = webParseIsoDateMs(e.dateIso);
+      if (dMs < twoDaysAgoMs || dMs > todayMs) continue;
+      const notifKey = `${e.type}:${e.id}:${e.season || 0}:${e.episode || 0}:${e.dateIso}`;
+      if (sentMap[notifKey]) continue;
+      sentMap[notifKey] = Date.now();
+      const epInfo = (e.type !== "movie" && e.season != null && e.episode != null)
+        ? `S${String(e.season).padStart(2, "0")}E${String(e.episode).padStart(2, "0")}${e.episodeTitle ? ` — ${e.episodeTitle}` : ""}`
+        : "Sortie officielle disponible";
+      const whenTxt = e.dateIso === todayIso ? (e.airTime ? `Aujourd'hui à ${e.airTime}` : "Aujourd'hui") : "Nouvelle sortie";
+      showWebReleaseNotification(
+        `🎬 ${e.title || "Nouvelle sortie"}`,
+        `${epInfo} (${whenTxt})`,
+        e.preview
+      );
+      sentCount += 1;
+      if (sentCount >= 3) break;
+    }
+    if (sentCount > 0) {
+      try {
+        const trimmed = Object.fromEntries(Object.entries(sentMap).slice(-180));
+        localStorage.setItem(WEB_NOTIFIED_RELEASES_KEY, JSON.stringify(trimmed));
+      } catch {}
+    }
+    return sentCount;
+  }
+
+  function startWebReleaseNotifWatcher() {
+    if (webReleaseNotifInterval) clearInterval(webReleaseNotifInterval);
+    webReleaseNotifInterval = setInterval(() => {
+      if (state.settings?.releaseNotifications && activeProfile() && !isProfileTvMode(activeProfile())) {
+        loadWebCalendar(true).catch(() => {});
+      }
+    }, 30 * 60 * 1000);
+  }
+  startWebReleaseNotifWatcher();
 
   document.getElementById("btn-calendar-refresh")?.addEventListener("click", () => loadWebCalendar(true));
 
@@ -13536,31 +13607,30 @@
     state.embeddedSubsAbsolute = true;
 
     captureVideoFreezeFrame();
-    setSpinner(true, opts.isExplicitSeek ? "" : "Lancement du flux continu…");
+    setSpinner(true, opts.isExplicitSeek ? "" : "Démarrage rapide…");
 
-    // Sondage rapide (< 0.25s) : durée, pistes audio + détection HEVC incompatible avant d'ouvrir le flux
-    const probe = await probeAndHydrateTracks(streamUrl, opts, myGen);
-    if (myGen !== activePlayGeneration || playerOverlay.classList.contains("hidden")) return;
-
-    const allowHevc = opts.forceH264 ? false : canBrowserPlayHevc();
-    if (probe && !allowHevc && (probe.vCodec === "hevc" || probe.vCodec === "h265")) {
-      const altH264Idx = state.activeStreams.findIndex((cand, ci) => {
-        if (ci === state.activeStreamIdx || failedWebStreamIndices.has(ci) || !cand?.url) return false;
-        const b = `${cand.name || ""} ${cand.title || ""} ${cand.description || ""} ${cand.behaviorHints?.filename || ""}`;
-        return !/\b(hevc|x265|h\.?265|10bit|10-bit|dv|dolby\s*vision)\b/i.test(b);
-      });
-      if (altH264Idx >= 0) {
-        failedWebStreamIndices.add(state.activeStreamIdx);
-        playStreamAtIndex(altH264Idx, Object.assign({}, opts, { audioIdx: null }));
-        return;
-      }
-      opts = Object.assign({}, opts, { allowTranscode: true });
-    }
-
+    // ZERO-WAIT : lancer la vidéo IMMÉDIATEMENT et sonder les pistes en arrière-plan sans bloquer la 1re image !
     const { qs } = buildGatewayStreamQs(streamUrl, Object.assign({}, opts, { startSec: effStartSec }));
     const fmp4Url = `${gw}/stream/fmp4?${qs}&sw=${Date.now()}`;
     updatePlayerStatusLine();
     attachHlsOrDirect(fmp4Url, false, myGen);
+
+    // Hydratation pistes audio/durée/sous-titres en parallèle (n'ajoute 0 ms au lancement !)
+    probeAndHydrateTracks(streamUrl, opts, myGen).then((probe) => {
+      if (!probe || myGen !== activePlayGeneration || playbackEngineMode !== "fmp4" || playerOverlay.classList.contains("hidden")) return;
+      const allowHevc = opts.forceH264 ? false : canBrowserPlayHevc();
+      if (!allowHevc && (probe.vCodec === "hevc" || probe.vCodec === "h265") && videoEl.videoWidth === 0) {
+        const altH264Idx = state.activeStreams.findIndex((cand, ci) => {
+          if (ci === state.activeStreamIdx || failedWebStreamIndices.has(ci) || !cand?.url) return false;
+          const b = `${cand.name || ""} ${cand.title || ""} ${cand.description || ""} ${cand.behaviorHints?.filename || ""}`;
+          return !/\b(hevc|x265|h\.?265|10bit|10-bit|dv|dolby\s*vision)\b/i.test(b);
+        });
+        if (altH264Idx >= 0) {
+          failedWebStreamIndices.add(state.activeStreamIdx);
+          playStreamAtIndex(altH264Idx, Object.assign({}, opts, { audioIdx: null }));
+        }
+      }
+    }).catch(() => {});
 
     playbackCheckTimer = setTimeout(() => {
       if (myGen !== activePlayGeneration || awaitingUserTap || playerOverlay.classList.contains("hidden")) return;
@@ -13568,7 +13638,7 @@
       if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25) || videoEl.error || (videoEl.currentTime >= 0.4 && noVideo)) {
         playStreamViaHlsGateway(state.activeStreamIdx, opts, myGen);
       }
-    }, 10000);
+    }, 7500);
   }
 
   function scheduleDirectAvHealthCheck(myGen, streamUrl, opts) {
@@ -13588,26 +13658,25 @@
         }
         return;
       }
-      // 2) Vidéo OK mais audio muet (TrueHD / DTS / AC-3 / E-AC-3) -> promotion INSTANTANÉE en Audio HD ou bascule sur source sonore !
+      // 2) Vidéo OK mais audio muet (TrueHD / DTS / AC-3 / E-AC-3) -> bascule propre vers flux continu fMP4 muxé (1 seule connexion stable !)
       if (vW > 0 && typeof aBytes === "number" && aBytes === 0 && videoEl.currentTime > 0.65) {
-        if (healthyGw && cloudGatewayFeatures.audioStream) {
-          startDualAvEngine(streamUrl, videoEl.currentTime, Object.assign({}, opts, { keepDirectVideo: true }), myGen);
-        } else if (healthyGw) {
+        if (healthyGw && cloudGatewayFeatures.fmp4Stream && !isAppleSafariBrowser()) {
           startProgressiveFmp4Engine(streamUrl, videoEl.currentTime, opts, myGen);
+        } else if (healthyGw) {
+          playStreamViaHlsGateway(state.activeStreamIdx, Object.assign({}, opts, { startSec: videoEl.currentTime }), myGen);
         } else {
           tryNextSourceOrFallback("piste audio incompatible (DTS/TrueHD)");
         }
         return;
       }
-      // 3) Vidéo + Audio 100 % OK en Direct natif ! Hydrate les pistes en arrière-plan (0.2s) et aligne si MULTI piste #0 != langue demandée
+      // 3) Vidéo + Audio 100 % OK en Direct natif ! Hydrate les pistes en arrière-plan (0 ms de blocage)
       if (vW > 0 && healthyGw && cloudGatewayFeatures.probeEndpoint) {
         probeAndHydrateTracks(streamUrl, opts, myGen).then((d) => {
           if (!d || myGen !== activePlayGeneration || playbackEngineMode !== "direct" || playerOverlay.classList.contains("hidden")) return;
-          if (Array.isArray(d.audioTracks) && d.audioTracks.length > 1 && typeof d.recommendedAudio === "number" && d.recommendedAudio > 0 && cloudGatewayFeatures.audioStream) {
+          if (Array.isArray(d.audioTracks) && d.audioTracks.length > 1 && typeof d.recommendedAudio === "number" && d.recommendedAudio > 0) {
             state.selectedAudioIdx = d.recommendedAudio;
-            startDualAvEngine(streamUrl, videoEl.currentTime || 0, Object.assign({}, opts, {
-              audioIdx: d.recommendedAudio,
-              keepDirectVideo: true
+            startProgressiveFmp4Engine(streamUrl, videoEl.currentTime || 0, Object.assign({}, opts, {
+              audioIdx: d.recommendedAudio
             }), myGen);
           }
         });
@@ -13802,19 +13871,19 @@
             enableWorker: true,
             lowLatencyMode: false,
             startFragPrefetch: true,
-            backBufferLength: 90,
-            maxBufferLength: 45,
-            maxMaxBufferLength: 120,
+            backBufferLength: 60,
+            maxBufferLength: 24,
+            maxMaxBufferLength: 60,
             maxBufferHole: 1.5,
-            highBufferWatchdogPeriod: 3,
-            nudgeMaxRetry: 12,
-            fragLoadingMaxRetry: 8,
-            fragLoadingRetryDelay: 700,
-            fragLoadingTimeOut: 25000,
-            manifestLoadingMaxRetry: 6,
-            manifestLoadingTimeOut: 18000,
-            levelLoadingMaxRetry: 6,
-            levelLoadingTimeOut: 18000
+            highBufferWatchdogPeriod: 2,
+            nudgeMaxRetry: 10,
+            fragLoadingMaxRetry: 6,
+            fragLoadingRetryDelay: 500,
+            fragLoadingTimeOut: 14000,
+            manifestLoadingMaxRetry: 5,
+            manifestLoadingTimeOut: 10000,
+            levelLoadingMaxRetry: 5,
+            levelLoadingTimeOut: 10000
           });
           activeHlsInstance.loadSource(finalUrl);
           activeHlsInstance.attachMedia(videoEl);
@@ -13943,23 +14012,15 @@
       && audioDirectlyDecodable)
       || isOldBrokenRender;
 
-    // CRITIQUE SAFARI / MKV : si le flux nécessite la passerelle (MKV sur iPhone/iPad Safari, audio AC3/DTS, HEVC)
-    // et qu'elle n'est pas encore résolue au démarrage, attendre sa découverte en direct AVANT de conclure "sans passerelle" !
+    // CRITIQUE SAFARI / MKV : si le flux nécessite la passerelle (MKV sur iPhone/iPad Safari, audio AC3/DTS, HEVC),
+    // réveil rapide borné à 2,5 s maximum pour ne JAMAIS bloquer le lancement !
     if (!canPlayDirectInBrowser && !remuxBase) {
-      setSpinner(true, "Connexion à la passerelle vidéo…");
+      setSpinner(true, "Connexion rapide…");
       nfSubline.textContent = "Connexion à la passerelle vidéo…";
-      await wakeCloudGateway(true);
+      await Promise.race([wakeCloudGateway(true), new Promise(r => setTimeout(r, 2500))]);
       if (myGen !== activePlayGeneration || playerOverlay.classList.contains("hidden")) return;
       remuxBase = getHealthyGateway();
     }
-
-    // TIER 2 : VIDÉO DIRECTE NATIVE + AUDIO HD SYNCHRONISÉ (pour MKV Dolby AC3/EAC3/DTS ou MULTI VF/VOSTFR/AD sur Chrome/Edge/Brave)
-    const canPlayDualAv = !opts.forceRemux
-      && !canPlayDirectInBrowser
-      && !state.isLiveTvPlayback
-      && canMkv
-      && videoDirectlyDecodable
-      && Boolean(remuxBase && cloudGatewayFeatures.audioStream);
 
     if (canPlayDirectInBrowser) {
       playbackEngineMode = "direct";
@@ -13970,6 +14031,7 @@
       state.hlsStartOffset = 0;
       state.embeddedSubsAbsolute = false;
       state.hlsTotalDuration = 0;
+      videoEl.preload = "auto";
       if (state.userSubPref !== "off" && state.selectedSubUrl) {
         loadSubtitleCues(state.selectedSubUrl, false);
       }
@@ -13991,20 +14053,11 @@
             tryNextSourceOrFallback(noVideo ? "vidéo non décodée" : "délai dépassé");
           }
         }
-      }, 6500);
+      }, 4800);
       return;
     }
 
-    if (canPlayDualAv) {
-      const startPos = opts.startSec && opts.startSec >= 2 ? Number(opts.startSec) : 0;
-      if (state.userSubPref !== "off" && state.selectedSubUrl) {
-        loadSubtitleCues(state.selectedSubUrl, false);
-      }
-      startDualAvEngine(streamUrl, startPos, opts, myGen);
-      return;
-    }
-
-    // TIER 3 : FLUX CONTINU PROGRESSIF fMP4 ZÉRO-DISQUE (Chrome/Edge/Firefox : 0 Mo /tmp, 0 SIGSTOP, 0 micro-coupure HLS !)
+    // TIER 2 : FLUX CONTINU PROGRESSIF fMP4 UNIQUE (Chrome/Edge/Firefox : 1 seule connexion stable, 0 ms de probe bloquant, 0 désynchro !)
     if (remuxBase && cloudGatewayFeatures.fmp4Stream && !isAppleSafariBrowser() && !opts.forceHls) {
       const startPos = opts.startSec && opts.startSec >= 2 ? Number(opts.startSec) : 0;
       if (state.userSubPref !== "off" && state.selectedSubUrl) {
@@ -14021,6 +14074,7 @@
 
     playbackEngineMode = "direct";
     currentStreamUsedRemux = false;
+    videoEl.preload = "auto";
     setSpinner(true, "Chargement du flux...");
     updatePlayerStatusLine();
     attachHlsOrDirect(streamUrl, /\.m3u8(\?|$)/i.test(streamUrl), myGen);
@@ -14030,7 +14084,7 @@
       if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25) || videoEl.error || (videoEl.currentTime >= 0.4 && noVideo)) {
         tryNextSourceOrFallback(noVideo ? "vidéo non décodée" : "délai dépassé", true);
       }
-    }, 9000);
+    }, 6500);
   }
 
   async function playStreamViaHlsGateway(safeIdx, opts = {}, myGen = activePlayGeneration) {
@@ -16961,6 +17015,9 @@
   const setRemux = document.getElementById("set-remux");
   const setAutoRead = document.getElementById("set-autoread");
   const setCinechatAutoVoice = document.getElementById("set-cinechat-autovoice");
+  const setReleaseNotifs = document.getElementById("set-release-notifs");
+  const releaseNotifStatus = document.getElementById("release-notif-status");
+  const btnTestReleaseNotif = document.getElementById("btn-test-release-notif");
   const setMode = document.getElementById("set-mode");
   const setTtsVoice = document.getElementById("set-tts-voice");
   const avTtsVoice = document.getElementById("av-tts-voice");
@@ -17008,6 +17065,7 @@
     if (setRemux) setRemux.value = state.settings.remuxUrl || "";
     if (setAutoRead) setAutoRead.checked = Boolean(state.settings.autoRead);
     if (setCinechatAutoVoice) setCinechatAutoVoice.checked = state.settings.cinechatAutoVoice !== false;
+    if (setReleaseNotifs) setReleaseNotifs.checked = Boolean(state.settings.releaseNotifications);
     syncCinechatAutoVoiceUi();
     if (setMode) setMode.value = state.settings.mode || "neural";
     if (setTtsVoice) setTtsVoice.value = state.settings.ttsVoice || "fr-FR-HenriNeural";
@@ -17103,6 +17161,39 @@
     saveState();
     syncCinechatAutoVoiceUi();
     if (!state.settings.cinechatAutoVoice) stopCinephileSpeech();
+  });
+  if (setReleaseNotifs) setReleaseNotifs.addEventListener("change", async () => {
+    const enabled = setReleaseNotifs.checked;
+    if (enabled && "Notification" in window && Notification.permission === "default") {
+      try {
+        const perm = await Notification.requestPermission();
+        if (releaseNotifStatus) {
+          releaseNotifStatus.textContent = perm === "granted"
+            ? "✅ Notifications activées ! Vous serez prévenu dès chaque nouvelle sortie suivie."
+            : "⚠️ Notifications navigateur bloquées — les alertes s'afficheront dans l'application.";
+        }
+      } catch {}
+    } else if (releaseNotifStatus) {
+      releaseNotifStatus.textContent = enabled
+        ? "✅ Notifications activées pour vos films et séries suivis."
+        : "Notifications de sorties désactivées.";
+    }
+    state.settings.releaseNotifications = enabled;
+    saveState();
+    if (enabled) loadWebCalendar(true).catch(() => {});
+  });
+  if (btnTestReleaseNotif) btnTestReleaseNotif.addEventListener("click", async () => {
+    if ("Notification" in window && Notification.permission === "default") {
+      try { await Notification.requestPermission(); } catch {}
+    }
+    state.settings.releaseNotifications = true;
+    if (setReleaseNotifs) setReleaseNotifs.checked = true;
+    saveState();
+    await loadWebCalendar(true).catch(() => {});
+    const found = checkAndNotifyWebReleases(webCalendarEntries);
+    if (!found) {
+      showWebReleaseNotification("🔔 PirateFlix — Notifications actives", "Aucune nouvelle sortie aujourd'hui sur vos suivis. Vous serez alerté dès la prochaine sortie !", null);
+    }
   });
   setMode.addEventListener("change", () => { state.settings.mode = setMode.value; saveState(); updateVoiceOverSeekButtons(); });
   if (setTtsVoice) setTtsVoice.addEventListener("change", () => { applyTtsVoiceSelection(setTtsVoice.value, false); unlockTtsAudioContext(); speakLine("Voici la nouvelle voix sélectionnée.", true); });
@@ -17655,26 +17746,41 @@
       const poolMap = new Map([...state.allCatalogItems, ...state.favs].map(i => [`${i.type}:${i.id}`, i]));
       const base = activeProfile() ? baseUrl(activeProfile().manifestUrl) : "";
       const latestByKey = new Map();
+      const clearedOrFinishedTsByBase = new Map();
       let webWatchedSet;
       try { webWatchedSet = new Set(JSON.parse(localStorage.getItem(`pf_watched_${targetProfileId || "default"}`) || "[]")); } catch { webWatchedSet = new Set(); }
       for (const rec of remoteProg) {
         const pos = (rec.position || 0) / 1000, dur = (rec.duration || 0) / 1000;
         const baseCid = canonicalBaseMediaId(rec.content_id);
+        const ts = rec.last_watched || 0;
         const wk = (rec.season != null && rec.episode != null) ? `${baseCid}:${rec.season}:${rec.episode}` : `${baseCid}:0:0`;
         if (dur > 30 && (pos / dur) >= 0.90) {
           webWatchedSet.add(wk);
+          if (ts > (clearedOrFinishedTsByBase.get(baseCid) || 0)) clearedOrFinishedTsByBase.set(baseCid, ts);
           continue;
         }
         if (pos === 0 && dur >= 1000) {
           webWatchedSet.delete(wk);
+          if (ts > (clearedOrFinishedTsByBase.get(baseCid) || 0)) clearedOrFinishedTsByBase.set(baseCid, ts);
+          continue;
+        }
+        if (pos === 0 && dur > 0) {
+          if (ts > (clearedOrFinishedTsByBase.get(baseCid) || 0)) clearedOrFinishedTsByBase.set(baseCid, ts);
           continue;
         }
         if (pos < 1 || dur < 30 || (pos / dur) >= 0.94) continue;
         const key = `${rec.content_type}:${rec.content_id}`;
-        const ts = rec.last_watched || 0;
         const prev = latestByKey.get(key);
         if (prev && (prev.last_watched || 0) >= ts) continue;
         latestByKey.set(key, rec);
+      }
+      // Éviter de ressusciter une ancienne entrée Nuvio si une suppression/fin plus récente existe pour ce même titre !
+      for (const [k, rec] of Array.from(latestByKey.entries())) {
+        const baseCid = canonicalBaseMediaId(rec.content_id);
+        const clearedTs = clearedOrFinishedTsByBase.get(baseCid) || 0;
+        if (clearedTs > (rec.last_watched || 0) + 1500) {
+          latestByKey.delete(k);
+        }
       }
       try { localStorage.setItem(`pf_watched_${targetProfileId || "default"}`, JSON.stringify([...webWatchedSet])); } catch {}
       const freshHist = [];
@@ -17694,10 +17800,12 @@
         freshHist.push({ key, item, episodeId: epId, episodeTitle: epTitle, position: pos, duration: dur, updatedAt: ts });
       }));
       if (state.activeId !== targetProfileId) return;
-      // Fusion intelligente : ne JAMAIS écraser une reprise locale plus récente avec un état Nuvio en retard !
-      // Note : on conserve une reprise active (< 90 %) même si le film porte déjà le badge permanent « Déjà vu » (re-visionnage).
+      // Fusion intelligente : évince toute entrée locale supprimée ou terminée plus récemment sur un autre appareil !
       const keptLocal = (state.history || []).filter(h => {
         if (!h || !h.item) return false;
+        const baseCid = canonicalBaseMediaId(h.item.id);
+        const clearedTs = clearedOrFinishedTsByBase.get(baseCid) || 0;
+        if (clearedTs > (h.updatedAt || 0) + 1500) return false;
         return h.isUpNext || (h.position >= 1 && h.duration > 30 && (h.position / h.duration) < 0.90);
       });
       state.history = deduplicateWebHistory([...freshHist, ...keptLocal]).slice(0, 25);
@@ -17976,6 +18084,7 @@
       langMode: s.langMode === "vostfr" ? "vostfr" : "vf",
       autoReadSubtitles: Boolean(s.autoRead),
       cinechatAutoVoice: s.cinechatAutoVoice !== false,
+      releaseNotifications: Boolean(s.releaseNotifications),
       subtitleReadMode: s.mode || "neural",
       neuralTtsVoice: s.ttsVoice || "fr-FR-HenriNeural",
       neuralTtsVolume: Number.isFinite(Number(s.ttsVolume)) ? Number(s.ttsVolume) : 0.65,
@@ -18086,6 +18195,7 @@
         langMode: cfg.langMode === "vostfr" ? "vostfr" : "vf",
         autoRead: Boolean(cfg.autoReadSubtitles),
         cinechatAutoVoice: cfg.cinechatAutoVoice !== false,
+        releaseNotifications: Boolean(cfg.releaseNotifications),
         mode: cfg.subtitleReadMode || "neural",
         ttsVoice: cfg.neuralTtsVoice || "fr-FR-HenriNeural",
         ttsVolume: Number.isFinite(Number(cfg.neuralTtsVolume)) ? Math.min(1.5, Math.max(0.1, Number(cfg.neuralTtsVolume))) : 0.65,

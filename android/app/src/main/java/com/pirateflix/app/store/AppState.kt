@@ -125,6 +125,8 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var headphoneAudioMode by mutableStateOf(HeadphoneAudioMode.AUTO)
     var autoReadSubtitles by mutableStateOf(true)
     var cinechatAutoVoice by mutableStateOf(true)
+    var releaseNotificationsEnabled by mutableStateOf(false)
+    var releaseAlertBanner by mutableStateOf<String?>(null)
     var subtitleReadMode by mutableStateOf(SubtitleReadMode.NEURAL)
     var subtitleSpeechRate by mutableFloatStateOf(1.05f)
     var neuralTtsVoice by mutableStateOf("fr-FR-HenriNeural")
@@ -487,8 +489,20 @@ class AppState(application: Application) : AndroidViewModel(application) {
             calendarEntries = list
             calendarLoadedAtMs = System.currentTimeMillis()
             calendarLoadedForProfileId = pid
+            if (releaseNotificationsEnabled) {
+                ReleaseNotificationManager.checkAndNotify(appCtx, prefs, list, isTV)?.let {
+                    releaseAlertBanner = it
+                }
+            }
         } finally {
             isLoadingCalendar = false
+        }
+    }
+
+    fun testOrCheckReleaseNotifications() {
+        viewModelScope.launch {
+            if (calendarEntries.isEmpty()) refreshCalendar(force = true)
+            releaseAlertBanner = ReleaseNotificationManager.sendTestOrCheck(appCtx, prefs, calendarEntries, isTV)
         }
     }
 
@@ -672,6 +686,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 headphoneAudioMode = HeadphoneAudioMode.fromId(obj.optString("hp_mode", "auto"))
                 autoReadSubtitles = obj.optBoolean("auto_read_subs", false)
                 cinechatAutoVoice = obj.optBoolean("cinechat_auto_voice", true)
+                releaseNotificationsEnabled = obj.optBoolean("release_notifications", false)
                 subtitleReadMode = SubtitleReadMode.fromId(obj.optString("sub_read_mode", SubtitleReadMode.NEURAL.id))
                 subtitleSpeechRate = obj.optDouble("sub_speech_rate", 1.05).toFloat().coerceIn(0.6f, 2.0f)
                 neuralTtsVoice = obj.optString("neural_tts_voice", "fr-FR-HenriNeural").ifBlank { "fr-FR-HenriNeural" }
@@ -735,6 +750,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         obj.put("hp_mode", headphoneAudioMode.id)
         obj.put("auto_read_subs", autoReadSubtitles)
         obj.put("cinechat_auto_voice", cinechatAutoVoice)
+        obj.put("release_notifications", releaseNotificationsEnabled)
         obj.put("sub_read_mode", subtitleReadMode.id)
         obj.put("sub_speech_rate", subtitleSpeechRate.toDouble())
         obj.put("neural_tts_voice", neuralTtsVoice)
@@ -2171,6 +2187,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
             if (traktUsername != null) syncTraktNow()
             if (simklUsername != null) syncSimklNow()
             refreshRecommendations()
+            if (releaseNotificationsEnabled) {
+                viewModelScope.launch { refreshCalendar(force = false) }
+            }
         } catch (e: Exception) {
             errorMessage = e.message ?: "Erreur réseau"
         } finally {
@@ -2500,8 +2519,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
 
             // Historique isolé par profil avec résolution affiches/titres FR + synchro complète Déjà vu
             val remoteProg = nuvio.pullWatchProgress(profIdx)
-            val latest = mutableMapOf<String, NuvioProgressRow>()
             val watchedMutable = watchedEpisodeKeys.toMutableSet()
+            val latest = mutableMapOf<String, NuvioProgressRow>()
+            val clearedOrFinishedTsByBase = mutableMapOf<String, Long>()
             for (r in remoteProg) {
                 val pos = r.positionMs / 1000.0
                 val dur = r.durationMs / 1000.0
@@ -2509,16 +2529,26 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 val wk = if (r.season != null && r.episode != null) "$baseCid:${r.season}:${r.episode}" else "$baseCid:0:0"
                 if (dur > 30.0 && pos / dur >= 0.90) {
                     watchedMutable.add(wk)
+                    if (r.lastWatchedMs > (clearedOrFinishedTsByBase[baseCid] ?: 0L)) clearedOrFinishedTsByBase[baseCid] = r.lastWatchedMs
                     continue
                 }
                 if (pos == 0.0 && dur >= 1000.0) {
                     watchedMutable.remove(wk)
+                    if (r.lastWatchedMs > (clearedOrFinishedTsByBase[baseCid] ?: 0L)) clearedOrFinishedTsByBase[baseCid] = r.lastWatchedMs
                     continue
                 }
-                if (pos < 5.0 || dur < 30.0 || pos / dur >= 0.95) continue
+                if (pos == 0.0 && dur > 0.0) {
+                    if (r.lastWatchedMs > (clearedOrFinishedTsByBase[baseCid] ?: 0L)) clearedOrFinishedTsByBase[baseCid] = r.lastWatchedMs
+                    continue
+                }
+                if (pos < 1.0 || dur < 30.0 || pos / dur >= 0.95) continue
                 val key = "${r.contentType}:${r.contentId}"
                 val prev = latest[key]
                 if (prev == null || r.lastWatchedMs > prev.lastWatchedMs) latest[key] = r
+            }
+            latest.entries.removeAll { (_, r) ->
+                val baseCid = canonicalBaseId(r.contentId)
+                (clearedOrFinishedTsByBase[baseCid] ?: 0L) > r.lastWatchedMs + 1500L
             }
             watchedEpisodeKeys = watchedMutable
             val localMap = watchHistory.associateBy { it.item.uniqueKey }
@@ -2541,10 +2571,12 @@ class AppState(application: Application) : AndroidViewModel(application) {
                     }
                 }.awaitAll()
             }
-            // Fusion intelligente : ne JAMAIS écraser une reprise locale plus récente avec un état Nuvio en retard !
-            // Note : on conserve une reprise active (< 90 %) même si le film porte déjà le badge permanent « Déjà vu » (re-visionnage).
+            // Fusion intelligente : évince toute reprise locale terminée ou supprimée plus récemment sur un autre appareil !
             val keptLocal = watchHistory.filter { h ->
-                h.isUpNext || (h.positionSeconds >= 5.0 && h.durationSeconds > 30.0 && h.progressFraction < 0.90)
+                val baseCid = canonicalBaseId(h.item.id)
+                val clearedTs = clearedOrFinishedTsByBase[baseCid] ?: 0L
+                if (clearedTs > h.updatedAtMs + 1500L) return@filter false
+                h.isUpNext || (h.positionSeconds >= 1.0 && h.durationSeconds > 30.0 && h.progressFraction < 0.90)
             }
             watchHistory = deduplicateWatchHistory(resolvedHist + keptLocal).take(25)
             persistProfileScopedData()
@@ -2599,6 +2631,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
                 .put("hp_mode", headphoneAudioMode.id)
                 .put("auto_read_subs", autoReadSubtitles)
                 .put("cinechat_auto_voice", cinechatAutoVoice)
+                .put("release_notifications", releaseNotificationsEnabled)
                 .put("sub_read_mode", subtitleReadMode.id)
                 .put("sub_speech_rate", subtitleSpeechRate.toDouble())
                 .put("neural_tts_voice", neuralTtsVoice)
@@ -2664,6 +2697,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         cfg.put("headphoneAudioMode", rawSettings.optString("hp_mode", "auto"))
         cfg.put("autoReadSubtitles", rawSettings.optBoolean("auto_read_subs", false))
         cfg.put("cinechatAutoVoice", rawSettings.optBoolean("cinechat_auto_voice", true))
+        cfg.put("releaseNotifications", rawSettings.optBoolean("release_notifications", false))
         cfg.put("subtitleReadMode", rawSettings.optString("sub_read_mode", SubtitleReadMode.NEURAL.id))
         cfg.put("subtitleSpeechRate", rawSettings.optDouble("sub_speech_rate", 1.05))
         cfg.put("neuralTtsVoice", rawSettings.optString("neural_tts_voice", "fr-FR-HenriNeural"))
@@ -2797,6 +2831,7 @@ class AppState(application: Application) : AndroidViewModel(application) {
         sObj.put("hp_mode", cfg.optString("headphoneAudioMode", "auto").ifBlank { "auto" })
         sObj.put("auto_read_subs", cfg.optBoolean("autoReadSubtitles", false))
         sObj.put("cinechat_auto_voice", cfg.optBoolean("cinechatAutoVoice", true))
+        sObj.put("release_notifications", cfg.optBoolean("releaseNotifications", false))
         sObj.put("sub_read_mode", cfg.optString("subtitleReadMode", SubtitleReadMode.NEURAL.id).ifBlank { SubtitleReadMode.NEURAL.id })
         sObj.put("sub_speech_rate", cfg.optDouble("subtitleSpeechRate", 1.05))
         sObj.put("neural_tts_voice", cfg.optString("neuralTtsVoice", "fr-FR-HenriNeural").ifBlank { "fr-FR-HenriNeural" })

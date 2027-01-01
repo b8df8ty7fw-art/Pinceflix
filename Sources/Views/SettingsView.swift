@@ -928,6 +928,21 @@ struct SettingsView: View {
                     appState.saveAccessibilitySettings()
                 }
 
+            Toggle("🔔 Notifications de sorties (épisodes, films & séries suivis)", isOn: $appState.releaseNotificationsEnabled)
+                .onChange(of: appState.releaseNotificationsEnabled) { _, enabled in
+                    appState.saveAccessibilitySettings()
+                    if enabled {
+                        ReleaseNotificationManager.shared.requestPermissionIfNeeded()
+                        Task { await appState.testOrCheckReleaseNotifications() }
+                    }
+                }
+
+            Button("🔔 Vérifier / Tester les sorties maintenant") {
+                appState.releaseNotificationsEnabled = true
+                appState.saveAccessibilitySettings()
+                Task { await appState.testOrCheckReleaseNotifications() }
+            }
+
             Picker("Moteur de lecture vocale", selection: $appState.subtitleReadMode) {
                 ForEach(SubtitleReadMode.allCases) { mode in
                     Text(mode.label).tag(mode)

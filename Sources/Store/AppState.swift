@@ -224,6 +224,8 @@ final class AppState: ObservableObject {
     // Calendrier des sorties (épisodes séries suivies + sorties cinéma FR)
     @Published var calendarEntries: [CalendarEntry] = []
     @Published var isLoadingCalendar: Bool = false
+    @Published var releaseNotificationsEnabled: Bool = false
+    @Published var releaseAlertBanner: String? = nil
     private var calendarLoadedAt: Date = .distantPast
     private var calendarLoadedProfileId: UUID? = nil
 
@@ -939,7 +941,7 @@ final class AppState: ObservableObject {
 
     var continueWatchingItems: [WatchProgress] {
         Self.deduplicateWatchHistory(
-            watchHistory.filter { ($0.isUpNext == true) || ($0.positionSeconds >= 15 && $0.progressFraction < 0.94) }
+            watchHistory.filter { ($0.isUpNext == true) || ($0.positionSeconds >= 5 && $0.progressFraction < 0.94) }
         )
         .filter { !($0.item.needsMetadataRepair && ($0.item.poster == nil || $0.item.poster?.isEmpty == true)) }
     }
@@ -1211,6 +1213,7 @@ final class AppState: ObservableObject {
             posterCardSize = (d["posterCardSize"] as? String).flatMap(PosterCardSize.init(rawValue:)) ?? .standard
             audioDelayMs = (d["audioDelayMs"] as? NSNumber)?.intValue ?? 0
             headphoneAudioMode = (d["headphoneAudioMode"] as? String).flatMap(HeadphoneAudioMode.init(rawValue:)) ?? .auto
+            releaseNotificationsEnabled = (d["releaseNotificationsEnabled"] as? Bool) ?? false
             return
         }
         // Profil non encore configuré : réglages neutres par défaut (PirateFlix, VF, lecture vocale désactivée, standard)
@@ -1246,6 +1249,7 @@ final class AppState: ObservableObject {
         posterCardSize = .standard
         audioDelayMs = 0
         headphoneAudioMode = .auto
+        releaseNotificationsEnabled = false
     }
 
     func saveAccessibilitySettings() {
@@ -1275,7 +1279,8 @@ final class AppState: ObservableObject {
             "screensaverDelaySeconds": screensaverDelaySeconds,
             "posterCardSize": posterCardSize.rawValue,
             "audioDelayMs": audioDelayMs,
-            "headphoneAudioMode": headphoneAudioMode.rawValue
+            "headphoneAudioMode": headphoneAudioMode.rawValue,
+            "releaseNotificationsEnabled": releaseNotificationsEnabled
         ]
         for sk in profileSettingsKeys(for: activeProfile) {
             UserDefaults.standard.set(dict, forKey: sk)
@@ -2246,16 +2251,56 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// Synchronisation ultra-rapide (<300 ms) de la progression Pinceflix / Nuvio sans recharger les catalogues.
-    /// Appelée au retour au premier plan et à l'ouverture d'une fiche pour reprendre à la seconde près depuis n'importe quel appareil !
+    /// Synchronisation ultra-rapide (<300 ms) de la progression & Ma liste PirateFlix / Nuvio sans recharger les catalogues.
+    /// Appelée au retour au premier plan (dont réveil Apple TV) et à l'ouverture d'une fiche pour rester 100 % aligné avec tous les autres appareils !
     func refreshWatchProgressQuick() async {
         guard nuvioEmail != nil else { return }
         let targetProfileId = activeProfile?.id
         let profIdx = activeProfile?.nuvioProfileIndex ?? 1
-        guard let remoteProgress = try? await NuvioSyncService.shared.pullWatchProgress(profileIndex: profIdx) else { return }
+        async let remoteProgressTask = try? NuvioSyncService.shared.pullWatchProgress(profileIndex: profIdx)
+        async let remoteLibTask = try? NuvioSyncService.shared.pullLibrary(profileIndex: profIdx)
+        let remoteProgress = await remoteProgressTask
+        let remoteLib = await remoteLibTask
         guard activeProfile?.id == targetProfileId else { return }
 
+        var favsChanged = false
+        if let remoteLib {
+            let localFavMap = Dictionary(favorites.map { ($0.uniqueKey, $0) }, uniquingKeysWith: { first, _ in first })
+            var freshFavs: [MetaPreview] = []
+            var seenFavKeys = Set<String>()
+            for item in remoteLib {
+                let key = "\(item.contentType):\(item.contentId)"
+                guard seenFavKeys.insert(key).inserted else { continue }
+                let remotePreview = MetaPreview(
+                    id: item.contentId,
+                    type: item.contentType,
+                    name: item.name.isEmpty ? item.contentId : item.name,
+                    poster: item.poster,
+                    background: item.background,
+                    description: item.description,
+                    releaseInfo: item.releaseInfo,
+                    imdbRating: item.imdbRating.map { String(format: "%.1f", $0) },
+                    genres: item.genres
+                )
+                if remotePreview.needsMetadataRepair, let cached = localFavMap[key], !cached.needsMetadataRepair {
+                    freshFavs.append(cached)
+                } else {
+                    freshFavs.append(remotePreview)
+                }
+            }
+            if freshFavs.map(\.uniqueKey) != favorites.map(\.uniqueKey) {
+                favorites = freshFavs
+                favsChanged = true
+            }
+        }
+
+        guard let remoteProgress else {
+            if favsChanged { persist() }
+            return
+        }
+
         var latestByKey: [String: NuvioWatchProgressRecord] = [:]
+        var clearedOrFinishedTsByBase: [String: Int64] = [:]
         var watchedUpdated = false
         for rec in remoteProgress {
             let posSec = Double(rec.position) / 1000.0
@@ -2264,25 +2309,53 @@ final class AppState: ObservableObject {
             if durSec > 30, (posSec / durSec) >= 0.90 {
                 let wk = (rec.season != nil && rec.episode != nil) ? "\(baseCid):\(rec.season!):\(rec.episode!)" : "\(baseCid):0:0"
                 if watchedEpisodeKeys.insert(wk).inserted { watchedUpdated = true }
+                if rec.lastWatched > (clearedOrFinishedTsByBase[baseCid] ?? 0) {
+                    clearedOrFinishedTsByBase[baseCid] = rec.lastWatched
+                }
                 continue
             }
-            if posSec == 0, durSec >= 1000 {
-                let wk = (rec.season != nil && rec.episode != nil) ? "\(baseCid):\(rec.season!):\(rec.episode!)" : "\(baseCid):0:0"
-                if watchedEpisodeKeys.remove(wk) != nil { watchedUpdated = true }
+            if posSec == 0, durSec > 0 {
+                if durSec >= 1000 {
+                    let wk = (rec.season != nil && rec.episode != nil) ? "\(baseCid):\(rec.season!):\(rec.episode!)" : "\(baseCid):0:0"
+                    if watchedEpisodeKeys.remove(wk) != nil { watchedUpdated = true }
+                }
+                if rec.lastWatched > (clearedOrFinishedTsByBase[baseCid] ?? 0) {
+                    clearedOrFinishedTsByBase[baseCid] = rec.lastWatched
+                }
                 continue
             }
-            guard posSec >= 5, durSec > 30, (posSec / durSec) < 0.95 else { continue }
-            let k = "\(rec.contentType):\(rec.contentId)"
+            guard posSec >= 1, durSec > 30, (posSec / durSec) < 0.95 else { continue }
+            let k = "\(rec.contentType):\(baseCid)"
             if let prev = latestByKey[k], prev.lastWatched >= rec.lastWatched { continue }
             latestByKey[k] = rec
         }
 
+        // Eviction : si le titre a été terminé ou retiré de « Reprendre » plus récemment sur un autre appareil, ne jamais le ressusciter
+        for (k, rec) in latestByKey {
+            let baseCid = Self.canonicalBaseId(rec.contentId)
+            if let clearedTs = clearedOrFinishedTsByBase[baseCid], rec.lastWatched + 1500 < clearedTs {
+                latestByKey.removeValue(forKey: k)
+            }
+        }
+
         var merged = watchHistory
         var changed = false
-        for (key, rec) in latestByKey {
+
+        // Retirer localement les titres terminés ou supprimés plus récemment sur un autre appareil (Web / Android / iPhone)
+        let beforeEvictCount = merged.count
+        merged.removeAll { h in
+            let baseCid = Self.canonicalBaseId(h.item.id)
+            guard let clearedTs = clearedOrFinishedTsByBase[baseCid] else { return false }
+            let localMs = Int64(h.updatedAt.timeIntervalSince1970 * 1000.0)
+            return clearedTs > localMs + 1500
+        }
+        if merged.count != beforeEvictCount { changed = true }
+
+        for (_, rec) in latestByKey {
             let posSec = Double(rec.position) / 1000.0
             let durSec = Double(rec.duration) / 1000.0
             let remoteDate = Date(timeIntervalSince1970: Double(rec.lastWatched) / 1000.0)
+            let baseCid = Self.canonicalBaseId(rec.contentId)
             let epId: String?
             let epTitle: String?
             if rec.contentType == "series" || rec.season != nil || rec.episode != nil {
@@ -2297,8 +2370,9 @@ final class AppState: ObservableObject {
                 epId = nil
                 epTitle = nil
             }
+            let isQueuedNext = (epId != nil && posSec >= 1 && posSec < 15)
 
-            if let idx = merged.firstIndex(where: { $0.item.uniqueKey == key }) {
+            if let idx = merged.firstIndex(where: { Self.canonicalBaseId($0.item.id) == baseCid }) {
                 if remoteDate > merged[idx].updatedAt.addingTimeInterval(2.0) {
                     let old = merged[idx]
                     merged[idx] = WatchProgress(
@@ -2307,19 +2381,20 @@ final class AppState: ObservableObject {
                         episodeTitle: epTitle ?? old.episodeTitle,
                         positionSeconds: posSec,
                         durationSeconds: durSec,
-                        updatedAt: remoteDate
+                        updatedAt: remoteDate,
+                        isUpNext: isQueuedNext
                     )
                     changed = true
                 }
             } else {
                 let preview = (homeRows.flatMap(\.items) + heroSlides.map(\.item) + favorites)
-                    .first(where: { $0.uniqueKey == key })
+                    .first(where: { Self.canonicalBaseId($0.id) == baseCid })
                     ?? MetaPreview(id: rec.contentId, type: rec.contentType, name: rec.contentId, poster: nil, background: nil, description: nil, releaseInfo: nil, imdbRating: nil, genres: nil)
-                merged.append(WatchProgress(item: preview, episodeId: epId, episodeTitle: epTitle, positionSeconds: posSec, durationSeconds: durSec, updatedAt: remoteDate))
+                merged.append(WatchProgress(item: preview, episodeId: epId, episodeTitle: epTitle, positionSeconds: posSec, durationSeconds: durSec, updatedAt: remoteDate, isUpNext: isQueuedNext))
                 changed = true
             }
         }
-        if changed || watchedUpdated {
+        if changed || watchedUpdated || favsChanged {
             if changed {
                 watchHistory = Array(Self.deduplicateWatchHistory(merged).prefix(25))
                 if watchHistory.contains(where: { $0.item.needsMetadataRepair }) {
@@ -2931,6 +3006,17 @@ final class AppState: ObservableObject {
         calendarEntries = list
         calendarLoadedAt = Date()
         calendarLoadedProfileId = pid
+        if releaseNotificationsEnabled {
+            if let banner = ReleaseNotificationManager.shared.checkAndSchedule(entries: list) {
+                releaseAlertBanner = banner
+            }
+        }
+    }
+
+    func testOrCheckReleaseNotifications() async {
+        await refreshCalendar(force: calendarEntries.isEmpty)
+        let msg = ReleaseNotificationManager.shared.sendTestOrCheck(entries: calendarEntries)
+        releaseAlertBanner = msg
     }
 
     func toggleFavorite(_ item: MetaPreview) {
@@ -3585,13 +3671,14 @@ final class AppState: ObservableObject {
             // Remplace entièrement les éventuelles entrées d'un autre profil qui auraient fui avant l'isolation stricte.
             if let remoteProgress = try? await NuvioSyncService.shared.pullWatchProgress(profileIndex: profIdx) {
                 guard activeProfile?.id == targetProfileId else { return }
-                let localMap = Dictionary(watchHistory.map { ($0.item.uniqueKey, $0) }, uniquingKeysWith: { first, _ in first })
+                let localMap = Dictionary(watchHistory.map { ("\($0.item.type):\(Self.canonicalBaseId($0.item.id))", $0) }, uniquingKeysWith: { first, _ in first })
                 let catalogPool = homeRows.flatMap(\.items) + heroSlides.map(\.item) + favorites
-                let catalogByKey = Dictionary(catalogPool.map { ($0.uniqueKey, $0) }, uniquingKeysWith: { first, _ in first })
+                let catalogByKey = Dictionary(catalogPool.map { ("\($0.type):\(Self.canonicalBaseId($0.id))", $0) }, uniquingKeysWith: { first, _ in first })
 
                 // Garder uniquement l'épisode/avancement le plus récent par contenu (film ou série) pour CE profil
-                // + synchroniser l'état « Déjà vu » (épisodes, saisons, séries, films) depuis Nuvio !
+                // + synchroniser l'état « Déjà vu » (épisodes, saisons, séries, films) et les suppressions depuis Nuvio !
                 var latestByContentKey: [String: NuvioWatchProgressRecord] = [:]
+                var clearedOrFinishedTsByBase: [String: Int64] = [:]
                 for rec in remoteProgress {
                     let posSec = Double(rec.position) / 1000.0
                     let durSec = Double(rec.duration) / 1000.0
@@ -3599,22 +3686,38 @@ final class AppState: ObservableObject {
                     if durSec > 30, (posSec / durSec) >= 0.90 {
                         let wk = (rec.season != nil && rec.episode != nil) ? "\(baseCid):\(rec.season!):\(rec.episode!)" : "\(baseCid):0:0"
                         watchedEpisodeKeys.insert(wk)
+                        if rec.lastWatched > (clearedOrFinishedTsByBase[baseCid] ?? 0) {
+                            clearedOrFinishedTsByBase[baseCid] = rec.lastWatched
+                        }
                         continue
                     }
-                    if posSec == 0, durSec >= 1000 {
-                        let wk = (rec.season != nil && rec.episode != nil) ? "\(baseCid):\(rec.season!):\(rec.episode!)" : "\(baseCid):0:0"
-                        watchedEpisodeKeys.remove(wk)
+                    if posSec == 0, durSec > 0 {
+                        if durSec >= 1000 {
+                            let wk = (rec.season != nil && rec.episode != nil) ? "\(baseCid):\(rec.season!):\(rec.episode!)" : "\(baseCid):0:0"
+                            watchedEpisodeKeys.remove(wk)
+                        }
+                        if rec.lastWatched > (clearedOrFinishedTsByBase[baseCid] ?? 0) {
+                            clearedOrFinishedTsByBase[baseCid] = rec.lastWatched
+                        }
                         continue
                     }
-                    guard posSec >= 5, durSec > 30 else { continue }
+                    guard posSec >= 1, durSec > 30 else { continue }
                     let frac = posSec / durSec
                     guard frac < 0.95 else { continue }
 
-                    let key = "\(rec.contentType):\(rec.contentId)"
+                    let key = "\(rec.contentType):\(baseCid)"
                     if let prev = latestByContentKey[key], prev.lastWatched >= rec.lastWatched {
                         continue
                     }
                     latestByContentKey[key] = rec
+                }
+
+                // Eviction des anciens enregistrements terminés ou supprimés plus récemment sur un autre appareil
+                for (k, rec) in latestByContentKey {
+                    let baseCid = Self.canonicalBaseId(rec.contentId)
+                    if let clearedTs = clearedOrFinishedTsByBase[baseCid], rec.lastWatched + 1500 < clearedTs {
+                        latestByContentKey.removeValue(forKey: k)
+                    }
                 }
 
                 struct PendingRec {
@@ -3717,20 +3820,27 @@ final class AppState: ObservableObject {
                             genres: nil
                         )
 
+                    let isQueuedNext = (item.epId != nil && item.posSec >= 1 && item.posSec < 15)
                     freshHistory.append(WatchProgress(
                         item: finalPreview,
                         episodeId: item.epId,
                         episodeTitle: item.epTitle,
                         positionSeconds: item.posSec,
                         durationSeconds: item.durSec,
-                        updatedAt: item.remoteDate
+                        updatedAt: item.remoteDate,
+                        isUpNext: isQueuedNext
                     ))
                 }
 
-                // Fusion intelligente : ne JAMAIS écraser une reprise locale plus récente avec un état Nuvio en retard !
-                // Note : on conserve une reprise active (< 90 %) même si le film porte déjà le badge permanent « Déjà vu » (re-visionnage).
+                // Fusion intelligente : ne JAMAIS écraser une reprise locale plus récente avec un état Nuvio en retard,
+                // mais évincer immédiatement tout titre terminé ou supprimé plus récemment sur un autre appareil (Web / Android / iPhone) !
                 let keptLocal = watchHistory.filter { h in
-                    (h.isUpNext ?? false) || (h.positionSeconds >= 5 && h.durationSeconds > 30 && h.progressFraction < 0.90)
+                    let baseCid = Self.canonicalBaseId(h.item.id)
+                    if let clearedTs = clearedOrFinishedTsByBase[baseCid] {
+                        let localMs = Int64(h.updatedAt.timeIntervalSince1970 * 1000.0)
+                        if clearedTs > localMs + 1500 { return false }
+                    }
+                    return (h.isUpNext ?? false) || (h.positionSeconds >= 5 && h.durationSeconds > 30 && h.progressFraction < 0.90)
                 }
                 watchHistory = Array(Self.deduplicateWatchHistory(freshHistory + keptLocal).prefix(25))
             }
@@ -3829,7 +3939,8 @@ final class AppState: ObservableObject {
                 "screensaverDelaySeconds": screensaverDelaySeconds,
                 "posterCardSize": posterCardSize.rawValue,
                 "audioDelayMs": audioDelayMs,
-                "headphoneAudioMode": headphoneAudioMode.rawValue
+                "headphoneAudioMode": headphoneAudioMode.rawValue,
+                "releaseNotificationsEnabled": releaseNotificationsEnabled
             ]
         } else {
             for sk in profileSettingsKeys(for: profile) {
@@ -3947,6 +4058,7 @@ final class AppState: ObservableObject {
             "seekPreviewEnabled": (sDict["seekPreviewEnabled"] as? Bool) ?? true,
             "screensaverDelaySeconds": (sDict["screensaverDelaySeconds"] as? NSNumber)?.intValue ?? 300,
             "posterCardSize": (sDict["posterCardSize"] as? String) ?? PosterCardSize.standard.rawValue,
+            "releaseNotifications": (sDict["releaseNotificationsEnabled"] as? Bool) ?? false,
             "tmdbApiKey": profile.tmdbApiKey ?? "",
             "customDisplayName": profile.name,
             "avatarColorHex": profile.colorHex ?? "",
@@ -4082,7 +4194,8 @@ final class AppState: ObservableObject {
             "screensaverDelaySeconds": (cfg["screensaverDelaySeconds"] as? NSNumber)?.intValue ?? 300,
             "posterCardSize": (cfg["posterCardSize"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? PosterCardSize.standard.rawValue,
             "audioDelayMs": (cfg["audioDelayMs"] as? NSNumber)?.intValue ?? 0,
-            "headphoneAudioMode": (cfg["headphoneAudioMode"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "auto"
+            "headphoneAudioMode": (cfg["headphoneAudioMode"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "auto",
+            "releaseNotificationsEnabled": (cfg["releaseNotifications"] as? Bool) ?? false
         ]
         for sk in profileSettingsKeys(for: profile) {
             UserDefaults.standard.set(sDict, forKey: sk)
@@ -4450,6 +4563,9 @@ final class AppState: ObservableObject {
                 await syncWithSimkl()
             }
             await refreshPersonalizedRecommendations()
+            if releaseNotificationsEnabled {
+                Task { await self.refreshCalendar(force: false) }
+            }
         } catch {
             if gen == refreshHomeGeneration {
                 self.errorMessage = error.localizedDescription

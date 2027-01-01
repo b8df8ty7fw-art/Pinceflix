@@ -184,23 +184,52 @@ private struct TVRootShell: View {
     @EnvironmentObject var appState: AppState
     @State private var selectedTab: TVMainTab = .home
     @FocusState private var focusedTopTarget: TVTopBarTarget?
+    @State private var lastStableTopTarget: TVTopBarTarget? = nil
+    @State private var lastTopStepUptime: TimeInterval = 0
+    @State private var isClampingTopFocus: Bool = false
     @State private var justReturnedToTopBar: Bool = false
-    @State private var lastTopBarMoveUptime: TimeInterval = 0
 
-    private func stepTopBar(direction: MoveCommandDirection, activeTabs: [TVMainTab]) {
-        guard direction == .left || direction == .right, let cur = focusedTopTarget else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        // Anti-saut Siri Remote : 1 impulsion = exactement 1 case (absorbe l'inertie tactile qui sautait 2-3 onglets !)
-        guard now - lastTopBarMoveUptime >= 0.15 else { return }
-        lastTopBarMoveUptime = now
-        let order: [TVTopBarTarget] = activeTabs.map { .tab($0) } + [.profile]
-        guard let idx = order.firstIndex(of: cur) else { return }
-        let nextIdx = direction == .right
-            ? min(order.count - 1, idx + 1)
-            : max(0, idx - 1)
-        if nextIdx != idx {
-            focusedTopTarget = order[nextIdx]
+    /// Verrou strict 1-case-par-impulsion pour la barre supérieure Apple TV (Siri Remote) :
+    /// absorbe les sauts de 2-3 cases dus à l'inertie tactile de la télécommande et garantit toujours 1 déplacement = 1 seule case !
+    private func enforceSingleStepTopBarFocus(oldTarget: TVTopBarTarget?, newTarget: TVTopBarTarget?, activeTabs: [TVMainTab]) {
+        guard !isClampingTopFocus else { return }
+        guard let newT = newTarget else {
+            lastStableTopTarget = nil
+            return
         }
+        let order: [TVTopBarTarget] = activeTabs.map { .tab($0) } + [.profile]
+        guard let newIdx = order.firstIndex(of: newT) else { return }
+        guard let prevT = oldTarget ?? lastStableTopTarget, let oldIdx = order.firstIndex(of: prevT) else {
+            lastStableTopTarget = newT
+            lastTopStepUptime = ProcessInfo.processInfo.systemUptime
+            return
+        }
+        if newIdx == oldIdx { return }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let delta = newIdx - oldIdx
+
+        // 1) Si la télécommande a sauté 2 ou 3 cases d'un coup -> ramener exactement à oldIdx ± 1 !
+        if abs(delta) > 1 {
+            let clamped = order[oldIdx + (delta > 0 ? 1 : -1)]
+            isClampingTopFocus = true
+            focusedTopTarget = clamped
+            lastStableTopTarget = clamped
+            lastTopStepUptime = now
+            DispatchQueue.main.async { isClampingTopFocus = false }
+            return
+        }
+
+        // 2) Si une 2e impulsion d'inertie arrive < 175 ms après le pas précédent -> absorber et rester sur prevT !
+        if now - lastTopStepUptime < 0.175 {
+            isClampingTopFocus = true
+            focusedTopTarget = prevT
+            DispatchQueue.main.async { isClampingTopFocus = false }
+            return
+        }
+
+        lastStableTopTarget = newT
+        lastTopStepUptime = now
     }
 
     private func handleTvMenuBack() {
@@ -324,11 +353,9 @@ private struct TVRootShell: View {
                     Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
                 }
                 .focusSection()
-                .onMoveCommand { dir in
+                .onChange(of: focusedTopTarget) { oldVal, newVal in
                     appState.recordUserActivity()
-                    if dir == .left || dir == .right {
-                        stepTopBar(direction: dir, activeTabs: activeTabs)
-                    }
+                    enforceSingleStepTopBarFocus(oldTarget: oldVal, newTarget: newVal, activeTabs: activeTabs)
                 }
 
                 Group {
@@ -602,6 +629,30 @@ struct PirateFlixApp: App {
                     }
                     .transition(.opacity.combined(with: .scale(scale: 1.035)))
                     .zIndex(10)
+                }
+
+                if let relBanner = appState.releaseAlertBanner, !relBanner.isEmpty {
+                    VStack {
+                        Text(relBanner)
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 11)
+                            .background(Color(red: 0.07, green: 0.11, blue: 0.17).opacity(0.95))
+                            .overlay(Capsule().stroke(AppBrandTheme.accentBright, lineWidth: 1.5))
+                            .clipShape(Capsule())
+                            .shadow(radius: 12)
+                            .padding(.top, 24)
+                        Spacer()
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(25)
+                    .task(id: relBanner) {
+                        try? await Task.sleep(nanoseconds: 5_500_000_000)
+                        if appState.releaseAlertBanner == relBanner {
+                            withAnimation(.easeOut(duration: 0.25)) { appState.releaseAlertBanner = nil }
+                        }
+                    }
                 }
 
                 // Écran de veille cinéma style Netflix (désactivé sur les profils en Mode TV Freebox)

@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "6.1.0",
+          "date": "2027-01-01",
+          "localizedDescription": "v6.1.0 : Notifications de sorties (épisodes, films & séries suivis à l'heure France), refonte lecteur vidéo Web App anti-plantage & ultra-rapide, synchronisation de suivi 100 % alignée entre Apple TV / iPhone / Web / Android / Windows, barre supérieure Android TV 1 ligne avec accès profil en haut à droite, et navigation barre supérieure Apple TV strictement 1 case par appui.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "6.0.0",
           "date": "2026-12-31",
           "localizedDescription": "v6.0.0 : Migration complète vers PirateFlix (nom, logos navire, icônes, exécutables et code source natif sur toutes les plateformes), avec le thème classique Pinceflix toujours disponible en option dans Réglages.",

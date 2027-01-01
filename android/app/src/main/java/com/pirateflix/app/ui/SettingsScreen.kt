@@ -733,6 +733,16 @@ private fun CategoryDetailContent(
                         onCheckedChange = { appState.cinechatAutoVoice = it; appState.saveSettings() },
                         modifier = leftBackMod
                     )
+                    PirateFlixFocusSwitchRow(
+                        title = "🔔 Notifications de sorties (épisodes, films & séries suivis)",
+                        checked = appState.releaseNotificationsEnabled,
+                        onCheckedChange = { enabled ->
+                            appState.releaseNotificationsEnabled = enabled
+                            appState.saveSettings()
+                            if (enabled) appState.testOrCheckReleaseNotifications()
+                        },
+                        modifier = leftBackMod
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SubtitleReadMode.entries.forEach { m ->
                             PirateFlixFocusPill(

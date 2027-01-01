@@ -1,8 +1,8 @@
 {
-  "version": "6.0.0",
-  "build": 185,
-  "releaseDate": "2026-12-31",
-  "notes": "v6.0.0 — Migration complète de l'identité, des logos, des icônes, des installeurs et de tout le code source vers PirateFlix sur toutes les plateformes (Web App, Windows PC, Android, Android TV / Freebox Pop, iPhone, iPad, Mac & Apple TV 4K), tout en conservant le thème classique Pinceflix en option dans les Réglages.",
+  "version": "6.1.0",
+  "build": 186,
+  "releaseDate": "2027-01-01",
+  "notes": "v6.1.0 — Refonte ultra-rapide et anti-plantage du lecteur vidéo Web App, notifications de sorties suivies (Web, Android, iPhone/iPad/Mac + bandeau TV), refonte de la barre supérieure Android TV (1 ligne adaptative + pilule blanche atteignant le profil en haut à droite), synchronisation de suivi 100 % alignée sur Apple TV (décodeur défensif + éviction temps réel), et navigation barre supérieure Apple TV strictement 1 case par clic.",
   "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

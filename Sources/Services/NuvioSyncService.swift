@@ -108,6 +108,59 @@ struct NuvioWatchProgressRecord: Codable {
         case lastWatched = "last_watched"
         case progressKey = "progress_key"
     }
+
+    init(
+        contentId: String,
+        contentType: String,
+        videoId: String,
+        season: Int?,
+        episode: Int?,
+        position: Int64,
+        duration: Int64,
+        lastWatched: Int64,
+        progressKey: String
+    ) {
+        self.contentId = contentId
+        self.contentType = contentType
+        self.videoId = videoId
+        self.season = season
+        self.episode = episode
+        self.position = position
+        self.duration = duration
+        self.lastWatched = lastWatched
+        self.progressKey = progressKey
+    }
+
+    /// Décodage défensif : tolère les nombres flottants, chaînes numériques ou clés nulles/absentes venant de Web/Android/Nuvio
+    /// (évite que `try? pullWatchProgress()` échoue silencieusement sur Apple TV dès qu'une seule ligne a un champ null/Double !).
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        func decodeInt64Lossy(_ key: CodingKeys) -> Int64 {
+            if let v = try? c.decode(Int64.self, forKey: key) { return v }
+            if let d = try? c.decode(Double.self, forKey: key) { return Int64(d.rounded()) }
+            if let s = try? c.decode(String.self, forKey: key) {
+                if let i = Int64(s) { return i }
+                if let d = Double(s) { return Int64(d.rounded()) }
+            }
+            return 0
+        }
+        func decodeIntOptLossy(_ key: CodingKeys) -> Int? {
+            if let v = try? c.decodeIfPresent(Int.self, forKey: key) { return v }
+            if let d = try? c.decodeIfPresent(Double.self, forKey: key) { return Int(d.rounded()) }
+            if let s = try? c.decodeIfPresent(String.self, forKey: key), let i = Int(s) { return i }
+            return nil
+        }
+        let cid = (try? c.decode(String.self, forKey: .contentId))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        contentId = cid
+        contentType = (try? c.decode(String.self, forKey: .contentType))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "movie"
+        videoId = (try? c.decodeIfPresent(String.self, forKey: .videoId))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? cid
+        season = decodeIntOptLossy(.season)
+        episode = decodeIntOptLossy(.episode)
+        position = decodeInt64Lossy(.position)
+        duration = decodeInt64Lossy(.duration)
+        lastWatched = decodeInt64Lossy(.lastWatched)
+        progressKey = (try? c.decodeIfPresent(String.self, forKey: .progressKey)) ?? cid
+    }
 }
 
 struct NuvioLibraryItemRecord: Codable {
@@ -137,6 +190,69 @@ struct NuvioLibraryItemRecord: Codable {
         case genres
         case addonBaseUrl = "addon_base_url"
         case addedAt = "added_at"
+    }
+
+    init(
+        contentId: String,
+        contentType: String,
+        name: String,
+        poster: String?,
+        posterShape: String?,
+        background: String?,
+        description: String?,
+        releaseInfo: String?,
+        imdbRating: Double?,
+        genres: [String]?,
+        addonBaseUrl: String?,
+        addedAt: Int64?
+    ) {
+        self.contentId = contentId
+        self.contentType = contentType
+        self.name = name
+        self.poster = poster
+        self.posterShape = posterShape
+        self.background = background
+        self.description = description
+        self.releaseInfo = releaseInfo
+        self.imdbRating = imdbRating
+        self.genres = genres
+        self.addonBaseUrl = addonBaseUrl
+        self.addedAt = addedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        contentId = (try? c.decode(String.self, forKey: .contentId)) ?? ""
+        contentType = (try? c.decode(String.self, forKey: .contentType)) ?? "movie"
+        name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? contentId
+        poster = try? c.decodeIfPresent(String.self, forKey: .poster)
+        posterShape = try? c.decodeIfPresent(String.self, forKey: .posterShape)
+        background = try? c.decodeIfPresent(String.self, forKey: .background)
+        description = try? c.decodeIfPresent(String.self, forKey: .description)
+        releaseInfo = try? c.decodeIfPresent(String.self, forKey: .releaseInfo)
+        if let d = try? c.decodeIfPresent(Double.self, forKey: .imdbRating) {
+            imdbRating = d
+        } else if let s = try? c.decodeIfPresent(String.self, forKey: .imdbRating), let d = Double(s) {
+            imdbRating = d
+        } else {
+            imdbRating = nil
+        }
+        genres = try? c.decodeIfPresent([String].self, forKey: .genres)
+        addonBaseUrl = try? c.decodeIfPresent(String.self, forKey: .addonBaseUrl)
+        if let a = try? c.decodeIfPresent(Int64.self, forKey: .addedAt) {
+            addedAt = a
+        } else if let d = try? c.decodeIfPresent(Double.self, forKey: .addedAt) {
+            addedAt = Int64(d.rounded())
+        } else {
+            addedAt = nil
+        }
+    }
+}
+
+private struct LossyDecodableItem<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) {
+        self.value = try? T(from: decoder)
     }
 }
 
@@ -732,9 +848,10 @@ final class NuvioSyncService {
     }
 
     func pullWatchProgress(profileIndex: Int) async throws -> [NuvioWatchProgressRecord] {
-        return try await callRPC("sync_pull_watch_progress", params: [
+        let raw: [LossyDecodableItem<NuvioWatchProgressRecord>] = try await callRPC("sync_pull_watch_progress", params: [
             "p_profile_id": profileIndex
         ])
+        return raw.compactMap(\.value).filter { !$0.contentId.isEmpty }
     }
 
     func pushWatchProgress(profileIndex: Int, progress: WatchProgress) async throws {
@@ -772,11 +889,12 @@ final class NuvioSyncService {
     }
 
     func pullLibrary(profileIndex: Int) async throws -> [NuvioLibraryItemRecord] {
-        return try await callRPC("sync_pull_library", params: [
+        let raw: [LossyDecodableItem<NuvioLibraryItemRecord>] = try await callRPC("sync_pull_library", params: [
             "p_profile_id": profileIndex,
             "p_limit": 200,
             "p_offset": 0
         ])
+        return raw.compactMap(\.value).filter { !$0.contentId.isEmpty }
     }
 
     func pushLibrary(profileIndex: Int, items: [MetaPreview]) async throws {
