@@ -524,6 +524,126 @@ object CalendarService {
                 }
             }
 
+            // 1b) FILMS SUIVIS (Ma liste + Reprendre la lecture) : date de sortie officielle + suites de saga !
+            val followedMoviesJobs = followedMovies.distinctBy { it.id.substringBefore(":") }.take(16).map { mov ->
+                async {
+                    val baseId = mov.id.substringBefore(":")
+                    if (key != null) {
+                        var tid: Int? = if (baseId.startsWith("tmdb:", true)) baseId.drop(5).toIntOrNull() else null
+                        if (tid == null && baseId.startsWith("tt")) {
+                            val txt = getString("https://api.themoviedb.org/3/find/$baseId?api_key=$key&external_source=imdb_id&language=fr-FR")
+                            if (!txt.isNullOrBlank()) {
+                                tid = runCatching { JSONObject(txt).optJSONArray("movie_results")?.optJSONObject(0)?.optInt("id")?.takeIf { it > 0 } }.getOrNull()
+                            }
+                        }
+                        if (tid != null) {
+                            val mTxt = getString("https://api.themoviedb.org/3/movie/$tid?api_key=$key&language=fr-FR")
+                            if (!mTxt.isNullOrBlank()) {
+                                runCatching {
+                                    val mv = JSONObject(mTxt)
+                                    val title = mv.optString("title").trim().ifBlank { mov.name }
+                                    val poster = mv.optString("poster_path").takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w500$it" } ?: mov.poster
+                                    val bg = mv.optString("backdrop_path").takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w1280$it" } ?: mov.background
+                                    val ov = mv.optString("overview").trim().ifBlank { mov.description.orEmpty() }
+                                    val rel = mv.optString("release_date").take(10)
+                                    if (rel.length >= 10 && parseIsoDateToMs(rel) >= recentCutoffMs) {
+                                        addEntry(
+                                            CalendarEntry(
+                                                id = "fmov_$tid",
+                                                kind = "movie",
+                                                dateIso = rel,
+                                                airTime = null,
+                                                title = title,
+                                                subtitle = "Sortie officielle • Suivi",
+                                                episodeCode = null,
+                                                overview = ov.takeIf { it.isNotBlank() },
+                                                poster = poster,
+                                                isFollowed = true,
+                                                isRecommended = true,
+                                                preview = mov.copy(name = title, poster = poster, background = bg)
+                                            )
+                                        )
+                                    }
+                                    val colId = mv.optJSONObject("belongs_to_collection")?.optInt("id", 0) ?: 0
+                                    if (colId > 0) {
+                                        val cTxt = getString("https://api.themoviedb.org/3/collection/$colId?api_key=$key&language=fr-FR")
+                                        val parts = if (!cTxt.isNullOrBlank()) JSONObject(cTxt).optJSONArray("parts") else null
+                                        if (parts != null) {
+                                            for (pi in 0 until parts.length()) {
+                                                val part = parts.optJSONObject(pi) ?: continue
+                                                val pid = part.optInt("id", 0)
+                                                val pRel = part.optString("release_date").take(10)
+                                                if (pid <= 0 || pid == tid || pRel.length < 10 || parseIsoDateToMs(pRel) < recentCutoffMs) continue
+                                                val pTitle = part.optString("title").trim().ifBlank { part.optString("original_title").trim() }
+                                                if (pTitle.isBlank()) continue
+                                                val pPoster = part.optString("poster_path").takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w500$it" }
+                                                val pBg = part.optString("backdrop_path").takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w1280$it" }
+                                                val pOv = part.optString("overview").trim()
+                                                val prev = MetaPreview(
+                                                    id = "tmdb:$pid",
+                                                    type = "movie",
+                                                    name = pTitle,
+                                                    poster = pPoster,
+                                                    background = pBg,
+                                                    description = pOv.takeIf { it.isNotBlank() },
+                                                    releaseInfo = pRel.take(4)
+                                                )
+                                                addEntry(
+                                                    CalendarEntry(
+                                                        id = "fcol_$pid",
+                                                        kind = "movie",
+                                                        dateIso = pRel,
+                                                        airTime = null,
+                                                        title = pTitle,
+                                                        subtitle = "Suite de $title",
+                                                        episodeCode = null,
+                                                        overview = pOv.takeIf { it.isNotBlank() },
+                                                        poster = pPoster,
+                                                        isFollowed = true,
+                                                        isRecommended = true,
+                                                        preview = prev
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (baseId.startsWith("tt") || baseId.startsWith("tmdb:", true)) {
+                        val enc = URLEncoder.encode(baseId, "UTF-8").replace("+", "%20")
+                        val mTxt = getString("$PUBLIC_TMDB_FR/meta/movie/$enc.json")
+                        if (!mTxt.isNullOrBlank()) {
+                            runCatching {
+                                val meta = JSONObject(mTxt).optJSONObject("meta") ?: return@runCatching
+                                val rel = meta.optString("released").take(10)
+                                if (rel.length >= 10 && parseIsoDateToMs(rel) >= recentCutoffMs) {
+                                    val title = meta.optString("name").trim().ifBlank { mov.name }
+                                    val poster = meta.optString("poster").takeIf { it.startsWith("http") } ?: mov.poster
+                                    val ov = meta.optString("description").trim()
+                                    addEntry(
+                                        CalendarEntry(
+                                            id = "efmov_$baseId",
+                                            kind = "movie",
+                                            dateIso = rel,
+                                            airTime = null,
+                                            title = title,
+                                            subtitle = "Sortie officielle • Suivi",
+                                            episodeCode = null,
+                                            overview = ov.takeIf { it.isNotBlank() },
+                                            poster = poster,
+                                            isFollowed = true,
+                                            isRecommended = true,
+                                            preview = mov.copy(name = title, poster = poster)
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // 2) FILMS ANNONCÉS / SORTIES CINÉMA EN FRANCE
             val moviesJob = async {
                 if (key != null) {
@@ -725,6 +845,7 @@ object CalendarService {
             }
 
             followedJobs.awaitAll()
+            followedMoviesJobs.awaitAll()
             moviesJob.await()
             trendingSeriesJob.await()
         }

@@ -1,18 +1,18 @@
 """
-Cerveau IA CinéChat Universel v6.2.0 — Moteur sémantique multi-facettes pour PirateFlix.
-Comprend N'IMPORTE QUELLE demande pointue, exigeante ou combinée en français :
+Cerveau IA CinéChat Universel v6.3.0 — Moteur sémantique & mémoire cinéphile niveau Gemini pour PirateFlix.
+Comprend N'IMPORTE QUELLE demande pointue, exigeante ou souvenir vague en français :
+- Souvenirs flous niveau Gemini : « je me rappelle d'un film avec Leonardo DiCaprio vers 2010 où il rentre dans les rêves »,
+  acteurs même en minuscules / dictée vocale (1 ou 2 acteurs), années exactes, approximatives (« vers 2010 », « autour de 2012 »,
+  « il y a environ 10 ans », « années 80 », « début des années 2000 », « entre 2010 et 2015 ») et scènes marquantes.
 - Décomposition multi-facettes : origine/pays (K-drama/Corée, Japon/Anime, France, Espagne, US, UK, Italie, Turquie, Inde...),
   type hybride intelligent (« film de kdrama » -> films coréens + K-dramas exacts sur le thème), durée, époque, ton/ambiance.
-- 45+ concepts & tropes cinéphiles combinables (PDG/chaebol/milliardaire, histoire/secrets de famille, héritage/dynastie,
-  mariage arrangé, romance de bureau, classes sociales, vengeance, yakuza, mafia, super-héros, braquage, samouraï,
-  voyage temporel, prison, sous-marin, espace, zombies, espionnage, boxe/MMA, enquête/polar, cuisine, échecs/hacker,
-  vampires/horreur, médiéval/vikings, twist, cartel, médical, justice/avocat, politique, lycée, feel-good, ski/vacances...).
-- Traduction automatique FR -> EN (gratuite, sans clé, mise en cache 24h) + recherche multi-mots-clés TMDB (AND puis OR)
-  + recherche de scénarios bilingue Wikipedia EN/FR + résolution Wikidata P345 (vrais IDs IMDb tt...) + Cinemeta.
+- Traduction automatique FR -> EN (gratuite, sans clé, mise en cache 24h) + intersection TMDB acteurs/années/mots-clés
+  + recherche de scénarios & filmographies bilingue Wikipedia EN/FR + résolution Wikidata P345 (IMDb) & P577 (année exacte) + Cinemeta.
 - Re-ranking strict par pertinence multi-critères + renvoie le choix #1 + jusqu'à 6 alternatives ciblées avec pitch naturel FR sans spoiler.
 """
 
 import concurrent.futures
+import datetime
 import json
 import random
 import re
@@ -164,8 +164,16 @@ THEMATIC_VAULT: list[dict] = [
     {"id": "tt0936501", "type": "movie", "name": "Taken", "year": 2008, "runtime": 90, "rating": "7.8", "lang": "en", "themes": ["action", "thriller", "famille", "kidnapping", "vengeance"], "director": "Pierre Morel", "pitch": "Lorsque sa fille est kidnappée lors d'un voyage à Paris, un ancien agent d'élite (Liam Neeson) dispose de 96 heures pour la retrouver. Ultra-efficace en 1h30."},
     {"id": "tt0078907", "type": "movie", "name": "Les Bronzés font du ski", "year": 1979, "runtime": 87, "rating": "7.5", "lang": "fr", "themes": ["comedie_fr", "comedie", "amitie", "ski", "classique"], "director": "Patrice Leconte", "pitch": "La bande du Splendid se retrouve aux sports d'hiver entre télésiège en panne, crêpes au sucre et répliques cultes. Un monument de la comédie française en 1h27."},
     {"id": "tt14452776", "type": "series", "name": "The Bear", "year": 2022, "runtime": 34, "rating": "8.6", "lang": "en", "themes": ["cuisine", "famille", "drame", "comedie"], "director": "Christopher Storer", "pitch": "Un prodige de la haute gastronomie revient reprendre la sandwicherie familiale en crise à Chicago. Électrique et bouleversant."},
-    {"id": "tt1130884", "type": "movie", "name": "Shutter Island", "year": 2010, "runtime": 138, "rating": "8.2", "lang": "en", "themes": ["twist", "thriller", "mystere", "enquete"], "director": "Martin Scorsese", "pitch": "Un marshal enquête sur une disparition dans un hôpital psychiatrique isolé sur une île battue par la tempête. Twist final culte."},
-    {"id": "tt1675434", "type": "movie", "name": "Intouchables", "year": 2011, "runtime": 112, "rating": "8.5", "lang": "fr", "themes": ["feelgood", "amitie", "comedie", "comedie_fr", "drame"], "director": "Olivier Nakache", "pitch": "La rencontre solaire entre un aristocrate tétraplégique et son auxiliaire de vie venu de banlieue : drôle, sincère et lumineux."},
+    {"id": "tt1130884", "type": "movie", "name": "Shutter Island", "year": 2010, "runtime": 138, "rating": "8.2", "lang": "en", "themes": ["twist", "thriller", "mystere", "enquete"], "director": "Martin Scorsese", "actors": ["leonardo dicaprio", "mark ruffalo", "ben kingsley"], "pitch": "Un marshal enquête sur une disparition dans un hôpital psychiatrique isolé sur une île battue par la tempête. Twist final culte."},
+    {"id": "tt1375666", "type": "movie", "name": "Inception", "year": 2010, "runtime": 148, "rating": "8.8", "lang": "en", "themes": ["scifi", "action", "thriller", "twist", "braquage", "reve"], "director": "Christopher Nolan", "actors": ["leonardo dicaprio", "marion cotillard", "joseph gordon-levitt", "tom hardy", "cillian murphy"], "pitch": "Un voleur spécialisé dans l'extraction de secrets au cœur des rêves accepte une ultime mission impossible : implanter une idée dans le subconscient d'un héritier."},
+    {"id": "tt0209144", "type": "movie", "name": "Memento", "year": 2000, "runtime": 113, "rating": "8.4", "lang": "en", "themes": ["thriller", "twist", "enquete", "mystere", "vengeance"], "director": "Christopher Nolan", "actors": ["guy pearce", "carrie-anne moss", "joe pantoliano"], "pitch": "Atteint d'amnésie antérograde, un homme se tatoue des indices sur le corps et prend des polaroïds pour retrouver le meurtrier de sa femme. Un thriller à rebours génial."},
+    {"id": "tt0092099", "type": "movie", "name": "Top Gun", "year": 1986, "runtime": 110, "rating": "6.9", "lang": "en", "themes": ["action", "guerre", "romance", "classique"], "director": "Tony Scott", "actors": ["tom cruise", "val kilmer", "kelly mcgillis"], "pitch": "Un jeune pilote d'avion de chasse surdoué et tête brûlée (Maverick) intègre l'école d'élite de l'aéronavale américaine. Bande-son et combats aériens mythiques des années 80."},
+    {"id": "tt0137523", "type": "movie", "name": "Fight Club", "year": 1999, "runtime": 139, "rating": "8.8", "lang": "en", "themes": ["thriller", "twist", "drame", "classique"], "director": "David Fincher", "actors": ["brad pitt", "edward norton", "helena bonham carter"], "pitch": "Un employé insomniaque rencontre un vendeur de savon charismatique et fonde avec lui un club de combat clandestin qui échappe à tout contrôle."},
+    {"id": "tt0133093", "type": "movie", "name": "Matrix", "year": 1999, "runtime": 136, "rating": "8.7", "lang": "en", "themes": ["scifi", "action", "hacker", "classique"], "director": "Lana Wachowski", "actors": ["keanu reeves", "laurence fishburne", "carrie-anne moss"], "pitch": "Un programmeur hacker découvre que le monde dans lequel il vit est une simulation informatique et choisit la pilule rouge pour réveiller l'humanité."},
+    {"id": "tt0120382", "type": "movie", "name": "The Truman Show", "year": 1998, "runtime": 103, "rating": "8.2", "lang": "en", "themes": ["drame", "comedie", "scifi", "classique"], "director": "Peter Weir", "actors": ["jim carrey", "ed harris", "laura linney"], "pitch": "Depuis sa naissance, Truman vit sans le savoir dans un gigantesque studio télévisé filmé 24h/24 devant des millions de spectateurs."},
+    {"id": "tt0109830", "type": "movie", "name": "Forrest Gump", "year": 1994, "runtime": 142, "rating": "8.8", "lang": "en", "themes": ["drame", "comedie", "feelgood", "histoire", "classique"], "director": "Robert Zemeckis", "actors": ["tom hanks", "robin wright", "gary sinise"], "pitch": "Assis sur un banc avec une boîte de chocolats, un homme au cœur pur raconte comment il a traversé malgré lui les grands moments de l'histoire américaine."},
+    {"id": "tt0172495", "type": "movie", "name": "Gladiator", "year": 2000, "runtime": 155, "rating": "8.5", "lang": "en", "themes": ["action", "histoire", "vengeance", "drame", "classique"], "director": "Ridley Scott", "actors": ["russell crowe", "joaquin phoenix", "connie nielsen"], "pitch": "Trahi et réduit en esclavage, un général romain devient gladiateur dans l'arène du Colisée pour venger sa famille et défier l'empereur."},
+    {"id": "tt1675434", "type": "movie", "name": "Intouchables", "year": 2011, "runtime": 112, "rating": "8.5", "lang": "fr", "themes": ["feelgood", "amitie", "comedie", "comedie_fr", "drame"], "director": "Olivier Nakache", "actors": ["omar sy", "francois cluzet"], "pitch": "La rencontre solaire entre un riche aristocrate tétraplégique et son auxiliaire de vie venu de banlieue : drôle, sincère et lumineux."},
     {"id": "tt0053459", "type": "movie", "name": "Les Yeux sans visage", "year": 1960, "runtime": 88, "rating": "7.6", "lang": "fr", "themes": ["horreur", "classique", "niche", "mystere"], "director": "Georges Franju", "pitch": "Chef-d'œuvre poétique et glaçant du fantastique français : en 1h28, grâce onirique et effroi chirurgical."},
 ]
 
@@ -258,15 +266,164 @@ GENRE_TMDB_TV = {
 STOPWORDS_FR = {
     "je", "j", "ai", "envie", "de", "d", "du", "des", "un", "une", "le", "la", "les", "l",
     "regarder", "voir", "cherche", "veux", "voudrais", "aimerais", "propose", "moi", "me",
-    "conseille", "trouve", "donne", "film", "films", "serie", "series", "mini", "qui", "que",
+    "conseille", "trouve", "retrouve", "retrouver", "donne", "film", "films", "serie", "series", "mini", "qui", "que",
     "quoi", "parle", "parlant", "avec", "sans", "dans", "sur", "pour", "par", "en", "au", "aux",
     "et", "ou", "mais", "donc", "car", "ni", "etc", "genre", "style", "type", "sorte", "espece",
     "histoire", "histoires", "truc", "chose", "bon", "bonne", "super", "bien", "tres", "trop",
     "peu", "plus", "moins", "vraiment", "plutot", "autre", "autres", "quelque", "ce", "cet",
-    "cette", "ces", "mon", "ma", "mes", "soir", "ce", "soiree", "est", "sont", "etre", "fait",
+    "cette", "ces", "mon", "ma", "mes", "soir", "soiree", "est", "sont", "etre", "fait",
     "fais", "comme", "passe", "raconte", "autour", "sujet", "theme", "base", "heures", "heure",
     "minutes", "min", "court", "long", "classique", "recent", "nouveau", "vieux", "ancien", "niche",
+    "rappelle", "rappelles", "souviens", "souvenir", "certains", "certain", "certaine", "acteur",
+    "acteurs", "actrice", "actrices", "tourne", "tournait", "joue", "jouait", "dedans", "vers",
+    "environ", "alentours", "annee", "annees", "precise", "approximative", "sorti", "sortie",
+    "debut", "fin", "milieu", "il", "elle", "ils", "elles", "lui", "leur", "y", "a", "ont",
+    "etait", "avaient", "avait", "gars", "mec", "homme", "femme", "personnage", "gens", "monde",
+    "s", "se", "son", "sa", "ses", "entre", "ans", "an", "quand", "alors", "tout", "tous", "toute",
 }
+
+NON_PERSON_LEAD_WORDS = {
+    "un", "une", "des", "le", "la", "les", "du", "de", "d", "au", "aux", "mon", "ma", "mes",
+    "son", "sa", "ses", "ce", "cet", "cette", "ces", "plein", "beaucoup", "quelques", "plusieurs",
+    "tout", "tous", "toutes", "rien", "pas", "peu", "trop", "tres", "super", "gros", "grand",
+    "petit", "bon", "bonne", "vrai", "vraie", "action", "horreur", "comedie", "drame", "romance",
+    "suspense", "thriller", "twist", "reves", "reve", "avions", "avion", "zombies", "zombie",
+    "aliens", "requins", "pirates", "humour", "musique", "emotion", "amour", "famille", "pdg",
+    "guerre", "espace", "prison", "mafia", "yakuza", "samourai", "braquage", "enquete", "cuisine",
+    "acteurs", "acteur", "actrice", "actrices", "certains", "certain", "certaine", "quelqu",
+}
+
+PERSON_STOP_WORDS = {
+    "vers", "autour", "environ", "aux", "alentours", "en", "de", "du", "des", "dans", "sur",
+    "qui", "que", "ou", "et", "mais", "dont", "sorti", "sortie", "tourne", "tournait", "joue",
+    "jouait", "il", "elle", "ils", "elles", "pour", "sans", "avec", "annees", "annee", "film",
+    "films", "serie", "series", "dedans", "quand", "alors", "comme", "contre", "chez", "sous",
+    "entre", "apres", "avant", "pendant", "afin", "etc", "par", "se", "s", "est", "etait", "a",
+}
+
+
+def extract_year_window(qf: str) -> tuple[int | None, int | None, int | None]:
+    """Extrait (min_year, max_year, target_year) depuis une année exacte, approximative, relative ou décennie."""
+    cur_yr = datetime.date.today().year
+
+    # 1) Plage explicite : « entre 2010 et 2015 » / « 2008-2012 »
+    m = re.search(r"\bentre\s+(19\d{2}|20[0-2]\d)\s+et\s+(19\d{2}|20[0-2]\d)\b", qf)
+    if m:
+        y1, y2 = sorted((int(m.group(1)), int(m.group(2))))
+        return y1, y2, None
+
+    # 2) Année approximative : « vers 2010 », « autour de 2012 », « environ 2000 », « aux alentours de 2005 »
+    m = re.search(
+        r"\b(?:vers|autour\s+de|autour\s+d|environ|aux\s+alentours\s+de|dans\s+les\s+environs\s+de|a\s+peu\s+pres|plutot\s+vers)\s*(?:en\s*)?(19\d{2}|20[0-2]\d)\b",
+        qf,
+    )
+    if m:
+        y = int(m.group(1))
+        return y - 3, y + 3, y
+
+    # 3) Durée relative : « il y a 10 ans », « il y a environ 15 ans »
+    m = re.search(r"\bil\s+y\s+a\s+(?:environ\s+|a\s+peu\s+pres\s+|presque\s+|un\s+peu\s+(?:plus|moins)\s+de\s+)?(\d{1,2})\s+ans?\b", qf)
+    if m:
+        n = int(m.group(1))
+        if 1 <= n <= 90:
+            y = cur_yr - n
+            return y - 3, y + 3, y
+
+    # 4) Décennie : « années 80 », « début des années 2000 », « fin des années 90 », « 80s », « 90s »
+    m = re.search(r"\b(?:(debut|fin|milieu)\s+(?:des\s+)?)?annees?\s*(40|50|60|70|80|90|2000|2010|2020|1940|1950|1960|1970|1980|1990)\b", qf)
+    if m:
+        part = (m.group(1) or "").strip()
+        raw_d = int(m.group(2))
+        dec = (1900 + raw_d) if raw_d < 100 else raw_d
+        if part == "debut":
+            return dec, dec + 4, None
+        if part == "fin":
+            return dec + 6, dec + 9, None
+        if part == "milieu":
+            return dec + 3, dec + 7, None
+        return dec, dec + 9, None
+
+    m = re.search(r"\b(50|60|70|80|90|2000)s\b", qf)
+    if m:
+        raw_d = int(m.group(1))
+        dec = (1900 + raw_d) if raw_d < 100 else raw_d
+        return dec, dec + 9, None
+
+    # 5) Année exacte : « de 2014 », « en 2010 », « sorti en 1999 », « 2014 »
+    m = re.search(r"\b(19[2-9]\d|20[0-2]\d)\b", qf)
+    if m:
+        y = int(m.group(1))
+        if 1920 <= y <= cur_yr + 2:
+            return y - 1, y + 1, y
+
+    return None, None, None
+
+
+def extract_person_names(raw: str) -> list[str]:
+    """Extrait 1 ou 2 noms d'acteurs/réalisateurs même en minuscules ou dictée vocale (sans majuscules)."""
+    qf = fold(raw)
+    found: list[str] = []
+
+    def _clean_candidate(span: str) -> str:
+        toks = [t for t in re.split(r"[\s,]+", span.strip()) if t]
+        kept: list[str] = []
+        for idx, t in enumerate(toks):
+            t_clean = re.sub(r"^[^a-z]+|[^a-z'-]+$", "", t)
+            if not t_clean:
+                break
+            if re.match(r"^(19|20)\d{2}$", t):
+                break
+            if idx == 0 and (t_clean in NON_PERSON_LEAD_WORDS or t_clean in PERSON_STOP_WORDS):
+                return ""
+            if idx > 0 and t_clean in PERSON_STOP_WORDS:
+                break
+            # Prénom composé / particule (« de niro », « di caprio », « van damme », « del toro », « mc... »)
+            if len(t_clean) < 2 and t_clean not in ("d",):
+                break
+            kept.append(t_clean)
+            if len(kept) >= 3:
+                break
+        if len(kept) < 2:
+            return ""
+        # Vérifier qu'au moins 2 mots ne sont pas des noms communs/genres
+        if all(w in NON_PERSON_LEAD_WORDS or w in STOPWORDS_FR for w in kept):
+            return ""
+        return " ".join(kept)
+
+    # 1) Patterns insensibles à la casse (fonctionne parfaitement en dictée vocale toute en minuscules !)
+    cue_pat = re.compile(
+        r"\b(?:avec\s+l.?acteur|avec\s+l.?actrice|avec\s+le\s+comedien|avec\s+la\s+comedienne|"
+        r"joue\s+par|interprete\s+par|realise\s+par|tourne\s+par|du\s+realisateur|de\s+la\s+realisatrice|"
+        r"ou\s+joue|qui\s+joue|mettant\s+en\s+scene|dans\s+lequel\s+joue|acteur|actrice|realisateur|avec)\s+"
+        r"([a-z'-]+(?:\s+[a-z'-]+){1,5})",
+        re.I,
+    )
+    for m in cue_pat.finditer(qf):
+        chunk = m.group(1)
+        # Supporter « avec brad pitt et edward norton » -> 2 acteurs !
+        parts = re.split(r"\s+et\s+", chunk, maxsplit=1)
+        for p in parts:
+            cand = _clean_candidate(p)
+            if cand and cand not in found:
+                found.append(cand)
+        if len(found) >= 2:
+            break
+
+    # 2) Secours par majuscules si aucun indice lexical (« Leonardo DiCaprio reves 2010 »)
+    if not found:
+        for m in re.finditer(r"\b([A-ZÀ-Ý][a-zà-ÿ'-]+(?:\s+(?:de|di|da|del|van|von|le|la|du|mc|mac)?\s*[A-ZÀ-Ý][a-zà-ÿ'-]+){1,2})\b", raw):
+            cand = fold(m.group(1))
+            if cand and cand.split()[0] not in NON_PERSON_LEAD_WORDS and cand not in found:
+                found.append(cand)
+                if len(found) >= 2:
+                    break
+
+    return found[:2]
+
+
+def extract_person_name(raw: str) -> str:
+    names = extract_person_names(raw)
+    return names[0] if names else ""
 
 SPECIFIC_CONCEPTS = {
     "pdg", "famille", "heritage", "bureau", "mariage_arrange", "classes_sociales", "vengeance",
@@ -305,16 +462,11 @@ def extract_reference_title(raw: str) -> str:
     return cand
 
 
-def extract_person_name(raw: str) -> str:
-    m = re.search(
-        r"(?:avec l.?acteur|avec l.?actrice|realise par|de la part de|avec|realisateur)\s+([A-ZÀ-Ý][a-zà-ÿ'-]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ'-]+){1,2})",
-        raw,
-    )
-    return m.group(1).strip() if m else ""
-
-
-def extract_free_terms(raw: str) -> list[str]:
+def extract_free_terms(raw: str, exclude_persons: list[str] | None = None) -> list[str]:
     qf = fold(raw)
+    for pn in (exclude_persons or []):
+        qf = qf.replace(fold(pn), " ")
+    qf = re.sub(r"\b(19|20)\d{2}\b", " ", qf)
     qf = re.sub(r"[^a-z0-9\s-]", " ", qf)
     tokens = [t.strip("-") for t in qf.split() if len(t.strip("-")) >= 3 and t.strip("-") not in STOPWORDS_FR]
     seen, out = set(), []
@@ -322,17 +474,18 @@ def extract_free_terms(raw: str) -> list[str]:
         if t not in seen:
             seen.add(t)
             out.append(t)
-    return out[:10]
+    return out[:12]
 
 
 def _resolve_wiki_titles_to_imdb(titles: list[str], wiki_lang: str, forced_type: str) -> list[dict]:
     if not titles:
         return []
-    clean_titles = [t for t in titles if not re.match(r"^(List of|Catégorie:|Liste de|Economy of)", t, re.I)][:10]
+    clean_titles = [t for t in titles if not re.match(r"^(List of|Catégorie:|Liste de|Economy of|Filmographie)", t, re.I)][:10]
     if not clean_titles:
         return []
+    rank_map = {fold(t): idx for idx, t in enumerate(clean_titles)}
     joined = "|".join(clean_titles)
-    u = f"https://{wiki_lang}.wikipedia.org/w/api.php?action=query&prop=pageprops|extracts&exintro=1&explaintext=1&exsentences=2&ppprop=wikibase_item&redirects=1&format=json&titles={urllib.parse.quote(joined)}"
+    u = f"https://{wiki_lang}.wikipedia.org/w/api.php?action=query&prop=pageprops|extracts&exintro=1&explaintext=1&exsentences=4&ppprop=wikibase_item&redirects=1&format=json&titles={urllib.parse.quote(joined)}"
     d = _fetch_json(u, timeout=4.5)
     pages = (d.get("query") or {}).get("pages") or {} if isinstance(d, dict) else {}
     qids: dict[str, tuple[str, str]] = {}
@@ -374,16 +527,29 @@ def _resolve_wiki_titles_to_imdb(titles: list[str], wiki_lang: str, forced_type:
         mtype = "series" if is_series else ("movie" if forced_type != "series" else "series")
         labels = ent.get("labels") or {}
         fr_name = (labels.get("fr") or {}).get("value") or (labels.get("en") or {}).get("value") or re.sub(r"\s*\([^)]*\)$", "", wt)
-        yr_m = re.search(r"\b(19\d{2}|20\d{2})\b", ext)
+        # Année précise depuis Wikidata P577 (date de publication) en priorité, sinon intro Wikipedia
+        yr_str = ""
+        years_p577: list[int] = []
+        for cl in (claims.get("P577") or []):
+            tval = (((cl.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {}).get("time") or ""
+            ym = re.search(r"\b(19\d{2}|20\d{2})\b", str(tval))
+            if ym:
+                years_p577.append(int(ym.group(1)))
+        if years_p577:
+            yr_str = str(min(years_p577))
+        else:
+            yr_m = re.search(r"\b(19\d{2}|20\d{2})\b", ext)
+            yr_str = yr_m.group(1) if yr_m else ""
         out.append({
             "id": imdb,
             "type": mtype,
             "name": fr_name,
-            "releaseInfo": yr_m.group(1) if yr_m else "",
+            "releaseInfo": yr_str,
             "imdbRating": "",
-            "description": ext[:260],
+            "description": ext[:380],
             "poster": f"https://images.metahub.space/poster/medium/{imdb}/img",
             "background": f"https://images.metahub.space/background/medium/{imdb}/img",
+            "wikiRank": rank_map.get(fold(wt), 6),
             "source": f"wiki_{wiki_lang}",
         })
     return out
@@ -395,35 +561,81 @@ def search_bilingual_wikipedia(
     origin_en: str,
     media_type: str,
     hybrid_both: bool = False,
+    person_names: list[str] | None = None,
+    year_window: tuple[int | None, int | None, int | None] = (None, None, None),
 ) -> list[dict]:
-    ck = fold(f"{origin_en}|{media_type}|{hybrid_both}|{' '.join(en_terms[:6])}|{' '.join(fr_terms[:5])}")
+    p_list = person_names or []
+    min_yr, max_yr, target_yr = year_window
+    yr_tok = str(target_yr) if target_yr else (f"{min_yr}s" if (min_yr and max_yr and (max_yr - min_yr) == 9) else "")
+    ck = fold(f"{origin_en}|{media_type}|{hybrid_both}|{'|'.join(p_list)}|{min_yr}-{max_yr}|{' '.join(en_terms[:6])}|{' '.join(fr_terms[:5])}")
     cached = WIKI_CACHE.get(ck)
     if cached and (time.time() - cached[0]) < 21600:
         return list(cached[1])
 
     queries: list[tuple[str, str, str]] = []
     en_core = " ".join(en_terms[:6]).strip()
-    fr_core = " ".join(fr_terms[:5]).strip()
-    if en_core:
-        if hybrid_both or media_type == "movie":
-            queries.append(("en", f"{origin_en} film {en_core}".strip(), "movie"))
-        if hybrid_both or media_type == "series":
-            queries.append(("en", f"{origin_en} television series {en_core}".strip(), "series"))
-    if fr_core:
-        if hybrid_both or media_type == "movie":
-            queries.append(("fr", f"film {fr_core}".strip(), "movie"))
-        if hybrid_both or media_type == "series":
-            queries.append(("fr", f"série {fr_core}".strip(), "series"))
+    fr_core = " ".join(fr_terms[:6]).strip()
+    person_q = " ".join(f'"{p}"' for p in p_list[:2]).strip()
 
-    def _run_one(wlang: str, qstr: str, mtype: str) -> list[dict]:
-        u = f"https://{wlang}.wikipedia.org/w/api.php?action=query&list=search&srlimit=7&format=json&srsearch={urllib.parse.quote(qstr)}"
+    # Mode souvenir acteur + année + intrigue (fonctionne même sans clé TMDB !)
+    if p_list:
+        m_en = "television series" if (media_type == "series" and not hybrid_both) else "film"
+        m_fr = "série" if (media_type == "series" and not hybrid_both) else "film"
+        p_plain = " ".join(p_list[:2]).strip()
+        if len(p_list) >= 2:
+            # Intersection de 2 acteurs (+ année) sur Wikipedia EN & FR (sans guillemets stricts pour matcher infobox + cast !)
+            queries.append(("en", f"{p_plain} {yr_tok} {m_en} {en_core}".strip(), media_type))
+            queries.append(("en", f"{p_plain} {yr_tok} {m_en}".strip(), media_type))
+            queries.append(("fr", f"{p_plain} {yr_tok} {m_fr}".strip(), media_type))
+            queries.append(("en", f"{p_plain} {m_en}".strip(), media_type))
+        else:
+            if yr_tok:
+                queries.append(("en", f"{p_plain} {yr_tok} {m_en} {en_core}".strip(), media_type))
+                queries.append(("fr", f"{p_plain} {yr_tok} {m_fr} {fr_core}".strip(), media_type))
+                queries.append(("en", f"{p_plain} {m_en} {en_core}".strip(), media_type))
+            else:
+                queries.append(("en", f"{p_plain} {m_en} {en_core}".strip(), media_type))
+                queries.append(("fr", f"{p_plain} {m_fr} {fr_core}".strip(), media_type))
+            if yr_tok:
+                queries.append(("en", f"{p_plain} {yr_tok} {m_en}".strip(), media_type))
+    else:
+        if en_core:
+            if hybrid_both or media_type == "movie":
+                q_en_m = f"{origin_en} {yr_tok} film {en_core}".strip() if yr_tok else f"{origin_en} film {en_core}".strip()
+                queries.append(("en", q_en_m, "movie"))
+                if yr_tok:
+                    queries.append(("en", f"{origin_en} film {en_core}".strip(), "movie"))
+            if hybrid_both or media_type == "series":
+                queries.append(("en", f"{origin_en} {yr_tok} television series {en_core}".strip(), "series"))
+        if fr_core:
+            if hybrid_both or media_type == "movie":
+                queries.append(("fr", f"film {yr_tok} {fr_core}".strip(), "movie"))
+            if hybrid_both or media_type == "series":
+                queries.append(("fr", f"série {yr_tok} {fr_core}".strip(), "series"))
+
+    def _run_one(wlang: str, qstr: str, mtype: str, has_plot: bool) -> list[dict]:
+        u = f"https://{wlang}.wikipedia.org/w/api.php?action=query&list=search&srlimit=8&format=json&srsearch={urllib.parse.quote(qstr)}"
         d = _fetch_json(u, timeout=4.5)
         hits = [x["title"] for x in ((d.get("query") or {}).get("search") or [])] if isinstance(d, dict) else []
-        return _resolve_wiki_titles_to_imdb(hits, wlang, mtype)
+        res = _resolve_wiki_titles_to_imdb(hits, wlang, mtype)
+        if has_plot:
+            for item in res:
+                item["wikiPlotQuery"] = True
+        return res
 
     out: list[dict] = []
+    # Dédupliquer les requêtes identiques
+    uniq_q: list[tuple[str, str, str, bool]] = []
+    seen_q = set()
+    for item_q in queries:
+        k = (item_q[0], fold(item_q[1]))
+        if k not in seen_q:
+            seen_q.add(k)
+            has_pl = bool((en_core and en_core.lower() in item_q[1].lower()) or (fr_core and fr_core.lower() in item_q[1].lower()))
+            uniq_q.append((item_q[0], item_q[1], item_q[2], has_pl))
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
-        futs = [ex.submit(_run_one, wl, qs, mt) for wl, qs, mt in queries[:4]]
+        futs = [ex.submit(_run_one, wl, qs, mt, hp) for wl, qs, mt, hp in uniq_q[:4]]
         for fut in futs:
             try:
                 out.extend(fut.result(timeout=6.0))
@@ -453,7 +665,9 @@ def search_tmdb_multifacet(
     concepts: list[str],
     tmdb_key: str,
     ref_title: str = "",
-    person_name: str = "",
+    person_names: list[str] | None = None,
+    fr_terms: list[str] | None = None,
+    year_window: tuple[int | None, int | None, int | None] = (None, None, None),
     max_runtime: int | None = None,
     classic: bool = False,
     recent: bool = False,
@@ -462,6 +676,8 @@ def search_tmdb_multifacet(
         return []
     enc_k = urllib.parse.quote(tmdb_key)
     results: list[dict] = []
+    p_list = person_names or []
+    min_yr, max_yr, target_yr = year_window
 
     def _to_item(r: dict, forced_type: str) -> dict | None:
         tid = r.get("id")
@@ -500,22 +716,57 @@ def search_tmdb_multifacet(
             if results:
                 return results
 
-    if person_name:
-        ps = _fetch_json(f"https://api.themoviedb.org/3/search/person?api_key={enc_k}&language=fr-FR&query={urllib.parse.quote(person_name)}", 4.5)
-        p0 = (ps.get("results") or [None])[0] if isinstance(ps, dict) else None
-        if p0 and p0.get("id"):
+    if p_list:
+        by_key: dict[str, tuple[float, dict]] = {}
+        clue_words = set(fr_terms or []) | set(en_concepts or [])
+        for p_name in p_list[:2]:
+            ps = _fetch_json(f"https://api.themoviedb.org/3/search/person?api_key={enc_k}&language=fr-FR&query={urllib.parse.quote(p_name)}", 4.5)
+            p0 = (ps.get("results") or [None])[0] if isinstance(ps, dict) else None
+            if not (p0 and p0.get("id")):
+                continue
             cred = _fetch_json(f"https://api.themoviedb.org/3/person/{p0['id']}/combined_credits?api_key={enc_k}&language=fr-FR", 4.5)
             pool = (cred.get("cast") or []) + [x for x in (cred.get("crew") or []) if x.get("job") == "Director"]
-            pool.sort(key=lambda x: float(x.get("popularity") or 0) + float(x.get("vote_average") or 0) * 2, reverse=True)
-            for r in pool[:20]:
+            seen_for_p = set()
+            for r in pool:
                 mt = "series" if r.get("media_type") == "tv" else "movie"
                 if not hybrid_both and media_type and mt != media_type:
                     continue
                 it = _to_item(r, mt)
-                if it:
-                    results.append(it)
-            if results:
-                return results
+                if not it:
+                    continue
+                ck = f"{mt}:{it['id']}"
+                if ck in seen_for_p:
+                    continue
+                seen_for_p.add(ck)
+                # Score combiné : proximité d'année + chevauchement synopsis + notoriété
+                sc = float(r.get("popularity") or 0) * 0.6 + float(r.get("vote_average") or 0) * 3.0
+                if int(r.get("vote_count") or 0) >= 300:
+                    sc += 18.0
+                yr_i = int(it["releaseInfo"]) if it["releaseInfo"].isdigit() else 0
+                if yr_i and (target_yr or min_yr):
+                    if target_yr and yr_i == target_yr:
+                        sc += 190.0
+                    elif target_yr and abs(yr_i - target_yr) == 1:
+                        sc += 145.0
+                    elif min_yr and max_yr and min_yr <= yr_i <= max_yr:
+                        sc += 115.0
+                    elif target_yr and abs(yr_i - target_yr) <= 4:
+                        sc += 60.0
+                    else:
+                        sc -= 95.0
+                blob = fold(f"{it['name']} {r.get('original_title') or r.get('original_name') or ''} {it['description']}")
+                sc += sum(85.0 for w in clue_words if len(w) >= 3 and w in blob)
+                if ck in by_key:
+                    # Bonus massif si les 2 acteurs demandés jouent ENSEMBLE dans ce titre !
+                    prev_sc, prev_it = by_key[ck]
+                    prev_it["multiActorHit"] = True
+                    by_key[ck] = (prev_sc + sc + 260.0, prev_it)
+                else:
+                    it["personHit"] = True
+                    by_key[ck] = (sc, it)
+        if by_key:
+            ranked = sorted(by_key.values(), key=lambda x: x[0], reverse=True)
+            return [it for _, it in ranked[:20]]
 
     # Resolve EACH English concept into TMDB keyword IDs in parallel
     kw_groups: list[list[str]] = []
@@ -534,16 +785,17 @@ def search_tmdb_multifacet(
     types_to_query = ["movie", "series"] if hybrid_both else [media_type]
     for mtype in types_to_query:
         ep = "tv" if mtype == "series" else "movie"
+        dkey = "primary_release_date" if mtype == "movie" else "first_air_date"
         base = f"https://api.themoviedb.org/3/discover/{ep}?api_key={enc_k}&language=fr-FR&include_adult=false&sort_by=vote_count.desc&vote_average.gte=6.0"
         if origin_lang:
             base += f"&with_original_language={origin_lang}"
         if max_runtime and mtype == "movie":
             base += f"&with_runtime.lte={max_runtime}"
-        if classic:
-            dkey = "primary_release_date" if mtype == "movie" else "first_air_date"
+        if min_yr and max_yr:
+            base += f"&{dkey}.gte={min_yr}-01-01&{dkey}.lte={max_yr}-12-31"
+        elif classic:
             base += f"&{dkey}.lte=2002-12-31"
         elif recent:
-            dkey = "primary_release_date" if mtype == "movie" else "first_air_date"
             base += f"&{dkey}.gte=2017-01-01"
 
         gmap = GENRE_TMDB_TV if mtype == "series" else GENRE_TMDB_MOVIE
@@ -669,8 +921,17 @@ def recommend_universal(payload: dict) -> dict:
     concepts = detect_concepts(qf)
     origin_lang, origin_en = detect_origin(qf)
     ref_title = extract_reference_title(raw_query)
-    person_name = extract_person_name(raw_query)
-    free_terms = extract_free_terms(raw_query)
+    person_names = extract_person_names(raw_query)
+    person_name = person_names[0] if person_names else ""
+    year_window = extract_year_window(qf)
+    min_yr, max_yr, target_yr = year_window
+    is_memory_query = bool(
+        re.search(r"\b(je me rappelle|je me souviens|un film ou|une serie ou|dans lequel|ou un|ou une|retrouver|retrouve)\b", qf)
+        or person_names
+        or target_yr is not None
+        or min_yr is not None
+    )
+    free_terms = extract_free_terms(raw_query, exclude_persons=person_names)
 
     # Traduction FR -> EN des termes descriptifs pour la recherche universelle (0 clé, ~150 ms)
     en_from_rules: list[str] = []
@@ -678,8 +939,22 @@ def recommend_universal(payload: dict) -> dict:
         if tag in concepts and tag != "kdrama":
             en_from_rules.extend(en_list[:2])
     translated_en = translate_fr_to_en(" ".join(free_terms)) if free_terms else ""
-    en_free_tokens = [w for w in re.findall(r"[a-z]{3,}", fold(translated_en)) if w not in {"the", "and", "with", "about", "that", "from", "movie", "film", "series", "show", "story", "korean", "kdrama"}]
-    all_en_terms = list(dict.fromkeys(en_from_rules + en_free_tokens))
+    en_free_tokens = [w for w in re.findall(r"[a-z]{3,}", fold(translated_en)) if w not in {"the", "and", "with", "about", "that", "from", "movie", "film", "series", "show", "story", "korean", "kdrama", "remember", "recall", "actor", "actress", "around", "years", "year", "into", "where", "who", "his", "her", "takes", "care"}]
+    # Si requête souvenir/description précise, mettre les mots descriptifs libres EN AVANT des concepts génériques !
+    all_en_terms = list(dict.fromkeys((en_free_tokens + en_from_rules) if is_memory_query else (en_from_rules + en_free_tokens)))
+
+    def _year_bonus(yr_val: int) -> float:
+        if not yr_val or (target_yr is None and min_yr is None):
+            return 0.0
+        if target_yr is not None and yr_val == target_yr:
+            return 145.0
+        if target_yr is not None and abs(yr_val - target_yr) == 1:
+            return 110.0
+        if min_yr is not None and max_yr is not None and min_yr <= yr_val <= max_yr:
+            return 85.0
+        if target_yr is not None and abs(yr_val - target_yr) <= 4:
+            return 40.0
+        return -90.0
 
     def _is_excl(it: dict) -> bool:
         iid = str(it.get("id") or "")
@@ -692,46 +967,51 @@ def recommend_universal(payload: dict) -> dict:
 
     scored_candidates: list[tuple[float, dict]] = []
 
-    # Identifier les mots descriptifs spécifiques NON couverts par les règles fixes (ex. « everest », « alpinisme », « cahier »)
+    # Identifier les mots descriptifs spécifiques NON couverts par les règles fixes (ex. « everest », « tatoue », « amnesique », « reves »)
     rule_patterns = [pat for _, pat, _ in CONCEPT_RULES] + [pat for _, pat, _ in ORIGIN_RULES]
     unmatched_fr = [w for w in free_terms if len(w) >= 4 and not any(re.search(p, w, re.I) for p in rule_patterns)]
     unmatched_en = [w for w in en_free_tokens if len(w) >= 4 and w not in set(w2 for r in en_from_rules for w2 in r.split())]
     unmatched_all = set(unmatched_fr) | set(unmatched_en)
 
-    # 1) Évaluation multi-facettes du coffre encyclopédique (combinatoire stricte : origine + TOUS les concepts !)
+    # 1) Évaluation multi-facettes du coffre encyclopédique (combinatoire stricte + acteurs + années + souvenirs)
     specific_req = [c for c in concepts if c in SPECIFIC_CONCEPTS]
     wants_anime = "anime" in concepts
-    if (concepts or origin_lang) and not ref_title and not person_name:
+    if (concepts or origin_lang or person_names or target_yr or unmatched_all) and not ref_title:
         for v in THEMATIC_VAULT:
             if _is_excl(v):
                 continue
             v_themes = set(v.get("themes") or [])
+            v_actors = fold(" ".join(v.get("actors") or []) + " " + str(v.get("director") or ""))
+            v_blob = fold(f"{v.get('name', '')} {v.get('pitch', '')} {v_actors}")
+            actor_hits = sum(1 for pn in person_names if pn in v_actors) if person_names else 0
+            if person_names and actor_hits < len(person_names):
+                continue  # Si l'utilisateur cite 1 ou 2 acteurs précis, exiger TOUS les acteurs demandés dans le coffre !
+
             origin_ok = (not origin_lang) or (v.get("lang") == origin_lang)
             if origin_lang in ("ko", "ja", "fr") and not origin_ok:
-                continue  # Respect strict de l'origine demandée (Corée, Japon, France)
+                continue
             if wants_anime and "anime" not in v_themes:
-                continue  # Si anime demandé, ne proposer que de vrais animes !
+                continue
 
             overlap_all = sum(1 for c in concepts if c in v_themes)
             overlap_spec = sum(1 for c in specific_req if c in v_themes)
-
-            # Exiger au moins 1 concept spécifique si l'utilisateur a précisé des critères précis (ex. PDG, famille, yakuza...)
-            if specific_req and overlap_spec == 0:
-                continue
-            if not specific_req and overlap_all == 0 and not (origin_lang and origin_ok):
-                continue
-
-            v_blob = fold(f"{v.get('name', '')} {v.get('pitch', '')}")
             unmatched_hits = sum(1 for w in unmatched_all if w in v_blob)
-            sc = overlap_spec * 75.0 + overlap_all * 35.0 + unmatched_hits * 95.0
+            yr_b = _year_bonus(int(v.get("year") or 0))
+
+            if not person_names:
+                if specific_req and overlap_spec == 0 and unmatched_hits == 0:
+                    continue
+                if not specific_req and overlap_all == 0 and unmatched_hits == 0 and not (origin_lang and origin_ok):
+                    continue
+
+            sc = actor_hits * 190.0 + overlap_spec * 75.0 + overlap_all * 35.0 + unmatched_hits * 105.0 + yr_b
             if specific_req and overlap_spec == len(specific_req):
-                sc += 110.0  # Bonus massif quand TOUS les critères demandés (ex. kdrama + famille + PDG) sont réunis !
+                sc += 110.0
             if origin_lang and origin_ok:
                 sc += 65.0
-            if unmatched_all and unmatched_hits == 0:
-                sc -= 75.0  # Si l'utilisateur cite un mot très précis (ex. « Everest », « cahier ») absent de cette fiche du coffre, laisser passer Wikipedia/TMDB devant !
+            if unmatched_all and unmatched_hits == 0 and actor_hits == 0:
+                sc -= 85.0
 
-            # Gestion type : si « film de kdrama », on valorise les films coréens qui matchent TOUS les critères ET les K-dramas exacts
             if hybrid_both:
                 if wants_movie_word and v["type"] == "movie" and overlap_spec >= len(specific_req):
                     sc += 28.0
@@ -750,7 +1030,7 @@ def recommend_universal(payload: dict) -> dict:
                 sc += float(v.get("rating") or 7.0) * 2.5
             except Exception:
                 pass
-            sc += random.uniform(0, 5.0)
+            sc += random.uniform(0, 4.0)
 
             scored_candidates.append((sc, {
                 "id": v["id"],
@@ -768,10 +1048,9 @@ def recommend_universal(payload: dict) -> dict:
                 "source": "vault",
             }))
 
-    # 2) Recherche universelle multi-sources en parallèle (TMDB multi-mots-clés + Wikipedia EN/FR + Cinemeta)
-    #    Lancée systématiquement dès qu'il y a des mots descriptifs libres (ex. Everest, cahier...), un acteur, « comme X », ou < 6 candidats solides !
+    # 2) Recherche universelle multi-sources en parallèle (TMDB acteurs+années+mots-clés + Wikipedia EN/FR + Wikidata P577 + Cinemeta)
     strong_vault_count = sum(1 for sc, _ in scored_candidates if sc >= 165.0)
-    if strong_vault_count < 6 or ref_title or person_name or len(unmatched_all) >= 1:
+    if strong_vault_count < 6 or ref_title or person_names or is_memory_query or len(unmatched_all) >= 1:
         live_pool: list[dict] = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
             f_tmdb = ex.submit(
@@ -783,7 +1062,9 @@ def recommend_universal(payload: dict) -> dict:
                 concepts,
                 tmdb_key,
                 ref_title,
-                person_name,
+                person_names,
+                free_terms,
+                year_window,
                 max_runtime,
                 classic,
                 recent,
@@ -795,27 +1076,47 @@ def recommend_universal(payload: dict) -> dict:
                 origin_en,
                 media_type,
                 hybrid_both,
+                person_names,
+                year_window,
             )
-            cm_q = ref_title or person_name or (" ".join(free_terms[:3]) if free_terms else "")
+            # Ne jamais chercher un nom d'acteur sur Cinemeta (Cinemeta ne cherche que les TITRES -> renvoie des documentaires hommages !)
+            cm_q = ref_title or ("" if person_names else (" ".join(free_terms[:3]) if free_terms else ""))
             f_cm = ex.submit(search_cinemeta_topic, cm_q, media_type) if cm_q else None
 
             for fut in (f_tmdb, f_wiki, f_cm):
                 if fut is None:
                     continue
                 try:
-                    live_pool.extend(fut.result(timeout=6.5))
+                    live_pool.extend(fut.result(timeout=7.0))
                 except Exception:
                     pass
 
-        # Re-ranking sémantique sur la correspondance réelle avec TOUS les critères du prompt
+        # Re-ranking sémantique sur la correspondance réelle (acteurs + année exacte/approx + mots descriptifs)
         check_words = set(free_terms) | set(all_en_terms)
         for it in live_pool:
             if _is_excl(it):
                 continue
+            nm_low = fold(it.get("name") or "")
+            if re.search(r"\b(untitled|mtv movie awards|tribute|salutes|in his own words|in her own words|biography|making of)\b", nm_low):
+                continue
             blob = fold(f"{it.get('name', '')} {it.get('description', '')} {' '.join(it.get('genres') or [])}")
             sc = 65.0
+            if it.get("multiActorHit"):
+                sc += 240.0
+            elif it.get("personHit"):
+                sc += 110.0
             if it.get("tmdbAndHit"):
                 sc += 65.0
+            if person_names:
+                for pn in person_names:
+                    parts_p = [w for w in pn.split() if len(w) >= 3]
+                    if pn in blob:
+                        sc += 145.0
+                    elif parts_p and all(w in blob for w in parts_p):
+                        sc += 110.0
+            yr_str = str(it.get("releaseInfo") or "")[:4]
+            if yr_str.isdigit():
+                sc += _year_bonus(int(yr_str))
             if origin_lang:
                 if it.get("lang") == origin_lang:
                     sc += 55.0
@@ -826,7 +1127,7 @@ def recommend_universal(payload: dict) -> dict:
             unmatched_hits = sum(1 for w in unmatched_all if w in blob)
             sc += unmatched_hits * 95.0
             word_hits = sum(1 for w in check_words if len(w) >= 3 and w in blob)
-            sc += min(word_hits, 6) * 24.0
+            sc += min(word_hits, 6) * 26.0
             if not hybrid_both:
                 sc += 25.0 if it.get("type") == media_type else -25.0
             try:
@@ -838,7 +1139,8 @@ def recommend_universal(payload: dict) -> dict:
             except Exception:
                 pass
             if it.get("source") in ("wiki_en", "wiki_fr"):
-                sc += 25.0
+                wr = int(it.get("wikiRank", 6))
+                sc += (55.0 if it.get("wikiPlotQuery") else 15.0) + max(0.0, 95.0 - wr * 16.0)
             scored_candidates.append((sc, it))
 
     # Tri par score décroissant + déduplication stricte
@@ -866,6 +1168,8 @@ def recommend_universal(payload: dict) -> dict:
         "topic": " ".join(free_terms),
         "referenceTitle": ref_title,
         "personName": person_name,
+        "personNames": person_names,
+        "yearWindow": {"min": min_yr, "max": max_yr, "target": target_yr} if (target_yr or min_yr) else None,
         "pick": unique[0] if unique else None,
         "alternatives": unique[1:7],
     }

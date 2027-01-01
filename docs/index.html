@@ -16,13 +16,13 @@
   <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="manifest" href="manifest.webmanifest?v=6.2.0" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=6.2.0" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=6.2.0" />
-  <link rel="stylesheet" href="styles.css?v=6.2.0" />
+  <link rel="manifest" href="manifest.webmanifest?v=6.3.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=6.3.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=6.3.0" />
+  <link rel="stylesheet" href="styles.css?v=6.3.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=6.2.0" preload="none"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=6.3.0" preload="none"></audio>
   <!-- Ancre technique hors-écran (strictement masquée à VoiceOver / TalkBack) -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-hidden="true"></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -53,9 +53,11 @@
   <!-- ÉCRAN DE SÉLECTION DE PROFIL ("Qui est-ce ?") -->
   <section id="profile-screen" class="profile-screen" aria-label="Choix du profil">
     <header class="profile-header">
-      <div class="brand-logo" aria-label="PirateFlix"><img class="brand-pirate-img" src="pirateflix-logo.jpg?v=6.2.0" alt="" aria-hidden="true" width="44" height="28" decoding="async" /><span>PIRATEFLIX</span></div>
+      <div class="brand-logo profile-brand-hero" aria-label="PirateFlix">
+        <img class="brand-pirate-img" src="pirateflix-logo.jpg?v=6.3.0" alt="PirateFlix" decoding="async" />
+        <span class="brand-classic-text">PINCEFLIX</span>
+      </div>
       <h1 id="profile-screen-title">Qui est-ce ?</h1>
-      <button id="btn-toggle-manage" class="btn-ghost" type="button" aria-pressed="false">Modifier</button>
     </header>
 
     <main class="profile-grid-wrap">
@@ -139,7 +141,7 @@
   <!-- APPLICATION PRINCIPALE -->
   <div id="app-shell" class="app-shell hidden">
     <header class="top-bar">
-      <div class="brand-logo" aria-label="PirateFlix"><img class="brand-pirate-img" src="pirateflix-logo.jpg?v=6.2.0" alt="" aria-hidden="true" /><span>PIRATEFLIX</span></div>
+      <div class="brand-logo" aria-label="PirateFlix"><img class="brand-pirate-img" src="pirateflix-logo.jpg?v=6.3.0" alt="" aria-hidden="true" /><span>PIRATEFLIX</span></div>
       <nav class="top-nav" aria-label="Navigation principale">
         <button class="nav-btn active" data-tab="home" type="button">Accueil</button>
         <button class="nav-btn" data-tab="mylist" type="button">Ma liste</button>
@@ -446,7 +448,7 @@
             </select>
 
             <label class="toggle-row">
-              <span>🔔 Notifications de sorties (épisodes, films &amp; séries suivis)</span>
+              <span>🔔 Notifications de sorties (Ma liste &amp; Reprendre la lecture)</span>
               <input id="set-release-notifs" type="checkbox" />
             </label>
             <div id="release-notif-status" class="status-text" style="padding:0 0 6px">Préviens dès la sortie d'un nouvel épisode ou film commencé ou ajouté à Ma liste.</div>
@@ -1179,6 +1181,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=6.2.0" defer></script>
+  <script src="app.js?v=6.3.0" defer></script>
 </body>
 </html>

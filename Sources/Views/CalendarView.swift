@@ -449,6 +449,92 @@ enum CalendarService {
                 }
             }
 
+            // 1b) Films suivis (Ma liste + Reprendre la lecture) : date de sortie officielle + suites de saga !
+            var uniqMovies: [MetaPreview] = []
+            var seenMov = Set<String>()
+            for m in followedMovies {
+                let b = m.id.components(separatedBy: ":").first ?? m.id
+                if seenMov.insert(b).inserted { uniqMovies.append(m) }
+                if uniqMovies.count >= 16 { break }
+            }
+            for mov in uniqMovies {
+                group.addTask {
+                    let baseId = mov.id.components(separatedBy: ":").first ?? mov.id
+                    if let key {
+                        var tid: Int? = baseId.lowercased().hasPrefix("tmdb:") ? Int(baseId.dropFirst(5)) : nil
+                        if tid == nil && baseId.hasPrefix("tt") {
+                            let enc = baseId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? baseId
+                            if let txt = await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/find/\(enc)?api_key=\(key)&external_source=imdb_id&language=fr-FR"),
+                               let d = txt.data(using: .utf8),
+                               let root = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                               let mr = (root["movie_results"] as? [[String: Any]])?.first {
+                                tid = mr["id"] as? Int
+                            }
+                        }
+                        if let tid,
+                           let txt = await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/movie/\(tid)?api_key=\(key)&language=fr-FR"),
+                           let d = txt.data(using: .utf8),
+                           let mv = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                            let title = ((mv["title"] as? String)?.nilIfEmpty ?? mov.name).trimmingCharacters(in: .whitespacesAndNewlines)
+                            let poster = (mv["poster_path"] as? String)?.nilIfEmpty.map { "https://image.tmdb.org/t/p/w500\($0)" } ?? mov.poster
+                            let bg = (mv["backdrop_path"] as? String)?.nilIfEmpty.map { "https://image.tmdb.org/t/p/w1280\($0)" } ?? mov.background
+                            let ov = ((mv["overview"] as? String)?.nilIfEmpty ?? mov.description ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                            if let relRaw = mv["release_date"] as? String, relRaw.count >= 10 {
+                                let rel = String(relRaw.prefix(10))
+                                if let rd = parseIsoDate(rel), rd >= recentCutoff {
+                                    let prev = MetaPreview(id: mov.id, type: "movie", name: title, poster: poster, background: bg, description: ov.nilIfEmpty, releaseInfo: String(rel.prefix(4)), imdbRating: mov.imdbRating, genres: mov.genres)
+                                    await collector.add(
+                                        CalendarEntry(id: "fmov_\(tid)", kind: "movie", dateIso: rel, airTime: nil, title: title, subtitle: "Sortie officielle • Suivi", episodeCode: nil, overview: ov.nilIfEmpty, poster: poster, isFollowed: true, isRecommended: true, preview: prev),
+                                        cutoff: recentCutoff, maxF: maxFuture, kidsOnly: kidsMode
+                                    )
+                                }
+                            }
+                            if let colObj = mv["belongs_to_collection"] as? [String: Any], let colId = colObj["id"] as? Int,
+                               let cTxt = await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/collection/\(colId)?api_key=\(key)&language=fr-FR"),
+                               let cd = cTxt.data(using: .utf8),
+                               let cRoot = try? JSONSerialization.jsonObject(with: cd) as? [String: Any],
+                               let parts = cRoot["parts"] as? [[String: Any]] {
+                                for part in parts {
+                                    guard let pid = part["id"] as? Int, pid != tid,
+                                          let pRelRaw = part["release_date"] as? String, pRelRaw.count >= 10 else { continue }
+                                    let pRel = String(pRelRaw.prefix(10))
+                                    guard let pd = parseIsoDate(pRel), pd >= recentCutoff else { continue }
+                                    let pTitle = ((part["title"] as? String)?.nilIfEmpty ?? (part["original_title"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                    guard !pTitle.isEmpty else { continue }
+                                    let pPoster = (part["poster_path"] as? String)?.nilIfEmpty.map { "https://image.tmdb.org/t/p/w500\($0)" }
+                                    let pBg = (part["backdrop_path"] as? String)?.nilIfEmpty.map { "https://image.tmdb.org/t/p/w1280\($0)" }
+                                    let pOv = (part["overview"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                    let prev = MetaPreview(id: "tmdb:\(pid)", type: "movie", name: pTitle, poster: pPoster, background: pBg, description: pOv.nilIfEmpty, releaseInfo: String(pRel.prefix(4)), imdbRating: nil, genres: nil)
+                                    await collector.add(
+                                        CalendarEntry(id: "fcol_\(pid)", kind: "movie", dateIso: pRel, airTime: nil, title: pTitle, subtitle: "Suite de \(title)", episodeCode: nil, overview: pOv.nilIfEmpty, poster: pPoster, isFollowed: true, isRecommended: true, preview: prev),
+                                        cutoff: recentCutoff, maxF: maxFuture, kidsOnly: kidsMode
+                                    )
+                                }
+                            }
+                        }
+                    } else if baseId.hasPrefix("tt") || baseId.hasPrefix("tmdb:") {
+                        let enc = baseId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? baseId
+                        if let txt = await StremioClient.shared.fetchRawString("\(publicTmdbFr)/meta/movie/\(enc).json"),
+                           let d = txt.data(using: .utf8),
+                           let root = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                           let meta = root["meta"] as? [String: Any],
+                           let relRaw = meta["released"] as? String, relRaw.count >= 10 {
+                            let rel = String(relRaw.prefix(10))
+                            if let rd = parseIsoDate(rel), rd >= recentCutoff {
+                                let title = ((meta["name"] as? String)?.nilIfEmpty ?? mov.name).trimmingCharacters(in: .whitespacesAndNewlines)
+                                let poster = (meta["poster"] as? String)?.hasPrefix("http") == true ? (meta["poster"] as? String) : mov.poster
+                                let ov = (meta["description"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                                let prev = MetaPreview(id: mov.id, type: "movie", name: title, poster: poster, background: mov.background, description: ov.nilIfEmpty, releaseInfo: String(rel.prefix(4)), imdbRating: mov.imdbRating, genres: mov.genres)
+                                await collector.add(
+                                    CalendarEntry(id: "efmov_\(baseId)", kind: "movie", dateIso: rel, airTime: nil, title: title, subtitle: "Sortie officielle • Suivi", episodeCode: nil, overview: ov.nilIfEmpty, poster: poster, isFollowed: true, isRecommended: true, preview: prev),
+                                    cutoff: recentCutoff, maxF: maxFuture, kidsOnly: kidsMode
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // 2) Films annoncés / sorties cinéma en France
             group.addTask {
                 if let key {

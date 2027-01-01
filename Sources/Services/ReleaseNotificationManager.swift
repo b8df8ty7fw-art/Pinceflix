@@ -48,10 +48,14 @@ final class ReleaseNotificationManager {
             let key = "\(e.kind):\(e.preview.id):\(e.episodeCode ?? "0"):\(e.dateIso)"
 
             let epPart: String = {
-                var parts: [String] = []
-                if let code = e.episodeCode, !code.isEmpty { parts.append(code) }
-                if let sub = e.subtitle, !sub.isEmpty { parts.append(sub) }
-                return parts.isEmpty ? "Sortie officielle disponible" : parts.joined(separator: " — ")
+                let sub = (e.subtitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let code = (e.episodeCode ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !sub.isEmpty && !code.isEmpty && !sub.lowercased().hasPrefix(code.lowercased()) {
+                    return "\(code) • \(sub)"
+                }
+                if !sub.isEmpty { return sub }
+                if !code.isEmpty { return code }
+                return "Sortie officielle disponible"
             }()
 
             // A) Sortie parue aujourd'hui ou dans les 48 dernières heures -> alerte immédiate (dédupliquée)

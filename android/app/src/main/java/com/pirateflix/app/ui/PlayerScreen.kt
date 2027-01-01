@@ -343,6 +343,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
+            .setAllowedVideoJoiningTimeMs(5000L)
         val dsFactory = OkHttpDataSource.Factory(StremioClient.http)
             .setUserAgent(
                 if (isTrailer) "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X; fr_FR)"
@@ -370,6 +371,30 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
             .setHandleAudioBecomingNoisy(true)
             .build().apply {
                 playWhenReady = true
+                // Synchro Audio/Vidéo automatique native : si le flux est fluide -> rien à faire ;
+                // si une rafale d'images sautées désynchronise le son et l'image, recalage automatique en 1 clic invisible !
+                addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                    private var droppedAccum = 0
+                    private var windowStartMs = 0L
+                    private var lastAutoResyncMs = 0L
+                    override fun onDroppedVideoFrames(
+                        eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                        droppedFrames: Int,
+                        elapsedMs: Long
+                    ) {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (now - windowStartMs > 3500L) {
+                            windowStartMs = now
+                            droppedAccum = 0
+                        }
+                        droppedAccum += droppedFrames
+                        if (droppedAccum >= 22 && (now - lastAutoResyncMs) > 18_000L && isPlaying && currentPosition > 3000L && !isLiveTv) {
+                            lastAutoResyncMs = now
+                            droppedAccum = 0
+                            seekTo(currentPosition)
+                        }
+                    }
+                })
             }
     }
 

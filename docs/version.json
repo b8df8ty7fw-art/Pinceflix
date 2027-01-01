@@ -1,8 +1,8 @@
 {
-  "version": "6.2.0",
-  "build": 187,
+  "version": "6.3.0",
+  "build": 188,
   "releaseDate": "2027-01-01",
-  "notes": "v6.2.0 — Migration intégrale 100 % PirateFlix de tous les liens (dépôt GitHub PirateFlix, GitHub Pages PirateFlix, registre Gist pirateflix-gateway.json, assets Release & dossier Windows PirateFlix), et refonte sémantique multi-facettes de CinéChat IA avec choix multiples interactifs pour répondre précisément à n'importe quelle demande pointue (ex. film/K-drama d'histoire de famille et PDG, scénario précis, origine, durée, époque).",
+  "notes": "v6.3.0 — Écran choix de profil épuré (logo navire centré et mis en valeur, 1 seul bouton Gérer les profils), synchronisation Audio/Vidéo automatique native sans intervention sur les flux décalés, CinéChat IA niveau Gemini (retrouve un film/série depuis des souvenirs flous, acteurs même en minuscules et année exacte ou approximative), réintégration complète de l'introduction PirateFlix (passage discret au clic ou touche OK sans bouton), et notifications de sorties étendues à la ligne Reprendre la lecture sur toutes les plateformes.",
   "webUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

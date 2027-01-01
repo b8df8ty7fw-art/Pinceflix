@@ -127,6 +127,7 @@ struct CachedAsyncImage<Placeholder: View>: View {
 struct PirateFlixBrandView: View {
     @EnvironmentObject var appState: AppState
     var height: CGFloat = 28
+    var showTextWithPirateImage: Bool = false
 
     var body: some View {
         let isPirate = appState.isPirateFlixTheme
@@ -137,22 +138,39 @@ struct PirateFlixBrandView: View {
                         .resizable()
                         .scaledToFit()
                         .frame(height: height * 1.25)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-                Text("PIRATEFLIX")
-                    .font(.system(size: height * 0.90, weight: .black, design: .serif))
-                    .tracking(2.0)
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.84, green: 0.91, blue: 0.94),
-                                Color(red: 0.55, green: 0.73, blue: 0.82),
-                                Color(red: 0.23, green: 0.51, blue: 0.65)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
+                        .clipShape(RoundedRectangle(cornerRadius: max(6, height * 0.14)))
+                    if showTextWithPirateImage {
+                        Text("PIRATEFLIX")
+                            .font(.system(size: height * 0.90, weight: .black, design: .serif))
+                            .tracking(2.0)
+                            .foregroundStyle(
+                                LinearGradient(
+                                    colors: [
+                                        Color(red: 0.84, green: 0.91, blue: 0.94),
+                                        Color(red: 0.55, green: 0.73, blue: 0.82),
+                                        Color(red: 0.23, green: 0.51, blue: 0.65)
+                                    ],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )
+                            )
+                    }
+                } else {
+                    Text("PIRATEFLIX")
+                        .font(.system(size: height * 0.90, weight: .black, design: .serif))
+                        .tracking(2.0)
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.84, green: 0.91, blue: 0.94),
+                                    Color(red: 0.55, green: 0.73, blue: 0.82),
+                                    Color(red: 0.23, green: 0.51, blue: 0.65)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
                         )
-                    )
+                }
             } else {
                 if let uiImg = ImageAssetCache.clawImage {
                     Image(uiImage: uiImg)

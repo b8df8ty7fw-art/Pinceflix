@@ -152,6 +152,54 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
         mediaPlayer.audio?.volume = 100
         mediaPlayer.currentAudioPlaybackDelay = audioDelayMs * 1000
         mediaPlayer.play()
+
+        // Synchro Audio/Vidéo automatique native : si le flux est déjà synchro (< 90 ms) -> aucune action ;
+        // si un décalage de conteneur MKV/MP4 est détecté (ex. Kaamelott S01E05), recalage automatique transparent !
+        if audioDelayMs == 0 && !url.absoluteString.lowercased().contains(".m3u8") {
+            let targetUrlStr = url.absoluteString
+            let langParam = languageMode.rawValue
+            Task.detached(priority: .utility) { [weak self] in
+                guard let gw = await Self.resolveAutoAvSyncGateway(),
+                      let encU = targetUrlStr.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                      let probeUrl = URL(string: "\(gw)/probe/av-sync?url=\(encU)&lang=\(langParam)") else { return }
+                var req = URLRequest(url: probeUrl)
+                req.timeoutInterval = 4.5
+                guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                      let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let offMs = obj["avOffsetMs"] as? Int,
+                      abs(offMs) >= 90, abs(offMs) <= 2200 else { return }
+                await MainActor.run { [weak self] in
+                    guard let self, !self.isShutDown,
+                          self.mediaPlayer.media?.url?.absoluteString == targetUrlStr,
+                          self.mediaPlayer.currentAudioPlaybackDelay == 0 else { return }
+                    self.mediaPlayer.currentAudioPlaybackDelay = -offMs * 1000
+                }
+            }
+        }
+    }
+
+    private static var cachedSyncGw: String = ""
+    private static var cachedSyncGwAt: Date = .distantPast
+
+    private static func resolveAutoAvSyncGateway() async -> String? {
+        if !cachedSyncGw.isEmpty && Date().timeIntervalSince(cachedSyncGwAt) < 300 {
+            return cachedSyncGw
+        }
+        let ts = Int(Date().timeIntervalSince1970)
+        guard let u = URL(string: "https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pirateflix-gateway.json?ts=\(ts)") else { return nil }
+        var req = URLRequest(url: u)
+        req.timeoutInterval = 3.0
+        if let (data, resp) = try? await URLSession.shared.data(for: req),
+           let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let cloud = (obj["cloudUrl"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           cloud.hasPrefix("https://") {
+            cachedSyncGw = cloud.hasSuffix("/") ? String(cloud.dropLast()) : cloud
+            cachedSyncGwAt = Date()
+            return cachedSyncGw
+        }
+        return cachedSyncGw.isEmpty ? nil : cachedSyncGw
     }
 
     /// Lecture / Pause instantané avec protection anti double-clic (télécommande Apple TV) et mise à jour UI optimiste.

@@ -122,6 +122,7 @@ private struct PirateFlixVideoIntroView: View {
     @State private var endObserver: NSObjectProtocol? = nil
     @State private var timeObserver: Any? = nil
     @State private var finished = false
+    @State private var appearedUptime: TimeInterval = 0
     #if os(tvOS)
     @FocusState private var okSkipFocused: Bool
     #endif
@@ -135,7 +136,7 @@ private struct PirateFlixVideoIntroView: View {
             }
             #if os(tvOS)
             // Ancre invisible sans texte : seul l'appui sur OK de la télécommande saute l'intro proprement en fondu
-            Button(action: completeNow) {
+            Button(action: { completeNow(userSkipped: true) }) {
                 Color.clear
                     .frame(width: 2, height: 2)
                     .opacity(0.001)
@@ -147,11 +148,16 @@ private struct PirateFlixVideoIntroView: View {
         }
         .contentShape(Rectangle())
         #if !os(tvOS)
-        .onTapGesture { completeNow() }
+        .onTapGesture { completeNow(userSkipped: true) }
         #endif
         .onAppear {
+            appearedUptime = ProcessInfo.processInfo.systemUptime
+            #if canImport(AVFoundation)
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, options: [])
+            try? AVAudioSession.sharedInstance().setActive(true)
+            #endif
             #if os(tvOS)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
                 okSkipFocused = true
             }
             #endif
@@ -222,8 +228,9 @@ private struct PirateFlixVideoIntroView: View {
         }
     }
 
-    private func completeNow() {
+    private func completeNow(userSkipped: Bool = false) {
         guard !finished else { return }
+        if userSkipped && (ProcessInfo.processInfo.systemUptime - appearedUptime) < 0.55 { return }
         finished = true
         // Ne PAS détruire la couche vidéo avant la fin du fondu SwiftUI (évite le flash noir sec !) — cleanup() se fait dans onDisappear.
         fadeOutPlayerAudio(player)

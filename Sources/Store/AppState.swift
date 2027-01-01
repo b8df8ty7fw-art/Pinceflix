@@ -2991,8 +2991,16 @@ final class AppState: ObservableObject {
         defer { isLoadingCalendar = false }
         var seen = Set<String>()
         var combined: [MetaPreview] = []
-        for item in (favorites + watchHistory.map(\.item)) {
-            if seen.insert(item.uniqueKey).inserted { combined.append(item) }
+        let historyItems: [MetaPreview] = watchHistory.map { wp in
+            if wp.episodeId != nil && wp.item.type.lowercased() == "movie" {
+                return MetaPreview(id: wp.item.id, type: "series", name: wp.item.name, poster: wp.item.poster, background: wp.item.background, description: wp.item.description, releaseInfo: wp.item.releaseInfo, imdbRating: wp.item.imdbRating, genres: wp.item.genres)
+            }
+            return wp.item
+        }
+        for item in (favorites + historyItems) {
+            let baseId = (item.id.components(separatedBy: ":").first ?? item.id).lowercased()
+            let dedupKey = "\(item.type.lowercased() == "movie" ? "movie" : "series"):\(baseId)"
+            if seen.insert(dedupKey).inserted { combined.append(item) }
         }
         let followedSeries = combined.filter { $0.type.lowercased() != "movie" }
         let followedMovies = combined.filter { $0.type.lowercased() == "movie" }
@@ -3853,6 +3861,9 @@ final class AppState: ObservableObject {
 
             persist()
             syncTopShelfCache()
+            if releaseNotificationsEnabled && !activeProfileIsTvMode {
+                Task { await self.refreshCalendar(force: true) }
+            }
             let fmt = DateFormatter()
             fmt.timeStyle = .short
             nuvioSyncStatus = "Synchronisé avec Nuvio (\(profiles.count) profil(s) • \(fmt.string(from: Date())))"

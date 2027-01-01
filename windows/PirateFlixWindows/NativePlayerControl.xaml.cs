@@ -160,6 +160,34 @@ public partial class NativePlayerControl : UserControl, IDisposable
                     _mediaPlayer.Time = seekMs;
                 }
             }
+            if (_payload?.IsLiveTv != true && !string.IsNullOrWhiteSpace(okUrl) && _mediaPlayer != null && _mediaPlayer.AudioDelay == 0)
+            {
+                var probeStreamUrl = okUrl;
+                var gwBase = string.IsNullOrWhiteSpace(_payload?.GatewayUrl) ? "http://127.0.0.1:8787" : _payload.GatewayUrl.TrimEnd('/');
+                _ = System.Threading.Tasks.Task.Run(async () =>
+                {
+                    try
+                    {
+                        using var hc = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(4.0) };
+                        var resJson = await hc.GetStringAsync($"{gwBase}/probe/av-sync?url={Uri.EscapeDataString(probeStreamUrl)}");
+                        using var doc = System.Text.Json.JsonDocument.Parse(resJson);
+                        if (doc.RootElement.TryGetProperty("avOffsetMs", out var offEl) && offEl.TryGetInt32(out var offMs) && Math.Abs(offMs) >= 90 && Math.Abs(offMs) <= 2200)
+                        {
+                            _ = Dispatcher.BeginInvoke(() =>
+                            {
+                                if (_isClosing || _mediaPlayer == null || _mediaPlayer.AudioDelay != 0) return;
+                                try
+                                {
+                                    _mediaPlayer.SetAudioDelay(-offMs * 1000L);
+                                    ShowToast($"🔄 Synchro A/V auto ({(offMs > 0 ? "-" : "+")}{Math.Abs(offMs)} ms)");
+                                }
+                                catch { }
+                            });
+                        }
+                    }
+                    catch { }
+                });
+            }
             if (!_appliedInitialTrackSelection)
             {
                 _appliedInitialTrackSelection = true;

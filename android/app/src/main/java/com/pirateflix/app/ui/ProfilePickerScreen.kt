@@ -277,20 +277,32 @@ fun ProfilePickerScreen(appState: AppState) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        if (AppBrandTheme.isPirateFlix) {
+            Image(
+                painter = androidx.compose.ui.res.painterResource(id = com.pirateflix.app.R.drawable.pirateflix_banner),
+                contentDescription = "PirateFlix",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .height(if (appState.isTV) 104.dp else 78.dp)
+                    .clip(RoundedCornerShape(14.dp))
+            )
+        } else {
+            Text(
+                AppBrandTheme.brandUpper,
+                color = PirateFlixAccent,
+                fontFamily = AppBrandTheme.brandFontFamily,
+                fontSize = if (appState.isTV) 38.sp else 28.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 3.sp
+            )
+        }
+        Spacer(Modifier.height(12.dp))
         Text(
-            AppBrandTheme.brandUpper,
-            color = if (AppBrandTheme.isPirateFlix) AppBrandTheme.accentBright else PirateFlixAccent,
-            fontFamily = AppBrandTheme.brandFontFamily,
-            fontSize = if (appState.isTV) 38.sp else 28.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 3.sp
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            if (isManaging) "Modifier un profil" else "Qui est-ce ?",
+            if (isManaging) "Gérer les profils" else "Qui est-ce ?",
             color = Color.White,
-            fontSize = if (appState.isTV) 32.sp else 24.sp,
-            fontWeight = FontWeight.Bold
+            fontSize = if (appState.isTV) 30.sp else 24.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
         )
         Spacer(Modifier.height(28.dp))
 

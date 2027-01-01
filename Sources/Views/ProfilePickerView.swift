@@ -196,25 +196,19 @@ struct ProfilePickerView: View {
             ZStack {
                 Color(red: 0.04, green: 0.04, blue: 0.06).ignoresSafeArea()
 
-                VStack(spacing: 28) {
-                    HStack {
-                        PirateFlixBrandView(height: 26)
-                        Spacer()
-                        #if os(iOS)
-                        Button(isManaging ? "Terminé" : "Modifier") {
-                            isManaging.toggle()
-                        }
-                        .foregroundStyle(.white)
-                        #endif
+                VStack(spacing: 22) {
+                    Spacer(minLength: 8)
+
+                    VStack(spacing: 14) {
+                        PirateFlixBrandView(height: useHorizontalLayout ? 82 : 64)
+                            .shadow(color: .black.opacity(0.55), radius: 14, y: 6)
+
+                        Text(isManaging ? "Gérer les profils" : "Qui est-ce ?")
+                            .font(useHorizontalLayout ? .largeTitle.bold() : .title2.bold())
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
                     }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 16)
-
-                    Spacer()
-
-                    Text(isManaging ? "Gérer les profils" : "Qui est-ce ?")
-                        .font(.largeTitle.bold())
-                        .foregroundStyle(.white)
+                    .padding(.top, 8)
 
                     if useHorizontalLayout {
                         // iPad & Apple TV : rangée horizontale centrée avec focus immédiat sur le DERNIER profil sélectionné !

@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "6.3.0",
+          "date": "2027-01-01",
+          "localizedDescription": "v6.3.0 : Écran choix de profil épuré (logo navire centré et agrandi, 1 seul bouton Gérer les profils), synchronisation Audio/Vidéo automatique native sur les flux décalés, CinéChat IA niveau Gemini (retrouve un film/série à partir de souvenirs flous, d'acteurs et d'une année exacte ou approximative), introduction PirateFlix réintégrée avec passage discret (clic / OK sans bouton), et notifications de sorties actives aussi sur Reprendre la lecture.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "6.2.0",
           "date": "2027-01-01",
           "localizedDescription": "v6.2.0 : Liens 100 % PirateFlix (dépôt GitHub, GitHub Pages, registre passerelle & IPA), et refonte sémantique multi-facettes de CinéChat IA avec choix multiples interactifs sur toutes les plateformes pour répondre précisément aux demandes les plus pointues (ex. film/K-drama d'histoire de famille et PDG).",

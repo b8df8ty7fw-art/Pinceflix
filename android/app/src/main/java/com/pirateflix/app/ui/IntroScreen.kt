@@ -156,9 +156,15 @@ private fun PirateFlixVideoIntroScreen(appState: AppState, onFinish: () -> Unit)
     }
     val skipInteraction = remember { MutableInteractionSource() }
     val tvFocusReq = remember { FocusRequester() }
+    val openedAtMs = remember { android.os.SystemClock.uptimeMillis() }
+    val skipIfReady: () -> Unit = {
+        if (android.os.SystemClock.uptimeMillis() - openedAtMs >= 550L) {
+            finishWithFade()
+        }
+    }
     LaunchedEffect(Unit) {
         if (appState.isTV) {
-            delay(40L)
+            delay(550L)
             runCatching { tvFocusReq.requestFocus() }
         }
     }
@@ -172,11 +178,11 @@ private fun PirateFlixVideoIntroScreen(appState: AppState, onFinish: () -> Unit)
                 if (ev.type == KeyEventType.KeyDown && (
                         ev.key == Key.DirectionCenter || ev.key == Key.Enter || ev.key == Key.NumPadEnter || ev.key == Key.Spacebar
                     )) {
-                    finishWithFade()
+                    skipIfReady()
                     true
                 } else false
             }
-            .clickable(interactionSource = skipInteraction, indication = null) { finishWithFade() },
+            .clickable(interactionSource = skipInteraction, indication = null) { skipIfReady() },
         contentAlignment = Alignment.Center
     ) {
         if (appState.isTV) {

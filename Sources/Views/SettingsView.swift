@@ -928,7 +928,7 @@ struct SettingsView: View {
                     appState.saveAccessibilitySettings()
                 }
 
-            Toggle("🔔 Notifications de sorties (épisodes, films & séries suivis)", isOn: $appState.releaseNotificationsEnabled)
+            Toggle("🔔 Notifications de sorties (Ma liste & Reprendre la lecture)", isOn: $appState.releaseNotificationsEnabled)
                 .onChange(of: appState.releaseNotificationsEnabled) { _, enabled in
                     appState.saveAccessibilitySettings()
                     if enabled {

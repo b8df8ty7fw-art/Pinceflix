@@ -102,12 +102,14 @@ object ReleaseNotificationManager {
             sentObj.put(key, System.currentTimeMillis())
 
             val epPart = buildString {
-                if (!e.episodeCode.isNullOrBlank()) append(e.episodeCode)
-                if (!e.subtitle.isNullOrBlank()) {
-                    if (isNotEmpty()) append(" — ")
-                    append(e.subtitle)
+                val sub = e.subtitle?.trim().orEmpty()
+                val code = e.episodeCode?.trim().orEmpty()
+                when {
+                    sub.isNotEmpty() && code.isNotEmpty() && !sub.startsWith(code, ignoreCase = true) -> append("$code • $sub")
+                    sub.isNotEmpty() -> append(sub)
+                    code.isNotEmpty() -> append(code)
+                    else -> append("Sortie officielle disponible")
                 }
-                if (isEmpty()) append("Sortie officielle disponible")
             }
             val whenTxt = if (e.dateIso == todayIso) {
                 e.airTime?.takeIf { it.isNotBlank() }?.let { "Aujourd'hui à $it" } ?: "Aujourd'hui"

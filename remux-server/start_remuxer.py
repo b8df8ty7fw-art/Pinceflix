@@ -321,10 +321,16 @@ def _probe_with_ffprobe(direct_url: str) -> dict | None:
             "duration": float(fmt.get("duration") or 0.0),
         }
         v_streams = [s for s in streams if s.get("codec_type") == "video"]
+        v_start_sec = 0.0
         if v_streams:
             v0 = v_streams[0]
             info["v_codec"] = (v0.get("codec_name") or "unknown").lower()
             info["pix_fmt"] = (v0.get("pix_fmt") or "unknown").lower()
+            try:
+                v_start_sec = float(v0.get("start_time") or 0.0)
+            except Exception:
+                v_start_sec = 0.0
+        info["video_start_sec"] = v_start_sec
 
         a_streams = [s for s in streams if s.get("codec_type") == "audio"]
         if a_streams:
@@ -339,6 +345,13 @@ def _probe_with_ffprobe(direct_url: str) -> dict | None:
                 title = (tags.get("title") or tags.get("TITLE") or "").strip()
                 a_codec = (s.get("codec_name") or "").lower()
                 a_ch = int(s.get("channels") or 0)
+                try:
+                    a_start_sec = float(s.get("start_time") or 0.0)
+                    av_off_ms = int(round((a_start_sec - v_start_sec) * 1000.0))
+                    if abs(av_off_ms) > 12000:
+                        av_off_ms = 0
+                except Exception:
+                    av_off_ms = 0
                 is_fr = is_french_meta(lang, title)
                 is_ad = is_audio_desc_meta(disp, title)
                 tracks.append({
@@ -348,6 +361,7 @@ def _probe_with_ffprobe(direct_url: str) -> dict | None:
                     "label": format_audio_label(lang, title, i, is_ad=is_ad),
                     "codec": a_codec,
                     "channels": a_ch,
+                    "avOffsetMs": av_off_ms,
                     "isFrench": is_fr,
                     "isAudioDesc": is_ad,
                 })
@@ -430,10 +444,17 @@ def probe_media(direct_url: str) -> dict:
             if container.duration:
                 info["duration"] = container.duration / 1_000_000.0
             v_streams = [s for s in container.streams if s.type == "video"]
+            v_start_sec = 0.0
             if v_streams:
                 v0 = v_streams[0]
                 info["v_codec"] = (getattr(v0.codec_context, "name", None) or "unknown").lower()
                 info["pix_fmt"] = (getattr(v0.codec_context, "pix_fmt", None) or "unknown").lower()
+                try:
+                    if v0.start_time is not None and v0.time_base is not None:
+                        v_start_sec = float(v0.start_time * v0.time_base)
+                except Exception:
+                    v_start_sec = 0.0
+            info["video_start_sec"] = v_start_sec
 
             a_streams = [s for s in container.streams if s.type == "audio"]
             if a_streams:
@@ -447,6 +468,15 @@ def probe_media(direct_url: str) -> dict:
                     disp = int(getattr(s, "disposition", 0) or 0)
                     a_codec = (getattr(s.codec_context, "name", None) or "").lower()
                     a_ch = int(getattr(s.codec_context, "channels", 0) or 0)
+                    av_off_ms = 0
+                    try:
+                        if s.start_time is not None and s.time_base is not None:
+                            a_start_sec = float(s.start_time * s.time_base)
+                            av_off_ms = int(round((a_start_sec - v_start_sec) * 1000.0))
+                            if abs(av_off_ms) > 12000:
+                                av_off_ms = 0
+                    except Exception:
+                        av_off_ms = 0
                     is_fr = is_french_meta(lang, title)
                     is_ad = is_audio_desc_meta(disp, title)
                     label = format_audio_label(lang, title, i, is_ad=is_ad)
@@ -457,6 +487,7 @@ def probe_media(direct_url: str) -> dict:
                         "label": label,
                         "codec": a_codec,
                         "channels": a_ch,
+                        "avOffsetMs": av_off_ms,
                         "isFrench": is_fr,
                         "isAudioDesc": is_ad,
                     })
@@ -873,18 +904,22 @@ def cleanup_old_sessions(keep_sid: str | None = None):
         stop_session(sid)
 
 
-def _audio_encode_args(track_meta: dict, out_idx: int | None = None) -> list[str]:
+def _audio_encode_args(track_meta: dict, out_idx: int | None = None, force_resync: bool = False) -> list[str]:
+    av_off = abs(int(track_meta.get("avOffsetMs") or 0))
+    need_sync = force_resync or av_off >= 90
     is_direct_aac = (
-        track_meta.get("codec") == "aac"
+        not need_sync
+        and track_meta.get("codec") == "aac"
         and 0 < int(track_meta.get("channels") or 0) <= 2
     )
     bitrate = "128k" if IS_CLOUD_ENV else "192k"
+    aresample_filter = "aresample=async=1000:min_hard_comp=0.100:first_pts=0"
     if out_idx is None:
-        return ["-c:a", "copy"] if is_direct_aac else ["-c:a", "aac", "-ac", "2", "-b:a", bitrate, "-ar", "48000", "-af", "aresample=async=1"]
+        return ["-c:a", "copy"] if is_direct_aac else ["-c:a", "aac", "-ac", "2", "-b:a", bitrate, "-ar", "48000", "-af", aresample_filter]
     sel = f":a:{out_idx}"
     if is_direct_aac:
         return [f"-c{sel}", "copy"]
-    return [f"-c{sel}", "aac", f"-ac{sel}", "2", f"-b{sel}", bitrate, f"-ar{sel}", "48000", f"-filter{sel}", "aresample=async=1"]
+    return [f"-c{sel}", "aac", f"-ac{sel}", "2", f"-b{sel}", bitrate, f"-ar{sel}", "48000", f"-filter{sel}", aresample_filter]
 
 
 def build_master_playlist(sess: dict) -> str:
@@ -1929,6 +1964,33 @@ class HLSHandler(BaseHTTPRequestHandler):
                     pass
             return
 
+        if path == "/probe/av-sync":
+            qs = urllib.parse.parse_qs(parsed.query)
+            target_url = (qs.get("url") or [""])[0]
+            lang_mode = (qs.get("lang") or ["vf"])[0]
+            if not target_url.startswith(("http://", "https://")):
+                self.send_json({"ok": False, "avOffsetMs": 0}, status=400)
+                return
+            try:
+                _assert_safe_media_url(target_url)
+                direct_url = resolve_direct_url(target_url)
+                _assert_safe_media_url(direct_url)
+                info = probe_media(direct_url)
+                tracks = info["audio_tracks"]
+                rec_idx = pick_audio_index_for_mode(tracks, info["default_audio_idx"], lang_mode=lang_mode)
+                t_meta = tracks[rec_idx] if 0 <= rec_idx < len(tracks) else {}
+                off_ms = int(t_meta.get("avOffsetMs") or 0)
+                self.send_json({
+                    "ok": True,
+                    "avOffsetMs": off_ms,
+                    "needsSync": abs(off_ms) >= 90,
+                    "severeDesync": abs(off_ms) > 2200,
+                    "audioIndex": rec_idx,
+                })
+            except Exception as e:
+                self.send_json({"ok": False, "avOffsetMs": 0, "error": str(e)}, status=200)
+            return
+
         if path == "/media/probe":
             qs = urllib.parse.parse_qs(parsed.query)
             target_url = (qs.get("url") or [""])[0]
@@ -1947,6 +2009,7 @@ class HLSHandler(BaseHTTPRequestHandler):
                     start_sec = 0.0
                 tracks = info["audio_tracks"]
                 rec_idx = pick_audio_index_for_mode(tracks, info["default_audio_idx"], lang_mode=lang_mode, orig_lang=orig_lang, is_anim=is_anim)
+                rec_off = int(tracks[rec_idx].get("avOffsetMs") or 0) if 0 <= rec_idx < len(tracks) else 0
                 self.send_json({
                     "ok": True,
                     "vCodec": info["v_codec"],
@@ -1954,6 +2017,7 @@ class HLSHandler(BaseHTTPRequestHandler):
                     "duration": info["duration"],
                     "defaultAudio": info["default_audio_idx"],
                     "recommendedAudio": rec_idx,
+                    "avOffsetMs": rec_off,
                     "audioTracks": tracks,
                     "subtitleTracks": info["subtitle_tracks"],
                 })
@@ -2085,11 +2149,12 @@ class HLSHandler(BaseHTTPRequestHandler):
                     return
 
                 chosen_meta = tracks[chosen] if 0 <= chosen < len(tracks) else {}
-                a_args = _audio_encode_args(chosen_meta, out_idx=None)
+                av_off_ms = int(chosen_meta.get("avOffsetMs") or 0)
+                a_args = _audio_encode_args(chosen_meta, out_idx=None, force_resync=(abs(av_off_ms) >= 90))
                 cmd = [
                     FFMPEG_EXE, "-hide_banner", "-loglevel", "error",
                     "-probesize", "262144", "-analyzeduration", "350000",
-                    "-fflags", "+discardcorrupt+nobuffer+fastseek",
+                    "-fflags", "+genpts+discardcorrupt+nobuffer+fastseek",
                     "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "5",
                     "-user_agent", "Mozilla/5.0",
                 ]
@@ -2119,6 +2184,8 @@ class HLSHandler(BaseHTTPRequestHandler):
                     ]
                 cmd += [
                     *a_args,
+                    "-avoid_negative_ts", "make_zero",
+                    "-max_interleave_delta", "0",
                     "-max_muxing_queue_size", "1024",
                     "-f", "mp4",
                     "-movflags", "frag_keyframe+empty_moov+default_base_moof",

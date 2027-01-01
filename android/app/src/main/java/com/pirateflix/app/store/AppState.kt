@@ -475,8 +475,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
         if (isLoadingCalendar) return
         isLoadingCalendar = true
         try {
-            val allHistoryItems = watchHistory.map { it.item }
-            val combined = (favorites + allHistoryItems).distinctBy { it.uniqueKey }
+            val allHistoryItems = watchHistory.map { wp ->
+                if (!wp.episodeId.isNullOrBlank() && wp.item.type.equals("movie", true)) {
+                    wp.item.copy(type = "series")
+                } else wp.item
+            }
+            val combined = (favorites + allHistoryItems).distinctBy {
+                "${if (it.type.equals("movie", true)) "movie" else "series"}:${it.id.substringBefore(":").lowercase()}"
+            }
             val followedSeries = combined.filter { !it.type.equals("movie", true) }
             val followedMovies = combined.filter { it.type.equals("movie", true) }
             val list = com.pirateflix.app.ui.CalendarService.loadCalendar(
@@ -2580,6 +2586,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
             }
             watchHistory = deduplicateWatchHistory(resolvedHist + keptLocal).take(25)
             persistProfileScopedData()
+            if (releaseNotificationsEnabled && !activeProfileIsTvMode) {
+                viewModelScope.launch { refreshCalendar(force = true) }
+            }
             val timeStr = SimpleDateFormat("HH:mm", Locale.FRANCE).format(Date())
             nuvioStatus = "Synchronisé avec Nuvio (${profiles.size} profils • $timeStr)"
         } catch (e: Exception) {

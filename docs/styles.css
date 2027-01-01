@@ -4116,3 +4116,56 @@ html[data-theme="pirateflix"] .brand-logo {
   font-size: 10.5px;
   color: rgba(255,255,255,0.68);
 }
+
+/* v6.3.0 — Écran choix de profil épuré : logo centré en hauteur sans texte redondant ni double bouton */
+.profile-header {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 14px !important;
+  text-align: center !important;
+  padding: 26px 20px 10px !important;
+}
+.profile-brand-hero {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  gap: 0 !important;
+}
+.profile-brand-hero .brand-pirate-img {
+  height: clamp(68px, 12vw, 108px) !important;
+  width: auto !important;
+  max-width: min(82vw, 310px) !important;
+  object-fit: contain;
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.profile-brand-hero .brand-classic-text {
+  display: none;
+}
+body.theme-pinceflix .profile-brand-hero .brand-pirate-img {
+  display: none !important;
+}
+body.theme-pinceflix .profile-brand-hero .brand-classic-text {
+  display: inline-block;
+  font-size: clamp(32px, 6vw, 48px);
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #e50914;
+}
+#profile-screen-title {
+  margin: 0 !important;
+  font-size: clamp(22px, 4.2vw, 32px) !important;
+  font-weight: 800 !important;
+  white-space: nowrap;
+  letter-spacing: -0.01em;
+}
+.topbar .brand-logo .brand-pirate-img {
+  height: 36px;
+  width: auto;
+  border-radius: 7px;
+}
+body:not(.theme-pinceflix) .topbar .brand-logo > span {
+  display: none;
+}

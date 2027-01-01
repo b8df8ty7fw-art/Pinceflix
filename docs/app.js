@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "6.2.0";
+  const APP_VERSION = "6.3.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -3120,11 +3120,15 @@
   function renderProfileScreen(force = false) {
     const hasProfiles = state.profiles.length > 0;
     profileTitle.textContent = !hasProfiles ? "Bienvenue sur PirateFlix" : (state.manageMode ? "Gérer les profils" : "Qui est-ce ?");
-    btnToggleManage.textContent = state.manageMode ? "Terminé" : "Modifier";
-    btnToggleManage.setAttribute("aria-pressed", String(state.manageMode));
-    btnToggleManage.classList.toggle("hidden", !hasProfiles);
-    btnManageBottom.textContent = state.manageMode ? "Terminé" : "Gérer les profils";
-    btnManageBottom.classList.toggle("hidden", !hasProfiles);
+    if (btnToggleManage) {
+      btnToggleManage.textContent = state.manageMode ? "Terminé" : "Modifier";
+      btnToggleManage.setAttribute("aria-pressed", String(state.manageMode));
+      btnToggleManage.classList.toggle("hidden", !hasProfiles);
+    }
+    if (btnManageBottom) {
+      btnManageBottom.textContent = state.manageMode ? "Terminé" : "Gérer les profils";
+      btnManageBottom.classList.toggle("hidden", !hasProfiles);
+    }
     document.getElementById("btn-add-profile-bottom")?.classList.toggle("hidden", !hasProfiles);
 
     // Diff léger : évite de détruire et recréer le DOM pendant que l'utilisateur clique un profil (synchro Nuvio en arrière-plan)
@@ -3204,8 +3208,8 @@
     focusActiveProfileTile();
   }
 
-  btnToggleManage.addEventListener("click", () => { state.manageMode = !state.manageMode; renderProfileScreen(); focusActiveProfileTile(); });
-  btnManageBottom.addEventListener("click", () => { state.manageMode = !state.manageMode; renderProfileScreen(); focusActiveProfileTile(); });
+  btnToggleManage?.addEventListener("click", () => { state.manageMode = !state.manageMode; renderProfileScreen(); focusActiveProfileTile(); });
+  btnManageBottom?.addEventListener("click", () => { state.manageMode = !state.manageMode; renderProfileScreen(); focusActiveProfileTile(); });
   document.getElementById("btn-add-profile-bottom")?.addEventListener("click", () => openProfileModal(null));
 
   // ==================== MODAL PROFIL ====================
@@ -8797,15 +8801,21 @@
     const kidsMode = isProfileKidsMode(p);
     const tasteWeights = computeGenreWeights();
 
-    const histItems = (state.history || []).map(h => h.item || h).filter(Boolean);
+    const histItems = (state.history || []).map(h => {
+      const it = h?.item || h;
+      if (!it?.id) return null;
+      return h?.episodeId && isWebMovieItem(it) ? Object.assign({}, it, { type: "series" }) : it;
+    }).filter(Boolean);
     const combinedMap = new Map();
     [...(state.favs || []), ...histItems].forEach(it => {
       if (!it?.id) return;
-      const k = `${it.type}:${it.id}`;
+      const baseK = String(it.id).split(":")[0].toLowerCase();
+      const k = `${isWebMovieItem(it) ? "movie" : "series"}:${baseK}`;
       if (!combinedMap.has(k)) combinedMap.set(k, it);
     });
     const combined = Array.from(combinedMap.values());
     const followedSeries = combined.filter(x => !isWebMovieItem(x));
+    const followedMovies = combined.filter(x => isWebMovieItem(x));
     const followedIds = new Set(combined.map(x => String(x.id).split(":")[0].toLowerCase()));
     const followedNames = new Set(combined.map(x => String(x.name || "").trim().toLowerCase()));
 
@@ -8978,6 +8988,95 @@
                 preview: showPreview
               });
             }
+          }
+        })());
+      });
+
+      // 1b) Films suivis (Ma liste + Reprendre la lecture) : vérifie leur date de sortie officielle & suites de saga !
+      followedMovies.slice(0, 16).forEach(mov => {
+        jobs.push((async () => {
+          const baseId = String(mov.id).split(":")[0];
+          if (key) {
+            try {
+              let tid = baseId.toLowerCase().startsWith("tmdb:") ? Number(baseId.slice(5)) : null;
+              if (!tid && baseId.startsWith("tt")) {
+                const f = await fetchJson(`https://api.themoviedb.org/3/find/${encodeURIComponent(baseId)}?api_key=${encodeURIComponent(key)}&external_source=imdb_id&language=fr-FR`, 7000);
+                tid = f?.movie_results?.[0]?.id || null;
+              }
+              if (tid) {
+                const mv = await fetchJson(`https://api.themoviedb.org/3/movie/${tid}?api_key=${encodeURIComponent(key)}&language=fr-FR`, 7000);
+                if (mv) {
+                  const rel = String(mv.release_date || "").slice(0, 10);
+                  const title = String(mv.title || mov.name || "").trim();
+                  const poster = mv.poster_path ? `https://image.tmdb.org/t/p/w500${mv.poster_path}` : (mov.poster || "");
+                  const bg = mv.backdrop_path ? `https://image.tmdb.org/t/p/w1280${mv.backdrop_path}` : (mov.background || "");
+                  if (rel.length >= 10 && webParseIsoDateMs(rel) >= recentCutoffMs) {
+                    addEntry({
+                      id: `fmov_${tid}`,
+                      kind: "movie",
+                      dateIso: rel,
+                      airTime: null,
+                      title,
+                      subtitle: "Sortie officielle • Suivi",
+                      episodeCode: null,
+                      overview: String(mv.overview || mov.description || "").trim(),
+                      poster,
+                      isFollowed: true,
+                      isRecommended: true,
+                      preview: Object.assign({}, mov, { name: title, poster, background: bg })
+                    });
+                  }
+                  const colId = mv.belongs_to_collection?.id;
+                  if (colId) {
+                    const col = await fetchJson(`https://api.themoviedb.org/3/collection/${colId}?api_key=${encodeURIComponent(key)}&language=fr-FR`, 7000);
+                    for (const part of (col?.parts || [])) {
+                      const pRel = String(part?.release_date || "").slice(0, 10);
+                      if (!part?.id || part.id === tid || pRel.length < 10 || webParseIsoDateMs(pRel) < recentCutoffMs) continue;
+                      const pTitle = String(part.title || part.original_title || "").trim();
+                      if (!pTitle) continue;
+                      const pPoster = part.poster_path ? `https://image.tmdb.org/t/p/w500${part.poster_path}` : "";
+                      const pBg = part.backdrop_path ? `https://image.tmdb.org/t/p/w1280${part.backdrop_path}` : "";
+                      addEntry({
+                        id: `fcol_${part.id}`,
+                        kind: "movie",
+                        dateIso: pRel,
+                        airTime: null,
+                        title: pTitle,
+                        subtitle: `Suite de ${title}`,
+                        episodeCode: null,
+                        overview: String(part.overview || "").trim(),
+                        poster: pPoster,
+                        isFollowed: true,
+                        isRecommended: true,
+                        preview: { id: `tmdb:${part.id}`, tmdbId: part.id, type: "movie", name: pTitle, poster: pPoster, background: pBg, description: part.overview || "", releaseInfo: pRel.slice(0, 4) }
+                      });
+                    }
+                  }
+                }
+              }
+            } catch {}
+          } else if (baseId.startsWith("tt") || baseId.startsWith("tmdb:")) {
+            try {
+              const d = await fetchJson(`${PUBLIC_TMDB_FR_BASE}/meta/movie/${encodeURIComponent(baseId)}.json`, 7000);
+              const meta = d?.meta;
+              const rel = String(meta?.released || "").slice(0, 10);
+              if (meta?.name && rel.length >= 10 && webParseIsoDateMs(rel) >= recentCutoffMs) {
+                addEntry({
+                  id: `efmov_${baseId}`,
+                  kind: "movie",
+                  dateIso: rel,
+                  airTime: null,
+                  title: meta.name,
+                  subtitle: "Sortie officielle • Suivi",
+                  episodeCode: null,
+                  overview: String(meta.description || "").trim(),
+                  poster: meta.poster || mov.poster || "",
+                  isFollowed: true,
+                  isRecommended: true,
+                  preview: Object.assign({}, mov, { name: meta.name, poster: meta.poster || mov.poster || "" })
+                });
+              }
+            } catch {}
           }
         })());
       });
@@ -9181,12 +9280,15 @@
       if (!e || !e.isFollowed || !e.dateIso) continue;
       const dMs = webParseIsoDateMs(e.dateIso);
       if (dMs < twoDaysAgoMs || dMs > todayMs) continue;
-      const notifKey = `${e.type}:${e.id}:${e.season || 0}:${e.episode || 0}:${e.dateIso}`;
+      const mediaKey = e.preview?.id || e.id || e.title || "";
+      const notifKey = `${e.kind || "item"}:${mediaKey}:${e.episodeCode || "0"}:${e.dateIso}`;
       if (sentMap[notifKey]) continue;
       sentMap[notifKey] = Date.now();
-      const epInfo = (e.type !== "movie" && e.season != null && e.episode != null)
-        ? `S${String(e.season).padStart(2, "0")}E${String(e.episode).padStart(2, "0")}${e.episodeTitle ? ` — ${e.episodeTitle}` : ""}`
-        : "Sortie officielle disponible";
+      const subClean = String(e.subtitle || "").trim();
+      const codeClean = String(e.episodeCode || "").trim();
+      const epInfo = subClean
+        ? (codeClean && !subClean.toUpperCase().startsWith(codeClean.toUpperCase()) ? `${codeClean} • ${subClean}` : subClean)
+        : (codeClean || "Sortie officielle disponible");
       const whenTxt = e.dateIso === todayIso ? (e.airTime ? `Aujourd'hui à ${e.airTime}` : "Aujourd'hui") : "Nouvelle sortie";
       showWebReleaseNotification(
         `🎬 ${e.title || "Nouvelle sortie"}`,
@@ -9207,6 +9309,11 @@
 
   function startWebReleaseNotifWatcher() {
     if (webReleaseNotifInterval) clearInterval(webReleaseNotifInterval);
+    setTimeout(() => {
+      if (state.settings?.releaseNotifications && activeProfile() && !isProfileTvMode(activeProfile())) {
+        loadWebCalendar(false).catch(() => {});
+      }
+    }, 3500);
     webReleaseNotifInterval = setInterval(() => {
       if (state.settings?.releaseNotifications && activeProfile() && !isProfileTvMode(activeProfile())) {
         loadWebCalendar(true).catch(() => {});
@@ -14044,6 +14151,7 @@
     destroyHls();
     clearTimeout(playbackCheckTimer);
     clearTimeout(videoBlackCheckTimer);
+    if (window._pfAvSyncTimer) { clearInterval(window._pfAvSyncTimer); window._pfAvSyncTimer = null; }
 
     const safeIdx = idx % state.activeStreams.length;
     state.activeStreamIdx = safeIdx;
@@ -14137,6 +14245,50 @@
       videoEl.addEventListener("playing", () => {
         if (myGen === activePlayGeneration && playbackEngineMode === "direct") {
           scheduleDirectAvHealthCheck(myGen, streamUrl, opts);
+          // Synchro Audio/Vidéo automatique native : si le flux est déjà synchro (< 90 ms) -> aucune action ;
+          // si un décalage conteneur est détecté (ex. Kaamelott S01E05), bascule transparente vers le moteur auto-synchro !
+          const syncGw = getHealthyGateway();
+          if (syncGw && !state.isLiveTvPlayback && !opts.forceRemux && !/\.m3u8(\?|$)/i.test(streamUrl)) {
+            fetch(`${syncGw}/probe/av-sync?url=${encodeURIComponent(streamUrl)}&lang=${encodeURIComponent(wantedModeEarly)}`)
+              .then(r => r.ok ? r.json() : null)
+              .then(d => {
+                if (!d || !d.ok || myGen !== activePlayGeneration || playbackEngineMode !== "direct") return;
+                const off = Math.abs(Number(d.avOffsetMs || 0));
+                if (off >= 90 && !playerOverlay.classList.contains("hidden")) {
+                  const curPos = Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : 0;
+                  showToast(`🔄 Synchro audio/vidéo automatique (${d.avOffsetMs > 0 ? "-" : "+"}${off} ms)`);
+                  playStreamAtIndex(safeIdx, Object.assign({}, opts, { forceRemux: true, startSec: curPos, isExplicitSeek: curPos >= 2 }));
+                }
+              })
+              .catch(() => {});
+          }
+          // Watchdog runtime : si l'audio avance mais les images vidéo décrochent (> 40 % d'images perdues), recalage doux 1× !
+          if (window._pfAvSyncTimer) clearInterval(window._pfAvSyncTimer);
+          let lastQTime = videoEl.currentTime || 0;
+          let lastQTotal = 0;
+          let lastQDrop = 0;
+          let didRuntimeResync = false;
+          window._pfAvSyncTimer = setInterval(() => {
+            if (myGen !== activePlayGeneration || playerOverlay.classList.contains("hidden")) {
+              clearInterval(window._pfAvSyncTimer);
+              window._pfAvSyncTimer = null;
+              return;
+            }
+            if (videoEl.paused || videoEl.readyState < 2 || typeof videoEl.getVideoPlaybackQuality !== "function") return;
+            const q = videoEl.getVideoPlaybackQuality();
+            const curT = videoEl.currentTime || 0;
+            const dt = curT - lastQTime;
+            const dTot = (q.totalVideoFrames || 0) - lastQTotal;
+            const dDrop = (q.droppedVideoFrames || 0) - lastQDrop;
+            lastQTime = curT;
+            lastQTotal = q.totalVideoFrames || 0;
+            lastQDrop = q.droppedVideoFrames || 0;
+            if (!didRuntimeResync && dt >= 2.0 && ((dTot > 15 && (dDrop / dTot) > 0.42) || (dTot === 0 && videoEl.videoWidth > 0))) {
+              didRuntimeResync = true;
+              try { videoEl.currentTime = curT + 0.04; } catch {}
+              showToast("🔄 Recalage audio/vidéo automatique");
+            }
+          }, 2800);
         }
       }, { once: true });
       playbackCheckTimer = setTimeout(() => {
@@ -16745,9 +16897,12 @@
       const pv = document.getElementById("pirate-intro-video");
       if (!pov || !pv) { if (onDone) onDone(); return; }
       const voiceIdx = pickRandomPirateIntroIndex();
+      const introOpenedAt = performance.now();
       let settled = false;
       const finishPirate = (userSkipped = false) => {
         if (settled) return;
+        // Protection anti-clic fantôme (550 ms) : le tap/OK sur la carte profil ne doit JAMAIS sauter l'intro !
+        if (userSkipped && (performance.now() - introOpenedAt) < 550) return;
         settled = true;
         clearTimeout(introTimer);
         pv.ontimeupdate = null;
@@ -16771,18 +16926,24 @@
       };
       prepAppCrossfade();
       pov.classList.remove("hidden", "is-fading-out", "is-fading-out-fast");
+      try { pv.pause(); } catch {}
       pv.muted = (state.settings.introSound === "mute");
       pv.volume = 1.0;
+      pv.playsInline = true;
+      pv.setAttribute("playsinline", "");
+      pv.setAttribute("webkit-playsinline", "");
       pv.src = `intro-pirate-${voiceIdx}.mp4?v=${APP_VERSION}`;
-      pv.currentTime = 0;
+      try { pv.load(); } catch {}
       // Amorcer le fondu enchaîné ~0.72 s avant la toute fin de la vidéo pour une entrée 100 % fluide sans coupure sèche !
       pv.ontimeupdate = () => {
-        if (!settled && Number.isFinite(pv.duration) && pv.duration > 1.5 && (pv.duration - pv.currentTime) <= 0.72) {
+        if (!settled && pv.currentTime > 0.6 && Number.isFinite(pv.duration) && pv.duration > 1.5 && (pv.duration - pv.currentTime) <= 0.72) {
           finishPirate(false);
         }
       };
       pv.onended = () => finishPirate(false);
-      pv.onerror = () => finishPirate(true);
+      pv.onerror = () => {
+        if (!settled && (performance.now() - introOpenedAt) > 1200) finishPirate(false);
+      };
       pov.onclick = () => finishPirate(true);
       pirateIntroKeyHandler = (ev) => {
         if (isIntroSkipKey(ev)) {
@@ -16793,11 +16954,24 @@
       };
       window.addEventListener("keydown", pirateIntroKeyHandler, true);
       introTimer = setTimeout(() => finishPirate(false), 11800);
-      pv.play().catch(() => {
-        // Fallback muet si autoplay bloqué sur un navigateur strict
-        pv.muted = true;
-        pv.play().catch(() => finishPirate(true));
-      });
+      const tryPlayIntro = () => {
+        const p = pv.play();
+        if (p && typeof p.catch === "function") {
+          p.catch((err) => {
+            if (settled) return;
+            if (err && err.name === "AbortError") {
+              setTimeout(() => { if (!settled) pv.play().catch(() => {}); }, 120);
+              return;
+            }
+            // Fallback muet si autoplay sonore bloqué par un navigateur strict (jamais couper l'intro !)
+            pv.muted = true;
+            pv.play().catch(() => {
+              setTimeout(() => { if (!settled) finishPirate(false); }, 600);
+            });
+          });
+        }
+      };
+      tryPlayIntro();
       return;
     }
 
@@ -17911,6 +18085,9 @@
       refreshOpenDetailResumeButton();
       upsertContinueWatchingRow();
       refreshAllPosterBadges();
+      if (state.settings?.releaseNotifications && activeProfile() && !isProfileTvMode(activeProfile())) {
+        loadWebCalendar(true).catch(() => {});
+      }
       const nowTxt = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
       updateNuvioUi(`✅ Synchronisé avec Nuvio (${loadNuvioSession()?.email} • ${nowTxt})`);
     } catch (e) {

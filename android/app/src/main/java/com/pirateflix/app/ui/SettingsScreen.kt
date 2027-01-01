@@ -734,7 +734,7 @@ private fun CategoryDetailContent(
                         modifier = leftBackMod
                     )
                     PirateFlixFocusSwitchRow(
-                        title = "🔔 Notifications de sorties (épisodes, films & séries suivis)",
+                        title = "🔔 Notifications de sorties (Ma liste & Reprendre la lecture)",
                         checked = appState.releaseNotificationsEnabled,
                         onCheckedChange = { enabled ->
                             appState.releaseNotificationsEnabled = enabled
