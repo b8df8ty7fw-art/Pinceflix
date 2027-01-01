@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.window.Dialog
+import com.pirateflix.app.data.CinephileAlternative
 import com.pirateflix.app.data.CinephileAssistant
 import com.pirateflix.app.data.CinephileQueryContext
 import com.pirateflix.app.data.EdgeNeuralTtsClient
@@ -37,6 +38,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -2651,8 +2653,8 @@ fun CineChatScreen(appState: AppState) {
     fun runAiQuery(rawText: String) {
         val q = rawText.trim()
         if (q.isBlank() || loading) return
-        val qNorm = CinephileAssistant.fold(q)
-        val isJustNext = Regex("\\b(un autre|une autre|autre chose|pas celui|pas celle|deja vu|suivant|prochain|encore un|autre proposition|change|non autre)\\b").containsMatchIn(qNorm) && qNorm.length < 48
+        val qNorm = q.lowercase()
+        val isJustNext = Regex("\\b(un autre|une autre|autre chose|pas celui|pas celle|déjà vu|deja vu|suivant|prochain|encore un|autre proposition|change|non autre)\\b").containsMatchIn(qNorm) && qNorm.length < 48
         if (isJustNext && pickedAlternatives.isNotEmpty()) {
             selectAlternative(pickedAlternatives.first())
             return
@@ -3045,7 +3047,7 @@ fun CineChatScreen(appState: AppState) {
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
-                                items(pickedAlternatives, key = { it.preview.uniqueKey }) { alt ->
+                                lazyItems(pickedAlternatives, key = { it.preview.uniqueKey }) { alt ->
                                     PirateFlixFocusPill(
                                         text = "${alt.preview.name} (${if (alt.preview.type == "series") "Série" else "Film"})",
                                         selected = false,
