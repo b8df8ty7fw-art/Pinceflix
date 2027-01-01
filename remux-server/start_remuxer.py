@@ -1320,7 +1320,7 @@ def start_sub_extract_session(url: str) -> dict:
 def youtube_xml_to_vtt(xml_text: str) -> str:
     """Convertit un flux XML YouTube timedtext en WebVTT propre."""
     import html as _html
-    lines = ["WEBVTT", ""]
+    lines = ["WEBVTT"]
     def _fmt(sec: float) -> str:
         ms = max(0, int(round(sec * 1000)))
         h, rem = divmod(ms, 3600000)

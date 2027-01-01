@@ -1,8 +1,13 @@
 package com.pirateflix.app.data
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.net.URLEncoder
 import java.text.Normalizer
 
@@ -51,11 +56,18 @@ data class CinephileQueryContext(
     val lastQuery: String = ""
 )
 
+data class CinephileAlternative(
+    val preview: MetaPreview,
+    val runtimeMinutes: Int,
+    val pitch: String
+)
+
 data class CinephileRecommendationResult(
     val preview: MetaPreview,
     val runtimeMinutes: Int,
     val pitch: String,
-    val criteriaSummary: String
+    val criteriaSummary: String,
+    val alternatives: List<CinephileAlternative> = emptyList()
 )
 
 object CinephileAssistant {
@@ -218,6 +230,22 @@ object CinephileAssistant {
     )
 
     private val topicLibraries: List<TopicLibrary> = listOf(
+        TopicLibrary("kdrama_ceo_family", "K-Drama • PDG & Famille", listOf("pdg", "chaebol", "chaebols", "histoire de famille", "histoires de famille", "secret de famille", "secrets de famille", "mariage arrange", "faux mariage", "heritier", "heritiere", "conglomerat", "famille riche", "belle-famille", "dynastie", "secretaire", "romance de bureau", "boss riche", "patron riche", "entreprise familiale"), listOf(
+            TopicEntry("tt6751668", "movie", "Parasite", 2019, 132, "8.5", "Bong Joon-ho", "Palme d'Or et Oscar : une famille modeste de Séoul s'infiltre au service d'un riche PDG de la tech et de sa famille dans une villa d'architecte."),
+            TopicEntry("tt4016934", "movie", "Mademoiselle", 2016, 145, "8.1", "Park Chan-wook", "Dans la Corée des années 30, une jeune servante est engagée auprès d'une riche héritière cloîtrée dans un manoir familial pour détourner sa fortune."),
+            TopicEntry("tt3553442", "movie", "Veteran", 2015, 124, "7.0", "Ryoo Seung-wan", "Un inspecteur incorruptible affronte le jeune héritier PDG tout-puissant d'un immense conglomérat familial (chaebol)."),
+            TopicEntry("tt14819828", "series", "Business Proposal", 2022, 60, "8.1", "Park Seon-ho", "Une employée remplace sa riche amie à un rendez-vous arrangé et tombe face au PDG de sa propre entreprise, qui lui propose un faux mariage pour calmer son grand-père !"),
+            TopicEntry("tt27668559", "series", "Queen of Tears", 2024, 78, "8.2", "Jang Young-woo", "L'héritière PDG d'un immense empire familial coréen et son mari avocat affrontent crises familiales, guerre d'héritage et seconde chance amoureuse."),
+            TopicEntry("tt8242904", "series", "What's Wrong with Secretary Kim", 2018, 65, "8.0", "Park Joon-hwa", "Un vice-PDG narcissique d'un grand groupe familial panique quand sa secrétaire démissionne, sur fond de rivalité fraternelle et de secret de famille."),
+            TopicEntry("tt26693803", "series", "King the Land", 2023, 65, "7.9", "Im Hyun-wook", "En pleine lutte d'héritage familiale pour un empire hôtelier, l'héritier PDG froid craque pour l'employée la plus rayonnante de l'hôtel."),
+            TopicEntry("tt10850932", "series", "Crash Landing on You", 2019, 70, "8.7", "Lee Jeong-hyo", "Une PDG héritière prise dans une rivalité familiale pour l'empire de son père échoue en parapente en Corée du Nord face à un officier intègre."),
+            TopicEntry("tt15222746", "series", "Reborn Rich", 2022, 65, "8.1", "Jung Dae-yoon", "Trahi par la dynastie de PDG qu'il servait, un cadre se réincarne dans le corps du plus jeune petit-fils de cette famille pour conquérir le conglomérat."),
+            TopicEntry("tt3243098", "series", "The Heirs", 2013, 60, "7.5", "Kang Shin-hyo", "Le grand classique des héritiers de PDG coréens : guerres de familles milliardaires, mariages arrangés et amour impossible."),
+            TopicEntry("tt29569035", "series", "My Demon", 2023, 65, "7.7", "Kim Jang-han", "Une jeune PDG entourée d'une famille prête à tout pour l'héritage conclut un mariage arrangé avec un démon charismatique."),
+            TopicEntry("tt13726864", "movie", "Love and Leashes", 2022, 118, "6.3", "Park Hyun-jin", "Dans une grande entreprise de Séoul, une employée ambitieuse et son nouveau chef d'équipe concluent un contrat secret plein d'alchimie."),
+            TopicEntry("tt14518688", "series", "Mine", 2021, 65, "7.6", "Lee Na-jung", "Deux femmes fortes mariées aux héritiers d'un puissant conglomérat familial (chaebol) affrontent secrets de manoir et luttes d'héritage."),
+            TopicEntry("tt20242042", "series", "Little Women", 2022, 70, "7.8", "Kim Hee-won", "Trois sœurs d'une famille modeste découvrent une fortune colossale et se retrouvent face à la dynastie la plus riche de Corée.")
+        )),
         TopicLibrary("yakuza", "Yakuza", listOf("yakuza", "yakusa", "yakuzas", "triade", "triades", "mafia japonaise", "gokudo", "pegre japonaise"), listOf(
             TopicEntry("tt1462667", "movie", "Outrage", 2010, 109, "6.8", "Takeshi Kitano", "Guerre impitoyable de trahisons au sein d'un clan yakuza à Tokyo, orchestrée avec une froideur chirurgicale par Takeshi Kitano."),
             TopicEntry("tt0108188", "movie", "Sonatine, mélodie mortelle", 1993, 94, "7.5", "Takeshi Kitano", "Un yakuza désabusé envoyé à Okinawa comprend qu'il a été piégé par son propre clan : un joyau culte, mélancolique et fulgurant."),
@@ -629,6 +657,100 @@ object CinephileAssistant {
         out
     }.getOrDefault(emptyList())
 
+    @Volatile private var cachedGatewayUrl: String = ""
+    @Volatile private var cachedGatewayAtMs: Long = 0L
+
+    private suspend fun resolveUniversalGatewayUrl(): String = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        if (cachedGatewayUrl.isNotBlank() && (now - cachedGatewayAtMs) < 300_000L) return@withContext cachedGatewayUrl
+        val raw = runCatching {
+            val conn = (URL("https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pirateflix-gateway.json?ts=$now").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 3500
+                readTimeout = 3500
+                setRequestProperty("User-Agent", "PirateFlix-Android/6.2")
+            }
+            if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().readText() else ""
+        }.getOrDefault("")
+        val parsed = runCatching { JSONObject(raw).optString("cloudUrl", "").trim().trimEnd('/') }.getOrDefault("")
+        if (parsed.startsWith("https://")) {
+            cachedGatewayUrl = parsed
+            cachedGatewayAtMs = now
+        }
+        cachedGatewayUrl
+    }
+
+    private suspend fun callRemoteUniversalBrain(
+        ctx: CinephileQueryContext,
+        apiKey: String?,
+        excludedIds: Set<String>,
+        excludedTitles: Set<String>,
+        summary: String,
+        isExcl: (String, String, String) -> Boolean
+    ): CinephileRecommendationResult? = withContext(Dispatchers.IO) {
+        val rawQ = ctx.lastQuery.ifBlank { ctx.topicQuery }.trim()
+        if (rawQ.isBlank()) return@withContext null
+        val gw = resolveUniversalGatewayUrl()
+        if (gw.isBlank()) return@withContext null
+        val isHybridKdrama = Regex("\\b(k[\\s-]?dramas?)\\b", RegexOption.IGNORE_CASE).containsMatchIn(rawQ) &&
+            Regex("\\bfilms?\\b", RegexOption.IGNORE_CASE).containsMatchIn(rawQ)
+        runCatching {
+            val payload = JSONObject().apply {
+                put("query", rawQ)
+                put("type", if (ctx.explicitType && !isHybridKdrama) ctx.type else "")
+                put("tmdbKey", apiKey?.trim().orEmpty())
+                put("excludedIds", JSONArray(excludedIds.toList()))
+                put("excludedTitles", JSONArray(excludedTitles.toList()))
+                ctx.maxRuntime?.let { put("maxRuntime", it) }
+                put("classic", ctx.classic)
+                put("recent", ctx.recent)
+            }
+            val conn = (URL("$gw/cinechat/recommend").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 4500
+                readTimeout = 7000
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setRequestProperty("User-Agent", "PirateFlix-Android/6.2")
+            }
+            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+            if (conn.responseCode !in 200..299) return@runCatching null
+            val root = JSONObject(conn.inputStream.bufferedReader().readText())
+            if (!root.optBoolean("ok", false)) return@runCatching null
+            val pickObj = root.optJSONObject("pick") ?: return@runCatching null
+            fun parseItem(o: JSONObject): CinephileAlternative? {
+                val id = o.optString("id").trim()
+                val name = o.optString("name").trim()
+                if (id.isBlank() || name.isBlank()) return null
+                val t = o.optString("type").ifBlank { ctx.type }
+                if (isExcl(id, t, name)) return null
+                val poster = o.optString("poster").takeIf { it.startsWith("http") }
+                    ?: if (id.startsWith("tt")) "https://images.metahub.space/poster/medium/$id/img" else null
+                val bg = o.optString("background").takeIf { it.startsWith("http") }
+                    ?: if (id.startsWith("tt")) "https://images.metahub.space/background/medium/$id/img" else null
+                val gs = mutableListOf<String>()
+                o.optJSONArray("genres")?.let { ga -> for (i in 0 until ga.length()) ga.optString(i).takeIf { it.isNotBlank() }?.let { gs.add(it) } }
+                val meta = MetaPreview(
+                    id = id, type = t, name = name, poster = poster, background = bg,
+                    description = o.optString("description").takeIf { it.isNotBlank() },
+                    releaseInfo = o.optString("releaseInfo").takeIf { it.isNotBlank() },
+                    imdbRating = o.optString("imdbRating").takeIf { it.isNotBlank() },
+                    genres = StremioClient.translateGenres(gs)
+                )
+                val rt = o.optInt("runtimeMinutes", o.optInt("runtime", 0))
+                val pitch = o.optString("pitch").ifBlank { buildPitch(meta, rt, ctx) }
+                return CinephileAlternative(meta, rt, pitch)
+            }
+            val mainPick = parseItem(pickObj) ?: return@runCatching null
+            val alts = mutableListOf<CinephileAlternative>()
+            root.optJSONArray("alternatives")?.let { arr ->
+                for (i in 0 until minOf(6, arr.length())) {
+                    arr.optJSONObject(i)?.let { parseItem(it)?.let { a -> alts.add(a) } }
+                }
+            }
+            CinephileRecommendationResult(mainPick.preview, mainPick.runtimeMinutes, mainPick.pitch, summary, alts)
+        }.getOrNull()
+    }
+
     suspend fun findRecommendation(
         ctx: CinephileQueryContext,
         apiKey: String?,
@@ -655,37 +777,54 @@ object CinephileAssistant {
 
         val key = apiKey?.trim()
 
-        // 1) Bibliothèques thématiques universelles (Yakuza, Mafia, Super-héros, Braquage, Sous-marin, Échecs, etc.)
+        // 0) Cerveau Universel CinéChat serveur (multi-facettes : origine + concepts + TMDB AND/OR + Wikipédia EN/FR + multi-choix)
+        if (!kidsMode) {
+            val remote = callRemoteUniversalBrain(ctx, apiKey, excludedIds, excludedTitles, summary, ::isExcl)
+            if (remote != null) {
+                val enrichedMain = StremioClient.resolveMetaPreview(baseUrl, remote.preview.type, remote.preview.id, apiKey) ?: remote.preview
+                return@coroutineScope remote.copy(preview = enrichedMain)
+            }
+        }
+
+        // 1) Bibliothèques thématiques universelles (K-Drama PDG/Famille, Yakuza, Mafia, Super-héros, Braquage, Sous-marin, Échecs, etc.)
         if (ctx.topics.isNotEmpty()) {
+            val isHybridKdrama = Regex("\\b(k[\\s-]?dramas?)\\b", RegexOption.IGNORE_CASE).containsMatchIn(ctx.lastQuery) &&
+                Regex("\\bfilms?\\b", RegexOption.IGNORE_CASE).containsMatchIn(ctx.lastQuery)
             val scored = mutableListOf<Pair<Double, Pair<TopicEntry, String>>>()
             for ((tIdx, tKey) in ctx.topics.withIndex()) {
                 val lib = topicLibraries.firstOrNull { it.key == tKey } ?: continue
                 for (entry in lib.items) {
-                    if (ctx.explicitType && entry.type != ctx.type) continue
+                    if (ctx.explicitType && !isHybridKdrama && entry.type != ctx.type) continue
                     if (isExcl(entry.id, entry.type, entry.name)) continue
                     if (ctx.maxRuntime != null && entry.runtime > ctx.maxRuntime) continue
                     if (ctx.classic && entry.year > 2005) continue
                     if (ctx.recent && entry.year < 2015) continue
-                    val sc = (if (tIdx == 0) 25.0 else 5.0) + (if (entry.type == ctx.type) 20.0 else 5.0) + (entry.rating.toDoubleOrNull() ?: 7.0) * 2.0 + Math.random() * 5.0
+                    val sc = (if (tIdx == 0) 25.0 else 5.0) + (if (entry.type == ctx.type) 20.0 else if (isHybridKdrama) 16.0 else 5.0) + (entry.rating.toDoubleOrNull() ?: 7.0) * 2.0 + Math.random() * 5.0
                     scored.add(sc to (entry to lib.label))
                 }
             }
             if (scored.isNotEmpty()) {
-                val (chosen, label) = scored.maxBy { it.first }.second
-                val raw = MetaPreview(
-                    id = chosen.id, type = chosen.type, name = chosen.name,
-                    poster = "https://images.metahub.space/poster/medium/${chosen.id}/img",
-                    background = "https://images.metahub.space/background/medium/${chosen.id}/img",
-                    description = chosen.pitch, releaseInfo = chosen.year.toString(),
-                    imdbRating = chosen.rating, genres = listOf(label)
+                val sorted = scored.sortedByDescending { it.first }
+                val (chosen, label) = sorted.first().second
+                fun toMeta(e: TopicEntry, l: String) = MetaPreview(
+                    id = e.id, type = e.type, name = e.name,
+                    poster = "https://images.metahub.space/poster/medium/${e.id}/img",
+                    background = "https://images.metahub.space/background/medium/${e.id}/img",
+                    description = e.pitch, releaseInfo = e.year.toString(),
+                    imdbRating = e.rating, genres = listOf(l)
                 )
+                val raw = toMeta(chosen, label)
                 val enriched = StremioClient.resolveMetaPreview(baseUrl, raw.type, raw.id, apiKey) ?: raw
                 val merged = enriched.copy(
                     description = enriched.description?.takeIf { it.isNotBlank() } ?: chosen.pitch,
                     releaseInfo = enriched.releaseInfo ?: chosen.year.toString(),
                     imdbRating = enriched.imdbRating ?: chosen.rating
                 )
-                return@coroutineScope CinephileRecommendationResult(merged, chosen.runtime, buildPitch(merged, chosen.runtime, ctx, chosen.director, chosen.pitch), summary)
+                val alts = sorted.drop(1).take(6).map { (_, pair) ->
+                    val am = toMeta(pair.first, pair.second)
+                    CinephileAlternative(am, pair.first.runtime, buildPitch(am, pair.first.runtime, ctx, pair.first.director, pair.first.pitch))
+                }
+                return@coroutineScope CinephileRecommendationResult(merged, chosen.runtime, buildPitch(merged, chosen.runtime, ctx, chosen.director, chosen.pitch), summary, alts)
             }
         }
 

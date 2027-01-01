@@ -2529,6 +2529,7 @@ fun CineChatScreen(appState: AppState) {
     var picked by remember { mutableStateOf<MetaPreview?>(null) }
     var pickedRuntime by remember { mutableIntStateOf(0) }
     var pickedAiPitch by remember { mutableStateOf("") }
+    var pickedAlternatives by remember { mutableStateOf<List<CinephileAlternative>>(emptyList()) }
     var aiStatus by remember { mutableStateOf("Parlez ou écrivez votre envie (genre, durée, époque, pépite…) : CinéChat vous conseille à voix haute !") }
     var aiTranscript by remember { mutableStateOf("") }
     var aiTextInput by remember { mutableStateOf("") }
@@ -2633,9 +2634,29 @@ fun CineChatScreen(appState: AppState) {
         }
     }
 
+    fun selectAlternative(alt: CinephileAlternative) {
+        stopVoice()
+        picked = alt.preview
+        pickedRuntime = alt.runtimeMinutes
+        pickedAiPitch = alt.pitch
+        pickedAlternatives = pickedAlternatives.filterNot { it.preview.uniqueKey == alt.preview.uniqueKey }
+        aiExcludedIds.add(alt.preview.uniqueKey)
+        aiExcludedIds.add(alt.preview.id)
+        val nt = CinephileAssistant.normTitle(alt.preview.name)
+        if (nt.isNotBlank()) aiExcludedTitles.add(nt)
+        aiStatus = "Autre choix ciblé pour votre demande :"
+        speakNaturalFrench(alt.pitch)
+    }
+
     fun runAiQuery(rawText: String) {
         val q = rawText.trim()
         if (q.isBlank() || loading) return
+        val qNorm = CinephileAssistant.fold(q)
+        val isJustNext = Regex("\\b(un autre|une autre|autre chose|pas celui|pas celle|deja vu|suivant|prochain|encore un|autre proposition|change|non autre)\\b").containsMatchIn(qNorm) && qNorm.length < 48
+        if (isJustNext && pickedAlternatives.isNotEmpty()) {
+            selectAlternative(pickedAlternatives.first())
+            return
+        }
         stopVoice()
         aiTranscript = q
         aiStatus = "CinéChat fouille sa vidéothèque…"
@@ -2655,11 +2676,13 @@ fun CineChatScreen(appState: AppState) {
             if (res == null) {
                 val msg = "Je n'ai pas trouvé de nouveau titre exact pour ces critères. Essayez d'élargir un peu le style ou la durée."
                 aiStatus = msg
+                pickedAlternatives = emptyList()
                 speakNaturalFrench(msg)
             } else {
                 picked = res.preview
                 pickedRuntime = res.runtimeMinutes
                 pickedAiPitch = res.pitch
+                pickedAlternatives = res.alternatives
                 aiStatus = if (res.criteriaSummary.isNotBlank()) "Critères compris : ${res.criteriaSummary}" else "Voici ma recommandation CinéChat :"
                 aiExcludedIds.add(res.preview.uniqueKey)
                 aiExcludedIds.add(res.preview.id)
@@ -3006,6 +3029,33 @@ fun CineChatScreen(appState: AppState) {
                                     if (appState.isDisliked(item)) runAiQuery("Un autre")
                                 }
                             )
+                        }
+                        if (pickedAlternatives.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                item {
+                                    Text(
+                                        "Autres choix :",
+                                        color = Color.White.copy(alpha = 0.65f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                items(pickedAlternatives, key = { it.preview.uniqueKey }) { alt ->
+                                    PirateFlixFocusPill(
+                                        text = "${alt.preview.name} (${if (alt.preview.type == "series") "Série" else "Film"})",
+                                        selected = false,
+                                        onClick = { selectAlternative(alt) },
+                                        fontSize = if (appState.isTV) 11.5.sp else 11.sp,
+                                        horizontalPadding = 10.dp,
+                                        verticalPadding = 5.dp
+                                    )
+                                }
+                            }
                         }
                     }
                 }

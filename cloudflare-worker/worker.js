@@ -528,7 +528,7 @@ export default {
     if (url.pathname === "/health") {
       return Response.json({
         ok: true,
-        service: "pinceflix-cf-edge",
+        service: "pirateflix-cf-edge",
         version: "5.4.0",
         cloud: true,
         neuralTts: true,

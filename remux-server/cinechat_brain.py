@@ -1,16 +1,15 @@
 """
-Cerveau IA CinéChat Universel (v5.5.0) — Niveau ChatGPT/Claude pour films & séries en français.
-Comprend N'IMPORTE QUELLE demande libre :
-- 30+ thèmes cinéphiles complets (yakuza, mafia/mafieux, super-héros, braquage, samouraï,
-  voyage dans le temps, prison, espace, zombies/post-apo, espionnage, boxe/arts martiaux,
-  sous-marin/requin/pirates, serial killer/enquête, vampires/exorcisme, cuisine/chef,
-  échecs/génie/hacker, cyberpunk/IA, médiéval/vikings, twist/psychologique, cartel/narcos,
-  dinosaures/kaiju, médical/justice/politique, feel-good/amitié, comédie française culte...)
-- « comme [Titre] » / « dans le style de [Titre] » (recherche + recommandations TMDB/Cinemeta)
-- « avec [Acteur] » / « de [Réalisateur] » (filmographie TMDB/Wikidata)
-- N'importe quel sujet libre (ex. « escalade », « formule 1 », « cirque », « boulanger ») via
-  TMDB Keywords + Wikipedia FR + Wikidata P345 (IMDb ID) + Cinemeta Search avec cache 6h.
-Ne renvoie JAMAIS un titre hors-sujet (fini « yakuza -> Le Seigneur des Anneaux »).
+Cerveau IA CinéChat Universel v6.2.0 — Moteur sémantique multi-facettes pour PirateFlix.
+Comprend N'IMPORTE QUELLE demande pointue, exigeante ou combinée en français :
+- Décomposition multi-facettes : origine/pays (K-drama/Corée, Japon/Anime, France, Espagne, US, UK, Italie, Turquie, Inde...),
+  type hybride intelligent (« film de kdrama » -> films coréens + K-dramas exacts sur le thème), durée, époque, ton/ambiance.
+- 45+ concepts & tropes cinéphiles combinables (PDG/chaebol/milliardaire, histoire/secrets de famille, héritage/dynastie,
+  mariage arrangé, romance de bureau, classes sociales, vengeance, yakuza, mafia, super-héros, braquage, samouraï,
+  voyage temporel, prison, sous-marin, espace, zombies, espionnage, boxe/MMA, enquête/polar, cuisine, échecs/hacker,
+  vampires/horreur, médiéval/vikings, twist, cartel, médical, justice/avocat, politique, lycée, feel-good, ski/vacances...).
+- Traduction automatique FR -> EN (gratuite, sans clé, mise en cache 24h) + recherche multi-mots-clés TMDB (AND puis OR)
+  + recherche de scénarios bilingue Wikipedia EN/FR + résolution Wikidata P345 (vrais IDs IMDb tt...) + Cinemeta.
+- Re-ranking strict par pertinence multi-critères + renvoie le choix #1 + jusqu'à 6 alternatives ciblées avec pitch naturel FR sans spoiler.
 """
 
 import concurrent.futures
@@ -23,6 +22,8 @@ import urllib.parse
 import urllib.request
 
 WIKI_CACHE: dict[str, tuple[float, list[dict]]] = {}
+TRANS_CACHE: dict[str, tuple[float, str]] = {}
+KW_CACHE: dict[str, tuple[float, list[str]]] = {}
 
 
 def fold(text: str) -> str:
@@ -35,11 +36,14 @@ def norm_title(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", fold(text))
 
 
-def _fetch_json(url: str, timeout: float = 5.5) -> dict:
+def _fetch_json(url: str, timeout: float = 5.5) -> dict | list:
     try:
         req = urllib.request.Request(
             url,
-            headers={"User-Agent": "PirateFlix/5.5 (cinechat@pinceflix.app)", "Accept": "application/json"},
+            headers={
+                "User-Agent": "PirateFlix/6.2 (https://github.com/b8df8ty7fw-art/PirateFlix)",
+                "Accept": "application/json",
+            },
         )
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8", errors="ignore"))
@@ -47,344 +51,419 @@ def _fetch_json(url: str, timeout: float = 5.5) -> dict:
         return {}
 
 
-# Encyclopédie cinéphile thématique (vrais IDs IMDb + pitchs naturels sans spoiler)
-THEMATIC_VAULT: list[dict] = [
-    # === YAKUZA ===
-    {"id": "tt0108188", "type": "movie", "name": "Sonatine, mélodie mortelle", "year": 1993, "runtime": 94, "rating": "7.5", "lang": "ja", "themes": ["yakuza", "mafia", "crime", "japon"], "director": "Takeshi Kitano", "pitch": "Un chef yakuza blasé est envoyé à Okinawa pour arbitrer une guerre de clans et réalise qu'on l'a piégé. Takeshi Kitano transforme le film de gangsters japonais en un chef-d'œuvre hypnotique, mélancolique et fulgurant."},
-    {"id": "tt1462667", "type": "movie", "name": "Outrage", "year": 2010, "runtime": 109, "rating": "6.8", "lang": "ja", "themes": ["yakuza", "mafia", "crime", "japon"], "director": "Takeshi Kitano", "pitch": "Au cœur d'un syndicat yakuza de Tokyo, chaque trahison déclenche une escalade impitoyable pour le pouvoir. Sec, tendu et d'une efficacité redoutable, le pur polar yakuza moderne."},
-    {"id": "tt0119250", "type": "movie", "name": "Hana-bi", "year": 1997, "runtime": 103, "rating": "7.7", "lang": "ja", "themes": ["yakuza", "crime", "drame", "japon"], "director": "Takeshi Kitano", "pitch": "Lion d'or à Venise : un ancien inspecteur traqué par les yakuzas tente d'offrir un dernier voyage à sa femme malade. Poésie silencieuse et éclats de violence inoubliables."},
-    {"id": "tt0073918", "type": "movie", "name": "The Yakuza", "year": 1974, "runtime": 112, "rating": "7.2", "lang": "en", "themes": ["yakuza", "mafia", "crime", "classique"], "director": "Sydney Pollack", "pitch": "Robert Mitchum retourne au Japon pour sauver la fille d'un ami kidnappée par la pègre locale, aidé par un ancien yakuza lié par une dette d'honneur. Un polar crépusculaire écrit par Paul Schrader."},
-    {"id": "tt0070246", "type": "movie", "name": "Combat sans code d'honneur", "year": 1973, "runtime": 99, "rating": "7.6", "lang": "ja", "themes": ["yakuza", "mafia", "crime", "classique"], "director": "Kinji Fukasaku", "pitch": "Considéré comme le « Parrain » japonais : dans le chaos d'Hiroshima d'après-guerre, la montée sanglante des clans yakuzas filmée caméra à l'épaule avec une énergie électrique."},
-    {"id": "tt0222851", "type": "movie", "name": "Aniki, mon frère", "year": 2000, "runtime": 114, "rating": "7.1", "lang": "ja", "themes": ["yakuza", "mafia", "crime", "action"], "director": "Takeshi Kitano", "pitch": "Exilé à Los Angeles après la chute de son clan, un lieutenant yakuza bâtit un nouvel empire criminel à sa façon. Chocs de cultures, loyauté absolue et mise en scène tranchante."},
-    {"id": "tt10228168", "type": "movie", "name": "First Love, le dernier yakuza", "year": 2019, "runtime": 108, "rating": "6.8", "lang": "ja", "themes": ["yakuza", "action", "comedie", "crime"], "director": "Takashi Miike", "pitch": "Une nuit folle à Tokyo où un boxeur, une jeune fille en fuite, un flic ripou et deux clans yakuzas se télescopent. Un concentré de rythme, d'humour noir et d'action signé Takashi Miike."},
-    {"id": "tt2011311", "type": "movie", "name": "The Outsider", "year": 2018, "runtime": 120, "rating": "6.3", "lang": "en", "themes": ["yakuza", "mafia", "crime"], "director": "Martin Zandvliet", "pitch": "Dans l'Osaka de 1954, un ancien soldat américain (Jared Leto) gagne la confiance d'une famille yakuza et gravit les échelons entre rituels ancestraux et guerre des rues."},
-    {"id": "tt0096933", "type": "movie", "name": "Black Rain", "year": 1989, "runtime": 125, "rating": "6.7", "lang": "en", "themes": ["yakuza", "action", "crime", "classique"], "director": "Ridley Scott", "pitch": "Deux flics new-yorkais escortent un tueur yakuza jusqu'à Osaka et se retrouvent plongés dans les nuits néon de la pègre japonaise. Visuellement somptueux et nerveux."},
-    {"id": "tt2887954", "type": "series", "name": "Tokyo Vice", "year": 2022, "runtime": 58, "rating": "8.1", "lang": "en", "themes": ["yakuza", "mafia", "crime", "enquete"], "director": "Michael Mann", "pitch": "Dans le Tokyo électrique des années 90, un jeune journaliste américain infiltre les coulisses des clans yakuzas avec l'aide d'un inspecteur désabusé. Immersion bluffante produite par Michael Mann."},
-    {"id": "tt8001106", "type": "series", "name": "Giri/Haji", "year": 2019, "runtime": 58, "rating": "7.9", "lang": "en", "themes": ["yakuza", "crime", "enquete", "thriller"], "director": "Julian Farino", "pitch": "Un inspecteur de Tokyo part à Londres retrouver son frère disparu accusé d'avoir assassiné le neveu d'un parrain yakuza. Une mini-série stylisée, haletante et pleine d'humanité."},
+def translate_fr_to_en(text: str) -> str:
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if len(clean) < 2:
+        return ""
+    ck = fold(clean)
+    cached = TRANS_CACHE.get(ck)
+    if cached and (time.time() - cached[0]) < 86400:
+        return cached[1]
+    try:
+        u = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=fr&tl=en&dt=t&q=" + urllib.parse.quote(clean)
+        d = _fetch_json(u, timeout=3.5)
+        if isinstance(d, list) and d and isinstance(d[0], list):
+            en = "".join(str(seg[0]) for seg in d[0] if isinstance(seg, list) and seg and seg[0]).strip()
+            if en:
+                TRANS_CACHE[ck] = (time.time(), en)
+                return en
+    except Exception:
+        pass
+    return ""
 
-    # === MAFIA / MAFIEUX / GANGSTERS ===
-    {"id": "tt0099685", "type": "movie", "name": "Les Affranchis", "year": 1990, "runtime": 145, "rating": "8.7", "lang": "en", "themes": ["mafia", "crime", "classique"], "director": "Martin Scorsese", "pitch": "L'ascension euphorique puis la chute paranoïaque d'Henry Hill au sein de la mafia new-yorkaise. Un rythme vertigineux, une bande-son légendaire et un trio De Niro / Pesci / Liotta incandescent."},
-    {"id": "tt0068646", "type": "movie", "name": "Le Parrain", "year": 1972, "runtime": 175, "rating": "9.2", "lang": "en", "themes": ["mafia", "crime", "classique", "drame"], "director": "Francis Ford Coppola", "pitch": "La tragédie shakespearienne de la famille Corleone, où le plus jeune fils bascule malgré lui dans l'empire mafieux. Le sommet absolu du film de gangsters."},
-    {"id": "tt0112641", "type": "movie", "name": "Casino", "year": 1995, "runtime": 178, "rating": "8.2", "lang": "en", "themes": ["mafia", "crime", "classique"], "director": "Martin Scorsese", "pitch": "Les coulisses dorées et impitoyables du Las Vegas des années 70 contrôlé par la mafia, avec Robert De Niro, Sharon Stone et Joe Pesci au sommet de leur art."},
-    {"id": "tt0119008", "type": "movie", "name": "Donnie Brasco", "year": 1997, "runtime": 127, "rating": "7.7", "lang": "en", "themes": ["mafia", "crime", "infiltration"], "director": "Mike Newell", "pitch": "Un agent du FBI (Johnny Depp) infiltre la mafia new-yorkaise sous l'aile d'un vieux soldat fatigué (Al Pacino), jusqu'à risquer de perdre son âme. Tendu, humain et tiré d'une histoire vraie."},
-    {"id": "tt0086250", "type": "movie", "name": "Scarface", "year": 1983, "runtime": 170, "rating": "8.3", "lang": "en", "themes": ["mafia", "cartel", "crime", "classique"], "director": "Brian De Palma", "pitch": "De réfugié cubain à baron tout-puissant de Miami : la fresque opératique et brûlante de Tony Montana, portée par un Al Pacino monumental."},
-    {"id": "tt0929425", "type": "movie", "name": "Gomorra", "year": 2008, "runtime": 137, "rating": "7.0", "lang": "it", "themes": ["mafia", "crime", "drame"], "director": "Matteo Garrone", "pitch": "Plongée sans fard ni romantisme dans le quotidien de la Camorra napolitaine à travers cinq destins croisés. Un choc réaliste couronné à Cannes."},
-    {"id": "tt1235166", "type": "movie", "name": "Un prophète", "year": 2009, "runtime": 155, "rating": "7.8", "lang": "fr", "themes": ["mafia", "prison", "crime", "drame"], "director": "Jacques Audiard", "pitch": "Un jeune détenu illettré entre en prison seul et apprend les règles du pouvoir auprès du parrain corse. Un chef-d'œuvre du polar français, magistral de bout en bout."},
-    {"id": "tt0141842", "type": "series", "name": "Les Soprano", "year": 1999, "runtime": 55, "rating": "9.2", "lang": "en", "themes": ["mafia", "crime", "drame", "classique"], "director": "David Chase", "pitch": "Un parrain du New Jersey jongle entre guerre des clans, crises familiales et séances chez sa psychiatre. La série qui a inventé l'âge d'or de la télévision moderne."},
-    {"id": "tt2049116", "type": "series", "name": "Gomorra", "year": 2014, "runtime": 52, "rating": "8.6", "lang": "it", "themes": ["mafia", "crime", "thriller"], "director": "Stefano Sollima", "pitch": "Guerre fratricide pour le contrôle de Naples entre les clans de la Camorra : tendue, réaliste, portée par une bande originale électrisante."},
-    {"id": "tt2442560", "type": "series", "name": "Peaky Blinders", "year": 2013, "runtime": 58, "rating": "8.7", "lang": "en", "themes": ["mafia", "crime", "histoire", "drame"], "director": "Steven Knight", "pitch": "Dans le Birmingham d'après-guerre, Tommy Shelby dirige un gang familial ambitieux avec sang-froid et élégance. Mise en scène rock et charisme magnétique de Cillian Murphy."},
+
+# Coffre cinéphile encyclopédique (vrais IDs IMDb vérifiés + thèmes multi-facettes + pitchs naturels FR sans spoiler)
+THEMATIC_VAULT: list[dict] = [
+    # === K-DRAMA / CINÉMA CORÉEN — PDG / CHAEBOL / HISTOIRES DE FAMILLE / CLASSES SOCIALES / ROMANCE ===
+    {"id": "tt6751668", "type": "movie", "name": "Parasite", "year": 2019, "runtime": 132, "rating": "8.5", "lang": "ko", "themes": ["kdrama", "famille", "pdg", "classes_sociales", "thriller", "drame", "comedie"], "director": "Bong Joon-ho", "pitch": "Palme d'Or et Oscar du meilleur film : une famille modeste de Séoul s'infiltre peu à peu au service d'un riche PDG de la tech et de sa famille dans une villa d'architecte. Entre satire familiale mordante, luxe et suspense implacable."},
+    {"id": "tt4016934", "type": "movie", "name": "Mademoiselle", "year": 2016, "runtime": 145, "rating": "8.1", "lang": "ko", "themes": ["kdrama", "famille", "pdg", "heritage", "romance", "thriller", "twist"], "director": "Park Chan-wook", "pitch": "Dans la Corée des années 30, une jeune pickpocket est engagée comme servante auprès d'une riche héritière cloîtrée dans un domaine familial afin de détourner sa fortune. Un chef-d'œuvre coréen somptueux aux rebondissements diaboliques."},
+    {"id": "tt3553442", "type": "movie", "name": "Veteran", "year": 2015, "runtime": 124, "rating": "7.0", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "action", "crime", "comedie"], "director": "Ryoo Seung-wan", "pitch": "Un inspecteur coréen incorruptible affronte le jeune héritier PDG arrogant et tout-puissant d'un immense conglomérat familial (chaebol) qui se croit au-dessus des lois. Nerveux, drôle et jubilatoire."},
+    {"id": "tt2207484", "type": "movie", "name": "L'Ivresse de l'argent (The Taste of Money)", "year": 2012, "runtime": 115, "rating": "5.9", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "heritage", "drame", "thriller"], "director": "Im Sang-soo", "pitch": "Le secrétaire personnel d'une puissante dynastie de PDG coréens découvre les secrets, trahisons et luttes d'héritage au cœur d'une famille milliardaire. Une plongée sulfureuse dans l'univers des chaebols."},
+    {"id": "tt13726864", "type": "movie", "name": "Love and Leashes", "year": 2022, "runtime": 118, "rating": "6.3", "lang": "ko", "themes": ["kdrama", "pdg", "bureau", "romance", "comedie"], "director": "Park Hyun-jin", "pitch": "Dans une grande entreprise de Séoul, une employée ambitieuse et son nouveau collègue chef d'équipe au visage d'ange concluent un contrat secret inattendu. Une comédie romantique coréenne fraîche, drôle et pleine d'alchimie."},
+    {"id": "tt10402994", "type": "movie", "name": "Sweet & Sour", "year": 2021, "runtime": 102, "rating": "6.6", "lang": "ko", "themes": ["kdrama", "bureau", "romance", "comedie", "drame", "twist"], "director": "Lee Gae-byok", "pitch": "Un jeune ingénieur décroche un poste dans une prestigieuse entreprise de Séoul, mettant à rude épreuve son couple entre trajets épuisants et nouvelle collègue troublante. Une comédie romantique coréenne moderne avec un twist malin."},
+    {"id": "tt4273886", "type": "movie", "name": "The Beauty Inside", "year": 2015, "runtime": 127, "rating": "7.4", "lang": "ko", "themes": ["kdrama", "romance", "famille", "drame", "fantastique"], "director": "Baik", "pitch": "Un créateur de meubles talentueux qui se réveille chaque matin dans un corps différent tombe amoureux d'une jeune femme qui travaille dans une galerie. Tendre, élégant et profondément émouvant."},
+    {"id": "tt15340724", "type": "movie", "name": "20th Century Girl", "year": 2022, "runtime": 119, "rating": "7.3", "lang": "ko", "themes": ["kdrama", "romance", "famille", "amitie", "drame", "lycee"], "director": "Bang Woo-ri", "pitch": "En 1999 en Corée, une lycéenne pétillante observe le garçon dont sa meilleure amie est amoureuse, mais se retrouve elle-même prise dans une histoire d'amour inoubliable. Pur concentré d'émotion K-drama au format film."},
+    {"id": "tt13070602", "type": "movie", "name": "Les Bonnes Étoiles (Broker)", "year": 2022, "runtime": 129, "rating": "7.1", "lang": "ko", "themes": ["kdrama", "famille", "drame", "roadmovie"], "director": "Hirokazu Kore-eda", "pitch": "À Busan, une mère, deux courtiers au grand cœur et un enfant fugueur forment une famille improvisée le temps d'un voyage touchant. Primé à Cannes, délicat et lumineux."},
+    {"id": "tt14819828", "type": "series", "name": "Business Proposal", "year": 2022, "runtime": 60, "rating": "8.1", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "bureau", "romance", "mariage_arrange", "comedie"], "director": "Park Seon-ho", "pitch": "L'incontournable K-drama PDG et famille : une employée remplace sa riche amie à un rendez-vous arrangé par la famille… et tombe nez à nez avec le PDG de sa propre entreprise, qui lui propose un faux mariage pour calmer son grand-père !"},
+    {"id": "tt27668559", "type": "series", "name": "Queen of Tears", "year": 2024, "runtime": 78, "rating": "8.2", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "heritage", "romance", "drame", "comedie"], "director": "Jang Young-woo", "pitch": "L'héritière PDG d'un immense empire familial coréen et son mari avocat, issu d'une famille rurale chaleureuse, traversent une crise conjugale doublée d'une guerre d'héritage. Drôle, fastueux et bouleversant."},
+    {"id": "tt8242904", "type": "series", "name": "What's Wrong with Secretary Kim", "year": 2018, "runtime": 65, "rating": "8.0", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "bureau", "romance", "comedie"], "director": "Park Joon-hwa", "pitch": "Un vice-PDG narcissique d'un grand groupe familial perd pied quand son irremplaçable secrétaire annonce sa démission. Entre quiproquos de bureau, rivalité fraternelle et secret de famille, un classique irrésistible."},
+    {"id": "tt26693803", "type": "series", "name": "King the Land", "year": 2023, "runtime": 65, "rating": "7.9", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "heritage", "bureau", "romance", "comedie"], "director": "Im Hyun-wook", "pitch": "En pleine lutte d'héritage familiale pour le contrôle d'un groupe hôtelier de luxe, l'héritier PDG qui déteste les faux sourires craque pour l'employée la plus rayonnante de l'hôtel."},
+    {"id": "tt15222746", "type": "series", "name": "Reborn Rich", "year": 2022, "runtime": 65, "rating": "8.1", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "heritage", "vengeance", "drame", "thriller"], "director": "Jung Dae-yoon", "pitch": "Trahi par la dynastie de PDG qu'il servait fidèlement, un cadre se réincarne dans les années 80 dans le corps du plus jeune petit-fils de cette famille pour prendre sa revanche et conquérir le conglomérat."},
+    {"id": "tt3243098", "type": "series", "name": "The Heirs", "year": 2013, "runtime": 60, "rating": "7.5", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "heritage", "classes_sociales", "romance", "lycee", "drame"], "director": "Kang Shin-hyo", "pitch": "Le grand classique des héritiers de PDG coréens : guerres de familles milliardaires, mariages arrangés et amour impossible entre l'héritier d'un empire et la fille de sa gouvernante."},
+    {"id": "tt10850932", "type": "series", "name": "Crash Landing on You", "year": 2019, "runtime": 70, "rating": "8.7", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "heritage", "romance", "comedie", "drame"], "director": "Lee Jeong-hyo", "pitch": "Une PDG brillante prise dans une guerre de succession avec ses frères pour l'empire familial échoue en parapente en Corée du Nord face à un officier intègre. L'un des meilleurs K-dramas jamais créés."},
+    {"id": "tt29569035", "type": "series", "name": "My Demon", "year": 2023, "runtime": 65, "rating": "7.7", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "heritage", "mariage_arrange", "romance", "fantastique"], "director": "Kim Jang-han", "pitch": "Entourée d'une famille prête à tout pour l'héritage du conglomérat, une jeune PDG brillante conclut un mariage de convenance avec un démon charismatique qui a perdu ses pouvoirs."},
+    {"id": "tt9151274", "type": "series", "name": "SKY Castle", "year": 2018, "runtime": 65, "rating": "8.6", "lang": "ko", "themes": ["kdrama", "famille", "classes_sociales", "drame", "thriller", "mystere"], "director": "Jo Hyun-tak", "pitch": "Dans une résidence ultra-privilégiée de Séoul, des familles fortunées rivalisent de coups bas et de secrets inavouables pour assurer le prestige de leur dynastie. Addictif et magistral."},
+    {"id": "tt13196080", "type": "series", "name": "The Penthouse", "year": 2020, "runtime": 70, "rating": "7.9", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "classes_sociales", "vengeance", "drame", "thriller"], "director": "Joo Dong-min", "pitch": "Dans une tour de luxe de 100 étages à Séoul, des familles de PDG et d'élites se livrent une guerre impitoyable faite d'ambition, de trahisons et de secrets familiaux explosifs."},
+    {"id": "tt14518688", "type": "series", "name": "Mine", "year": 2021, "runtime": 65, "rating": "7.6", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "heritage", "mystere", "drame", "thriller"], "director": "Lee Na-jung", "pitch": "Deux femmes fortes mariées aux héritiers d'un puissant conglomérat familial (chaebol) affrontent secrets de manoir, trahisons et luttes d'héritage pour préserver ce qui leur appartient."},
+    {"id": "tt29569051", "type": "series", "name": "Marry My Husband", "year": 2024, "runtime": 65, "rating": "7.9", "lang": "ko", "themes": ["kdrama", "pdg", "bureau", "vengeance", "romance", "timetravel", "drame"], "director": "Park Won-gook", "pitch": "Trahie par son mari et sa meilleure amie, une femme est renvoyée dix ans dans le passé pour réécrire son destin, aidée par son directeur général — héritier secret d'un puissant groupe familial."},
+    {"id": "tt11239552", "type": "series", "name": "Itaewon Class", "year": 2020, "runtime": 70, "rating": "8.2", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "vengeance", "drame", "cuisine"], "director": "Kim Sung-yoon", "pitch": "Déterminé à venger son père, un jeune homme ouvre un bar-restaurant à Séoul avec un seul objectif : bâtir une entreprise capable de faire tomber le PDG milliardaire qui a détruit sa famille."},
+    {"id": "tt1841292", "type": "series", "name": "Secret Garden", "year": 2010, "runtime": 65, "rating": "8.1", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "classes_sociales", "romance", "comedie", "fantastique"], "director": "Shin Woo-chul", "pitch": "Un PDG arrogant héritier d'un grand magasin de luxe et une cascadeuse indépendante voient leurs âmes échangées malgré l'opposition féroce de sa mère milliardaire. Un K-drama culte."},
+    {"id": "tt6263222", "type": "series", "name": "Strong Woman Do Bong-soon", "year": 2017, "runtime": 65, "rating": "8.2", "lang": "ko", "themes": ["kdrama", "pdg", "bureau", "romance", "comedie", "action"], "director": "Lee Hyung-min", "pitch": "Une jeune femme née avec une force herculéenne est recrutée comme garde du corps par le jeune PDG espiègle d'une société de jeux vidéo. Un cocktail irrésistible d'humour et de romance."},
+    {"id": "tt9866700", "type": "series", "name": "Her Private Life", "year": 2019, "runtime": 65, "rating": "7.7", "lang": "ko", "themes": ["kdrama", "pdg", "bureau", "romance", "comedie", "famille"], "director": "Hong Jong-chan", "pitch": "Une brillante conservatrice d'art cachant une double vie de fan passionnée se retrouve à jouer les faux couples avec son nouveau directeur charismatique au passé familial mystérieux."},
+    {"id": "tt20242042", "type": "series", "name": "Little Women", "year": 2022, "runtime": 70, "rating": "7.8", "lang": "ko", "themes": ["kdrama", "famille", "pdg", "classes_sociales", "thriller", "mystere", "drame"], "director": "Kim Hee-won", "pitch": "Trois sœurs très soudées issues d'une famille modeste découvrent une fortune colossale et se retrouvent face à la dynastie la plus riche et redoutable de Corée."},
+    {"id": "tt13433812", "type": "series", "name": "Vincenzo", "year": 2021, "runtime": 80, "rating": "8.4", "lang": "ko", "themes": ["kdrama", "pdg", "mafia", "vengeance", "justice", "comedie", "action"], "director": "Kim Hee-won", "pitch": "Un avocat conseiller de la mafia italienne rentre à Séoul et s'attaque à un puissant conglomérat familial sans scrupules avec des méthodes explosives et un humour dévastateur."},
+    {"id": "tt12867810", "type": "series", "name": "Start-Up", "year": 2020, "runtime": 80, "rating": "8.0", "lang": "ko", "themes": ["kdrama", "pdg", "famille", "bureau", "romance", "drame"], "director": "Oh Choong-hwan", "pitch": "Deux sœurs séparées par un divorce familial s'affrontent dans la Silicon Valley coréenne pour devenir PDG de leur propre start-up, sur fond de triangle amoureux et de lettres secrètes."},
+    {"id": "tt5182866", "type": "series", "name": "Reply 1988", "year": 2015, "runtime": 90, "rating": "9.1", "lang": "ko", "themes": ["kdrama", "famille", "amitie", "comedie", "drame", "feelgood"], "director": "Shin Won-ho", "pitch": "Cinq familles voisines dans une ruelle de Séoul en 1988 : tendresse, éclats de rire, premiers amours et liens familiaux inoubliables. Considéré par beaucoup comme le plus beau K-drama familial."},
+
+    # === DYNASTIE / PDG / FAMILLE RICHE (INTERNATIONAL) ===
+    {"id": "tt7660850", "type": "series", "name": "Succession", "year": 2018, "runtime": 60, "rating": "8.8", "lang": "en", "themes": ["pdg", "famille", "heritage", "drame", "comedie"], "director": "Jesse Armstrong", "pitch": "Quatre enfants déchirés par l'ambition et le besoin d'approbation s'affrontent sans pitié pour hériter du trône de PDG de l'empire médiatique de leur père. Dialogues ciselés et tension permanente."},
+    {"id": "tt8946378", "type": "movie", "name": "À couteaux tirés", "year": 2019, "runtime": 130, "rating": "7.9", "lang": "en", "themes": ["enquete", "famille", "heritage", "mystere", "comedie", "crime"], "director": "Rian Johnson", "pitch": "Un patriarche milliardaire auteur de polars est retrouvé mort le soir de son anniversaire : le détective Benoit Blanc (Daniel Craig) passe au crible une famille cupide où chaque héritier a un mobile."},
+    {"id": "tt3104988", "type": "movie", "name": "Crazy Rich Asians", "year": 2018, "runtime": 120, "rating": "6.9", "lang": "en", "themes": ["pdg", "famille", "classes_sociales", "romance", "comedie"], "director": "Jon M. Chu", "pitch": "Une professeure new-yorkaise accompagne son compagnon à Singapour pour un mariage et découvre qu'il est l'héritier d'une des familles les plus richissimes d'Asie — avec une belle-mère redoutable."},
+
+    # === YAKUZA ===
+    {"id": "tt0108188", "type": "movie", "name": "Sonatine, mélodie mortelle", "year": 1993, "runtime": 94, "rating": "7.5", "lang": "ja", "themes": ["yakuza", "mafia", "crime", "japon"], "director": "Takeshi Kitano", "pitch": "Un chef yakuza blasé est envoyé à Okinawa pour arbitrer une guerre de clans et réalise qu'on l'a piégé. Takeshi Kitano transforme le film de gangsters japonais en un chef-d'œuvre hypnotique et fulgurant."},
+    {"id": "tt1462667", "type": "movie", "name": "Outrage", "year": 2010, "runtime": 109, "rating": "6.8", "lang": "ja", "themes": ["yakuza", "mafia", "crime", "japon"], "director": "Takeshi Kitano", "pitch": "Au cœur d'un syndicat yakuza de Tokyo, chaque trahison déclenche une escalade impitoyable pour le pouvoir. Sec, tendu et d'une efficacité redoutable."},
+    {"id": "tt0119250", "type": "movie", "name": "Hana-bi", "year": 1997, "runtime": 103, "rating": "7.7", "lang": "ja", "themes": ["yakuza", "crime", "drame", "japon"], "director": "Takeshi Kitano", "pitch": "Lion d'or à Venise : un ancien inspecteur traqué par les yakuzas tente d'offrir un dernier voyage à sa femme malade. Poésie silencieuse et éclats de violence inoubliables."},
+    {"id": "tt0073918", "type": "movie", "name": "The Yakuza", "year": 1974, "runtime": 112, "rating": "7.2", "lang": "en", "themes": ["yakuza", "mafia", "crime", "classique"], "director": "Sydney Pollack", "pitch": "Robert Mitchum retourne au Japon pour sauver la fille d'un ami kidnappée par la pègre locale, aidé par un ancien yakuza lié par une dette d'honneur."},
+    {"id": "tt0070246", "type": "movie", "name": "Combat sans code d'honneur", "year": 1973, "runtime": 99, "rating": "7.6", "lang": "ja", "themes": ["yakuza", "mafia", "crime", "classique"], "director": "Kinji Fukasaku", "pitch": "Le « Parrain » japonais : dans le chaos d'Hiroshima d'après-guerre, la montée sanglante des clans yakuzas filmée caméra à l'épaule avec une énergie électrique."},
+    {"id": "tt10228168", "type": "movie", "name": "First Love, le dernier yakuza", "year": 2019, "runtime": 108, "rating": "6.8", "lang": "ja", "themes": ["yakuza", "action", "comedie", "crime"], "director": "Takashi Miike", "pitch": "Une nuit folle à Tokyo où un boxeur, une jeune fille en fuite, un flic ripou et deux clans yakuzas se télescopent. Un concentré de rythme, d'humour noir et d'action."},
+    {"id": "tt2887954", "type": "series", "name": "Tokyo Vice", "year": 2022, "runtime": 58, "rating": "8.1", "lang": "en", "themes": ["yakuza", "mafia", "crime", "enquete"], "director": "Michael Mann", "pitch": "Dans le Tokyo électrique des années 90, un jeune journaliste américain infiltre les coulisses des clans yakuzas avec l'aide d'un inspecteur désabusé."},
+
+    # === MAFIA / GANGSTERS ===
+    {"id": "tt0099685", "type": "movie", "name": "Les Affranchis", "year": 1990, "runtime": 145, "rating": "8.7", "lang": "en", "themes": ["mafia", "crime", "classique"], "director": "Martin Scorsese", "pitch": "L'ascension euphorique puis la chute paranoïaque d'Henry Hill au sein de la mafia new-yorkaise. Rythme vertigineux et trio De Niro / Pesci / Liotta incandescent."},
+    {"id": "tt0068646", "type": "movie", "name": "Le Parrain", "year": 1972, "runtime": 175, "rating": "9.2", "lang": "en", "themes": ["mafia", "famille", "heritage", "crime", "classique", "drame"], "director": "Francis Ford Coppola", "pitch": "La tragédie shakespearienne de la famille Corleone, où le plus jeune fils bascule malgré lui dans l'empire mafieux familial. Le sommet absolu du film de gangsters."},
+    {"id": "tt0112641", "type": "movie", "name": "Casino", "year": 1995, "runtime": 178, "rating": "8.2", "lang": "en", "themes": ["mafia", "crime", "classique"], "director": "Martin Scorsese", "pitch": "Les coulisses dorées et impitoyables du Las Vegas des années 70 contrôlé par la mafia, avec De Niro, Sharon Stone et Joe Pesci."},
+    {"id": "tt0119008", "type": "movie", "name": "Donnie Brasco", "year": 1997, "runtime": 127, "rating": "7.7", "lang": "en", "themes": ["mafia", "crime", "infiltration"], "director": "Mike Newell", "pitch": "Un agent du FBI (Johnny Depp) infiltre la mafia new-yorkaise sous l'aile d'un vieux soldat fatigué (Al Pacino), jusqu'à risquer de perdre son âme."},
+    {"id": "tt1235166", "type": "movie", "name": "Un prophète", "year": 2009, "runtime": 155, "rating": "7.8", "lang": "fr", "themes": ["mafia", "prison", "crime", "drame"], "director": "Jacques Audiard", "pitch": "Un jeune détenu entre seul en prison et apprend les règles du pouvoir auprès du parrain corse. Un chef-d'œuvre magistral du polar français."},
+    {"id": "tt0141842", "type": "series", "name": "Les Soprano", "year": 1999, "runtime": 55, "rating": "9.2", "lang": "en", "themes": ["mafia", "famille", "crime", "drame", "classique"], "director": "David Chase", "pitch": "Un parrain du New Jersey jongle entre guerre des clans, crises familiales et séances chez sa psychiatre. La série qui a inventé l'âge d'or de la TV."},
+    {"id": "tt2442560", "type": "series", "name": "Peaky Blinders", "year": 2013, "runtime": 58, "rating": "8.7", "lang": "en", "themes": ["mafia", "famille", "crime", "histoire", "drame"], "director": "Steven Knight", "pitch": "Dans le Birmingham d'après-guerre, Tommy Shelby dirige un gang familial ambitieux avec sang-froid et élégance."},
 
     # === SUPER-HÉROS ===
-    {"id": "tt0468569", "type": "movie", "name": "The Dark Knight : Le Chevalier noir", "year": 2008, "runtime": 152, "rating": "9.0", "lang": "en", "themes": ["superhero", "action", "crime", "thriller"], "director": "Christopher Nolan", "pitch": "Plus qu'un film de super-héros, un grand polar urbain fiévreux où Batman affronte le chaos incarné par le Joker d'Heath Ledger."},
-    {"id": "tt4633694", "type": "movie", "name": "Spider-Man : New Generation", "year": 2018, "runtime": 117, "rating": "8.4", "lang": "en", "themes": ["superhero", "animation", "action"], "director": "Bob Persichetti", "pitch": "Miles Morales découvre qu'il n'est pas le seul Spider-Man dans le multivers. Une claque visuelle et musicale récompensée par l'Oscar du meilleur film d'animation."},
-    {"id": "tt3315342", "type": "movie", "name": "Logan", "year": 2017, "runtime": 137, "rating": "8.1", "lang": "en", "themes": ["superhero", "action", "western", "drame"], "director": "James Mangold", "pitch": "Un Wolverine vieillissant et crépusculaire traverse le désert pour protéger une jeune mutante. Un road-movie sombre, brutal et profondément émouvant."},
-    {"id": "tt0409459", "type": "movie", "name": "Watchmen : Les Gardiens", "year": 2009, "runtime": 162, "rating": "7.6", "lang": "en", "themes": ["superhero", "mystere", "thriller", "scifi"], "director": "Zack Snyder", "pitch": "Dans une Amérique alternative de 1985 au bord de la guerre nucléaire, d'anciens justiciers masqués enquêtent sur le meurtre d'un des leurs. Sombre, adulte et vertigineux."},
-    {"id": "tt0217869", "type": "movie", "name": "Incassable", "year": 2000, "runtime": 106, "rating": "7.3", "lang": "en", "themes": ["superhero", "thriller", "mystere"], "director": "M. Night Shyamalan", "pitch": "Seul survivant indemne d'un accident ferroviaire, un vigile ordinaire (Bruce Willis) est approché par un collectionneur de comics convaincu qu'il possède des pouvoirs. Une origin story réaliste et fascinante."},
-    {"id": "tt1877830", "type": "movie", "name": "The Batman", "year": 2022, "runtime": 176, "rating": "7.8", "lang": "en", "themes": ["superhero", "enquete", "crime", "thriller"], "director": "Matt Reeves", "pitch": "Un Batman détective plongé dans une Gotham pluvieuse et corrompue sur les traces d'un tueur à énigmes. Ambiance polar noir à la Seven."},
-    {"id": "tt1250777", "type": "movie", "name": "Kick-Ass", "year": 2010, "runtime": 117, "rating": "7.6", "lang": "en", "themes": ["superhero", "action", "comedie"], "director": "Matthew Vaughn", "pitch": "Un ado sans aucun pouvoir décide d'enfiler un costume de super-héros dans la vraie vie et tombe sur de vrais justiciers surentraînés. Jouissif, rythmé et irrévérencieux."},
-    {"id": "tt1190634", "type": "series", "name": "The Boys", "year": 2019, "runtime": 60, "rating": "8.7", "lang": "en", "themes": ["superhero", "action", "thriller", "comedie"], "director": "Eric Kripke", "pitch": "Et si les super-héros étaient des célébrités corrompues contrôlées par une multinationale ? Une bande de rebelles sans pouvoirs décide de les faire tomber. Satirique, explosif et imprévisible."},
-    {"id": "tt6741278", "type": "series", "name": "Invincible", "year": 2021, "runtime": 48, "rating": "8.7", "lang": "en", "themes": ["superhero", "animation", "action", "scifi"], "director": "Robert Kirkman", "pitch": "Le fils du plus grand super-héros de la Terre développe enfin ses pouvoirs à 17 ans… mais découvre que l'héritage de son père cache un secret vertigineux."},
-    {"id": "tt3322312", "type": "series", "name": "Daredevil", "year": 2015, "runtime": 54, "rating": "8.6", "lang": "en", "themes": ["superhero", "action", "crime", "drame"], "director": "Drew Goddard", "pitch": "Avocat aveugle le jour, justicier implacable la nuit dans les rues sombres de Hell's Kitchen : combats chorégraphiés en plan-séquence et duel psychologique mémorable."},
+    {"id": "tt0468569", "type": "movie", "name": "The Dark Knight : Le Chevalier noir", "year": 2008, "runtime": 152, "rating": "9.0", "lang": "en", "themes": ["superhero", "action", "crime", "thriller"], "director": "Christopher Nolan", "pitch": "Un grand polar urbain fiévreux où Batman affronte le chaos incarné par le Joker d'Heath Ledger."},
+    {"id": "tt4633694", "type": "movie", "name": "Spider-Man : New Generation", "year": 2018, "runtime": 117, "rating": "8.4", "lang": "en", "themes": ["superhero", "animation", "action", "famille"], "director": "Bob Persichetti", "pitch": "Miles Morales découvre qu'il n'est pas le seul Spider-Man dans le multivers. Une claque visuelle et musicale oscarisée."},
+    {"id": "tt3315342", "type": "movie", "name": "Logan", "year": 2017, "runtime": 137, "rating": "8.1", "lang": "en", "themes": ["superhero", "action", "western", "drame"], "director": "James Mangold", "pitch": "Un Wolverine vieillissant et crépusculaire traverse le désert pour protéger une jeune mutante. Sombre, brutal et bouleversant."},
+    {"id": "tt1190634", "type": "series", "name": "The Boys", "year": 2019, "runtime": 60, "rating": "8.7", "lang": "en", "themes": ["superhero", "action", "thriller", "comedie"], "director": "Eric Kripke", "pitch": "Et si les super-héros étaient des célébrités corrompues contrôlées par une multinationale ? Une bande de rebelles décide de les faire tomber."},
+    {"id": "tt6741278", "type": "series", "name": "Invincible", "year": 2021, "runtime": 48, "rating": "8.7", "lang": "en", "themes": ["superhero", "animation", "action", "scifi", "famille"], "director": "Robert Kirkman", "pitch": "Le fils du plus grand super-héros de la Terre développe enfin ses pouvoirs à 17 ans… mais découvre que son père cache un secret vertigineux."},
 
     # === BRAQUAGE / CASSE ===
-    {"id": "tt0113277", "type": "movie", "name": "Heat", "year": 1995, "runtime": 170, "rating": "8.3", "lang": "en", "themes": ["braquage", "crime", "action", "thriller"], "director": "Michael Mann", "pitch": "Le face-à-face mythique entre un braqueur perfectionniste (Robert De Niro) et un flic obsessionnel (Al Pacino) dans les rues de Los Angeles. La référence absolue du film de casse."},
-    {"id": "tt0454848", "type": "movie", "name": "Inside Man : L'Homme de l'intérieur", "year": 2006, "runtime": 129, "rating": "7.6", "lang": "en", "themes": ["braquage", "thriller", "crime"], "director": "Spike Lee", "pitch": "Un braquage de banque à Manhattan orchestré au millimètre tourne au duel d'échecs entre un négociateur malin (Denzel Washington) et un cerveau insaisissable (Clive Owen)."},
-    {"id": "tt0840361", "type": "movie", "name": "The Town", "year": 2010, "runtime": 125, "rating": "7.5", "lang": "en", "themes": ["braquage", "crime", "action", "thriller"], "director": "Ben Affleck", "pitch": "À Boston, un braqueur chevronné tombe amoureux de l'otage de son dernier casse pendant que le FBI resserre l'étau. Nerveux, réaliste et sans temps mort."},
-    {"id": "tt3890160", "type": "movie", "name": "Baby Driver", "year": 2017, "runtime": 113, "rating": "7.5", "lang": "en", "themes": ["braquage", "action", "musique", "crime"], "director": "Edgar Wright", "pitch": "Un jeune pilote prodige enchaîne les fuites de braquages calées à la note près sur sa playlist. Un pur shoot d'adrénaline et de cinéma."},
-    {"id": "tt0240772", "type": "movie", "name": "Ocean's Eleven", "year": 2001, "runtime": 116, "rating": "7.7", "lang": "en", "themes": ["braquage", "comedie", "crime"], "director": "Steven Soderbergh", "pitch": "Onze arnaqueurs de haut vol s'associent pour vider simultanément les coffres de trois casinos de Las Vegas. Élégant, drôle et redoutablement malin."},
+    {"id": "tt0113277", "type": "movie", "name": "Heat", "year": 1995, "runtime": 170, "rating": "8.3", "lang": "en", "themes": ["braquage", "crime", "action", "thriller"], "director": "Michael Mann", "pitch": "Le face-à-face mythique entre un braqueur perfectionniste (De Niro) et un flic obsessionnel (Al Pacino) à Los Angeles."},
+    {"id": "tt0454848", "type": "movie", "name": "Inside Man : L'Homme de l'intérieur", "year": 2006, "runtime": 129, "rating": "7.6", "lang": "en", "themes": ["braquage", "thriller", "crime"], "director": "Spike Lee", "pitch": "Un braquage de banque à Manhattan orchestré au millimètre tourne au duel d'échecs entre Denzel Washington et Clive Owen."},
+    {"id": "tt0240772", "type": "movie", "name": "Ocean's Eleven", "year": 2001, "runtime": 116, "rating": "7.7", "lang": "en", "themes": ["braquage", "comedie", "crime"], "director": "Steven Soderbergh", "pitch": "Onze arnaqueurs de haut vol s'associent pour vider simultanément les coffres de trois casinos de Las Vegas."},
+    {"id": "tt6468322", "type": "series", "name": "La Casa de Papel", "year": 2017, "runtime": 50, "rating": "8.2", "lang": "es", "themes": ["braquage", "crime", "thriller", "action"], "director": "Álex Pina", "pitch": "Un cerveau insaisissable recrute huit braqueurs portant des masques de Dalí pour le casse du siècle à la Fabrique nationale de la monnaie d'Espagne."},
 
-    # === SAMOURAÏ / JAPON FÉODAL ===
-    {"id": "tt0047478", "type": "movie", "name": "Les Sept Samouraïs", "year": 1954, "runtime": 207, "rating": "8.6", "lang": "ja", "themes": ["samourai", "action", "aventure", "classique"], "director": "Akira Kurosawa", "pitch": "Un village de paysans engage sept samouraïs sans maître pour les défendre contre des pillards. Le monument qui a inventé le film d'équipe moderne."},
-    {"id": "tt0056058", "type": "movie", "name": "Harakiri", "year": 1962, "runtime": 133, "rating": "8.6", "lang": "ja", "themes": ["samourai", "drame", "classique"], "director": "Masaki Kobayashi", "pitch": "Un rônin ruiné demande à accomplir le seppuku dans la cour d'un clan puissant et dévoile peu à peu une vérité implacable. Une leçon de mise en scène et de tension pure."},
-    {"id": "tt1436045", "type": "movie", "name": "13 Assassins", "year": 2010, "runtime": 141, "rating": "7.5", "lang": "ja", "themes": ["samourai", "action", "aventure"], "director": "Takashi Miike", "pitch": "Treize samouraïs acceptent une mission suicide pour arrêter un seigneur tyrannique dans une embuscade dantesque. Épique, intense et spectaculaire."},
-    {"id": "tt2788316", "type": "series", "name": "Shōgun", "year": 2024, "runtime": 60, "rating": "8.6", "lang": "ja", "themes": ["samourai", "histoire", "drame", "aventure"], "director": "Rachel Kondo", "pitch": "Dans le Japon féodal de 1600, un navigateur anglais échoue au cœur d'une lutte politique mortelle entre seigneurs de guerre. Somptueux, stratégique et primé aux Emmys."},
-    {"id": "tt13309742", "type": "series", "name": "Blue Eye Samurai", "year": 2023, "runtime": 48, "rating": "8.7", "lang": "en", "themes": ["samourai", "animation", "action", "aventure"], "director": "Amber Noizumi", "pitch": "Dans le Japon de l'ère Edo, une guerrière métisse solitaire traque ceux qui ont fait d'elle une paria. Une série animée d'une beauté visuelle et d'une intensité rares."},
+    # === SAMOURAÏ / JAPON / ANIME ===
+    {"id": "tt0047478", "type": "movie", "name": "Les Sept Samouraïs", "year": 1954, "runtime": 207, "rating": "8.6", "lang": "ja", "themes": ["samourai", "action", "aventure", "classique"], "director": "Akira Kurosawa", "pitch": "Un village de paysans engage sept samouraïs sans maître pour les défendre contre des pillards. Le monument fondateur du cinéma d'équipe."},
+    {"id": "tt2788316", "type": "series", "name": "Shōgun", "year": 2024, "runtime": 60, "rating": "8.6", "lang": "ja", "themes": ["samourai", "histoire", "drame", "aventure"], "director": "Rachel Kondo", "pitch": "Dans le Japon féodal de 1600, un navigateur anglais échoue au cœur d'une lutte politique mortelle entre seigneurs de guerre."},
+    {"id": "tt0877057", "type": "series", "name": "Death Note", "year": 2006, "runtime": 24, "rating": "8.9", "lang": "ja", "themes": ["anime", "thriller", "mystere", "enquete", "lycee", "fantastique"], "director": "Tetsurō Araki", "pitch": "Un lycéen surdoué découvre un cahier surnaturel qui tue quiconque dont on y écrit le nom, déclenchant un duel d'échecs haletant avec un détective génial."},
+    {"id": "tt0156887", "type": "movie", "name": "Perfect Blue", "year": 1997, "runtime": 81, "rating": "8.0", "lang": "ja", "themes": ["anime", "animation", "thriller", "horreur", "twist"], "director": "Satoshi Kon", "pitch": "Une idole japonaise qui se tourne vers le cinéma voit la frontière entre réalité et cauchemar se fissurer. Un thriller animé virtuose de 1h21."},
 
-    # === VOYAGE DANS LE TEMPS ===
-    {"id": "tt0114746", "type": "movie", "name": "L'Armée des douze singes", "year": 1995, "runtime": 129, "rating": "8.0", "lang": "en", "themes": ["timetravel", "scifi", "thriller", "mystere"], "director": "Terry Gilliam", "pitch": "Envoyé dans le passé pour empêcher un virus de décimer l'humanité, un prisonnier (Bruce Willis) perd peu à peu ses repères entre raison et folie."},
-    {"id": "tt1631867", "type": "movie", "name": "Edge of Tomorrow", "year": 2014, "runtime": 113, "rating": "7.9", "lang": "en", "themes": ["timetravel", "scifi", "action"], "director": "Doug Liman", "pitch": "Coincé dans une boucle temporelle au milieu d'une bataille contre des extraterrestres, un officier sans expérience (Tom Cruise) revit la même journée jusqu'à devenir imbattable."},
-    {"id": "tt2397535", "type": "movie", "name": "Prédestination", "year": 2014, "runtime": 97, "rating": "7.4", "lang": "en", "themes": ["timetravel", "scifi", "thriller", "twist"], "director": "Michael Spierig", "pitch": "Un agent temporel effectue son ultime mission pour neutraliser un criminel insaisissable. En 1h37, l'un des casse-têtes temporels les plus malins jamais tournés."},
-    {"id": "tt1276104", "type": "movie", "name": "Looper", "year": 2012, "runtime": 119, "rating": "7.4", "lang": "en", "themes": ["timetravel", "scifi", "action", "thriller"], "director": "Rian Johnson", "pitch": "En 2044, des tueurs à gages éliminent des cibles renvoyées du futur… jusqu'au jour où Joe se retrouve face à sa propre version âgée (Bruce Willis)."},
-    {"id": "tt5753856", "type": "series", "name": "Dark", "year": 2017, "runtime": 55, "rating": "8.7", "lang": "de", "themes": ["timetravel", "scifi", "mystere", "thriller"], "director": "Baran bo Odar", "pitch": "Dans une petite ville allemande, une disparition déclenche un labyrinthe temporel reliant quatre familles sur plusieurs époques. Une écriture d'une précision horlogère."},
+    # === VOYAGE DANS LE TEMPS / SF / ESPACE ===
+    {"id": "tt1631867", "type": "movie", "name": "Edge of Tomorrow", "year": 2014, "runtime": 113, "rating": "7.9", "lang": "en", "themes": ["timetravel", "scifi", "action"], "director": "Doug Liman", "pitch": "Coincé dans une boucle temporelle au milieu d'une bataille contre des extraterrestres, un officier revit la même journée jusqu'à devenir imbattable."},
+    {"id": "tt2397535", "type": "movie", "name": "Prédestination", "year": 2014, "runtime": 97, "rating": "7.4", "lang": "en", "themes": ["timetravel", "scifi", "thriller", "twist"], "director": "Michael Spierig", "pitch": "Un agent temporel effectue son ultime mission pour neutraliser un criminel insaisissable. Un casse-tête temporel brillant en 1h37."},
+    {"id": "tt5753856", "type": "series", "name": "Dark", "year": 2017, "runtime": 55, "rating": "8.7", "lang": "de", "themes": ["timetravel", "famille", "scifi", "mystere", "thriller"], "director": "Baran bo Odar", "pitch": "Dans une petite ville allemande, une disparition déclenche un labyrinthe temporel reliant quatre familles sur plusieurs époques."},
+    {"id": "tt0816692", "type": "movie", "name": "Interstellar", "year": 2014, "runtime": 169, "rating": "8.7", "lang": "en", "themes": ["espace", "scifi", "famille", "drame", "aventure"], "director": "Christopher Nolan", "pitch": "Pour sauver l'humanité et sa fille, un pilote traverse un trou de ver vers des mondes inconnus où le temps ne s'écoule plus pareil."},
+    {"id": "tt3659388", "type": "movie", "name": "Seul sur Mars", "year": 2015, "runtime": 144, "rating": "8.0", "lang": "en", "themes": ["espace", "scifi", "survie", "aventure"], "director": "Ridley Scott", "pitch": "Laissé pour mort sur Mars, un botaniste (Matt Damon) mobilise toute son ingéniosité et son humour pour survivre."},
 
-    # === PRISON / ÉVASION ===
-    {"id": "tt0111161", "type": "movie", "name": "Les Évadés", "year": 1994, "runtime": 142, "rating": "9.3", "lang": "en", "themes": ["prison", "drame", "classique"], "director": "Frank Darabont", "pitch": "Condamné à tort à perpétuité, un banquier noue une amitié indéfectible derrière les barreaux et prépare patiemment sa liberté. Lumineux, poignant et intemporel."},
-    {"id": "tt0054407", "type": "movie", "name": "Le Trou", "year": 1960, "runtime": 131, "rating": "8.5", "lang": "fr", "themes": ["prison", "thriller", "classique"], "director": "Jacques Becker", "pitch": "Cinq détenus de la prison de la Santé creusent un tunnel nuit après nuit avec des moyens de fortune. Un sommet de suspense pur du cinéma français."},
-    {"id": "tt0455275", "type": "series", "name": "Prison Break", "year": 2005, "runtime": 44, "rating": "8.3", "lang": "en", "themes": ["prison", "thriller", "action"], "director": "Paul Scheuring", "pitch": "Un ingénieur brillant se fait volontairement incarcérer avec les plans de la prison tatoués sur le corps pour faire évader son frère condamné à mort."},
-
-    # === SOUS-MARIN / MER / REQUIN / PIRATES ===
-    {"id": "tt7458762", "type": "movie", "name": "Le Chant du loup", "year": 2019, "runtime": 115, "rating": "6.9", "lang": "fr", "themes": ["sousmarin", "thriller", "guerre", "action"], "director": "Antonin Baudry", "pitch": "Un analyste acoustique à l'oreille d'or embarqué à bord d'un sous-marin nucléaire français doit identifier un son inconnu alors que le monde frôle la crise. Suspense électrique en 1h55."},
-    {"id": "tt0099810", "type": "movie", "name": "À la poursuite d'Octobre rouge", "year": 1990, "runtime": 135, "rating": "7.5", "lang": "en", "themes": ["sousmarin", "thriller", "espionnage", "classique"], "director": "John McTiernan", "pitch": "Le commandant du sous-marin soviétique le plus furtif jamais construit (Sean Connery) met le cap sur les États-Unis. Un jeu du chat et de la souris haletant."},
-    {"id": "tt0082096", "type": "movie", "name": "Das Boot", "year": 1981, "runtime": 149, "rating": "8.4", "lang": "de", "themes": ["sousmarin", "guerre", "drame", "classique"], "director": "Wolfgang Petersen", "pitch": "La claustrophobie, la peur et la camaraderie d'un équipage de sous-marin pendant la bataille de l'Atlantique. D'un réalisme saisissant."},
-    {"id": "tt0073195", "type": "movie", "name": "Les Dents de la mer", "year": 1975, "runtime": 124, "rating": "8.1", "lang": "en", "themes": ["requin", "thriller", "horreur", "classique"], "director": "Steven Spielberg", "pitch": "Un grand requin blanc sème la terreur sur une station balnéaire et trois hommes partent le traquer en haute mer. Une leçon de suspense intemporelle."},
-    {"id": "tt2375692", "type": "series", "name": "Black Sails", "year": 2014, "runtime": 56, "rating": "8.2", "lang": "en", "themes": ["pirate", "aventure", "action", "histoire"], "director": "Jonathan E. Steinberg", "pitch": "L'âge d'or de la piraterie à Nassau, prélude sombre et ambitieux à L'Île au trésor : batailles navales spectaculaires, alliances fragiles et chasse au galion espagnol."},
-
-    # === ESPACE / ASTRONAUTE ===
-    {"id": "tt0816692", "type": "movie", "name": "Interstellar", "year": 2014, "runtime": 169, "rating": "8.7", "lang": "en", "themes": ["espace", "scifi", "drame", "aventure"], "director": "Christopher Nolan", "pitch": "Pour sauver l'humanité, un ancien pilote traverse un trou de ver vers des mondes inconnus où le temps ne s'écoule plus pareil. Grandiose et bouleversant."},
-    {"id": "tt3659388", "type": "movie", "name": "Seul sur Mars", "year": 2015, "runtime": 144, "rating": "8.0", "lang": "en", "themes": ["espace", "scifi", "survie", "aventure"], "director": "Ridley Scott", "pitch": "Laissé pour mort sur la planète rouge, un botaniste (Matt Damon) mobilise toute son ingéniosité et son humour pour survivre en attendant les secours."},
-    {"id": "tt0078748", "type": "movie", "name": "Alien, le huitième passager", "year": 1979, "runtime": 117, "rating": "8.5", "lang": "en", "themes": ["espace", "horreur", "scifi", "classique"], "director": "Ridley Scott", "pitch": "Dans l'espace, personne ne vous entend crier : un équipage de cargo spatial embarque malgré lui le prédateur le plus terrifiant du cinéma."},
-    {"id": "tt3230854", "type": "series", "name": "The Expanse", "year": 2015, "runtime": 46, "rating": "8.5", "lang": "en", "themes": ["espace", "scifi", "mystere", "thriller"], "director": "Mark Fergus", "pitch": "Entre la Terre, Mars et la Ceinture d'astéroïdes, la disparition d'une jeune femme révèle un complot qui menace tout le système solaire. La meilleure série de hard SF moderne."},
-
-    # === ZOMBIES / POST-APO / SURVIE ===
-    {"id": "tt5700672", "type": "movie", "name": "Dernier train pour Busan", "year": 2016, "runtime": 118, "rating": "7.6", "lang": "ko", "themes": ["zombie", "horreur", "action", "survie"], "director": "Yeon Sang-ho", "pitch": "Un virus foudroyant envahit un train à grande vitesse entre Séoul et Busan : un huis clos survolté qui mêle adrénaline non-stop et vraie émotion."},
-    {"id": "tt0289043", "type": "movie", "name": "28 jours plus tard", "year": 2002, "runtime": 113, "rating": "7.5", "lang": "en", "themes": ["zombie", "horreur", "survie"], "director": "Danny Boyle", "pitch": "Un homme se réveille dans un hôpital désert de Londres, quatre semaines après qu'un virus de fureur a vidé la ville. Brut, nerveux et inoubliable."},
-    {"id": "tt1392190", "type": "movie", "name": "Mad Max : Fury Road", "year": 2015, "runtime": 120, "rating": "8.1", "lang": "en", "themes": ["postapo", "action", "survie", "scifi"], "director": "George Miller", "pitch": "Une course-poursuite opératique de deux heures à travers le désert post-apocalyptique, portée par Furiosa et Max. Un prodige de cascades réelles et d'énergie pure."},
-    {"id": "tt3581920", "type": "series", "name": "The Last of Us", "year": 2023, "runtime": 58, "rating": "8.7", "lang": "en", "themes": ["zombie", "postapo", "survie", "drame"], "director": "Craig Mazin", "pitch": "Vingt ans après une pandémie fongique, un contrebandier endurci escorte une adolescente à travers une Amérique en ruines. Intensité dramatique et réalisation d'exception."},
-    {"id": "tt12637874", "type": "series", "name": "Fallout", "year": 2024, "runtime": 58, "rating": "8.3", "lang": "en", "themes": ["postapo", "scifi", "action", "comedie"], "director": "Jonathan Nolan", "pitch": "Une habitante naïve d'un abri souterrain remonte à la surface d'une Californie irradiée rétro-futuriste. Drôle, inventif, sanglant et fidèle à l'esprit du jeu."},
-
-    # === ESPIONNAGE ===
-    {"id": "tt0258463", "type": "movie", "name": "La Mémoire dans la peau", "year": 2002, "runtime": 119, "rating": "7.8", "lang": "en", "themes": ["espionnage", "action", "thriller"], "director": "Doug Liman", "pitch": "Repêché amnésique en Méditerranée, Jason Bourne découvre qu'il est un agent d'élite traqué par sa propre agence. Efficace, sec et rythmé."},
-    {"id": "tt1340800", "type": "movie", "name": "La Taupe", "year": 2011, "runtime": 127, "rating": "7.0", "lang": "en", "themes": ["espionnage", "thriller", "mystere"], "director": "Tomas Alfredson", "pitch": "En pleine guerre froide, un vétéran du MI6 (Gary Oldman) traque un agent double caché au sommet des services secrets britanniques. Un thriller d'espionnage d'une finesse absolue."},
-    {"id": "tt4063800", "type": "series", "name": "Le Bureau des légendes", "year": 2015, "runtime": 52, "rating": "8.7", "lang": "fr", "themes": ["espionnage", "thriller", "drame"], "director": "Éric Rochant", "pitch": "De retour de six ans sous couverture en Syrie, un agent de la DGSE peine à laisser derrière lui sa fausse identité. La meilleure série d'espionnage réaliste française."},
-    {"id": "tt5875444", "type": "series", "name": "Slow Horses", "year": 2022, "runtime": 48, "rating": "8.3", "lang": "en", "themes": ["espionnage", "thriller", "comedie"], "director": "Will Smith", "pitch": "Les espions mis au placard du MI5, menés par un Gary Oldman caustique et brillant, se retrouvent au cœur des vraies crises nationales. Mordant et addictif."},
-
-    # === BOXE / ARTS MARTIAUX / SPORT ===
-    {"id": "tt1291584", "type": "movie", "name": "Warrior", "year": 2011, "runtime": 140, "rating": "8.1", "lang": "en", "themes": ["boxe", "sport", "drame", "action"], "director": "Gavin O'Connor", "pitch": "Deux frères brouillés (Tom Hardy et Joel Edgerton) montent dans la même cage d'un tournoi de MMA pour sauver leurs familles. Combats viscéraux et charge émotionnelle énorme."},
-    {"id": "tt1899353", "type": "movie", "name": "The Raid", "year": 2011, "runtime": 101, "rating": "7.6", "lang": "id", "themes": ["boxe", "action", "crime"], "director": "Gareth Evans", "pitch": "Une unité d'élite se retrouve piégée dans un immeuble de 30 étages tenu par un baron de la drogue. La plus grande démonstration d'arts martiaux au cinéma en 1h41."},
-    {"id": "tt1220719", "type": "movie", "name": "Ip Man", "year": 2008, "runtime": 106, "rating": "8.0", "lang": "zh", "themes": ["boxe", "action", "histoire"], "director": "Wilson Yip", "pitch": "La vie du maître de Wing Chun qui forma Bruce Lee, porté par un Donnie Yen prodigieux. Chorégraphies d'une élégance rare."},
-    {"id": "tt1950186", "type": "movie", "name": "Le Mans 66", "year": 2019, "runtime": 152, "rating": "8.1", "lang": "en", "themes": ["sport", "course", "drame", "histoire"], "director": "James Mangold", "pitch": "Carroll Shelby (Matt Damon) et le pilote intrépide Ken Miles (Christian Bale) relèvent le défi fou de battre Ferrari aux 24 Heures du Mans. Exaltant et sonore."},
-    {"id": "tt1979320", "type": "movie", "name": "Rush", "year": 2013, "runtime": 123, "rating": "8.1", "lang": "en", "themes": ["sport", "course", "drame", "histoire"], "director": "Ron Howard", "pitch": "La rivalité mythique en Formule 1 entre le rigoureux Niki Lauda et le flamboyant James Hunt pendant la saison 1976. Vibrant et captivant."},
-
-    # === ENQUÊTE / SERIAL KILLER / POLAR ===
-    {"id": "tt0114369", "type": "movie", "name": "Seven", "year": 1995, "runtime": 127, "rating": "8.6", "lang": "en", "themes": ["enquete", "thriller", "crime", "classique"], "director": "David Fincher", "pitch": "Deux inspecteurs (Brad Pitt et Morgan Freeman) traquent un tueur méthodique qui met en scène les sept péchés capitaux. Sombre, tendu et inoubliable."},
-    {"id": "tt1392214", "type": "movie", "name": "Prisoners", "year": 2013, "runtime": 153, "rating": "8.2", "lang": "en", "themes": ["enquete", "thriller", "crime", "drame"], "director": "Denis Villeneuve", "pitch": "Après la disparition de deux fillettes, un père prêt à tout (Hugh Jackman) et un inspecteur acharné (Jake Gyllenhaal) mènent deux enquêtes parallèles sous haute tension."},
-    {"id": "tt8946378", "type": "movie", "name": "À couteaux tirés", "year": 2019, "runtime": 130, "rating": "7.9", "lang": "en", "themes": ["enquete", "mystere", "comedie", "crime"], "director": "Rian Johnson", "pitch": "Un célèbre auteur de polars est retrouvé mort le soir de son anniversaire et le détective Benoit Blanc (Daniel Craig) passe au crible une famille où tout le monde a un mobile. Malicieux et jubilatoire."},
-    {"id": "tt2356777", "type": "series", "name": "True Detective", "year": 2014, "runtime": 58, "rating": "8.9", "lang": "en", "themes": ["enquete", "thriller", "crime", "mystere"], "director": "Cary Joji Fukunaga", "pitch": "En Louisiane, deux inspecteurs aux antipodes (Matthew McConaughey et Woody Harrelson) traquent un tueur rituel sur dix-sept ans. Une atmosphère envoûtante."},
-    {"id": "tt5290382", "type": "series", "name": "Mindhunter", "year": 2017, "runtime": 55, "rating": "8.6", "lang": "en", "themes": ["enquete", "crime", "thriller", "drame"], "director": "David Fincher", "pitch": "À la fin des années 70, deux agents du FBI interrogent les premiers tueurs en série pour comprendre leur psychologie et inventer le profilage criminel."},
-
-    # === CUISINE / CHEF ===
-    {"id": "tt9764362", "type": "movie", "name": "Le Menu", "year": 2022, "runtime": 107, "rating": "7.2", "lang": "en", "themes": ["cuisine", "thriller", "comedie", "horreur"], "director": "Mark Mylod", "pitch": "Un couple se rend sur une île isolée pour dîner dans le restaurant ultra-exclusif d'un chef génial (Ralph Fiennes) dont le menu dégustation réserve des surprises glaçantes."},
-    {"id": "tt2883512", "type": "movie", "name": "Chef", "year": 2014, "runtime": 114, "rating": "7.3", "lang": "en", "themes": ["cuisine", "comedie", "feelgood"], "director": "Jon Favreau", "pitch": "Un grand chef quitte son restaurant étoilé pour lancer un food-truck cubain avec son fils à travers l'Amérique. Chaleureux, savoureux et irrésistible."},
-    {"id": "tt14452776", "type": "series", "name": "The Bear", "year": 2022, "runtime": 34, "rating": "8.6", "lang": "en", "themes": ["cuisine", "drame", "comedie"], "director": "Christopher Storer", "pitch": "Un jeune prodige de la haute gastronomie revient reprendre la sandwicherie familiale en crise à Chicago. Électrique, humain et couronné aux Emmys."},
-
-    # === ÉCHECS / GÉNIE / HACKER ===
-    {"id": "tt1596345", "type": "movie", "name": "Le Prodige", "year": 2014, "runtime": 115, "rating": "7.0", "lang": "en", "themes": ["echecs", "drame", "histoire"], "director": "Edward Zwick", "pitch": "Le duel légendaire du siècle aux échecs entre l'Américain Bobby Fischer (Tobey Maguire) et le champion soviétique Boris Spassky en 1972. Tendu comme un thriller."},
-    {"id": "tt0108065", "type": "movie", "name": "À la recherche de Bobby Fischer", "year": 1993, "runtime": 109, "rating": "7.4", "lang": "en", "themes": ["echecs", "drame", "feelgood"], "director": "Steven Zaillian", "pitch": "Un petit garçon de sept ans révèle un talent fulgurant aux échecs dans les parcs de New York. Inspirant, tendre et captivant."},
-    {"id": "tt2084970", "type": "movie", "name": "Imitation Game", "year": 2014, "runtime": 114, "rating": "8.0", "lang": "en", "themes": ["genie", "guerre", "drame", "histoire"], "director": "Morten Tyldum", "pitch": "Le mathématicien Alan Turing (Benedict Cumberbatch) mène une course contre la montre secrète pour casser le code Enigma pendant la Seconde Guerre mondiale."},
-    {"id": "tt10048342", "type": "series", "name": "Le Jeu de la dame", "year": 2020, "runtime": 58, "rating": "8.5", "lang": "en", "themes": ["echecs", "drame", "histoire"], "director": "Scott Frank", "pitch": "Dans les années 60, une orpheline prodige des échecs défie les plus grands maîtres mondiaux tout en luttant contre ses propres démons. Captivant même si on ne connaît pas les règles."},
-    {"id": "tt4158110", "type": "series", "name": "Mr. Robot", "year": 2015, "runtime": 49, "rating": "8.5", "lang": "en", "themes": ["hacker", "thriller", "scifi", "twist"], "director": "Sam Esmail", "pitch": "Un ingénieur en cybersécurité solitaire et brillant est recruté par un mystérieux anarchiste pour effacer la dette mondiale. Paranoïaque, réaliste et vertigineux."},
-
-    # === CYBERPUNK / IA / DYSTOPIE ===
-    {"id": "tt1856101", "type": "movie", "name": "Blade Runner 2049", "year": 2017, "runtime": 164, "rating": "8.0", "lang": "en", "themes": ["cyberpunk", "scifi", "mystere", "enquete"], "director": "Denis Villeneuve", "pitch": "Un blade runner (Ryan Gosling) met au jour un secret enfoui capable de bouleverser ce qui reste de la société. Une fresque cyberpunk d'une beauté visuelle absolue."},
-    {"id": "tt0470752", "type": "movie", "name": "Ex Machina", "year": 2014, "runtime": 108, "rating": "7.7", "lang": "en", "themes": ["cyberpunk", "scifi", "thriller", "twist"], "director": "Alex Garland", "pitch": "Un jeune programmeur passe une semaine dans la villa isolée de son patron pour tester une intelligence artificielle troublante d'humanité. Huis clos cérébral de 1h48."},
-    {"id": "tt0133093", "type": "movie", "name": "Matrix", "year": 1999, "runtime": 136, "rating": "8.7", "lang": "en", "themes": ["cyberpunk", "scifi", "action", "classique"], "director": "Lana Wachowski", "pitch": "Un pirate informatique découvre que la réalité n'est qu'une simulation et rejoint la résistance. Le film culte qui a révolutionné la science-fiction et l'action."},
-    {"id": "tt11280740", "type": "series", "name": "Severance", "year": 2022, "runtime": 50, "rating": "8.7", "lang": "en", "themes": ["cyberpunk", "mystere", "thriller", "scifi", "twist"], "director": "Ben Stiller", "pitch": "Des employés subissent une opération séparant totalement leurs souvenirs professionnels et personnels… jusqu'à ce que l'un d'eux découvre ce qui se cache vraiment dans les couloirs."},
-
-    # === MÉDIÉVAL / VIKINGS / ANTIQUITÉ ===
-    {"id": "tt0172495", "type": "movie", "name": "Gladiator", "year": 2000, "runtime": 155, "rating": "8.5", "lang": "en", "themes": ["medieval", "action", "drame", "histoire"], "director": "Ridley Scott", "pitch": "Trahi par l'empereur et réduit en esclavage, le général romain Maximus revient dans l'arène du Colisée pour obtenir justice. Épique, puissant et sublimé par Hans Zimmer."},
-    {"id": "tt11138512", "type": "movie", "name": "The Northman", "year": 2022, "runtime": 137, "rating": "7.0", "lang": "en", "themes": ["medieval", "action", "aventure", "histoire"], "director": "Robert Eggers", "pitch": "Une saga de vengeance viking viscérale et mythologique dans l'Islande du Xe siècle, d'une richesse visuelle impressionnante."},
-    {"id": "tt2306299", "type": "series", "name": "Vikings", "year": 2013, "runtime": 45, "rating": "8.5", "lang": "en", "themes": ["medieval", "action", "aventure", "histoire"], "director": "Michael Hirst", "pitch": "L'épopée légendaire de Ragnar Lothbrok, fermier ambitieux devenu roi des guerriers nordiques à la conquête des mers de l'Ouest."},
-
-    # === PSYCHOLOGIQUE / TWIST ===
-    {"id": "tt1130884", "type": "movie", "name": "Shutter Island", "year": 2010, "runtime": 138, "rating": "8.2", "lang": "en", "themes": ["twist", "thriller", "mystere", "enquete"], "director": "Martin Scorsese", "pitch": "Un marshal (Leonardo DiCaprio) enquête sur la disparition d'une patiente dans un hôpital psychiatrique isolé sur une île battue par la tempête. Paranoïa et rebondissement magistral."},
-    {"id": "tt0209144", "type": "movie", "name": "Memento", "year": 2000, "runtime": 113, "rating": "8.4", "lang": "en", "themes": ["twist", "thriller", "mystere"], "director": "Christopher Nolan", "pitch": "Atteint d'amnésie à court terme, un homme traque l'assassin de sa femme à l'aide de Polaroids et de tatouages, raconté à rebours dans un puzzle génial."},
-    {"id": "tt0482571", "type": "movie", "name": "Le Prestige", "year": 2006, "runtime": 130, "rating": "8.5", "lang": "en", "themes": ["twist", "mystere", "thriller", "drame"], "director": "Christopher Nolan", "pitch": "Dans le Londres victorien, deux magiciens rivaux (Hugh Jackman et Christian Bale) sacrifient tout pour créer l'illusion ultime. Un tour de force de scénario."},
-    {"id": "tt0364569", "type": "movie", "name": "Oldboy", "year": 2003, "runtime": 120, "rating": "8.3", "lang": "ko", "themes": ["twist", "thriller", "action", "mystere"], "director": "Park Chan-wook", "pitch": "Séquestré sans explication pendant quinze ans puis relâché soudainement, un homme n'a que cinq jours pour découvrir qui l'a enfermé et pourquoi. Choc absolu du cinéma coréen."},
-
-    # === CARTEL / NARCOS ===
-    {"id": "tt3397884", "type": "movie", "name": "Sicario", "year": 2015, "runtime": 121, "rating": "7.7", "lang": "en", "themes": ["cartel", "thriller", "crime", "action"], "director": "Denis Villeneuve", "pitch": "Une agente idéaliste du FBI rejoint une opération secrète contre un cartel mexicain où la frontière entre loi et vengeance s'efface. Une tension suffocante."},
-    {"id": "tt2707408", "type": "series", "name": "Narcos", "year": 2015, "runtime": 50, "rating": "8.8", "lang": "en", "themes": ["cartel", "crime", "drame", "histoire"], "director": "Chris Brancato", "pitch": "L'ascension fulgurante de Pablo Escobar et du cartel de Medellín face aux agents de la DEA. Nerveux, documenté et ultra-addictif."},
-    {"id": "tt0903747", "type": "series", "name": "Breaking Bad", "year": 2008, "runtime": 49, "rating": "9.5", "lang": "en", "themes": ["cartel", "crime", "drame", "thriller"], "director": "Vince Gilligan", "pitch": "Un professeur de chimie ordinaire bascule dans la fabrication de méthamphétamine pour assurer l'avenir de sa famille et devient un baron redouté. Un chef-d'œuvre absolu."},
-
-    # === DINOSAURES / KAIJU / MONSTRES ===
-    {"id": "tt23289160", "type": "movie", "name": "Godzilla Minus One", "year": 2023, "runtime": 124, "rating": "7.7", "lang": "ja", "themes": ["monstre", "action", "drame", "scifi"], "director": "Takashi Yamazaki", "pitch": "Dans un Japon dévasté de 1947, un ancien pilote traumatisé affronte l'apparition terrifiante de Godzilla. Oscar des meilleurs effets visuels et souffle dramatique incroyable."},
-    {"id": "tt0107290", "type": "movie", "name": "Jurassic Park", "year": 1993, "runtime": 127, "rating": "8.2", "lang": "en", "themes": ["monstre", "aventure", "scifi", "classique"], "director": "Steven Spielberg", "pitch": "Un parc peuplé de vrais dinosaures clonés tourne au cauchemar lors d'une panne de sécurité. L'émerveillement et le frisson à l'état pur."},
-
-    # === VAMPIRES / EXORCISME / PARANORMAL ===
-    {"id": "tt1139797", "type": "movie", "name": "Morse", "year": 2008, "runtime": 114, "rating": "7.9", "lang": "sv", "themes": ["vampire", "horreur", "drame", "niche"], "director": "Tomas Alfredson", "pitch": "Dans une banlieue enneigée de Stockholm, un garçon solitaire se lie d'amitié avec sa mystérieuse nouvelle voisine qui ne sort que la nuit. Poétique, glaçant et culte."},
-    {"id": "tt1457767", "type": "movie", "name": "Conjuring : Les Dossiers Warren", "year": 2013, "runtime": 112, "rating": "7.5", "lang": "en", "themes": ["vampire", "horreur", "mystere"], "director": "James Wan", "pitch": "Deux enquêteurs du paranormal viennent en aide à une famille terrifiée par une présence dans leur ferme isolée. Un modèle d'horreur classique et redoutablement efficace."},
-    {"id": "tt6763664", "type": "series", "name": "The Haunting of Hill House", "year": 2018, "runtime": 56, "rating": "8.6", "lang": "en", "themes": ["vampire", "horreur", "drame", "mystere"], "director": "Mike Flanagan", "pitch": "Une fratrie hantée par son enfance dans le plus célèbre manoir maudit d'Amérique doit affronter ses fantômes. Aussi effrayant que bouleversant."},
-
-    # === JUSTICE / MÉDICAL / POLITIQUE ===
-    {"id": "tt0050083", "type": "movie", "name": "Douze Hommes en colère", "year": 1957, "runtime": 96, "rating": "9.0", "lang": "en", "themes": ["justice", "drame", "classique"], "director": "Sidney Lumet", "pitch": "Dans une salle de délibération étouffante, un seul juré ose douter de la culpabilité d'un jeune accusé. En 1h36, un huis clos électrisant qui tient en haleine jusqu'à la dernière minute."},
-    {"id": "tt17009710", "type": "movie", "name": "Anatomie d'une chute", "year": 2023, "runtime": 151, "rating": "7.7", "lang": "fr", "themes": ["justice", "enquete", "drame", "thriller"], "director": "Justine Triet", "pitch": "Palme d'or à Cannes : après la mort mystérieuse de son mari au chalet, une écrivaine se retrouve accusée lors d'un procès chirurgical qui dissèque toute l'intimité du couple."},
-    {"id": "tt3032476", "type": "series", "name": "Better Call Saul", "year": 2015, "runtime": 48, "rating": "9.0", "lang": "en", "themes": ["justice", "crime", "drame"], "director": "Vince Gilligan", "pitch": "Comment un petit avocat débrouillard et attachant se transforme peu à peu en l'incontournable Saul Goodman. Une écriture virtuose et passionnante."},
-    {"id": "tt0412142", "type": "series", "name": "Dr House", "year": 2004, "runtime": 44, "rating": "8.7", "lang": "en", "themes": ["medical", "enquete", "drame"], "director": "David Shore", "pitch": "Un médecin génial, misanthrope et sarcastique résout les cas médicaux les plus insolubles comme un Sherlock Holmes en blouse blanche."},
-
-    # === FEEL-GOOD / COMÉDIE CULTE ===
-    {"id": "tt1675434", "type": "movie", "name": "Intouchables", "year": 2011, "runtime": 112, "rating": "8.5", "lang": "fr", "themes": ["feelgood", "comedie", "drame"], "director": "Olivier Nakache", "pitch": "La rencontre improbable et joyeuse entre un aristocrate tétraplégique et un aide-soignant de banlieue plein de vie. Drôle, sincère et lumineux."},
-    {"id": "tt0250223", "type": "movie", "name": "Astérix et Obélix : Mission Cléopâtre", "year": 2002, "runtime": 107, "rating": "6.7", "lang": "fr", "themes": ["comediefr", "comedie", "aventure"], "director": "Alain Chabat", "pitch": "Répliques cultes à la seconde, humour absurde génial et casting quatre étoiles : la comédie française la plus réjouissante des années 2000."},
-    {"id": "tt0464913", "type": "movie", "name": "OSS 117 : Le Caire, nid d'espions", "year": 2006, "runtime": 99, "rating": "7.1", "lang": "fr", "themes": ["comediefr", "comedie", "espionnage"], "director": "Michel Hazanavicius", "pitch": "Jean Dujardin en espion français suffisant et délicieusement décalé dans l'Égypte de 1955. Une parodie rétro d'une drôlerie imparable en 1h39."},
-    {"id": "tt10986410", "type": "series", "name": "Ted Lasso", "year": 2020, "runtime": 34, "rating": "8.8", "lang": "en", "themes": ["feelgood", "sport", "comedie"], "director": "Bill Lawrence", "pitch": "Un coach américain de football universitaire ultra-optimiste est recruté pour diriger un club de foot anglais alors qu'il n'y connaît rien. Un concentré de bonne humeur et d'humanité."},
+    # === PRISON / SOUS-MARIN / ZOMBIES / ESPIONNAGE / BOXE / ENQUÊTE / CUISINE / TWIST / COMÉDIE FR ===
+    {"id": "tt0111161", "type": "movie", "name": "Les Évadés", "year": 1994, "runtime": 142, "rating": "9.3", "lang": "en", "themes": ["prison", "drame", "classique"], "director": "Frank Darabont", "pitch": "Condamné à tort, un banquier noue une amitié indéfectible derrière les barreaux et prépare patiemment sa liberté."},
+    {"id": "tt7458762", "type": "movie", "name": "Le Chant du loup", "year": 2019, "runtime": 115, "rating": "6.9", "lang": "fr", "themes": ["sousmarin", "thriller", "guerre", "action"], "director": "Antonin Baudry", "pitch": "Un analyste acoustique à l'oreille d'or à bord d'un sous-marin nucléaire français doit identifier un son inconnu au bord de la crise."},
+    {"id": "tt5700672", "type": "movie", "name": "Dernier train pour Busan", "year": 2016, "runtime": 118, "rating": "7.6", "lang": "ko", "themes": ["kdrama", "zombie", "horreur", "action", "survie", "famille"], "director": "Yeon Sang-ho", "pitch": "Un virus foudroyant envahit un train à grande vitesse entre Séoul et Busan : un père et sa fille luttent pour survivre dans un huis clos survolté."},
+    {"id": "tt4063800", "type": "series", "name": "Le Bureau des légendes", "year": 2015, "runtime": 52, "rating": "8.7", "lang": "fr", "themes": ["espionnage", "thriller", "drame"], "director": "Éric Rochant", "pitch": "De retour de six ans sous couverture, un agent de la DGSE peine à quitter sa fausse identité. La meilleure série d'espionnage française."},
+    {"id": "tt1291584", "type": "movie", "name": "Warrior", "year": 2011, "runtime": 140, "rating": "8.1", "lang": "en", "themes": ["boxe", "sport", "famille", "drame", "action"], "director": "Gavin O'Connor", "pitch": "Deux frères brouillés montent dans la même cage d'un tournoi de MMA pour sauver leurs familles. Combats viscéraux et émotion énorme."},
+    {"id": "tt0114369", "type": "movie", "name": "Seven", "year": 1995, "runtime": 127, "rating": "8.6", "lang": "en", "themes": ["enquete", "thriller", "crime", "classique", "twist"], "director": "David Fincher", "pitch": "Deux inspecteurs traquent un tueur méthodique qui met en scène les sept péchés capitaux. Sombre, tendu et inoubliable."},
+    {"id": "tt0936501", "type": "movie", "name": "Taken", "year": 2008, "runtime": 90, "rating": "7.8", "lang": "en", "themes": ["action", "thriller", "famille", "kidnapping", "vengeance"], "director": "Pierre Morel", "pitch": "Lorsque sa fille est kidnappée lors d'un voyage à Paris, un ancien agent d'élite (Liam Neeson) dispose de 96 heures pour la retrouver. Ultra-efficace en 1h30."},
+    {"id": "tt0078907", "type": "movie", "name": "Les Bronzés font du ski", "year": 1979, "runtime": 87, "rating": "7.5", "lang": "fr", "themes": ["comedie_fr", "comedie", "amitie", "ski", "classique"], "director": "Patrice Leconte", "pitch": "La bande du Splendid se retrouve aux sports d'hiver entre télésiège en panne, crêpes au sucre et répliques cultes. Un monument de la comédie française en 1h27."},
+    {"id": "tt14452776", "type": "series", "name": "The Bear", "year": 2022, "runtime": 34, "rating": "8.6", "lang": "en", "themes": ["cuisine", "famille", "drame", "comedie"], "director": "Christopher Storer", "pitch": "Un prodige de la haute gastronomie revient reprendre la sandwicherie familiale en crise à Chicago. Électrique et bouleversant."},
+    {"id": "tt1130884", "type": "movie", "name": "Shutter Island", "year": 2010, "runtime": 138, "rating": "8.2", "lang": "en", "themes": ["twist", "thriller", "mystere", "enquete"], "director": "Martin Scorsese", "pitch": "Un marshal enquête sur une disparition dans un hôpital psychiatrique isolé sur une île battue par la tempête. Twist final culte."},
+    {"id": "tt1675434", "type": "movie", "name": "Intouchables", "year": 2011, "runtime": 112, "rating": "8.5", "lang": "fr", "themes": ["feelgood", "amitie", "comedie", "comedie_fr", "drame"], "director": "Olivier Nakache", "pitch": "La rencontre solaire entre un aristocrate tétraplégique et son auxiliaire de vie venu de banlieue : drôle, sincère et lumineux."},
+    {"id": "tt0053459", "type": "movie", "name": "Les Yeux sans visage", "year": 1960, "runtime": 88, "rating": "7.6", "lang": "fr", "themes": ["horreur", "classique", "niche", "mystere"], "director": "Georges Franju", "pitch": "Chef-d'œuvre poétique et glaçant du fantastique français : en 1h28, grâce onirique et effroi chirurgical."},
 ]
 
-THEME_KEYWORDS: dict[str, list[str]] = {
-    "yakuza": ["yakuza", "yakusa", "yakuzas", "pegre japonaise", "mafia japonaise", "gangster japonais", "kitano"],
-    "mafia": ["mafia", "mafieux", "mafieuse", "parrain", "gangster", "gangsters", "pegre", "camorra", "cosa nostra", "mob", "padrino", "truand", "milieu"],
-    "superhero": ["super-heros", "super heros", "superheros", "superhero", "marvel", "dc comics", "batman", "spider-man", "spiderman", "avengers", "justicier", "mutants", "comics"],
-    "braquage": ["braquage", "braqueur", "casse", "heist", "cambriolage", "vol de banque", "hold-up", "hold up", "arnaque", "arnaqueur"],
-    "samourai": ["samourai", "samourais", "samurai", "ninja", "ronin", "shogun", "katana", "sabre", "japon feodal"],
-    "timetravel": ["voyage dans le temps", "voyage temporel", "boucle temporelle", "remonter le temps", "paradoxe temporel", "machine a remonter"],
-    "prison": ["prison", "evasion", "evader", "carceral", "detenu", "penitencier", "taulard"],
-    "sousmarin": ["sous-marin", "sous marin", "submarine", "abysse", "abysses", "u-boat"],
-    "requin": ["requin", "requins", "shark", "squale"],
-    "pirate": ["pirate", "pirates", "corsaire", "galion", "flibustier", "caraibes"],
-    "espace": ["espace", "spatial", "astronaute", "cosmonaute", "planete", "planetes", "mars", "lune", "galaxie", "trou noir", "vaisseau"],
-    "zombie": ["zombie", "zombies", "mort-vivant", "morts-vivants", "infecte", "infectes", "epidemie", "pandemie"],
-    "postapo": ["post-apo", "post apo", "post-apocalyptique", "apocalypse", "fin du monde", "effondrement", "survie"],
-    "espionnage": ["espionnage", "espion", "espions", "agent secret", "cia", "dgse", "mi6", "infiltration", "james bond", "taupe"],
-    "boxe": ["boxe", "boxeur", "mma", "ufc", "arts martiaux", "kung fu", "kung-fu", "karate", "combat", "baston", "ring"],
-    "sport": ["sport", "sportif", "foot", "football", "basket", "tennis"],
-    "course": ["formule 1", "f1", "course auto", "voiture de course", "rallye", "lemans", "le mans", "pilote", "circuit"],
-    "enquete": ["enquete", "detective", "serial killer", "tueur en serie", "meurtre", "investigation", "whodunit", "cluedo", "inspecteur", "polar", "flic"],
-    "cuisine": ["cuisine", "cuisinier", "chef", "restaurant", "gastronomie", "bouffe", "nourriture", "patisserie", "food"],
-    "echecs": ["echecs", "echec", "chess"],
-    "genie": ["mathematiques", "mathematicien", "genie", "calcul", "enigma", "physicien"],
-    "hacker": ["hacker", "hackers", "piratage informatique", "cybersecurite", "informatique", "codeur"],
-    "cyberpunk": ["cyberpunk", "intelligence artificielle", " ia ", "robot", "robots", "androide", "dystopie", "dystopique", "futuriste", "simulation", "matrice"],
-    "medieval": ["medieval", "moyen age", "moyen-age", "chevalier", "chevaliers", "viking", "vikings", "gladiateur", "gladiator", "rome", "romain", "antiquite", "epee"],
-    "twist": ["twist", "rebondissement", "mindfuck", "retournement", "psychologique", "paranoia", "manipulateur", "labyrinthe mental"],
-    "cartel": ["cartel", "cartels", "narco", "narcos", "drogue", "cocaine", "trafiquant", "trafic", "escobar", "mexique"],
-    "monstre": ["dinosaure", "dinosaures", "godzilla", "kaiju", "monstre", "monstres", "creature", "king kong"],
-    "vampire": ["vampire", "vampires", "loup-garou", "exorcisme", "exorciste", "demon", "demons", "maison hantee", "fantome", "fantomes", "paranormal", "possession"],
-    "justice": ["proces", "avocat", "avocats", "tribunal", "justice", "juge", "jure", "judiciaire", "politique"],
-    "medical": ["medical", "medicale", "hopital", "medecin", "medecins", "chirurgien", "urgences", "docteur"],
-    "feelgood": ["feel-good", "feel good", "reconfortant", "bonne humeur", "positif", "solaire", "amitie", "touchant", "emouvant"],
-    "comediefr": ["comedie francaise", "humour francais", "parodie", "nanar", "rigoler", "mourir de rire"],
+# Règles de détection multi-facettes : concept -> (regex FR, mots-clés EN pour TMDB/Wikipedia)
+CONCEPT_RULES: list[tuple[str, str, list[str]]] = [
+    ("kdrama", r"\b(k[\s-]?dramas?|coreen\w*|coree|seoul|chaebols?)\b", ["south korean", "korean", "chaebol"]),
+    ("pdg", r"\b(pdg|patron\w*|boss|milliardair\w*|millionnair\w*|chaebols?|conglomerat\w*|entrepris\w*|dirigeant\w*|directeur\w*|business|homme d.?affaires|femme d.?affaires|empire financier|societe familiale|riche\w*|fortune\w*)\b", ["ceo", "chaebol", "billionaire", "rich man", "business", "corporate"]),
+    ("famille", r"\b(famill\w*|histoire de famille|secret\w* de famille|parents?|pere|mere|frere\w*|soeur\w*|belle[- ]famille|belle[- ]mere|dynasti\w*|foyer|fils|fille|clan familial)\b", ["family", "family drama", "rich family", "family conflict", "dynasty"]),
+    ("heritage", r"\b(heritag\w*|heritier\w*|succession|testament|dynasti\w*)\b", ["inheritance", "heir", "heiress", "succession"]),
+    ("bureau", r"\b(bureau|secretaire|collegue\w*|employe\w*|travail|open space|office|entreprise)\b", ["office romance", "secretary", "workplace", "boss"]),
+    ("mariage_arrange", r"\b(mariage arrange|faux mariage|faux couple|contrat de mariage|fiancaille\w* arrange\w*|rendez[- ]vous arrange)\b", ["contract marriage", "arranged marriage", "fake relationship"]),
+    ("classes_sociales", r"\b(pauvre\w*|riche\w*|classe\w* sociale\w*|inegalit\w*|infiltr\w*|modeste\w*|bourgeois\w*)\b", ["social class", "class divide", "rich and poor"]),
+    ("romance", r"\b(romanc\w*|romantique\w*|amour\w*|histoire d.?amour|couple\w*|romcom|triangle amoureux|coup de foudre|ennemis a amants|passion)\b", ["romance", "romantic comedy", "love"]),
+    ("vengeance", r"\b(vengeanc\w*|venger|revanch\w*|trahison\w*|trahi\w*|complot\w*)\b", ["revenge", "betrayal", "conspiracy"]),
+    ("yakuza", r"\b(yakuzas?|pegr\w* japonais\w*)\b", ["yakuza", "japanese mafia"]),
+    ("mafia", r"\b(mafia\w*|mafieux|mafieuse\w*|gangster\w*|parrain\w*|camorra|cosa nostra|pegr\w*|truand\w*|bandit\w*)\b", ["mafia", "gangster", "organized crime"]),
+    ("superhero", r"\b(super[\s-]?heros?|superhero\w*|marvel|dc comics|batman|spider[\s-]?man|avengers|mutants?|justicier\w*)\b", ["superhero", "vigilante"]),
+    ("braquage", r"\b(braquag\w*|braqueur\w*|casse\b|cambriolag\w*|hold[\s-]?up|heist|banque|masques?)\b", ["heist", "bank robbery"]),
+    ("samourai", r"\b(samourai\w*|samurai\w*|shogun|ronin|katana|ninja\w*)\b", ["samurai", "feudal japan"]),
+    ("timetravel", r"\b(voyag\w* dans le temps|boucle temporell\w*|temporel\w*|retour dans le passe|reincarne\w*)\b", ["time travel", "time loop"]),
+    ("prison", r"\b(prison\w*|evasion\w*|detenu\w*|carceral\w*|penitencier)\b", ["prison", "prison escape"]),
+    ("sousmarin", r"\b(sous[\s-]?marin\w*|submarin\w*)\b", ["submarine"]),
+    ("requin", r"\b(requin\w*|shark\w*)\b", ["shark"]),
+    ("pirate", r"\b(pirat\w*|corsair\w*|flibustier\w*|galion\w*)\b", ["pirate"]),
+    ("espace", r"\b(espac\w*|spatial\w*|astronaut\w*|planete\w*|galaxi\w*|cosmos|mars|lune|vaisseau\w*)\b", ["space", "astronaut"]),
+    ("zombie", r"\b(zombi\w*|mort[\s-]?vivant\w*|infecte\w*)\b", ["zombie", "zombie apocalypse"]),
+    ("postapo", r"\b(post[\s-]?apo\w*|apocalyp\w*|fin du monde|epidemie|pandemie|dystopi\w*)\b", ["post-apocalyptic", "dystopia"]),
+    ("espionnage", r"\b(espion\w*|agent\w* secret\w*|cia|mi6|dgse|infiltrat\w*)\b", ["spy", "espionage"]),
+    ("boxe", r"\b(boxe\w*|mma|ufc|arts? martiaux|kung[\s-]?fu|karate|combattant\w*)\b", ["boxing", "martial arts", "mma"]),
+    ("enquete", r"\b(enquet\w*|tueur\w* en serie|serial killer\w*|policier\w*|polar\w*|detective\w*|meurtr\w*|inspecteur\w*|criminel\w*)\b", ["detective", "murder investigation", "serial killer"]),
+    ("cuisine", r"\b(cuisin\w*|chef\w*|restauran\w*|gastronomi\w*|patisseri\w*|boulang\w*)\b", ["chef", "cooking", "restaurant"]),
+    ("echecs", r"\b(echec\w*|chess)\b", ["chess"]),
+    ("hacker", r"\b(hacker\w*|piratage informatique|cyber\w*)\b", ["hacker", "cyberpunk"]),
+    ("vampire", r"\b(vampir\w*|dracula|loup[\s-]?garou\w*)\b", ["vampire"]),
+    ("horreur", r"\b(horreur|epouvant\w*|flippant\w*|terrifiant\w*|fantome\w*|demon\w*|exorcis\w*|hante\w*|slasher|gore)\b", ["horror", "supernatural"]),
+    ("twist", r"\b(twist\w*|rebondissement\w*|retournement\w*|psychologique\w*|mindfuck|casse[\s-]?tete)\b", ["plot twist", "psychological thriller"]),
+    ("kidnapping", r"\b(kidnapp\w*|enlevement\w*|enleve\w*|otage\w*|disparition\w*|disparu\w*)\b", ["kidnapping", "abduction"]),
+    ("ski", r"\b(ski\w*|montagne\w*|neige|sports? d.?hiver)\b", ["skiing", "ski resort", "snow"]),
+    ("lycee", r"\b(lycee\w*|lyceen\w*|ecole|college|universite|etudiant\w*|ado\w*)\b", ["high school", "student"]),
+    ("anime", r"\b(animes?|mangas?|ghibli|shonen|seinen|animation japonaise)\b", ["anime", "japanese animation"]),
+    ("justice", r"\b(avocat\w*|proces|tribunal|juge\w*|juridique\w*|procureur\w*)\b", ["lawyer", "courtroom", "legal drama"]),
+    ("medical", r"\b(hopital|medecin\w*|chirurgien\w*|medical\w*|urgences)\b", ["hospital", "doctor", "medical drama"]),
+    ("sport", r"\b(sport\w*|foot\w*|basket\w*|formule 1|course auto|tennis|olympique)\b", ["sports", "racing"]),
+    ("guerre", r"\b(guerr\w*|soldat\w*|militaire\w*|bataill\w*|armee)\b", ["war", "soldier"]),
+    ("western", r"\b(western\w*|cow[\s-]?boy\w*|far west)\b", ["western"]),
+    ("feelgood", r"\b(feel[\s-]?good|optimist\w*|rechauffe le coeur|chaleureux|amitie\w*|potes|amis)\b", ["friendship", "feel-good", "heartwarming"]),
+    ("comedie_fr", r"\b(comedie\w* francais\w*|film\w* drole\w* francais\w*|splendid|de funes)\b", ["french comedy"]),
+    ("comedie", r"\b(comedi\w*|drole\w*|marrant\w*|humour|rire|rigolo)\b", ["comedy"]),
+    ("drame", r"\b(dram\w*|emouvant\w*|poignant\w*|triste|bouleversant\w*)\b", ["drama"]),
+    ("thriller", r"\b(thriller\w*|suspens\w*|angoiss\w*|haletant\w*|tension)\b", ["thriller", "suspense"]),
+    ("action", r"\b(action|explosif|baston|adrenaline|course[\s-]?poursuite)\b", ["action"]),
+    ("scifi", r"\b(science[\s-]?fiction|\bsf\b|futur\w*|extraterrestre\w*|alien\w*|robot\w*|ia\b)\b", ["science fiction"]),
+    ("fantastique", r"\b(fantastique|fantasy|magi\w*|sorcier\w*|dragon\w*|surnaturel\w*)\b", ["fantasy", "supernatural"]),
+    ("histoire", r"\b(historique\w*|epoque|biopic|histoire vraie|moyen age|medieval|vikings?)\b", ["historical", "period drama"]),
+    ("roadmovie", r"\b(road[\s-]?movie|road[\s-]?trip|voyage en voiture)\b", ["road trip"]),
+    ("survie", r"\b(survi\w*|ile deserte|perdu dans la jungle|naufrag\w*)\b", ["survival"]),
+]
+
+ORIGIN_RULES: list[tuple[str, str, str]] = [
+    ("ko", r"\b(k[\s-]?dramas?|coreen\w*|coree|chaebols?)\b", "South Korean"),
+    ("ja", r"\b(japonais\w*|japon|animes?|mangas?|yakuzas?|samourais?|ghibli)\b", "Japanese"),
+    ("en", r"\b(americain\w*|etats[\s-]?unis|hollywood|britannique\w*|anglais\w*)\b", "American"),
+    ("fr", r"\b(francais\w*|france|hexagone)\b", "French"),
+    ("es", r"\b(espagnol\w*|espagne|mexicain\w*|argentin\w*|colombien\w*)\b", "Spanish"),
+    ("it", r"\b(italien\w*|italie)\b", "Italian"),
+    ("de", r"\b(allemand\w*|allemagne)\b", "German"),
+    ("tr", r"\b(turc\w*|turquie)\b", "Turkish"),
+    ("hi", r"\b(indien\w*|inde|bollywood)\b", "Indian"),
+    ("zh", r"\b(chinois\w*|chine|hong[\s-]?kong\w*|taiwan\w*|c[\s-]?dramas?)\b", "Chinese"),
+    # Villes en second recours uniquement si aucune nationalité explicite n'a été mentionnée
+    ("ko", r"\bseoul\b", "South Korean"),
+    ("ja", r"\b(tokyo|osaka)\b", "Japanese"),
+    ("fr", r"\bparis\b", "French"),
+    ("en", r"\b(londres|new york|los angeles)\b", "American"),
+    ("es", r"\bmadrid\b", "Spanish"),
+    ("it", r"\b(naples|rome)\b", "Italian"),
+]
+
+GENRE_TMDB_MOVIE = {
+    "horreur": 27, "action": 28, "thriller": 53, "scifi": 878, "comedie": 35, "drame": 18,
+    "enquete": 80, "mafia": 80, "braquage": 80, "western": 37, "fantastique": 14,
+    "anime": 16, "romance": 10749, "guerre": 10752, "histoire": 36, "famille": 18,
+}
+GENRE_TMDB_TV = {
+    "horreur": 9648, "action": 10759, "thriller": 9648, "scifi": 10765, "comedie": 35, "drame": 18,
+    "enquete": 80, "mafia": 80, "braquage": 80, "western": 37, "fantastique": 10765,
+    "anime": 16, "romance": 18, "guerre": 10768, "famille": 18,
+}
+
+STOPWORDS_FR = {
+    "je", "j", "ai", "envie", "de", "d", "du", "des", "un", "une", "le", "la", "les", "l",
+    "regarder", "voir", "cherche", "veux", "voudrais", "aimerais", "propose", "moi", "me",
+    "conseille", "trouve", "donne", "film", "films", "serie", "series", "mini", "qui", "que",
+    "quoi", "parle", "parlant", "avec", "sans", "dans", "sur", "pour", "par", "en", "au", "aux",
+    "et", "ou", "mais", "donc", "car", "ni", "etc", "genre", "style", "type", "sorte", "espece",
+    "histoire", "histoires", "truc", "chose", "bon", "bonne", "super", "bien", "tres", "trop",
+    "peu", "plus", "moins", "vraiment", "plutot", "autre", "autres", "quelque", "ce", "cet",
+    "cette", "ces", "mon", "ma", "mes", "soir", "ce", "soiree", "est", "sont", "etre", "fait",
+    "fais", "comme", "passe", "raconte", "autour", "sujet", "theme", "base", "heures", "heure",
+    "minutes", "min", "court", "long", "classique", "recent", "nouveau", "vieux", "ancien", "niche",
+}
+
+SPECIFIC_CONCEPTS = {
+    "pdg", "famille", "heritage", "bureau", "mariage_arrange", "classes_sociales", "vengeance",
+    "yakuza", "mafia", "superhero", "braquage", "samourai", "timetravel", "prison", "sousmarin",
+    "requin", "pirate", "espace", "zombie", "postapo", "espionnage", "boxe", "enquete", "cuisine",
+    "echecs", "hacker", "vampire", "twist", "kidnapping", "ski", "lycee", "justice", "medical",
+    "sport", "guerre", "western", "roadmovie", "survie",
 }
 
 
-def detect_themes(q_folded: str) -> list[str]:
-    padded = f" {q_folded} "
-    hits = []
-    for tkey, kws in THEME_KEYWORDS.items():
-        if any((kw in padded if kw.startswith(" ") else kw in q_folded) for kw in kws):
-            hits.append(tkey)
-    return hits
+def detect_concepts(qf: str) -> list[str]:
+    found = []
+    for tag, pat, _ in CONCEPT_RULES:
+        if re.search(pat, qf, re.I):
+            found.append(tag)
+    return found
+
+
+def detect_origin(qf: str) -> tuple[str, str]:
+    for lang, pat, en_label in ORIGIN_RULES:
+        if re.search(pat, qf, re.I):
+            return lang, en_label
+    return "", ""
 
 
 def extract_reference_title(raw: str) -> str:
     m = re.search(
-        r"(?i)(?:comme|dans le style de|dans le genre de|similaire [àa]|ressemble [àa]|proche de|fa[cç]on|type)\s+[\"«']?([^\"»'?!.,;]{2,48})",
-        raw or "",
+        r"(?:comme|dans le style de|dans le genre de|similaire a|proche de|facon|a la)\s+[\"«']?([^\"»'.,!?]{2,48})",
+        fold(raw),
     )
     if not m:
         return ""
-    cand = re.sub(r"(?i)\b(mais|en|avec|sans|moins de|plus|s'il te plait|svp).*$", "", m.group(1)).strip()
-    if len(cand) < 2 or fold(cand) in ("ca", "ça", "celui la", "celui-la", "un film", "une serie"):
+    cand = re.sub(r"\b(en moins de.*|de moins de.*|mais.*|avec.*|sans.*)$", "", m.group(1)).strip()
+    if len(cand) < 2 or re.match(r"^(un|une|le|la|les|du|des|film|serie)\b", cand):
         return ""
     return cand
 
 
 def extract_person_name(raw: str) -> str:
     m = re.search(
-        r"(?i)(?:avec|r[eé]alis[eé] par|de l'acteur|de l'actrice|du r[eé]alisateur|avec l'acteur|avec l'actrice)\s+([A-ZÀ-ÿ][a-zà-ÿ'-]+(?:\s+[A-ZÀ-ÿ][a-zà-ÿ'-]+){0,2})",
-        raw or "",
+        r"(?:avec l.?acteur|avec l.?actrice|realise par|de la part de|avec|realisateur)\s+([A-ZÀ-Ý][a-zà-ÿ'-]+(?:\s+[A-ZÀ-Ý][a-zà-ÿ'-]+){1,2})",
+        raw,
     )
-    if m:
-        cand = m.group(1).strip()
-        if fold(cand) not in ("un", "une", "des", "les", "le", "la", "du", "de", "moins", "plus"):
-            return cand
-    return ""
+    return m.group(1).strip() if m else ""
 
 
-def extract_topic_phrase(raw: str) -> str:
-    s = fold(raw)
-    s = re.sub(
-        r"\b(je veux|je voudrais|je cherche|donne moi|donne-moi|propose moi|propose-moi|conseille moi|conseille-moi|recommande moi|j'aimerais|j aimerais|trouve moi|trouve-moi|montre moi|un bon|une bonne|un super|une super|un excellent|une excellente|un truc|quelque chose|un autre|une autre|autre chose|plutot|qui parle de|qui parle d|a propos de|sur le theme|sur les|sur la|sur le|sur un|sur une|dans un|dans une|qui se passe|avec des|avec un|avec une|du genre|genre|style|s'il te plait|s il te plait|svp|merci|pour ce soir|ce soir|a regarder|de moins de|moins de|plus de|max|maximum|heures?|min|minutes?|film|films|serie|series|mini-serie|court|long|classique|culte|recent|nouveau|niche|pepite|sombre|drole|triste|un|une|des|de|du|d|le|la|les|en|et|ou|mais|pas|trop)\b",
-        " ",
-        s,
-    )
-    s = re.sub(r"\b\d+\s*h?\s*\d*\b", " ", s)
-    s = re.sub(r"[^a-z0-9\s-]", " ", s)
-    s = re.sub(r"\s+", " ", s).strip()
-    return s
+def extract_free_terms(raw: str) -> list[str]:
+    qf = fold(raw)
+    qf = re.sub(r"[^a-z0-9\s-]", " ", qf)
+    tokens = [t.strip("-") for t in qf.split() if len(t.strip("-")) >= 3 and t.strip("-") not in STOPWORDS_FR]
+    seen, out = set(), []
+    for t in tokens:
+        if t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out[:10]
 
 
-def search_wikipedia_wikidata(topic: str, media_type: str = "movie") -> list[dict]:
-    clean = topic.strip()
-    if len(clean) < 2:
-        return []
-    ckey = f"{media_type}:{clean}"
-    cached = WIKI_CACHE.get(ckey)
-    if cached and (time.time() - cached[0] < 21600):
-        return cached[1]
-    suffix = "série télévisée" if media_type == "series" else "film"
-    sr = f"{clean} {suffix}"
-    u = "https://fr.wikipedia.org/w/api.php?action=query&list=search&srnamespace=0&srlimit=16&format=json&srsearch=" + urllib.parse.quote(sr)
-    d = _fetch_json(u, timeout=5.5)
-    titles = [
-        x["title"]
-        for x in (d.get("query", {}).get("search") or [])
-        if not any(b in x["title"].lower() for b in ("catégorie:", "liste de", "liste des", "portail:", "jeu vidéo", "(chanson)", "(album)"))
-    ]
+def _resolve_wiki_titles_to_imdb(titles: list[str], wiki_lang: str, forced_type: str) -> list[dict]:
     if not titles:
         return []
-    u2 = "https://fr.wikipedia.org/w/api.php?action=query&prop=pageprops|extracts&exintro=1&explaintext=1&exsentences=2&ppprop=wikibase_item&format=json&titles=" + urllib.parse.quote("|".join(titles[:14]))
-    d2 = _fetch_json(u2, timeout=5.5)
-    qids = {}
-    for pg in (d2.get("query", {}).get("pages") or {}).values():
+    clean_titles = [t for t in titles if not re.match(r"^(List of|Catégorie:|Liste de|Economy of)", t, re.I)][:10]
+    if not clean_titles:
+        return []
+    joined = "|".join(clean_titles)
+    u = f"https://{wiki_lang}.wikipedia.org/w/api.php?action=query&prop=pageprops|extracts&exintro=1&explaintext=1&exsentences=2&ppprop=wikibase_item&redirects=1&format=json&titles={urllib.parse.quote(joined)}"
+    d = _fetch_json(u, timeout=4.5)
+    pages = (d.get("query") or {}).get("pages") or {} if isinstance(d, dict) else {}
+    qids: dict[str, tuple[str, str]] = {}
+    for _, pg in pages.items():
         qid = (pg.get("pageprops") or {}).get("wikibase_item")
+        t = str(pg.get("title") or "")
+        ext = str(pg.get("extract") or "")
         if qid:
-            t_clean = re.sub(r"\s*\([^)]*\)\s*$", "", str(pg.get("title") or "")).strip()
-            qids[qid] = {"title": t_clean, "extract": (pg.get("extract") or "").strip()[:260]}
+            qids[qid] = (t, ext)
     if not qids:
         return []
-    u3 = "https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims&format=json&ids=" + urllib.parse.quote("|".join(list(qids.keys())[:14]))
-    d3 = _fetch_json(u3, timeout=5.5)
+
+    wd = _fetch_json(
+        "https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims|labels&languages=fr|en&format=json&ids="
+        + urllib.parse.quote("|".join(list(qids.keys())[:10])),
+        timeout=5.0,
+    )
+    ents = (wd.get("entities") or {}) if isinstance(wd, dict) else {}
     out = []
-    for qid, ent in (d3.get("entities") or {}).items():
+    for qid, (wt, ext) in qids.items():
+        ent = ents.get(qid) or {}
         claims = ent.get("claims") or {}
-        imdb = None
-        for c in (claims.get("P345") or []):
-            v = ((c.get("mainsnak") or {}).get("datavalue") or {}).get("value")
-            if isinstance(v, str) and v.startswith("tt"):
-                imdb = v
+        imdb = ""
+        for cl in (claims.get("P345") or []):
+            val = ((cl.get("mainsnak") or {}).get("datavalue") or {}).get("value")
+            if isinstance(val, str) and val.startswith("tt"):
+                imdb = val
                 break
         if not imdb:
             continue
-        p31 = [((c.get("mainsnak") or {}).get("datavalue") or {}).get("value", {}).get("id") for c in (claims.get("P31") or [])]
-        is_ser = any(x in ("Q5398426", "Q1259759", "Q581714", "Q21191270", "Q1107") for x in p31)
-        is_flm = any(x in ("Q11424", "Q24869", "Q202866", "Q506240") for x in p31)
-        if media_type == "series" and is_flm and not is_ser:
-            continue
-        if media_type == "movie" and is_ser and not is_flm:
-            continue
-        info = qids[qid]
+        # Detect series vs movie from P31 (instance of) or title/extract
+        p31_ids = {
+            (((cl.get("mainsnak") or {}).get("datavalue") or {}).get("value") or {}).get("id")
+            for cl in (claims.get("P31") or [])
+        }
+        is_series = bool(p31_ids & {"Q5398426", "Q15416", "Q581714", "Q1259759", "Q63952888"}) or bool(
+            re.search(r"\b(tv series|television series|série télévisée|série sud-coréenne|miniseries|mini-série|drama)\b", f"{wt} {ext}", re.I)
+        )
+        mtype = "series" if is_series else ("movie" if forced_type != "series" else "series")
+        labels = ent.get("labels") or {}
+        fr_name = (labels.get("fr") or {}).get("value") or (labels.get("en") or {}).get("value") or re.sub(r"\s*\([^)]*\)$", "", wt)
+        yr_m = re.search(r"\b(19\d{2}|20\d{2})\b", ext)
         out.append({
             "id": imdb,
-            "type": "series" if (is_ser and not is_flm) else media_type,
-            "name": info["title"],
-            "description": info["extract"],
+            "type": mtype,
+            "name": fr_name,
+            "releaseInfo": yr_m.group(1) if yr_m else "",
+            "imdbRating": "",
+            "description": ext[:260],
             "poster": f"https://images.metahub.space/poster/medium/{imdb}/img",
             "background": f"https://images.metahub.space/background/medium/{imdb}/img",
+            "source": f"wiki_{wiki_lang}",
         })
+    return out
+
+
+def search_bilingual_wikipedia(
+    en_terms: list[str],
+    fr_terms: list[str],
+    origin_en: str,
+    media_type: str,
+    hybrid_both: bool = False,
+) -> list[dict]:
+    ck = fold(f"{origin_en}|{media_type}|{hybrid_both}|{' '.join(en_terms[:6])}|{' '.join(fr_terms[:5])}")
+    cached = WIKI_CACHE.get(ck)
+    if cached and (time.time() - cached[0]) < 21600:
+        return list(cached[1])
+
+    queries: list[tuple[str, str, str]] = []
+    en_core = " ".join(en_terms[:6]).strip()
+    fr_core = " ".join(fr_terms[:5]).strip()
+    if en_core:
+        if hybrid_both or media_type == "movie":
+            queries.append(("en", f"{origin_en} film {en_core}".strip(), "movie"))
+        if hybrid_both or media_type == "series":
+            queries.append(("en", f"{origin_en} television series {en_core}".strip(), "series"))
+    if fr_core:
+        if hybrid_both or media_type == "movie":
+            queries.append(("fr", f"film {fr_core}".strip(), "movie"))
+        if hybrid_both or media_type == "series":
+            queries.append(("fr", f"série {fr_core}".strip(), "series"))
+
+    def _run_one(wlang: str, qstr: str, mtype: str) -> list[dict]:
+        u = f"https://{wlang}.wikipedia.org/w/api.php?action=query&list=search&srlimit=7&format=json&srsearch={urllib.parse.quote(qstr)}"
+        d = _fetch_json(u, timeout=4.5)
+        hits = [x["title"] for x in ((d.get("query") or {}).get("search") or [])] if isinstance(d, dict) else []
+        return _resolve_wiki_titles_to_imdb(hits, wlang, mtype)
+
+    out: list[dict] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
+        futs = [ex.submit(_run_one, wl, qs, mt) for wl, qs, mt in queries[:4]]
+        for fut in futs:
+            try:
+                out.extend(fut.result(timeout=6.0))
+            except Exception:
+                pass
     if out:
-        WIKI_CACHE[ckey] = (time.time(), out)
+        WIKI_CACHE[ck] = (time.time(), out)
     return out
 
 
-def search_cinemeta_topic(topic: str, media_type: str = "movie") -> list[dict]:
-    if len(topic.strip()) < 2:
-        return []
-    d = _fetch_json(f"https://v3-cinemeta.strem.io/catalog/{media_type}/top/search={urllib.parse.quote(topic.strip())}.json", timeout=5.0)
-    out = []
-    for m in (d.get("metas") or [])[:14]:
-        mid = str(m.get("id") or "")
-        if not mid.startswith("tt"):
-            continue
-        out.append({
-            "id": mid,
-            "type": media_type,
-            "name": m.get("name") or "",
-            "releaseInfo": str(m.get("releaseInfo") or ""),
-            "imdbRating": str(m.get("imdbRating") or ""),
-            "genres": m.get("genres") or [],
-            "description": m.get("description") or "",
-            "poster": m.get("poster") or f"https://images.metahub.space/poster/medium/{mid}/img",
-            "background": m.get("background") or f"https://images.metahub.space/background/medium/{mid}/img",
-        })
-    return out
+def _tmdb_keyword_ids(term: str, enc_k: str) -> list[str]:
+    ck = fold(term)
+    cached = KW_CACHE.get(ck)
+    if cached and (time.time() - cached[0]) < 86400:
+        return cached[1]
+    d = _fetch_json(f"https://api.themoviedb.org/3/search/keyword?api_key={enc_k}&query={urllib.parse.quote(term)}", 4.0)
+    ids = [str(k["id"]) for k in ((d.get("results") or [])[:3] if isinstance(d, dict) else []) if k.get("id")]
+    KW_CACHE[ck] = (time.time(), ids)
+    return ids
 
 
-def search_tmdb_universal(query: str, media_type: str, tmdb_key: str, ref_title: str = "", person_name: str = "") -> list[dict]:
+def search_tmdb_multifacet(
+    en_concepts: list[str],
+    media_type: str,
+    hybrid_both: bool,
+    origin_lang: str,
+    concepts: list[str],
+    tmdb_key: str,
+    ref_title: str = "",
+    person_name: str = "",
+    max_runtime: int | None = None,
+    classic: bool = False,
+    recent: bool = False,
+) -> list[dict]:
     if not tmdb_key:
         return []
-    ep = "tv" if media_type == "series" else "movie"
     enc_k = urllib.parse.quote(tmdb_key)
-    results = []
+    results: list[dict] = []
 
-    def _to_item(r: dict, forced_type: str = media_type) -> dict | None:
+    def _to_item(r: dict, forced_type: str) -> dict | None:
         tid = r.get("id")
         nm = r.get("title") or r.get("name") or ""
         if not tid or not nm:
@@ -402,12 +481,14 @@ def search_tmdb_universal(query: str, media_type: str, tmdb_key: str, ref_title:
             "description": r.get("overview") or "",
             "poster": f"https://image.tmdb.org/t/p/w500{pp}" if pp else "",
             "background": f"https://image.tmdb.org/t/p/w1280{bp}" if bp else "",
-            "originalLanguage": r.get("original_language") or "",
+            "lang": r.get("original_language") or "",
+            "voteCount": int(r.get("vote_count") or 0),
+            "source": "tmdb",
         }
 
     if ref_title:
         sr = _fetch_json(f"https://api.themoviedb.org/3/search/multi?api_key={enc_k}&language=fr-FR&query={urllib.parse.quote(ref_title)}", 4.5)
-        hit = next((x for x in (sr.get("results") or []) if x.get("media_type") in ("movie", "tv")), None)
+        hit = next((x for x in (sr.get("results") or []) if x.get("media_type") in ("movie", "tv")), None) if isinstance(sr, dict) else None
         if hit:
             hep = "tv" if hit.get("media_type") == "tv" else "movie"
             htype = "series" if hep == "tv" else "movie"
@@ -421,14 +502,14 @@ def search_tmdb_universal(query: str, media_type: str, tmdb_key: str, ref_title:
 
     if person_name:
         ps = _fetch_json(f"https://api.themoviedb.org/3/search/person?api_key={enc_k}&language=fr-FR&query={urllib.parse.quote(person_name)}", 4.5)
-        p0 = (ps.get("results") or [None])[0]
+        p0 = (ps.get("results") or [None])[0] if isinstance(ps, dict) else None
         if p0 and p0.get("id"):
             cred = _fetch_json(f"https://api.themoviedb.org/3/person/{p0['id']}/combined_credits?api_key={enc_k}&language=fr-FR", 4.5)
             pool = (cred.get("cast") or []) + [x for x in (cred.get("crew") or []) if x.get("job") == "Director"]
             pool.sort(key=lambda x: float(x.get("popularity") or 0) + float(x.get("vote_average") or 0) * 2, reverse=True)
             for r in pool[:20]:
                 mt = "series" if r.get("media_type") == "tv" else "movie"
-                if media_type and mt != media_type:
+                if not hybrid_both and media_type and mt != media_type:
                     continue
                 it = _to_item(r, mt)
                 if it:
@@ -436,71 +517,169 @@ def search_tmdb_universal(query: str, media_type: str, tmdb_key: str, ref_title:
             if results:
                 return results
 
-    if query:
-        # 1) Keyword exact TMDB (ex: yakuza, mafia, superhero, heist, submarine, chess...)
-        kw_d = _fetch_json(f"https://api.themoviedb.org/3/search/keyword?api_key={enc_k}&query={urllib.parse.quote(query)}", 4.5)
-        kw_ids = [str(k["id"]) for k in (kw_d.get("results") or [])[:4] if k.get("id")]
-        if kw_ids:
-            disc = _fetch_json(
-                f"https://api.themoviedb.org/3/discover/{ep}?api_key={enc_k}&language=fr-FR&with_keywords={'|'.join(kw_ids)}&sort_by=vote_count.desc&vote_average.gte=6.0&page=1",
-                5.0,
-            )
-            for r in (disc.get("results") or [])[:15]:
-                it = _to_item(r, media_type)
+    # Resolve EACH English concept into TMDB keyword IDs in parallel
+    kw_groups: list[list[str]] = []
+    unique_terms = list(dict.fromkeys([t for t in en_concepts if len(t) >= 3]))[:6]
+    if unique_terms:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+            futs = [ex.submit(_tmdb_keyword_ids, t, enc_k) for t in unique_terms]
+            for fut in futs:
+                try:
+                    ids = fut.result(timeout=4.5)
+                    if ids:
+                        kw_groups.append(ids)
+                except Exception:
+                    pass
+
+    types_to_query = ["movie", "series"] if hybrid_both else [media_type]
+    for mtype in types_to_query:
+        ep = "tv" if mtype == "series" else "movie"
+        base = f"https://api.themoviedb.org/3/discover/{ep}?api_key={enc_k}&language=fr-FR&include_adult=false&sort_by=vote_count.desc&vote_average.gte=6.0"
+        if origin_lang:
+            base += f"&with_original_language={origin_lang}"
+        if max_runtime and mtype == "movie":
+            base += f"&with_runtime.lte={max_runtime}"
+        if classic:
+            dkey = "primary_release_date" if mtype == "movie" else "first_air_date"
+            base += f"&{dkey}.lte=2002-12-31"
+        elif recent:
+            dkey = "primary_release_date" if mtype == "movie" else "first_air_date"
+            base += f"&{dkey}.gte=2017-01-01"
+
+        gmap = GENRE_TMDB_TV if mtype == "series" else GENRE_TMDB_MOVIE
+        gids = list(dict.fromkeys(str(gmap[c]) for c in concepts if c in gmap))[:2]
+
+        # Pass 1: strict AND intersection of top 2 distinct concept keyword groups
+        if len(kw_groups) >= 2:
+            and_expr = ",".join(grp[0] for grp in kw_groups[:2])
+            d = _fetch_json(f"{base}&with_keywords={urllib.parse.quote(and_expr)}&page=1", 4.5)
+            for r in (d.get("results") or [])[:12] if isinstance(d, dict) else []:
+                it = _to_item(r, mtype)
+                if it:
+                    it["tmdbAndHit"] = True
+                    results.append(it)
+
+        # Pass 2: weighted OR union of all concept keywords + origin language
+        flat_kws = list(dict.fromkeys(kid for grp in kw_groups for kid in grp[:2]))[:8]
+        if flat_kws:
+            or_expr = "|".join(flat_kws)
+            g_part = f"&with_genres={','.join(gids)}" if gids else ""
+            d = _fetch_json(f"{base}{g_part}&with_keywords={urllib.parse.quote(or_expr)}&page=1", 4.5)
+            for r in (d.get("results") or [])[:14] if isinstance(d, dict) else []:
+                it = _to_item(r, mtype)
                 if it:
                     results.append(it)
-        # 2) Direct search
-        sr = _fetch_json(f"https://api.themoviedb.org/3/search/{ep}?api_key={enc_k}&language=fr-FR&query={urllib.parse.quote(query)}", 4.5)
-        for r in (sr.get("results") or [])[:8]:
-            it = _to_item(r, media_type)
-            if it:
-                results.append(it)
+            if not results and g_part:
+                d2 = _fetch_json(f"{base}&with_keywords={urllib.parse.quote(or_expr)}&page=1", 4.5)
+                for r in (d2.get("results") or [])[:14] if isinstance(d2, dict) else []:
+                    it = _to_item(r, mtype)
+                    if it:
+                        results.append(it)
+
     return results
 
 
-def build_natural_pitch(item: dict, query: str, ref_title: str = "", person_name: str = "", theme_label: str = "") -> str:
+def search_cinemeta_topic(topic: str, media_type: str = "movie") -> list[dict]:
+    if len(topic.strip()) < 2:
+        return []
+    d = _fetch_json(f"https://v3-cinemeta.strem.io/catalog/{media_type}/top/search={urllib.parse.quote(topic.strip())}.json", timeout=4.5)
+    out = []
+    for m in ((d.get("metas") or [])[:10] if isinstance(d, dict) else []):
+        mid = str(m.get("id") or "")
+        if not mid.startswith("tt"):
+            continue
+        out.append({
+            "id": mid,
+            "type": media_type,
+            "name": m.get("name") or "",
+            "releaseInfo": str(m.get("releaseInfo") or ""),
+            "imdbRating": str(m.get("imdbRating") or ""),
+            "genres": m.get("genres") or [],
+            "description": m.get("description") or "",
+            "poster": m.get("poster") or f"https://images.metahub.space/poster/medium/{mid}/img",
+            "background": m.get("background") or f"https://images.metahub.space/background/medium/{mid}/img",
+            "source": "cinemeta",
+        })
+    return out
+
+
+def build_natural_pitch(item: dict, query: str, ref_title: str = "", person_name: str = "", concepts: list[str] | None = None) -> str:
     if item.get("pitch"):
         return item["pitch"]
     name = item.get("name") or "Ce titre"
     yr = str(item.get("releaseInfo") or item.get("year") or "")[:4]
     rating = str(item.get("imdbRating") or item.get("rating") or "").strip()
+    kind_lbl = "K-Drama" if (item.get("lang") == "ko" and item.get("type") == "series") else (
+        "Film coréen" if (item.get("lang") == "ko" and item.get("type") == "movie") else (
+            "Série" if item.get("type") == "series" else "Film"
+        )
+    )
     desc = re.sub(r"\s+", " ", str(item.get("description") or "")).strip()
-    if len(desc) > 230:
-        cut = desc[:225]
+    if len(desc) > 235:
+        cut = desc[:230]
         sp = cut.rfind(" ")
         desc = (cut[:sp] if sp > 120 else cut) + "…"
-    intro = f"Pour votre envie autour de « {ref_title or person_name or theme_label or query[:45]} », je vous conseille {name}"
+    focus = ref_title or person_name or (query[:55].strip() if query else "votre demande")
+    intro = f"Pour « {focus} », je vous recommande {name} ({kind_lbl}"
     if yr:
-        intro += f" ({yr})"
+        intro += f", {yr}"
+    intro += ")"
     if rating and rating != "0.0":
         intro += f", noté {rating}/10"
     intro += "."
     if desc:
         return f"{intro} {desc}"
-    return f"{intro} Une proposition parfaitement raccord avec votre demande, à découvrir sans hésiter."
+    return f"{intro} Un choix parfaitement aligné avec vos critères, à découvrir dès ce soir."
 
 
 def recommend_universal(payload: dict) -> dict:
     raw_query = str(payload.get("query") or "").strip()
-    media_type = str(payload.get("type") or "").strip().lower()
-    if media_type not in ("movie", "series"):
-        qf_pre = fold(raw_query)
-        if re.search(r"\b(serie|series|mini-serie|episodes?|saisons?)\b", qf_pre):
-            media_type = "series"
-        else:
-            media_type = "movie"
+    qf = fold(raw_query)
+
+    # Détection fine du type demandé + gestion intelligente « film de kdrama » / « film d'anime »
+    req_type = str(payload.get("type") or "").strip().lower()
+    wants_movie_word = bool(re.search(r"\b(film|films|long[- ]metrage)\b", qf))
+    wants_series_word = bool(re.search(r"\b(serie|series|mini[- ]serie|episodes?|saisons?)\b", qf))
+    mentions_kdrama = bool(re.search(r"\b(k[\s-]?dramas?)\b", qf))
+
+    # « un film de kdrama » -> l'utilisateur veut du K-drama/coréen sur ce thème exact (films coréens + K-dramas incontournables)
+    hybrid_both = (wants_movie_word and mentions_kdrama) or (not wants_movie_word and not wants_series_word and req_type not in ("movie", "series"))
+    if req_type in ("movie", "series") and not (wants_movie_word and mentions_kdrama):
+        media_type = req_type
+    elif wants_series_word or (mentions_kdrama and not wants_movie_word):
+        media_type = "series"
+    else:
+        media_type = "movie"
+
     tmdb_key = str(payload.get("tmdbKey") or "").strip()
     excluded_ids = set(str(x) for x in (payload.get("excludedIds") or []))
     excluded_titles = set(norm_title(x) for x in (payload.get("excludedTitles") or []) if x)
     max_runtime = int(payload.get("maxRuntime") or 0) or None
-    classic = bool(payload.get("classic"))
-    recent = bool(payload.get("recent"))
+    if not max_runtime:
+        m_rt = re.search(r"(?:moins de|max(?:imum)?|sous)\s*(\d+)\s*h(?:\s*(\d{1,2}))?", qf)
+        if m_rt:
+            max_runtime = int(m_rt.group(1)) * 60 + (int(m_rt.group(2)) if m_rt.group(2) else 0)
+        else:
+            m_min = re.search(r"(?:moins de|max(?:imum)?)\s*(\d{2,3})\s*min", qf)
+            if m_min:
+                max_runtime = int(m_min.group(1))
+    classic = bool(payload.get("classic")) or bool(re.search(r"\b(classique\w*|ancien\w*|vieux|culte\w*|retro)\b", qf))
+    recent = bool(payload.get("recent")) or bool(re.search(r"\b(recent\w*|nouveau\w*|nouvell\w*|moderne\w*|202[0-7])\b", qf))
 
-    qf = fold(raw_query)
-    themes = detect_themes(qf)
+    concepts = detect_concepts(qf)
+    origin_lang, origin_en = detect_origin(qf)
     ref_title = extract_reference_title(raw_query)
     person_name = extract_person_name(raw_query)
-    topic = extract_topic_phrase(raw_query)
+    free_terms = extract_free_terms(raw_query)
+
+    # Traduction FR -> EN des termes descriptifs pour la recherche universelle (0 clé, ~150 ms)
+    en_from_rules: list[str] = []
+    for tag, _, en_list in CONCEPT_RULES:
+        if tag in concepts and tag != "kdrama":
+            en_from_rules.extend(en_list[:2])
+    translated_en = translate_fr_to_en(" ".join(free_terms)) if free_terms else ""
+    en_free_tokens = [w for w in re.findall(r"[a-z]{3,}", fold(translated_en)) if w not in {"the", "and", "with", "about", "that", "from", "movie", "film", "series", "show", "story", "korean", "kdrama"}]
+    all_en_terms = list(dict.fromkeys(en_from_rules + en_free_tokens))
 
     def _is_excl(it: dict) -> bool:
         iid = str(it.get("id") or "")
@@ -511,69 +690,161 @@ def recommend_universal(payload: dict) -> dict:
             or (nt and nt in excluded_titles)
         )
 
-    candidates: list[dict] = []
+    scored_candidates: list[tuple[float, dict]] = []
 
-    # 1) Match encyclopédie thématique directe (précision 100 % pour yakuza, mafia, super-héros, braquage, samouraï, échecs, sous-marin...)
-    if themes and not ref_title and not person_name:
-        scored = []
+    # Identifier les mots descriptifs spécifiques NON couverts par les règles fixes (ex. « everest », « alpinisme », « cahier »)
+    rule_patterns = [pat for _, pat, _ in CONCEPT_RULES] + [pat for _, pat, _ in ORIGIN_RULES]
+    unmatched_fr = [w for w in free_terms if len(w) >= 4 and not any(re.search(p, w, re.I) for p in rule_patterns)]
+    unmatched_en = [w for w in en_free_tokens if len(w) >= 4 and w not in set(w2 for r in en_from_rules for w2 in r.split())]
+    unmatched_all = set(unmatched_fr) | set(unmatched_en)
+
+    # 1) Évaluation multi-facettes du coffre encyclopédique (combinatoire stricte : origine + TOUS les concepts !)
+    specific_req = [c for c in concepts if c in SPECIFIC_CONCEPTS]
+    wants_anime = "anime" in concepts
+    if (concepts or origin_lang) and not ref_title and not person_name:
         for v in THEMATIC_VAULT:
             if _is_excl(v):
                 continue
-            overlap = sum(1 for t in themes if t in v["themes"])
-            if overlap <= 0:
+            v_themes = set(v.get("themes") or [])
+            origin_ok = (not origin_lang) or (v.get("lang") == origin_lang)
+            if origin_lang in ("ko", "ja", "fr") and not origin_ok:
+                continue  # Respect strict de l'origine demandée (Corée, Japon, France)
+            if wants_anime and "anime" not in v_themes:
+                continue  # Si anime demandé, ne proposer que de vrais animes !
+
+            overlap_all = sum(1 for c in concepts if c in v_themes)
+            overlap_spec = sum(1 for c in specific_req if c in v_themes)
+
+            # Exiger au moins 1 concept spécifique si l'utilisateur a précisé des critères précis (ex. PDG, famille, yakuza...)
+            if specific_req and overlap_spec == 0:
                 continue
-            sc = overlap * 50
-            if v["themes"] and v["themes"][0] in themes:
-                sc += 35
-            if v["type"] == media_type:
-                sc += 35
+            if not specific_req and overlap_all == 0 and not (origin_lang and origin_ok):
+                continue
+
+            v_blob = fold(f"{v.get('name', '')} {v.get('pitch', '')}")
+            unmatched_hits = sum(1 for w in unmatched_all if w in v_blob)
+            sc = overlap_spec * 75.0 + overlap_all * 35.0 + unmatched_hits * 95.0
+            if specific_req and overlap_spec == len(specific_req):
+                sc += 110.0  # Bonus massif quand TOUS les critères demandés (ex. kdrama + famille + PDG) sont réunis !
+            if origin_lang and origin_ok:
+                sc += 65.0
+            if unmatched_all and unmatched_hits == 0:
+                sc -= 75.0  # Si l'utilisateur cite un mot très précis (ex. « Everest », « cahier ») absent de cette fiche du coffre, laisser passer Wikipedia/TMDB devant !
+
+            # Gestion type : si « film de kdrama », on valorise les films coréens qui matchent TOUS les critères ET les K-dramas exacts
+            if hybrid_both:
+                if wants_movie_word and v["type"] == "movie" and overlap_spec >= len(specific_req):
+                    sc += 28.0
+                elif v["type"] == "series" and mentions_kdrama and overlap_spec >= len(specific_req):
+                    sc += 24.0
             else:
-                sc -= 25
-            if max_runtime and v.get("runtime", 0) <= max_runtime:
-                sc += 18
-            elif max_runtime and v.get("runtime", 0) > max_runtime + 10:
-                sc -= 30
+                sc += 40.0 if v["type"] == media_type else -35.0
+
+            if max_runtime and v.get("runtime", 0) > 0:
+                sc += 20.0 if v["runtime"] <= max_runtime else -40.0
             if classic and v.get("year", 2020) <= 2002:
-                sc += 15
+                sc += 18.0
             if recent and v.get("year", 1990) >= 2016:
-                sc += 15
-            sc += random.uniform(0, 6)
-            scored.append((sc, v))
-        scored.sort(key=lambda x: x[0], reverse=True)
-        for _, v in scored:
-            candidates.append({
+                sc += 14.0
+            try:
+                sc += float(v.get("rating") or 7.0) * 2.5
+            except Exception:
+                pass
+            sc += random.uniform(0, 5.0)
+
+            scored_candidates.append((sc, {
                 "id": v["id"],
                 "type": v["type"],
                 "name": v["name"],
                 "releaseInfo": str(v["year"]),
                 "imdbRating": v["rating"],
                 "runtimeMinutes": v["runtime"],
+                "lang": v.get("lang", ""),
                 "description": v["pitch"],
                 "pitch": v["pitch"],
                 "director": v["director"],
                 "poster": f"https://images.metahub.space/poster/medium/{v['id']}/img",
                 "background": f"https://images.metahub.space/background/medium/{v['id']}/img",
-            })
+                "source": "vault",
+            }))
 
-    # 2) Recherche universelle multi-sources en parallèle (TMDB + Wikipedia FR/Wikidata + Cinemeta)
-    #    pour TOUTE autre demande (ex. « comme Inception », « avec DiCaprio », « escalade », « boulanger », ou suite après épuisement du coffre)
-    if len(candidates) < 2:
-        search_term = ref_title or person_name or topic or raw_query
+    # 2) Recherche universelle multi-sources en parallèle (TMDB multi-mots-clés + Wikipedia EN/FR + Cinemeta)
+    #    Lancée systématiquement dès qu'il y a des mots descriptifs libres (ex. Everest, cahier...), un acteur, « comme X », ou < 6 candidats solides !
+    strong_vault_count = sum(1 for sc, _ in scored_candidates if sc >= 165.0)
+    if strong_vault_count < 6 or ref_title or person_name or len(unmatched_all) >= 1:
+        live_pool: list[dict] = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
-            f_tmdb = ex.submit(search_tmdb_universal, search_term, media_type, tmdb_key, ref_title, person_name)
-            f_wiki = ex.submit(search_wikipedia_wikidata, search_term, media_type)
-            f_cm = ex.submit(search_cinemeta_topic, search_term, media_type)
+            f_tmdb = ex.submit(
+                search_tmdb_multifacet,
+                all_en_terms,
+                media_type,
+                hybrid_both,
+                origin_lang,
+                concepts,
+                tmdb_key,
+                ref_title,
+                person_name,
+                max_runtime,
+                classic,
+                recent,
+            )
+            f_wiki = ex.submit(
+                search_bilingual_wikipedia,
+                all_en_terms,
+                free_terms,
+                origin_en,
+                media_type,
+                hybrid_both,
+            )
+            cm_q = ref_title or person_name or (" ".join(free_terms[:3]) if free_terms else "")
+            f_cm = ex.submit(search_cinemeta_topic, cm_q, media_type) if cm_q else None
+
             for fut in (f_tmdb, f_wiki, f_cm):
+                if fut is None:
+                    continue
                 try:
-                    for it in fut.result(timeout=7.0):
-                        if not _is_excl(it):
-                            candidates.append(it)
+                    live_pool.extend(fut.result(timeout=6.5))
                 except Exception:
                     pass
 
-    # Dédupliquer en conservant l'ordre de pertinence
+        # Re-ranking sémantique sur la correspondance réelle avec TOUS les critères du prompt
+        check_words = set(free_terms) | set(all_en_terms)
+        for it in live_pool:
+            if _is_excl(it):
+                continue
+            blob = fold(f"{it.get('name', '')} {it.get('description', '')} {' '.join(it.get('genres') or [])}")
+            sc = 65.0
+            if it.get("tmdbAndHit"):
+                sc += 65.0
+            if origin_lang:
+                if it.get("lang") == origin_lang:
+                    sc += 55.0
+                elif origin_lang == "ko" and re.search(r"coree|corée|seoul|séoul|korean|chaebol", blob):
+                    sc += 45.0
+                elif it.get("lang") and it.get("lang") != origin_lang:
+                    sc -= 60.0
+            unmatched_hits = sum(1 for w in unmatched_all if w in blob)
+            sc += unmatched_hits * 95.0
+            word_hits = sum(1 for w in check_words if len(w) >= 3 and w in blob)
+            sc += min(word_hits, 6) * 24.0
+            if not hybrid_both:
+                sc += 25.0 if it.get("type") == media_type else -25.0
+            try:
+                r_val = float(it.get("imdbRating") or 0)
+                if r_val >= 7.0:
+                    sc += 18.0
+                elif r_val >= 6.0:
+                    sc += 8.0
+            except Exception:
+                pass
+            if it.get("source") in ("wiki_en", "wiki_fr"):
+                sc += 25.0
+            scored_candidates.append((sc, it))
+
+    # Tri par score décroissant + déduplication stricte
+    scored_candidates.sort(key=lambda x: x[0], reverse=True)
     seen_ids, seen_nt, unique = set(), set(), []
-    for c in candidates:
+    for _, c in scored_candidates:
         cid = str(c.get("id") or "")
         nt = norm_title(c.get("name") or "")
         if not cid or cid in seen_ids or (nt and nt in seen_nt):
@@ -581,15 +852,20 @@ def recommend_universal(payload: dict) -> dict:
         seen_ids.add(cid)
         if nt:
             seen_nt.add(nt)
-        c["pitch"] = build_natural_pitch(c, raw_query, ref_title=ref_title, person_name=person_name, theme_label=topic)
+        c["pitch"] = build_natural_pitch(c, raw_query, ref_title=ref_title, person_name=person_name, concepts=concepts)
         unique.append(c)
+        if len(unique) >= 8:
+            break
 
     return {
         "ok": len(unique) > 0,
-        "detectedThemes": themes,
-        "topic": topic,
+        "detectedThemes": concepts,
+        "originLang": origin_lang,
+        "hybrid": hybrid_both,
+        "translatedEn": translated_en,
+        "topic": " ".join(free_terms),
         "referenceTitle": ref_title,
         "personName": person_name,
         "pick": unique[0] if unique else None,
-        "alternatives": unique[1:6],
+        "alternatives": unique[1:7],
     }

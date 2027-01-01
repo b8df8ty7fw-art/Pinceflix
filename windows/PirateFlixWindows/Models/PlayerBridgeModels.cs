@@ -60,7 +60,7 @@ public sealed class NativePlayPayload
     public double TtsRate { get; set; } = 1.05;
 
     [JsonPropertyName("gatewayUrl")]
-    public string GatewayUrl { get; set; } = "https://pinceflix-hls-v3.onrender.com";
+    public string GatewayUrl { get; set; } = "";
 
     [JsonPropertyName("subFontScale")]
     public double SubFontScale { get; set; } = 1.0;

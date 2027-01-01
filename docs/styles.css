@@ -4052,3 +4052,67 @@ html[data-theme="pirateflix"] .brand-logo {
   font-size: 0.84rem;
   color: var(--muted);
 }
+
+/* CinéChat v6.2 — Bandeau multi-choix alternatifs ciblés */
+.cinechat-alts-wrap {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255,255,255,0.1);
+}
+.cinechat-alts-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255,255,255,0.7);
+  margin-bottom: 6px;
+}
+.cinechat-alts-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+.cinechat-alt-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: rgba(255,255,255,0.07);
+  color: #fff;
+  cursor: pointer;
+  text-align: left;
+  max-width: 210px;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+.cinechat-alt-chip:hover, .cinechat-alt-chip:focus-visible {
+  background: rgba(var(--accent-rgb, 59,130,166), 0.28);
+  border-color: var(--accent-bright, #60a5fa);
+  transform: translateY(-1px);
+  outline: none;
+}
+.cinechat-alt-chip img {
+  width: 28px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+.cinechat-alt-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cinechat-alt-info strong {
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cinechat-alt-info small {
+  font-size: 10.5px;
+  color: rgba(255,255,255,0.68);
+}

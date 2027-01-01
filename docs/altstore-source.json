@@ -3,8 +3,8 @@
   "identifier": "com.yanis.pinceflix.source",
   "subtitle": "PirateFlix pour iPhone, iPad & Mac (VLCKit MKV + VoiceOver)",
   "description": "Source officielle AltStore / SideStore pour installer et mettre à jour PirateFlix sur iPhone, iPad et Mac (thème Pinceflix disponible en option).",
-  "iconURL": "https://b8df8ty7fw-art.github.io/Pinceflix/icon-1024.png",
-  "website": "https://b8df8ty7fw-art.github.io/Pinceflix/",
+  "iconURL": "https://b8df8ty7fw-art.github.io/PirateFlix/icon-1024.png",
+  "website": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "tintColor": "#3B82A6",
   "apps": [
     {
@@ -13,15 +13,23 @@
       "developerName": "PirateFlix",
       "subtitle": "Streaming AIOStreams MKV natif (VLCKit) + VF/VOSTFR VoiceOver",
       "localizedDescription": "Client AIOStreams / Stremio natif PirateFlix pour iPhone, iPad et Mac avec lecteur VLCKit (100 % MKV, 4K HDR), mode 2 choix VF / VOSTFR universel, CinéChat IA et lecture vocale VoiceOver (thème Pinceflix conservé en option).",
-      "iconURL": "https://b8df8ty7fw-art.github.io/Pinceflix/icon-1024.png",
+      "iconURL": "https://b8df8ty7fw-art.github.io/PirateFlix/icon-1024.png",
       "tintColor": "#3B82A6",
       "category": "entertainment",
       "versions": [
         {
+          "version": "6.2.0",
+          "date": "2027-01-01",
+          "localizedDescription": "v6.2.0 : Liens 100 % PirateFlix (dépôt GitHub, GitHub Pages, registre passerelle & IPA), et refonte sémantique multi-facettes de CinéChat IA avec choix multiples interactifs sur toutes les plateformes pour répondre précisément aux demandes les plus pointues (ex. film/K-drama d'histoire de famille et PDG).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "6.1.0",
           "date": "2027-01-01",
           "localizedDescription": "v6.1.0 : Notifications de sorties (épisodes, films & séries suivis à l'heure France), refonte lecteur vidéo Web App anti-plantage & ultra-rapide, synchronisation de suivi 100 % alignée entre Apple TV / iPhone / Web / Android / Windows, barre supérieure Android TV 1 ligne avec accès profil en haut à droite, et navigation barre supérieure Apple TV strictement 1 case par appui.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 85000000,
           "minOSVersion": "17.0"
         },
@@ -29,7 +37,7 @@
           "version": "6.0.0",
           "date": "2026-12-31",
           "localizedDescription": "v6.0.0 : Migration complète vers PirateFlix (nom, logos navire, icônes, exécutables et code source natif sur toutes les plateformes), avec le thème classique Pinceflix toujours disponible en option dans Réglages.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 85000000,
           "minOSVersion": "17.0"
         },
@@ -37,7 +45,7 @@
           "version": "5.5.0",
           "date": "2026-12-31",
           "localizedDescription": "v5.5.0 : Édition complète des profils (nom libre synchronisé multi-appareils, Photothèque + Appareil photo + URL, mise en page aérée), double-tap -10s/+10s actif même HUD masqué, lecteur vidéo automatiquement en paysage (rotation gauche/droite libre), et refonte universelle de CinéChat IA (comprend tous les thèmes : yakuza, mafieux, super-héros, braquage, sous-marin, acteurs, réalisateurs, etc.).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 85000000,
           "minOSVersion": "17.0"
         },
@@ -45,7 +53,7 @@
           "version": "5.4.0",
           "date": "2026-12-31",
           "localizedDescription": "v5.4.0 : Barre de navigation basse épurée (icônes seules + nom affiché uniquement sur l'onglet actif), nouvel onglet dédié « CinéChat » (icône pop-corn + micro) avec réponse vocale automatique ultra-naturelle HD (activée par défaut + option dans Réglages), bandes-annonces officielles intégrées au lecteur (VF en priorité -> VO en secours, ST/Voix ST/AD), et fluidité Android TV / Freebox Pop optimisée.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 85000000,
           "minOSVersion": "17.0"
         },
@@ -53,7 +61,7 @@
           "version": "5.3.5",
           "date": "2026-12-31",
           "localizedDescription": "v5.3.5 : Mise en page « Au hasard + Assistant IA » 100 % visible en un seul écran sans défilement sur iPhone, iPad, Mac, PC, Android et TV (dock Assistant IA compact 1 ligne, carte proportionnée côte-à-côte sur grands écrans et ajustée à l'écran sur mobile).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 85000000,
           "minOSVersion": "17.0"
         },
@@ -61,7 +69,7 @@
           "version": "5.3.4",
           "date": "2026-12-31",
           "localizedDescription": "v5.3.4 : Refonte complète de la fiche Réalisateur / Personnalité style affiche cinéma sur toutes les plateformes (portrait centré sous la barre d'état, fond flouté, pilules Métier FR + nombre d'œuvres + dates naissance/décès, et biographie uniforme de 4 lignes extensible avec « Voir plus / Voir moins »).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 85000000,
           "minOSVersion": "17.0"
         },
@@ -69,7 +77,7 @@
           "version": "5.3.3",
           "date": "2026-12-31",
           "localizedDescription": "v5.3.3 : Transition cinéma en fondu enchaîné fluide (image + son) depuis toutes les introductions (PirateFlix & Pinceflix) vers l'application sans coupure sèche, et passage discret de l'intro par tap/clic ou touche OK sans aucun texte ni bouton « Passer » visible.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 85000000,
           "minOSVersion": "17.0"
         },
@@ -77,7 +85,7 @@
           "version": "5.3.2",
           "date": "2026-12-31",
           "localizedDescription": "v5.3.2 : Bouclier anti-métadonnées d'erreur AIOStreams/addon (fin définitive des titres « [❌] AIOStreams - Noplay - Error » et synopsis « ratelimit überschritten »), bascule automatique sur TMDB Public FR & Cinemeta pour toujours afficher le vrai titre, le synopsis FR, les épisodes et le bon intitulé dans « Parce que vous avez regardé ».",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 85000000,
           "minOSVersion": "17.0"
         },
@@ -85,7 +93,7 @@
           "version": "5.3.1",
           "date": "2026-12-31",
           "localizedDescription": "v5.3.1 : Correctif complet du lecteur vidéo Web App / Safari iOS (passerelle HTTPS HLS 24/7 + découverte instantanée sans cache CDN + attente automatique avant lecture MKV) et ajout du genre K-Drama dans « Au hasard » et l'Assistant Cinéphile IA (21 styles) sur toutes les plateformes.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 85000000,
           "minOSVersion": "17.0"
         },
@@ -93,7 +101,7 @@
           "version": "5.3.0",
           "date": "2026-12-31",
           "localizedDescription": "v5.3.0 : Assistant Cinéphile IA vocal natif intégré dans Au hasard (discussion vocale en français, présentation cinéphile lue à voix haute sans spoiler, réponses vocales en continu), vrai aléatoire sans répétition (films & séries) et sélecteur de 20 styles (Horreur, Action, Western, Thriller, SF, Anime, etc.).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 85000000,
           "minOSVersion": "17.0"
         },
@@ -101,7 +109,7 @@
           "version": "5.2.1",
           "date": "2026-12-30",
           "localizedDescription": "v5.2.1 : Navigation fluide télécommande/D-Pad dans Alphanéma (descente directe depuis la barre A–Z vers toute la liste sans cliquer OK), classement du plus connu au plus méconnu dans chaque lettre, et audit complet de 5 122 réalisateurs vérifiés (Gaspar Noé & filmographies 100 % cohérentes sans résultats vides).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 84500000,
           "minOSVersion": "17.0"
         },
@@ -109,7 +117,7 @@
           "version": "5.2.0",
           "date": "2026-12-30",
           "localizedDescription": "v5.2.0 : Retour exact depuis « Voir toute la collection » vers la case d'origine de la ligne, nouvelle section cinéphile « Alphanéma » (répertoire A–Z de 6 004 réalisateurs + recherche mondiale, liste épurée par nom seul) et filmographies de réalisateurs 100 % complètes classées (Longs, Moyens, Courts-métrages, Séries & Sagas associées).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 84500000,
           "minOSVersion": "17.0"
         },
@@ -117,7 +125,7 @@
           "version": "5.1.0",
           "date": "2026-12-30",
           "localizedDescription": "v5.1.0 : Anti-saut 1 case par impulsion Apple TV/télécommandes, filtrage flux sans faux-positifs, accessibilité VoiceOver/TalkBack dynamique en cours d'utilisation, écran de veille cinéma sans écran blanc, TopShelf « À ne pas manquer » fiable et intro épurée sans texte Passer.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 84000000,
           "minOSVersion": "17.0"
         },
@@ -125,7 +133,7 @@
           "version": "5.0.1",
           "date": "2026-12-30",
           "localizedDescription": "v5.0.1 : Bouton « Nouveau tirage » placé à l'extrémité droite de la ligne Films / Séries (portrait & paysage) et barre de navigation inférieure 100 % alignée sur une seule ligne ergonomique sans onglet masqué.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 84000000,
           "minOSVersion": "17.0"
         },
@@ -133,7 +141,7 @@
           "version": "5.0.0",
           "date": "2026-12-30",
           "localizedDescription": "v5.0.0 : Refonte complète PirateFlix par défaut (Bleu Océan métallique, nouveaux logos multi-formats, intro vidéo Galion avec 3 voix aléatoires) + possibilité de revenir au thème complet Pinceflix rouge à tout moment dans les réglages.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 84000000,
           "minOSVersion": "17.0"
         },
@@ -141,7 +149,7 @@
           "version": "4.9.0",
           "date": "2026-12-30",
           "localizedDescription": "v4.9.0 : Filtrage temps réel de la fiabilité des flux (Films, Séries & TV) avec masquage auto des sources HS et ré-activation dès retour en ligne, vérification stricte titre/année/suite/sample et renforcement sécurité complet.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -149,7 +157,7 @@
           "version": "4.8.2",
           "date": "2026-12-29",
           "localizedDescription": "v4.8.2 : Refonte complète de la navigation Accueil sur Apple TV / iOS / iPadOS (focusSection sur chaque rangée, suppression des chevrons parasites sous le Hero, retour Hero propre, déduplication de la restauration de focus).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -157,7 +165,7 @@
           "version": "4.8.1",
           "date": "2026-12-29",
           "localizedDescription": "v4.8.1 : Correctif complet de l'écran de veille (capture globale des interactions tactile/télécommande, horloge monotone, respect strict du délai défini et reset en sortie de lecteur/reprise).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -165,7 +173,7 @@
           "version": "4.8.0",
           "date": "2026-12-29",
           "localizedDescription": "v4.8.0 : Écran profils épuré (fin du doublon « + Ajouter un profil ») + accès direct à la liste des flux par appui long sur Lecture/Reprendre ou clic sur Sources (modale plein focus VF/VOSTFR/Qualité).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -173,7 +181,7 @@
           "version": "4.7.2",
           "date": "2026-12-29",
           "localizedDescription": "v4.7.2 : Fluidité maximale de la bulle blanche (zéro saccade, zéro glitch/saut de l'affiche Hero en passant d'Accueil vers Lecture, transitions GPU ultra-douces).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -181,7 +189,7 @@
           "version": "4.7.1",
           "date": "2026-12-29",
           "localizedDescription": "v4.7.1 : Interface épurée 100 % Nuvio (QR Code prioritaire + e-mail/mot de passe), suppression des champs manuels manifest.json AIOStreams sur toutes les plateformes.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -189,7 +197,7 @@
           "version": "4.7.0",
           "date": "2026-12-29",
           "localizedDescription": "v4.7.0 : Enchaînement linéaire sans répétition d'épisode, disparition immédiate du cadre épisode suivant, correspondance stricte Épisode <-> Flux (Kaamelott & toutes séries) et VF sans sous-titres automatiques sur les œuvres françaises.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -197,7 +205,7 @@
           "version": "4.6.1",
           "date": "2026-12-28",
           "localizedDescription": "v4.6.1 : Retour depuis un épisode toujours sur la fiche exacte de la série regardée, puis 2e Retour directement sur sa carte dans « Reprendre la lecture ».",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -205,7 +213,7 @@
           "version": "4.6.0",
           "date": "2026-12-28",
           "localizedDescription": "v4.6.0 : Correction définitive de l'absence de son sur les films 4K (TrueHD / Atmos / DTS / DTS-HD / E-AC-3 / AC-3) avec décodage PCM garanti et sécurité anti-silence.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -213,7 +221,7 @@
           "version": "4.5.2",
           "date": "2026-12-28",
           "localizedDescription": "v4.5.2 : Serveur Cloudflare Edge 24h/24 dédié (bande passante illimitée, 0 ms de réveil, fonctionne PC éteint) branché en repli de la Voix HD directe et de l'Audiodescription FR.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -221,7 +229,7 @@
           "version": "4.5.1",
           "date": "2026-12-28",
           "localizedDescription": "v4.5.1 : Passerelle HTTPS Cloudflare illimitée + découverte dynamique multi-passerelles + Voix HD Edge v2 & Audiodescription FR 100 % directs sans quota.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -229,7 +237,7 @@
           "version": "4.5.0",
           "date": "2026-12-28",
           "localizedDescription": "v4.5.0 : Voix HD (Microsoft Edge Neural TTS v2) et scanner Audiodescription FR (EBML/MP4) 100 % directs sur l'appareil (zéro serveur cloud, zéro quota, illimité à vie).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -237,7 +245,7 @@
           "version": "4.4.1",
           "date": "2026-12-28",
           "localizedDescription": "v4.4.1 : Accès D-Pad / Siri Remote instantané à la ligne « Parce que vous avez regardé » sous le carrousel horizontal multi-saisons sur toutes les fiches films & séries.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -245,7 +253,7 @@
           "version": "4.4.0",
           "date": "2026-12-28",
           "localizedDescription": "v4.4.0 : Carrousel horizontal linéaire multi-saisons (S1 → S2 → ... sur 1 ligne, synchronisation automatique de la pilule de saison au défilement et accès direct juste en dessous aux suggestions).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -253,7 +261,7 @@
           "version": "4.3.0",
           "date": "2026-12-28",
           "localizedDescription": "v4.3.0 : Sous-titres standard par défaut + Taille & Opacité, langue audio préférée en premier + badge ✓ Dernière utilisée, filtrage adaptatif à l'écran (4K/HDR/Dolby Vision) + filtres VF/VO/Qualité, Maintenir OK pour accélérer (1,25× à 3×) et Aperçus sur la barre de lecture.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -261,7 +269,7 @@
           "version": "4.2.0",
           "date": "2026-12-28",
           "localizedDescription": "v4.2.0 : Correction du bouton Lecture/Reprendre sur la Web App et reprise propre à 0:00 pour les films/épisodes déjà terminés (>= 90 %) sur toutes les plateformes.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -269,7 +277,7 @@
           "version": "4.1.0",
           "date": "2026-12-28",
           "localizedDescription": "v4.1.0 : Lecture directe AllDebrid CDN (pré-résolution silencieuse avant Lecture, buffers réduits VLCKit/ExoPlayer/LibVLC, 0 connexion concurrente à t=0) + lecture vocale HD FR des sous-titres conservée sur toutes les plateformes.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -277,7 +285,7 @@
           "version": "4.0.0",
           "date": "2026-12-28",
           "localizedDescription": "v4.0.0 : Moteur Direct Play CDN style Nuvio + moteur local PC Turbo v5.0 + lecture vocale HD FR intégrée nativement dans Pinceflix Windows PC (LibVLC 4K/MKV).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -285,15 +293,15 @@
           "version": "3.99.0",
           "date": "2026-12-28",
           "localizedDescription": "v3.99.0 : Nouveau moteur interne Web App Pinceflix Turbo v5.0 (lecture directe MKV/MP4, Vidéo directe + Audio HD synchronisé, flux continu fMP4 zéro-disque, passerelle Cloud v5.0 sans coupure).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
         {
           "version": "3.98.0",
           "date": "2026-12-28",
-          "localizedDescription": "v3.98.0 : Nouvelle application PC Windows native dédiée (Pinceflix-Windows-Setup.exe) avec lecteur LibVLC matériel intégré (4K/MKV/HEVC/TV en direct), mise à jour automatique Windows et synchronisation complète sur toutes les plateformes.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "localizedDescription": "v3.98.0 : Nouvelle application PC Windows native dédiée (PirateFlix-Windows-Setup.exe) avec lecteur LibVLC matériel intégré (4K/MKV/HEVC/TV en direct), mise à jour automatique Windows et synchronisation complète sur toutes les plateformes.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -301,7 +309,7 @@
           "version": "3.97.0",
           "date": "2026-12-28",
           "localizedDescription": "v3.97.0 : Durée du film (ex. ⏱ 2h 16min) et pour les séries : nombre de saisons, nombre total d'épisodes toutes saisons confondues et statut (En cours / Terminée / Annulée) affichés directement sur chaque fiche à côté de la date de sortie et des genres sur toutes les plateformes.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -309,7 +317,7 @@
           "version": "3.96.0",
           "date": "2026-12-28",
           "localizedDescription": "v3.96.0 : Défilement horizontal PC complet (flèches ‹/›, glisser souris, Shift+Molette, clavier ←/→), barre rapide par thèmes Web App et catalogue complet de tous les genres Films & Séries (Horreur Films/Séries, Mystère, Aventure, Fantastique, Thriller Films/Séries, Policier, Romance Films/Séries, Histoire, Western, Cinéma & Séries Françaises, Les mieux notés, Téléréalité) sur toutes les plateformes.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -317,7 +325,7 @@
           "version": "3.95.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.95.0 : Démarrage Web App instantané, sélection des profils fluide sans clignotement (synchro Nuvio parallèle 5x plus rapide) et lecteur vidéo Web fiabilisé anti-écran noir (détection HEVC/H.264, repli Cloud v4.4.0, lancement accéléré).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -325,7 +333,7 @@
           "version": "3.94.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.94.0 : Calendrier des sorties compact et haute visibilité (zéro fond blanc aveuglant, fort contraste sombre + contour blanc net + pilules heure/date lisibles) sur Android TV/Mobile, Apple TV/iOS/iPadOS/macOS et Web App.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -333,7 +341,7 @@
           "version": "3.93.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.93.0 : Navigation télécommande 100 % verrouillée dans Recherche (champ, historique, filtres, grille de résultats & personnalités) sur Android TV, Apple TV tvOS et Web TV — zéro rebond vers l'Accueil.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -341,7 +349,7 @@
           "version": "3.92.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.92.0 : Section « Parce que vous avez regardé [Titre] » sous le casting et les épisodes de chaque fiche film/série + rangée dédiée sur l'Accueil (sagas/collections + TMDB FR + repli franchise/genres).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -349,7 +357,7 @@
           "version": "3.91.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.91.0 : Pastilles « Vu » (✓ persistant même après re-visionnage) et « J'aime / Pas aimé » (👍/👎) en haut à droite des affiches + maintien du focus sur la même ligne et position après suppression de « Reprendre la lecture ».",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -357,7 +365,7 @@
           "version": "3.90.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.90.0 : En-tête Hero plein écran verrouillé sans découpe sur toutes les versions télécommande (Android TV, Apple TV tvOS, Web TV) lors de la navigation Gauche/Droite sur Lecture et Ma liste.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -365,7 +373,7 @@
           "version": "3.89.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.89.0 : Bannière paysage 16:9 HD identique à l'Apple TV pour Android TV / Freebox Pop / Fire TV + icône adaptative ronde parfaitement centrée pour Google TV / Chromecast 4K & mobiles.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -373,7 +381,7 @@
           "version": "3.88.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.88.0 : Navigation télécommande intuitive dans « Au hasard » (Android TV, Apple TV, Web TV) — Flèche Bas depuis la barre haute ou Flèche Haut depuis Regarder amène directement sur Films / Séries / Autre tirage sans jamais devoir se décaler à droite.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -381,7 +389,7 @@
           "version": "3.87.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.87.0 : Bouclier Anti-P2P & HTTPS strict intégré sur toutes les plateformes — blocage absolu de tout flux P2P/BitTorrent (infoHash, magnet, .torrent, marqueurs P2P), HTTPS chiffré obligatoire pour films & séries, anti-SSRF et blocage des fichiers exécutables.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -389,7 +397,7 @@
           "version": "3.86.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.86.0 : Navigation naturelle Gauche/Droite dans le carrousel Hero en haut de l'Accueil (Flèche Droite sur « + Ma liste » -> fiche suivante, Flèche Gauche sur « Lecture » -> fiche précédente) avec focus conservé et indicateurs discrets sur toutes les versions.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -397,7 +405,7 @@
           "version": "3.85.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.85.0 : Suivi garanti de la bulle blanche et défilement TV sans saccade sur toutes les versions à télécommande (Android TV, Apple TV et Web TV) : annulation des scrolls concurrents, focus instantané avant défilement en zone de confort, couverture 100 % des écrans et suppression des micro-saccades GPU.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -405,7 +413,7 @@
           "version": "3.84.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.84.0 : Bascule automatique intelligente vers le flux suivant en cas de blocage/timeout tout en respectant VF / VOSTFR / AD et le timer de reprise (toutes versions), accélération majeure du lancement Web App (pré-démarrage HLS sur la fiche), et sortie directe des fiches en touchant ou cliquant les bords gauche/droite de l'écran.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -413,7 +421,7 @@
           "version": "3.83.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.83.0 : Assainissement complet 100 % Pinceflix dans tout le code source, fichiers Swift (PinceflixApp.swift), Entitlements (PinceflixAppleTV.entitlements), TopShelf, identifiants de bundle Apple (com.yanis.pinceflix.*), App Group et clés internes.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -421,7 +429,7 @@
           "version": "3.82.0",
           "date": "2026-12-27",
           "localizedDescription": "v3.82.0 : Flux de démarrage inversé sur toutes les versions — sélection du profil d'abord (pré-focalisé sur le dernier profil), puis intro PINCEFLIX avec audio automatique garanti et suppression définitive des boutons sous le logo.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -429,7 +437,7 @@
           "version": "3.81.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.81.0 : Correspondance stricte Épisode <-> Source sur Kaamelott et toutes les séries (rejet des mauvais Livres/Saisons, mauvais numéros, Bonus et compilations), bouton Reprendre avec Timer + Ép. X • S Y, enchaînement automatique uniquement à la fin complète du flux (même après « Regarder le générique ») et réactivité Web App renforcée.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -437,7 +445,7 @@
           "version": "3.80.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.80.0 : Navigation télécommande & bulle blanche 100 % fiables partout (Accueil, Ma liste, Calendrier, Recherche, Collection), fin des remontées involontaires en bout de ligne après « Voir toute la collection → » (+ ouverture directe sur appui franc Droite) et positionnement automatique sur la suite des nouveaux titres dans la collection complète.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -445,7 +453,7 @@
           "version": "3.79.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.79.0 : Titres d'épisodes 100 % en français partout (listes d'épisodes, lecteur et encarts Épisode suivant / Épisode terminé) + arrière-plan HD raccord avec la série (logo officiel, miniature et synopsis FR) lors du passage à l'épisode suivant ou du retour à l'accueil.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -453,7 +461,7 @@
           "version": "3.78.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.78.0 : Lancement vidéo accéléré (flux/sous-titres en parallèle, buffer d'amorçage réduit) et Voix HD opérationnelle dès la 1re réplique (préchauffage serveur automatique, préchargement à la position de reprise et secours vocal immédiat sur cold-start).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -461,7 +469,7 @@
           "version": "3.77.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.77.0 : Synchronisation cloud Nuvio 100 % fiable du Mode Box TV entre tous vos appareils du même compte (Chromecast 4K, Fire TV Stick, Apple TV, iPhone, iPad, Web), avec isolation stricte entre comptes Nuvio différents.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -469,7 +477,7 @@
           "version": "3.76.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.76.0 : Ajout du Top 10 des films en France aujourd'hui et du Top 10 des séries en France aujourd'hui (toutes plateformes confondues : Netflix, Prime Video, Disney+, Apple TV+, Max, Canal+, Paramount+, Crunchyroll, OCS & cinéma), actualisés automatiquement chaque jour avec grands chiffres 1 à 10 sur toutes les plateformes.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -477,7 +485,7 @@
           "version": "3.75.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.75.0 : Défilement rapide ultra-fluide sans saccade ni plantage en maintenant les flèches (Android TV, Apple TV, iOS/iPadOS, Web) + navigation fluide dans le Calendrier des sorties (filtres Mes suivis/Pour vous et parcours complet de toutes les dates/horaires).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -485,7 +493,7 @@
           "version": "3.74.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.74.0 : Retour exact sur la ligne et l'affiche précise après avoir quitté un film, une série ou une chaîne (ex. ligne Films K-Drama), sans jamais repartir au début de l'accueil — appliqué sur TV, mobile, tablette et Web.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -493,7 +501,7 @@
           "version": "3.73.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.73.0 : Bouton Retour/Menu télécommande intelligent sur toutes les versions (Android TV / Chromecast, Apple TV tvOS, Web App TV) : lorsque vous êtes descendu dans l'application, Retour remonte en haut de page et ramène le focus dans la barre supérieure au lieu de quitter l'application.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -501,7 +509,7 @@
           "version": "3.72.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.72.0 : Calendrier calibré sur le fuseau exact de France (Europe/Paris avec décalage d'heure et de jour, ex. 02h00 pour les diffusions US 20h00) et affichage complet de TOUS les épisodes planifiés jusqu'à la fin de saison et saisons suivantes pour vos séries suivies sur toutes les plateformes.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -509,7 +517,7 @@
           "version": "3.71.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.71.0 : Correctif définitif de l'audio d'introduction au démarrage direct sur le dernier profil actif (Web App Safari iOS/iPadOS/Chrome + alignement multiplateforme).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -517,7 +525,7 @@
           "version": "3.70.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.70.0 : Logos officiels couleur HD incorporés dans les pastilles rondes Freebox/OQEE de chaque chaîne TV (TF1, France 2/3/4/5, Canal+, M6, Arte, beIN, RMC, Eurosport, Ciné+…) sur toutes les plateformes, audio d'intro opérationnel au lancement (y compris iPhone/iPad en silencieux), et historique « Reprendre la lecture » Web App corrigé et immédiat.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -525,7 +533,7 @@
           "version": "3.69.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.69.0 : Nouveau lecteur TV en direct style OQEE / Freebox Pop (exclusif au Mode TV) : tiroir gauche chaînes (↑/↓ + Favoris ← Toutes les chaînes), carrousel horizontal des programmes à venir (→/←), HUD minimaliste sur OK (Reprendre du début, -10s/Pause/+10s, Revenir au direct, barre En direct) et choix de Flux toujours accessible sur TV, mobile, tablette et Web.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -533,7 +541,7 @@
           "version": "3.68.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.68.0 : Mode TV strictement francophone (FR) par défaut sur l'accueil et les catégories, avec sections séparées dédiées (« 🌍 Chaînes Arabes », « 🇺🇸 Chaînes US / UK », « 🌐 Internationales ») et recherche globale conservée.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -541,7 +549,7 @@
           "version": "3.67.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.67.0 : Intro PINCEFLIX sur fond noir pur #000000 sans bordure rectangulaire + rubans multicolores style Netflix ultra-fluides, et refonte performance du Mode TV (zéro blocage au lancement, tri hors thread principal et cache TV instantané).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -549,7 +557,7 @@
           "version": "3.66.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.66.0 : Focus immédiat sur le dernier profil sélectionné dans « Qui est-ce ? », création illimitée de profils (« + Ajouter ») avec sélection directe des catalogues (Streaming, Chaînes TV, Mode Enfant) synchronisés via Nuvio et persistance stricte du dernier profil actif à la réouverture.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -557,7 +565,7 @@
           "version": "3.65.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.65.0 : Horaire FR sur les séries du Calendrier + filtre « Pour vous », bouton « Voir toute la collection → » à défilement infini sur chaque ligne, Animés 100 % japonais séparés des Dessins animés enfants & adultes (+ Guerre, Western, Musique) et Mode Enfant (Jeunesse) par profil synchronisé.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -565,7 +573,7 @@
           "version": "3.64.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.64.0 : Enchaînement automatique activé par défaut uniquement pour les séries à épisodes courts (< 10 min, ex. Kaamelott), désactivable dans Réglages et synchronisé par profil sur tous vos appareils.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -573,7 +581,7 @@
           "version": "3.63.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.63.0 : Connexion Nuvio avec QR Code en priorité (et lien direct nuvio.tv/link sur iPhone/iPad/Mac) + sélecteur clair « E-mail & mot de passe » avec remplissage automatique Trousseau iCloud.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -581,7 +589,7 @@
           "version": "3.62.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.62.0 : Synchronisation cloud anti-écrasement des photos de profil (médiathèque, URL, couleur) + votes J'aime/Je n'aime pas synchronisés pour une parité totale entre Apple TV, iPhone, iPad, Mac, Android TV et Web App.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -589,7 +597,7 @@
           "version": "3.61.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.61.0 : Synchronisation cloud complète par profil via Nuvio sur tous vos appareils (Mode TV Freebox, langue VF/VOSTFR, Voix HD, sous-titres, clé TMDB isolée, avatar personnalisé, favoris TV et historique de recherche).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -597,7 +605,7 @@
           "version": "3.60.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.60.0 : Nouveau Calendrier des sorties — suivi chronologique des prochains épisodes de vos séries suivies et des films annoncés au cinéma avec dates officielles et filtres Tout / Mes suivis / Séries / Films cinéma.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -605,7 +613,7 @@
           "version": "3.59.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.59.0 : Barre de navigation supérieure aérée et alignée sur 1 ligne (logo, onglets complets et pseudo de profil intégral sans coupure ni retour à la ligne).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -613,7 +621,7 @@
           "version": "3.58.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.58.0 : 100 % Français sans exception (titres d'épisodes + noms de réalisateurs/doubleurs romanisés), filtre Tout/Films/Séries dans Ma liste, filtre Recherche Tout/Films/Séries/Personnalités (contenu prioritaire, personnalités en dernier), validation directe au clavier natif sans bouton redondant.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -621,7 +629,7 @@
           "version": "3.57.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.57.0 : Isolation complète de TOUS les réglages par profil — langue VF/VOSTFR (par défaut et par titre), audiodescription, sous-titres vocaux, voix HD, taille/opacité ST, lecture auto, intro, veille, taille d'affiches et audio casque/délai sont désormais 100 % indépendants pour chaque profil.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -629,7 +637,7 @@
           "version": "3.56.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.56.0 : Mode TV Box style Freebox Pop (profil TV uniquement) — tri intelligent chaînes FR, genres + disciplines sportives, logos plein cadre, appui long Favoris TV, recherche instantanée persistante, Guide TV EPG (Avant/En cours/Après), zapping CH+/CH- et contrôle du direct.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -637,7 +645,7 @@
           "version": "3.55.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.55.0 : Mise à jour directe fonctionnelle dès l'Accueil + navigation Réglages ultra-fluide sans aucun retour involontaire vers Accueil sur Apple TV, Android TV et Web App.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -645,7 +653,7 @@
           "version": "3.54.0",
           "date": "2026-12-26",
           "localizedDescription": "v3.54.0 : Menu appui long sur toutes les fiches (Ma liste / Déjà vu / Supprimer de Reprendre la lecture), épisodes & synopsis 100 % FR, casting & filmographies FR, recherche instantanée persistante (historique, filtres Films/Séries, personnalités), titres longs défilants en continu et correctif double lecture Voix HD.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -653,7 +661,7 @@
           "version": "3.53.0",
           "date": "2026-12-25",
           "localizedDescription": "v3.53.0 : Isolation stricte de la clé API TMDB par profil — chaque profil possède sa propre clé TMDB indépendante sans jamais mélanger ni partager entre profils.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -661,7 +669,7 @@
           "version": "3.52.0",
           "date": "2026-12-25",
           "localizedDescription": "v3.52.0 : Réouverture automatique directe sur le dernier profil sélectionné au lancement + personnalisation de l'icône de profil avec une photo de votre médiathèque (iPhone, iPad, Mac, Android, Web App & Apple TV).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 72000000,
           "minOSVersion": "17.0"
         },
@@ -669,91 +677,91 @@
           "version": "3.51.0",
           "date": "2026-12-25",
           "localizedDescription": "v3.51.0 : Correctif du défilement de l'Accueil en remontant — l'entête complet des dernières sorties (Hero) revient toujours proprement tout en haut.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812
         },
         {
           "version": "3.50.0",
           "date": "2026-12-25",
           "localizedDescription": "v3.50.0 : Lignes rallongées à 42 titres, tous les thèmes en Films + Séries (dont K-Drama & Animés), miniatures d'épisodes 16:9 intégrées de base et dates de sortie en français pour les films et les épisodes.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812
         },
         {
           "version": "3.49.0",
           "date": "2026-12-25",
           "localizedDescription": "v3.49.0 : Boutons Regarder et + Ma liste toujours accessibles dans Au hasard (filtres Films / Séries uniquement), tirages personnalisés selon vos goûts, et 2 lignes dédiées « Films pour vous » et « Séries pour vous » sur l'Accueil.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812
         },
         {
           "version": "3.48.0",
           "date": "2026-12-25",
           "localizedDescription": "v3.48.0 : Tailles des affiches calibrées au format mainstream (Netflix / Disney+ / Apple TV+) par défaut + réglage Réduit / Standard / Grand dans les paramètres.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812
         },
         {
           "version": "3.47.0",
           "date": "2026-12-25",
           "localizedDescription": "v3.47.0 : Réglage de la durée ou désactivation de l'écran de veille, retrait du bouton Passer sur l'intro, lignes plateformes/thèmes intégrées de base (Netflix, Prime, Disney+, Apple TV+, Max, Canal+, Paramount+ et genres) et retrait des lignes inutiles.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812
         },
         {
           "version": "3.46.0",
           "date": "2026-12-25",
           "localizedDescription": "v3.46.0 : Focus stable sur Autre tirage (ne repart plus sur Accueil), respect strict de la vraie VO par pays (japonais, coréen, anglais…) avec message explicite si ni VF ni VOSTFR disponible, et bannière MAJ Accueil fiabilisée.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812
         },
         {
           "version": "3.45.0",
           "date": "2026-12-25",
           "localizedDescription": "v3.45.0 : Épisode suivant toujours présent dans Reprendre la lecture après Retour à l'accueil, écran de veille Cinéma pur (affiche + logo officiel uniquement, zéro bouton), logos officiels partout et unification 100 % Pinceflix.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812
         },
         {
           "version": "3.44.0",
           "date": "2026-12-25",
           "localizedDescription": "v3.44.0 : Zéro écran noir et chargement ultra-rapide lors des avances/retours rapides (Web App, Cloud v4.3.0, Chromecast 4K & Apple TV/iOS/iPadOS).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812
         },
         {
           "version": "3.32.0",
           "date": "2026-12-25",
           "localizedDescription": "v3.32.0 : Suppression du cadre/cercle blanc VoiceOver pendant la lecture + synchro Nuvio bidirectionnelle Déjà vu.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/download/v3.32.0/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/download/v3.32.0/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812
         },
         {
           "version": "3.28.0",
           "date": "2026-12-22",
           "localizedDescription": "v3.28.0 : Demarrage video 2x plus rapide + bouton 1-clic Voix ST ON/OFF memorise par profil.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/download/v3.28.0/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/download/v3.28.0/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812
         },
         {
           "version": "3.28.0",
           "date": "2026-12-22",
           "localizedDescription": "v3.28.0 : Focus Bulle Blanche Mobile haute-visibilite sur tous les boutons, onglets, affiches, reglages et lecteur.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/download/v3.28.0/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/download/v3.28.0/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812
         },
         {
           "version": "3.28.0",
           "date": "2026-12-22",
           "localizedDescription": "v3.28.0 : Audit complet multi-plateformes — VO universelle toutes langues + VoiceOver FR stable + sync canonique IMDb + Web App corrigee.",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/download/v3.28.0/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/download/v3.28.0/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812
         },
         {
           "version": "3.28.0",
           "date": "2026-12-21T15:50:00+01:00",
           "localizedDescription": "v3.28.0 : Correctif critique stabilité VoiceOver Apple TV / iOS (suppression des conflits AVAudioSession CoreAudio avec VLCKit au lancement des épisodes).",
-          "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/download/v3.28.0/Pinceflix-iOS-iPadOS-macOS.ipa",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/download/v3.28.0/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 49917812,
           "minOSVersion": "17.0"
         }
@@ -765,7 +773,7 @@
       "version": "3.89.0",
       "versionDate": "2026-12-27",
       "versionDescription": "v3.89.0 : Bannière paysage 16:9 HD identique à l'Apple TV (Freebox Pop / Android TV / Fire TV) + icône adaptative ronde HD (Google TV / Chromecast 4K).",
-      "downloadURL": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/Pinceflix-iOS-iPadOS-macOS.ipa",
+      "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
       "size": 49917812
     }
   ],

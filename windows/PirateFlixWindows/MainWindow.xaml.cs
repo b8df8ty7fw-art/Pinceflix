@@ -17,7 +17,7 @@ namespace PirateFlixWindows;
 public partial class MainWindow : Window
 {
     private const string VirtualHost = "app.pinceflix.local";
-    private const string RemoteFallbackUrl = "https://b8df8ty7fw-art.github.io/Pinceflix/";
+    private const string RemoteFallbackUrl = "https://b8df8ty7fw-art.github.io/PirateFlix/";
 
     private bool _isFullscreen;
     private WindowStyle _prevStyle = WindowStyle.SingleBorderWindow;
@@ -272,7 +272,7 @@ public partial class MainWindow : Window
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
             uri.Scheme != Uri.UriSchemeHttps ||
             !uri.Host.Equals("github.com", StringComparison.OrdinalIgnoreCase) ||
-            !uri.AbsolutePath.StartsWith("/b8df8ty7fw-art/Pinceflix/releases/", StringComparison.OrdinalIgnoreCase))
+            !uri.AbsolutePath.StartsWith("/b8df8ty7fw-art/PirateFlix/releases/", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }

@@ -1,17 +1,16 @@
 {
-  "version": "6.1.0",
-  "build": 186,
+  "version": "6.2.0",
+  "build": 187,
   "releaseDate": "2027-01-01",
-  "notes": "v6.1.0 — Refonte ultra-rapide et anti-plantage du lecteur vidéo Web App, notifications de sorties suivies (Web, Android, iPhone/iPad/Mac + bandeau TV), refonte de la barre supérieure Android TV (1 ligne adaptative + pilule blanche atteignant le profil en haut à droite), synchronisation de suivi 100 % alignée sur Apple TV (décodeur défensif + éviction temps réel), et navigation barre supérieure Apple TV strictement 1 case par clic.",
-  "webUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/",
+  "notes": "v6.2.0 — Migration intégrale 100 % PirateFlix de tous les liens (dépôt GitHub PirateFlix, GitHub Pages PirateFlix, registre Gist pirateflix-gateway.json, assets Release & dossier Windows PirateFlix), et refonte sémantique multi-facettes de CinéChat IA avec choix multiples interactifs pour répondre précisément à n'importe quelle demande pointue (ex. film/K-drama d'histoire de famille et PDG, scénario précis, origine, durée, époque).",
+  "webUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",
-  "gatewayRegistryUrl": "https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pinceflix-gateway.json",
-  "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/Pinceflix/altstore-source.json",
-  "windowsExeUrl": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-Windows-Setup.exe",
-  "iosIpaUrl": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
-  "tvosIpaUrl": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-tvOS.ipa",
-  "androidApkUrl": "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-Android-TV-Mobile.apk",
-  "downloaderCode": "4584195",
-  "downloaderUrl": "https://aftv.news/4584195"
+  "gatewayRegistryUrl": "https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pirateflix-gateway.json",
+  "altstoreSourceUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/altstore-source.json",
+  "windowsExeUrl": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-Windows-Setup.exe",
+  "iosIpaUrl": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+  "tvosIpaUrl": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-tvOS.ipa",
+  "androidApkUrl": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-Android-TV-Mobile.apk",
+  "downloaderUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/apk.html"
 }

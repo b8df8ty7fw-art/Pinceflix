@@ -11,7 +11,7 @@
    - `Dockerfile` (à la racine de ce dépôt)
    - Le dossier `remux-server/start_remuxer.py`
    - Le dossier `docs/`
-   *(ou connecte directement ton dépôt GitHub `b8df8ty7fw-art/Pinceflix`)*
+   *(ou connecte directement ton dépôt GitHub `b8df8ty7fw-art/PirateFlix`)*
 4. Une fois le badge passé au vert (**Running**), ton URL HTTPS permanente est :
    `https://<ton-pseudo>-pinceflix-hls.hf.space`
 5. Colle cette URL une seule fois dans **PINCEFLIX → Réglages → Passerelle MKV → Safari** (ou ouvre directement `https://<ton-pseudo>-pinceflix-hls.hf.space` sur ton iPhone) :

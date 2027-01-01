@@ -811,7 +811,7 @@ final class AppState: ObservableObject {
 
     func checkForAppUpdateInBackground() async {
         let currentVer = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.41.0"
-        let urlStr = "https://b8df8ty7fw-art.github.io/Pinceflix/version.json?ts=\(Int(Date().timeIntervalSince1970))"
+        let urlStr = "https://b8df8ty7fw-art.github.io/PirateFlix/version.json?ts=\(Int(Date().timeIntervalSince1970))"
         guard let url = URL(string: urlStr) else { return }
         do {
             let (data, _) = try await URLSession.shared.data(from: url)
@@ -820,10 +820,10 @@ final class AppState: ObservableObject {
                 availableUpdateVersion = info.version
                 availableUpdateNotes = info.notes ?? ""
                 #if os(tvOS)
-                let fallbackDl = "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-tvOS.ipa"
+                let fallbackDl = "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-tvOS.ipa"
                 let rawDl = info.tvosIpaUrl
                 #else
-                let fallbackDl = "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa"
+                let fallbackDl = "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa"
                 let rawDl = info.iosIpaUrl
                 #endif
                 let safeDl = (rawDl != nil && StremioClient.isTrustedUpdateURL(rawDl)) ? rawDl! : fallbackDl

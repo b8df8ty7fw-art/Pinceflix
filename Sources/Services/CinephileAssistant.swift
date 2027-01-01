@@ -50,11 +50,19 @@ struct CinephileQueryContext {
     var lastQuery: String = ""
 }
 
+struct CinephileAlternative: Identifiable {
+    var id: String { preview.uniqueKey }
+    let preview: MetaPreview
+    let runtimeMinutes: Int
+    let pitch: String
+}
+
 struct CinephileRecommendationResult {
     let preview: MetaPreview
     let runtimeMinutes: Int
     let pitch: String
     let criteriaSummary: String
+    var alternatives: [CinephileAlternative] = []
 }
 
 enum CinephileAssistant {
@@ -225,6 +233,22 @@ enum CinephileAssistant {
     }
 
     private static let topicLibraries: [TopicLibrary] = [
+        TopicLibrary(key: "kdrama_ceo_family", label: "K-Drama • PDG & Famille", triggers: ["pdg", "chaebol", "chaebols", "histoire de famille", "histoires de famille", "secret de famille", "secrets de famille", "mariage arrange", "faux mariage", "heritier", "heritiere", "conglomerat", "famille riche", "belle-famille", "dynastie", "secretaire", "romance de bureau", "boss riche", "patron riche", "entreprise familiale"], items: [
+            TopicEntry(id: "tt6751668", type: "movie", name: "Parasite", year: 2019, runtime: 132, rating: "8.5", director: "Bong Joon-ho", pitch: "Palme d'Or et Oscar : une famille modeste de Séoul s'infiltre au service d'un riche PDG de la tech et de sa famille dans une villa d'architecte."),
+            TopicEntry(id: "tt4016934", type: "movie", name: "Mademoiselle", year: 2016, runtime: 145, rating: "8.1", director: "Park Chan-wook", pitch: "Dans la Corée des années 30, une jeune servante est engagée auprès d'une riche héritière cloîtrée dans un manoir familial pour détourner sa fortune."),
+            TopicEntry(id: "tt3553442", type: "movie", name: "Veteran", year: 2015, runtime: 124, rating: "7.0", director: "Ryoo Seung-wan", pitch: "Un inspecteur incorruptible affronte le jeune héritier PDG tout-puissant d'un immense conglomérat familial (chaebol)."),
+            TopicEntry(id: "tt14819828", type: "series", name: "Business Proposal", year: 2022, runtime: 60, rating: "8.1", director: "Park Seon-ho", pitch: "Une employée remplace sa riche amie à un rendez-vous arrangé et tombe face au PDG de sa propre entreprise, qui lui propose un faux mariage pour calmer son grand-père !"),
+            TopicEntry(id: "tt27668559", type: "series", name: "Queen of Tears", year: 2024, runtime: 78, rating: "8.2", director: "Jang Young-woo", pitch: "L'héritière PDG d'un immense empire familial coréen et son mari avocat affrontent crises familiales, guerre d'héritage et seconde chance amoureuse."),
+            TopicEntry(id: "tt8242904", type: "series", name: "What's Wrong with Secretary Kim", year: 2018, runtime: 65, rating: "8.0", director: "Park Joon-hwa", pitch: "Un vice-PDG narcissique d'un grand groupe familial panique quand sa secrétaire démissionne, sur fond de rivalité fraternelle et de secret de famille."),
+            TopicEntry(id: "tt26693803", type: "series", name: "King the Land", year: 2023, runtime: 65, rating: "7.9", director: "Im Hyun-wook", pitch: "En pleine lutte d'héritage familiale pour un empire hôtelier, l'héritier PDG froid craque pour l'employée la plus rayonnante de l'hôtel."),
+            TopicEntry(id: "tt10850932", type: "series", name: "Crash Landing on You", year: 2019, runtime: 70, rating: "8.7", director: "Lee Jeong-hyo", pitch: "Une PDG héritière prise dans une rivalité familiale pour l'empire de son père échoue en parapente en Corée du Nord face à un officier intègre."),
+            TopicEntry(id: "tt15222746", type: "series", name: "Reborn Rich", year: 2022, runtime: 65, rating: "8.1", director: "Jung Dae-yoon", pitch: "Trahi par la dynastie de PDG qu'il servait, un cadre se réincarne dans le corps du plus jeune petit-fils de cette famille pour conquérir le conglomérat."),
+            TopicEntry(id: "tt3243098", type: "series", name: "The Heirs", year: 2013, runtime: 60, rating: "7.5", director: "Kang Shin-hyo", pitch: "Le grand classique des héritiers de PDG coréens : guerres de familles milliardaires, mariages arrangés et amour impossible."),
+            TopicEntry(id: "tt29569035", type: "series", name: "My Demon", year: 2023, runtime: 65, rating: "7.7", director: "Kim Jang-han", pitch: "Une jeune PDG entourée d'une famille prête à tout pour l'héritage conclut un mariage arrangé avec un démon charismatique."),
+            TopicEntry(id: "tt13726864", type: "movie", name: "Love and Leashes", year: 2022, runtime: 118, rating: "6.3", director: "Park Hyun-jin", pitch: "Dans une grande entreprise de Séoul, une employée ambitieuse et son nouveau chef d'équipe concluent un contrat secret plein d'alchimie."),
+            TopicEntry(id: "tt14518688", type: "series", name: "Mine", year: 2021, runtime: 65, rating: "7.6", director: "Lee Na-jung", pitch: "Deux femmes fortes mariées aux héritiers d'un puissant conglomérat familial (chaebol) affrontent secrets de manoir et luttes d'héritage."),
+            TopicEntry(id: "tt20242042", type: "series", name: "Little Women", year: 2022, runtime: 70, rating: "7.8", director: "Kim Hee-won", pitch: "Trois sœurs d'une famille modeste découvrent une fortune colossale et se retrouvent face à la dynastie la plus riche de Corée.")
+        ]),
         TopicLibrary(key: "yakuza", label: "Yakuza", triggers: ["yakuza", "yakusa", "yakuzas", "triade", "triades", "mafia japonaise", "gokudo", "pegre japonaise"], items: [
             TopicEntry(id: "tt1462667", type: "movie", name: "Outrage", year: 2010, runtime: 109, rating: "6.8", director: "Takeshi Kitano", pitch: "Guerre impitoyable de trahisons au sein d'un clan yakuza à Tokyo, orchestrée avec une froideur chirurgicale par Takeshi Kitano."),
             TopicEntry(id: "tt0108188", type: "movie", name: "Sonatine, mélodie mortelle", year: 1993, runtime: 94, rating: "7.5", director: "Takeshi Kitano", pitch: "Un yakuza désabusé envoyé à Okinawa comprend qu'il a été piégé par son propre clan : un joyau culte, mélancolique et fulgurant."),
@@ -647,6 +671,105 @@ enum CinephileAssistant {
         return out
     }
 
+    private static var cachedGatewayUrl: String = ""
+    private static var cachedGatewayAt: Date = .distantPast
+
+    private static func resolveUniversalGatewayUrl() async -> String {
+        if !cachedGatewayUrl.isEmpty && Date().timeIntervalSince(cachedGatewayAt) < 300 {
+            return cachedGatewayUrl
+        }
+        let ts = Int(Date().timeIntervalSince1970)
+        guard let url = URL(string: "https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pirateflix-gateway.json?ts=\(ts)") else {
+            return cachedGatewayUrl
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 3.5
+        req.setValue("PirateFlix-Apple/6.2", forHTTPHeaderField: "User-Agent")
+        if let (data, resp) = try? await URLSession.shared.data(for: req),
+           let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let cloud = (obj["cloudUrl"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           cloud.hasPrefix("https://") {
+            cachedGatewayUrl = cloud.hasSuffix("/") ? String(cloud.dropLast()) : cloud
+            cachedGatewayAt = Date()
+        }
+        return cachedGatewayUrl
+    }
+
+    private static func callRemoteUniversalBrain(
+        ctx: CinephileQueryContext,
+        apiKey: String?,
+        excludedIds: Set<String>,
+        excludedTitles: Set<String>,
+        summary: String,
+        isExcl: (String, String, String) -> Bool
+    ) async -> CinephileRecommendationResult? {
+        let rawQ = (ctx.lastQuery.isEmpty ? ctx.topicQuery : ctx.lastQuery).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rawQ.isEmpty else { return nil }
+        let gw = await resolveUniversalGatewayUrl()
+        guard !gw.isEmpty, let url = URL(string: "\(gw)/cinechat/recommend") else { return nil }
+
+        let qFold = fold(rawQ)
+        let isHybridKdrama = (qFold.contains("kdrama") || qFold.contains("k-drama") || qFold.contains("k drama")) && qFold.contains("film")
+        var body: [String: Any] = [
+            "query": rawQ,
+            "type": (ctx.explicitType && !isHybridKdrama) ? ctx.type : "",
+            "tmdbKey": apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+            "excludedIds": Array(excludedIds),
+            "excludedTitles": Array(excludedTitles),
+            "classic": ctx.classic,
+            "recent": ctx.recent
+        ]
+        if let mr = ctx.maxRuntime { body["maxRuntime"] = mr }
+        guard let bodyData = try? JSONSerialization.data(withJSONObject: body) else { return nil }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 7.0
+        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        req.setValue("PirateFlix-Apple/6.2", forHTTPHeaderField: "User-Agent")
+        req.httpBody = bodyData
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (root["ok"] as? Bool) == true,
+              let pickObj = root["pick"] as? [String: Any] else { return nil }
+
+        func parseAlt(_ o: [String: Any]) -> CinephileAlternative? {
+            guard let id = (o["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty,
+                  let name = (o["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+            let t = ((o["type"] as? String)?.isEmpty == false ? (o["type"] as! String) : ctx.type)
+            if isExcl(id, t, name) { return nil }
+            let poster = (o["poster"] as? String).flatMap { $0.hasPrefix("http") ? $0 : nil }
+                ?? (id.hasPrefix("tt") ? "https://images.metahub.space/poster/medium/\(id)/img" : nil)
+            let bg = (o["background"] as? String).flatMap { $0.hasPrefix("http") ? $0 : nil }
+                ?? (id.hasPrefix("tt") ? "https://images.metahub.space/background/medium/\(id)/img" : nil)
+            let genres = StremioClient.translateGenres(o["genres"] as? [String])
+            let meta = MetaPreview(
+                id: id, type: t, name: name, poster: poster, background: bg,
+                description: (o["description"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                releaseInfo: (o["releaseInfo"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                imdbRating: (o["imdbRating"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                genres: genres
+            )
+            let rt = (o["runtimeMinutes"] as? Int) ?? (o["runtime"] as? Int) ?? 0
+            let pitch = ((o["pitch"] as? String)?.isEmpty == false ? (o["pitch"] as! String) : buildPitch(preview: meta, runtime: rt, ctx: ctx))
+            return CinephileAlternative(preview: meta, runtimeMinutes: rt, pitch: pitch)
+        }
+
+        guard let mainPick = parseAlt(pickObj) else { return nil }
+        let altsRaw = (root["alternatives"] as? [[String: Any]]) ?? []
+        let alts = Array(altsRaw.compactMap(parseAlt).prefix(6))
+        return CinephileRecommendationResult(
+            preview: mainPick.preview,
+            runtimeMinutes: mainPick.runtimeMinutes,
+            pitch: mainPick.pitch,
+            criteriaSummary: summary,
+            alternatives: alts
+        )
+    }
+
     static func findRecommendation(
         ctx: CinephileQueryContext,
         apiKey: String?,
@@ -671,33 +794,56 @@ enum CinephileAssistant {
 
         let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
-        // 1) Bibliothèques thématiques universelles (Yakuza, Mafia, Super-héros, Braquage, Sous-marin, Échecs, etc.)
+        // 0) Cerveau Universel CinéChat serveur (multi-facettes : origine + concepts + TMDB AND/OR + Wikipédia EN/FR + multi-choix)
+        if !kidsMode,
+           let remote = await callRemoteUniversalBrain(ctx: ctx, apiKey: apiKey, excludedIds: excludedIds, excludedTitles: excludedTitles, summary: summary, isExcl: isExcl) {
+            let enrichedMain = await StremioClient.shared.enrichPreviewFrench(remote.preview, apiKey: apiKey)
+            return CinephileRecommendationResult(
+                preview: enrichedMain,
+                runtimeMinutes: remote.runtimeMinutes,
+                pitch: remote.pitch,
+                criteriaSummary: remote.criteriaSummary,
+                alternatives: remote.alternatives
+            )
+        }
+
+        // 1) Bibliothèques thématiques universelles (K-Drama PDG/Famille, Yakuza, Mafia, Super-héros, Braquage, Sous-marin, Échecs, etc.)
         if !ctx.topics.isEmpty {
+            let qFold = fold(ctx.lastQuery)
+            let isHybridKdrama = (qFold.contains("kdrama") || qFold.contains("k-drama") || qFold.contains("k drama")) && qFold.contains("film")
             var scored: [(Double, TopicEntry, String)] = []
             for (tIdx, tKey) in ctx.topics.enumerated() {
                 guard let lib = topicLibraries.first(where: { $0.key == tKey }) else { continue }
                 for entry in lib.items {
-                    if ctx.explicitType && entry.type != ctx.type { continue }
+                    if ctx.explicitType && !isHybridKdrama && entry.type != ctx.type { continue }
                     if isExcl(entry.id, entry.type, entry.name) { continue }
                     if let mr = ctx.maxRuntime, entry.runtime > mr { continue }
                     if ctx.classic && entry.year > 2005 { continue }
                     if ctx.recent && entry.year < 2015 { continue }
-                    let sc = (tIdx == 0 ? 25.0 : 5.0) + (entry.type == ctx.type ? 20.0 : 5.0) + (Double(entry.rating) ?? 7.0) * 2.0 + Double.random(in: 0...5)
+                    let sc = (tIdx == 0 ? 25.0 : 5.0) + (entry.type == ctx.type ? 20.0 : (isHybridKdrama ? 16.0 : 5.0)) + (Double(entry.rating) ?? 7.0) * 2.0 + Double.random(in: 0...5)
                     scored.append((sc, entry, lib.label))
                 }
             }
-            if let best = scored.max(by: { $0.0 < $1.0 }) {
+            let sorted = scored.sorted { $0.0 > $1.0 }
+            if let best = sorted.first {
                 let chosen = best.1
-                let raw = MetaPreview(
-                    id: chosen.id, type: chosen.type, name: chosen.name,
-                    poster: "https://images.metahub.space/poster/medium/\(chosen.id)/img",
-                    background: "https://images.metahub.space/background/medium/\(chosen.id)/img",
-                    description: chosen.pitch, releaseInfo: String(chosen.year),
-                    imdbRating: chosen.rating, genres: [best.2]
-                )
+                func toMeta(_ e: TopicEntry, _ l: String) -> MetaPreview {
+                    MetaPreview(
+                        id: e.id, type: e.type, name: e.name,
+                        poster: "https://images.metahub.space/poster/medium/\(e.id)/img",
+                        background: "https://images.metahub.space/background/medium/\(e.id)/img",
+                        description: e.pitch, releaseInfo: String(e.year),
+                        imdbRating: e.rating, genres: [l]
+                    )
+                }
+                let raw = toMeta(chosen, best.2)
                 let enriched = await StremioClient.shared.enrichPreviewFrench(raw, apiKey: apiKey)
                 let pitch = buildPitch(preview: enriched, runtime: chosen.runtime, ctx: ctx, director: chosen.director, customNote: chosen.pitch)
-                return CinephileRecommendationResult(preview: enriched, runtimeMinutes: chosen.runtime, pitch: pitch, criteriaSummary: summary)
+                let alts = sorted.dropFirst().prefix(6).map { (_, e, l) -> CinephileAlternative in
+                    let am = toMeta(e, l)
+                    return CinephileAlternative(preview: am, runtimeMinutes: e.runtime, pitch: buildPitch(preview: am, runtime: e.runtime, ctx: ctx, director: e.director, customNote: e.pitch))
+                }
+                return CinephileRecommendationResult(preview: enriched, runtimeMinutes: chosen.runtime, pitch: pitch, criteriaSummary: summary, alternatives: alts)
             }
         }
 

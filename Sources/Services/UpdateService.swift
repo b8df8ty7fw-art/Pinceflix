@@ -38,7 +38,7 @@ final class UpdateService: ObservableObject {
         statusText = "Vérification de la dernière version..."
         defer { isChecking = false }
 
-        let urlStr = "https://b8df8ty7fw-art.github.io/Pinceflix/version.json?ts=\(Int(Date().timeIntervalSince1970))"
+        let urlStr = "https://b8df8ty7fw-art.github.io/PirateFlix/version.json?ts=\(Int(Date().timeIntervalSince1970))"
         guard let url = URL(string: urlStr) else { return }
 
         do {

@@ -54,7 +54,6 @@ jobs:
         run: |
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk dist/PirateFlix-Android-TV-Mobile.apk
-          cp android/app/build/outputs/apk/release/app-release.apk dist/Pinceflix-Android-TV-Mobile.apk
           ls -lh dist/*.apk
 
       - name: Upload APK Artifact
@@ -70,9 +69,9 @@ jobs:
           VERSION=$(grep 'MARKETING_VERSION:' project.yml | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           TAG="v${VERSION}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/PirateFlix-Android-TV-Mobile.apk dist/Pinceflix-Android-TV-Mobile.apk --clobber
+            gh release upload "$TAG" dist/PirateFlix-Android-TV-Mobile.apk --clobber
           else
-            gh release create "$TAG" dist/PirateFlix-Android-TV-Mobile.apk dist/Pinceflix-Android-TV-Mobile.apk \
+            gh release create "$TAG" dist/PirateFlix-Android-TV-Mobile.apk \
               --title "PirateFlix $TAG" \
               --notes "Mise à jour PirateFlix $TAG (Windows PC, Apple TV, iPhone, iPad, Mac, Android & Android TV)." \
               --latest

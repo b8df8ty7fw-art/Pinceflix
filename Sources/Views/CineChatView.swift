@@ -7,6 +7,7 @@ struct CineChatView: View {
     @State private var pickedItem: MetaPreview?
     @State private var pickedRuntime: Int = 0
     @State private var pickedAiPitch: String = ""
+    @State private var pickedAlternatives: [CinephileAlternative] = []
     @State private var selectedItemForDetail: MetaPreview?
     @State private var isLoading = false
     @State private var queryGeneration: Int = 0
@@ -378,6 +379,30 @@ struct CineChatView: View {
                         }
                         .buttonStyle(.plain)
                     }
+
+                    if !pickedAlternatives.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                Text("Autres choix :")
+                                    .font(.caption2.bold())
+                                    .foregroundStyle(.white.opacity(0.65))
+                                ForEach(pickedAlternatives) { alt in
+                                    Button {
+                                        selectAlternative(alt)
+                                    } label: {
+                                        Text("\(alt.preview.name) (\(alt.preview.type == "series" ? "Série" : "Film"))")
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 5)
+                                            .background(Color.white.opacity(0.12))
+                                            .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
                 }
                 .padding(12)
             }
@@ -500,6 +525,25 @@ struct CineChatView: View {
                             .focused($tvFocus, equals: .dislike)
                             .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.isDisliked(item), accentColor: .red, horizontalPadding: 18, verticalPadding: 12))
                         }
+
+                        if !pickedAlternatives.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 12) {
+                                    Text("Autres choix :")
+                                        .font(.caption.bold())
+                                        .foregroundStyle(.white.opacity(0.68))
+                                    ForEach(pickedAlternatives) { alt in
+                                        Button {
+                                            selectAlternative(alt)
+                                        } label: {
+                                            Text("\(alt.preview.name) (\(alt.preview.type == "series" ? "Série" : "Film"))")
+                                                .font(.caption.bold())
+                                        }
+                                        .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 14, verticalPadding: 8))
+                                    }
+                                }
+                            }
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -529,9 +573,29 @@ struct CineChatView: View {
     }
     #endif
 
+    private func selectAlternative(_ alt: CinephileAlternative) {
+        voice.stopSpeaking()
+        pickedItem = alt.preview
+        pickedRuntime = alt.runtimeMinutes
+        pickedAiPitch = alt.pitch
+        pickedAlternatives.removeAll { $0.preview.uniqueKey == alt.preview.uniqueKey }
+        aiExcludedIds.insert(alt.preview.uniqueKey)
+        aiExcludedIds.insert(alt.preview.id)
+        let nt = CinephileAssistant.normTitle(alt.preview.name)
+        if !nt.isEmpty { aiExcludedTitles.insert(nt) }
+        aiStatus = "Autre choix ciblé pour votre demande :"
+        voice.speak(alt.pitch, preferredVoice: appState.neuralTtsVoice, autoEnabled: appState.cinechatAutoVoice, force: false)
+    }
+
     private func runAiQuery(_ rawText: String) async {
         let q = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
+        let qNorm = CinephileAssistant.fold(q)
+        let isJustNext = (qNorm == "un autre" || qNorm == "une autre" || qNorm == "autre chose" || qNorm == "suivant" || qNorm == "autre proposition")
+        if isJustNext, let firstAlt = pickedAlternatives.first {
+            selectAlternative(firstAlt)
+            return
+        }
         voice.stopSpeaking()
         aiTranscript = q
         aiStatus = "CinéChat fouille sa vidéothèque…"
@@ -557,6 +621,7 @@ struct CineChatView: View {
             pickedItem = res.preview
             pickedRuntime = res.runtimeMinutes
             pickedAiPitch = res.pitch
+            pickedAlternatives = res.alternatives
             aiStatus = res.criteriaSummary.isEmpty ? "Voici ma recommandation CinéChat :" : "Critères compris : \(res.criteriaSummary)"
             aiExcludedIds.insert(res.preview.uniqueKey)
             aiExcludedIds.insert(res.preview.id)
@@ -566,6 +631,7 @@ struct CineChatView: View {
         } else {
             let msg = "Je n'ai pas trouvé de nouveau titre exact pour ces critères. Essayez d'élargir un peu le style ou la durée."
             aiStatus = msg
+            pickedAlternatives = []
             voice.speak(msg, preferredVoice: appState.neuralTtsVoice, autoEnabled: appState.cinechatAutoVoice, force: false)
         }
     }

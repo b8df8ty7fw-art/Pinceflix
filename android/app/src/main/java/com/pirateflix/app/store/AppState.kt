@@ -3243,13 +3243,13 @@ class AppState(application: Application) : AndroidViewModel(application) {
             isCheckingUpdate = true
             val curVer = BuildConfig.VERSION_NAME
             if (!silent) updateStatus = "Vérification des mises à jour..."
-            val txt = StremioClient.getString("https://b8df8ty7fw-art.github.io/Pinceflix/version.json?t=${System.currentTimeMillis()}")
+            val txt = StremioClient.getString("https://b8df8ty7fw-art.github.io/PirateFlix/version.json?t=${System.currentTimeMillis()}")
             if (txt != null) {
                 try {
                     val o = JSONObject(txt)
                     val remoteVer = o.optString("version", curVer)
                     val notes = o.optString("notes", "")
-                    val apkUrl = o.optString("androidApkUrl", "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-Android-TV-Mobile.apk")
+                    val apkUrl = o.optString("androidApkUrl", "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-Android-TV-Mobile.apk")
                     updateDownloadUrl = apkUrl
                     if (isRemoteVersionNewer(remoteVer, curVer)) {
                         availableUpdateVersion = remoteVer
@@ -3278,14 +3278,14 @@ class AppState(application: Application) : AndroidViewModel(application) {
         }
         val targetVer = availableUpdateVersion?.trim()?.takeIf { it.isNotEmpty() }
         val primaryUrl = updateDownloadUrl?.takeIf { StremioClient.isTrustedUpdateUrl(it) }
-            ?: "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-Android-TV-Mobile.apk"
+            ?: "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-Android-TV-Mobile.apk"
         val candidateUrls = buildList {
             add(primaryUrl)
             if (targetVer != null) {
-                val tagUrl = "https://github.com/b8df8ty7fw-art/Pinceflix/releases/download/v$targetVer/PirateFlix-Android-TV-Mobile.apk"
+                val tagUrl = "https://github.com/b8df8ty7fw-art/PirateFlix/releases/download/v$targetVer/PirateFlix-Android-TV-Mobile.apk"
                 if (tagUrl != primaryUrl) add(tagUrl)
             }
-            val latestUrl = "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-Android-TV-Mobile.apk"
+            val latestUrl = "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-Android-TV-Mobile.apk"
             if (!contains(latestUrl)) add(latestUrl)
         }
 

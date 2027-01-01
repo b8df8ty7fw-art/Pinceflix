@@ -2,7 +2,7 @@
 Daemon Windows silencieux PirateFlix Turbo + Tunnel HTTPS Cloudflare illimité.
 1. S'assure que start_remuxer.py (port 8787 avec av + imageio-ffmpeg + edge-tts) tourne.
 2. Lance cloudflared tunnel --url http://127.0.0.1:8787 (bande passante illimitée, 0 €).
-3. Met à jour automatiquement le registre GitHub Gist pinceflix-gateway.json (UTF-8 sans BOM)
+3. Met à jour automatiquement le registre GitHub Gist pirateflix-gateway.json (UTF-8 sans BOM)
    pour que iPhone, iPad, Mac, Android et PC Web App utilisent la passerelle instantanément sans rien saisir.
 4. Surveille et relance automatiquement si le tunnel se déconnecte.
 """
@@ -25,7 +25,7 @@ UV_EXE = LOCAL_BIN / "uv.exe"
 CLOUDFLARED_EXE = LOCAL_BIN / "cloudflared.exe"
 GH_EXE = LOCAL_BIN / "gh.exe"
 PERMANENT_EDGE_URL = "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev"
-FALLBACK_URLS = [PERMANENT_EDGE_URL, "https://pinceflix-hls-v3.onrender.com"]
+FALLBACK_URLS = [PERMANENT_EDGE_URL]
 TUNNEL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 
 
@@ -59,7 +59,7 @@ def publish_gateway_url(tunnel_url: str) -> bool:
         "cloudUrl": tunnel_url,
         "fallbackUrls": FALLBACK_URLS,
     }
-    tmp_path = pathlib.Path(tempfile.gettempdir()) / "pinceflix-gateway.json"
+    tmp_path = pathlib.Path(tempfile.gettempdir()) / "pirateflix-gateway.json"
     tmp_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     try:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)

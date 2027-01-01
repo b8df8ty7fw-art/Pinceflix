@@ -496,7 +496,7 @@ struct TvFreeboxHomeView: View {
                     #if os(tvOS)
                     showTvUpdateInfo = true
                     #else
-                    if let url = appState.availableUpdateURL ?? URL(string: "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest") {
+                    if let url = appState.availableUpdateURL ?? URL(string: "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest") {
                         openURL(url)
                     }
                     #endif

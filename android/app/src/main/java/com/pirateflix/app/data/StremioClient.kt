@@ -134,7 +134,7 @@ object StremioClient {
         try {
             val builder = Request.Builder()
                 .url(url)
-                .header("User-Agent", "PirateFlix/5.2.1 (https://github.com/b8df8ty7fw-art/Pinceflix)")
+                .header("User-Agent", "PirateFlix/5.2.1 (https://github.com/b8df8ty7fw-art/PirateFlix)")
             headers.forEach { (k, v) -> builder.header(k, v) }
             http.newCall(builder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext null
@@ -532,7 +532,7 @@ object StremioClient {
         val scheme = uri.scheme?.lowercase() ?: return false
         val host = uri.host?.lowercase() ?: return false
         val path = uri.rawPath ?: ""
-        return scheme == "https" && host == "github.com" && path.startsWith("/b8df8ty7fw-art/Pinceflix/releases/", ignoreCase = true)
+        return scheme == "https" && host == "github.com" && path.startsWith("/b8df8ty7fw-art/PirateFlix/releases/", ignoreCase = true)
     }
 
     // ==================== FIABILITÉ DES FLUX EN TEMPS RÉEL (MASQUAGE HS + RÉ-ACTIVATION AUTO) ====================

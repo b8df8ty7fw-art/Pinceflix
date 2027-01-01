@@ -75,7 +75,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path "windows/dist" | Out-Null
           & $iscc "/DAppVersion=$v" "windows/installer.iss"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Copy-Item "windows/dist/PirateFlix-Windows-Setup.exe" "windows/dist/Pinceflix-Windows-Setup.exe" -Force
           Get-Item "windows/dist/*.exe" | Select-Object Name, Length
 
       - name: Upload Windows Installer Artifact
@@ -92,13 +91,12 @@ jobs:
           $v = "${{ steps.ver.outputs.version }}"
           $tag = "v$v"
           $exe = "windows/dist/PirateFlix-Windows-Setup.exe"
-          $compatExe = "windows/dist/Pinceflix-Windows-Setup.exe"
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag $exe $compatExe --clobber
+            gh release upload $tag $exe --clobber
           } else {
-            gh release create $tag $exe $compatExe `
+            gh release create $tag $exe `
               --title "PirateFlix $tag" `
-              --notes "Mise à jour PirateFlix $tag (Windows PC, Apple TV, iPhone, iPad, Mac, Android & Android TV — thème Pinceflix toujours disponible en option)." `
+              --notes "Mise à jour PirateFlix $tag (Windows PC, Apple TV, iPhone, iPad, Mac, Android & Android TV)." `
               --latest
           }

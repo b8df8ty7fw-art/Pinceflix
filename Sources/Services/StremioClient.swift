@@ -415,8 +415,8 @@ final class StremioClient {
 
     func fetchGatewayURL() async -> String? {
         if let cachedGatewayURL { return cachedGatewayURL }
-        let defaultCloud = "https://pinceflix-hls-v3.onrender.com"
-        guard let url = URL(string: "https://b8df8ty7fw-art.github.io/Pinceflix/gateway.json?ts=\(Int(Date().timeIntervalSince1970))") else {
+        let defaultCloud = ""
+        guard let url = URL(string: "https://b8df8ty7fw-art.github.io/PirateFlix/gateway.json?ts=\(Int(Date().timeIntervalSince1970))") else {
             cachedGatewayURL = defaultCloud
             return defaultCloud
         }
@@ -942,7 +942,7 @@ final class StremioClient {
            let rM = Range(m.range(at: 2), in: clean),
            let rD = Range(m.range(at: 3), in: clean),
            let mo = Int(clean[rM]), let d = Int(clean[rD]), (1...12).contains(mo), (1...31).contains(d) {
-            let months = ["", "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+            let months = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
             return "\(d) \(months[mo]) \(clean[rY])"
         }
         return clean
@@ -2873,7 +2873,7 @@ extension StremioClient {
         guard let url = URL(string: urlString) else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 12
-        req.setValue("PirateFlix/5.2.1 (https://github.com/b8df8ty7fw-art/Pinceflix)", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix/5.2.1 (https://github.com/b8df8ty7fw-art/PirateFlix)", forHTTPHeaderField: "User-Agent")
         for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)

@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "6.1.0";
+  const APP_VERSION = "6.2.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -1543,7 +1543,7 @@
     if (m) {
       const mo = parseInt(m[2], 10);
       const d = parseInt(m[3], 10);
-      const months = ["", "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+      const months = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
       if (mo >= 1 && mo <= 12 && d >= 1 && d <= 31) return `${d} ${months[mo]} ${m[1]}`;
       return m[1];
     }
@@ -7063,6 +7063,28 @@
 
   const CINECHAT_TOPIC_LIBRARIES = [
     {
+      key: "kdrama_ceo_family", label: "K-Drama • PDG & Famille",
+      triggers: ["pdg", "chaebol", "chaebols", "histoire de famille", "histoires de famille", "secret de famille", "secrets de famille", "mariage arrange", "faux mariage", "heritier", "heritiere", "conglomerat", "famille riche", "belle-famille", "dynastie", "secretaire", "romance de bureau", "boss riche", "patron riche", "entreprise familiale"],
+      tmdbKeywords: ["chaebol", "ceo", "rich family", "family drama", "office romance", "contract marriage"],
+      items: [
+        { id: "tt6751668", type: "movie", name: "Parasite", year: 2019, runtime: 132, rating: "8.5", director: "Bong Joon-ho", pitch: "Palme d'Or et Oscar : une famille modeste de Séoul s'infiltre au service d'un riche PDG de la tech et de sa famille dans une villa d'architecte. Entre satire familiale mordante, luxe et suspense implacable." },
+        { id: "tt4016934", type: "movie", name: "Mademoiselle", year: 2016, runtime: 145, rating: "8.1", director: "Park Chan-wook", pitch: "Dans la Corée des années 30, une jeune servante est engagée auprès d'une riche héritière cloîtrée dans un manoir familial pour détourner sa fortune. Somptueux et plein de rebondissements." },
+        { id: "tt3553442", type: "movie", name: "Veteran", year: 2015, runtime: 124, rating: "7.0", director: "Ryoo Seung-wan", pitch: "Un inspecteur incorruptible affronte le jeune héritier PDG tout-puissant d'un immense conglomérat familial (chaebol) qui se croit au-dessus des lois. Nerveux, drôle et jubilatoire." },
+        { id: "tt14819828", type: "series", name: "Business Proposal", year: 2022, runtime: 60, rating: "8.1", director: "Park Seon-ho", pitch: "L'incontournable K-drama PDG et famille : une employée remplace sa riche amie à un rendez-vous arrangé… et tombe face au PDG de sa propre entreprise, qui lui propose un faux mariage pour calmer son grand-père !" },
+        { id: "tt27668559", type: "series", name: "Queen of Tears", year: 2024, runtime: 78, rating: "8.2", director: "Jang Young-woo", pitch: "L'héritière PDG d'un immense empire familial coréen et son mari avocat affrontent crises familiales, guerre d'héritage et seconde chance amoureuse. Fastueux, drôle et bouleversant." },
+        { id: "tt8242904", type: "series", name: "What's Wrong with Secretary Kim", year: 2018, runtime: 65, rating: "8.0", director: "Park Joon-hwa", pitch: "Un vice-PDG narcissique d'un grand groupe familial perd pied quand son irremplaçable secrétaire démissionne, sur fond de rivalité fraternelle et de secret de famille." },
+        { id: "tt26693803", type: "series", name: "King the Land", year: 2023, runtime: 65, rating: "7.9", director: "Im Hyun-wook", pitch: "En pleine guerre de succession familiale pour un empire hôtelier de luxe, l'héritier PDG froid craque pour l'employée la plus rayonnante de l'hôtel." },
+        { id: "tt10850932", type: "series", name: "Crash Landing on You", year: 2019, runtime: 70, rating: "8.7", director: "Lee Jeong-hyo", pitch: "Une PDG brillante prise dans une rivalité familiale pour l'empire de son père échoue en parapente en Corée du Nord face à un officier intègre." },
+        { id: "tt15222746", type: "series", name: "Reborn Rich", year: 2022, runtime: 65, rating: "8.1", director: "Jung Dae-yoon", pitch: "Trahi par la dynastie de PDG qu'il servait, un cadre se réincarne dans le corps du plus jeune petit-fils de cette famille pour conquérir le conglomérat." },
+        { id: "tt3243098", type: "series", name: "The Heirs", year: 2013, runtime: 60, rating: "7.5", director: "Kang Shin-hyo", pitch: "Le grand classique des héritiers de PDG coréens : guerres de familles milliardaires, mariages arrangés et amour impossible." },
+        { id: "tt29569035", type: "series", name: "My Demon", year: 2023, runtime: 65, rating: "7.7", director: "Kim Jang-han", pitch: "Une jeune PDG entourée d'une famille prête à tout pour l'héritage conclut un mariage arrangé avec un démon charismatique ayant perdu ses pouvoirs." },
+        { id: "tt13726864", type: "movie", name: "Love and Leashes", year: 2022, runtime: 118, rating: "6.3", director: "Park Hyun-jin", pitch: "Dans une grande entreprise de Séoul, une employée ambitieuse et son nouveau chef d'équipe concluent un contrat secret inattendu. Comédie romantique coréenne fraîche et malicieuse." },
+        { id: "tt2207484", type: "movie", name: "L'Ivresse de l'argent (The Taste of Money)", year: 2012, runtime: 115, rating: "5.9", director: "Im Sang-soo", pitch: "Le secrétaire personnel d'une puissante dynastie de PDG coréens plonge dans les secrets, trahisons et luttes d'héritage d'une famille milliardaire." },
+        { id: "tt14518688", type: "series", name: "Mine", year: 2021, runtime: 65, rating: "7.6", director: "Lee Na-jung", pitch: "Deux femmes fortes mariées aux héritiers d'un puissant conglomérat familial (chaebol) affrontent secrets de manoir, trahisons et luttes d'héritage." },
+        { id: "tt20242042", type: "series", name: "Little Women", year: 2022, runtime: 70, rating: "7.8", director: "Kim Hee-won", pitch: "Trois sœurs d'une famille modeste découvrent une fortune colossale et se retrouvent face à la dynastie la plus riche et redoutable de Corée." }
+      ]
+    },
+    {
       key: "yakuza", label: "Yakuza",
       triggers: ["yakuza", "yakusa", "yakuzas", "triade", "triades", "mafia japonaise", "gokudo", "pègre japonaise", "pegre japonaise"],
       tmdbKeywords: ["yakuza", "japanese mafia"],
@@ -7634,18 +7656,19 @@
       return dislikedKeys.has(k) || ctx.excludedIds.has(k) || ctx.excludedIds.has(String(id)) || (nt && ctx.excludedTitles.has(nt));
     };
 
-    // 0) Cerveau Universel CinéChat serveur (30+ univers thématiques + TMDB + Wikipédia FR/Wikidata + Cinemeta)
+    // 0) Cerveau Universel CinéChat serveur (multi-facettes : origine + concepts + TMDB AND/OR + Wikipédia bilingue EN/FR + Wikidata + Cinemeta)
     const gw = getHealthyGateway() || getActiveGateway();
     if (gw && !kidsRand) {
       try {
         const ctrl = new AbortController();
-        const tm = setTimeout(() => ctrl.abort(), 5500);
+        const tm = setTimeout(() => ctrl.abort(), 7500);
+        const rawQ = String(ctx.lastQuery || ctx.topicQuery || "").trim();
         const resp = await fetch(`${gw}/cinechat/recommend`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            query: ctx.topicQuery || ctx.lastQuery || "",
-            type: ctx.explicitType ? ctx.type : "",
+            query: rawQ,
+            type: (ctx.explicitType && !(/\b(k[\s-]?dramas?)\b/i.test(rawQ) && /\bfilms?\b/i.test(rawQ))) ? ctx.type : "",
             tmdbKey: key,
             excludedIds: Array.from(ctx.excludedIds || []),
             excludedTitles: Array.from(ctx.excludedTitles || []),
@@ -7659,55 +7682,73 @@
         if (resp.ok) {
           const data = await resp.json();
           if (data?.ok && data?.pick?.id && !isExcluded(data.pick.id, data.pick.type || ctx.type, data.pick.name)) {
-            const p = Object.assign({}, data.pick, {
-              type: data.pick.type || ctx.type,
-              poster: data.pick.poster || (String(data.pick.id).startsWith("tt") ? `https://images.metahub.space/poster/medium/${data.pick.id}/img` : ""),
-              background: data.pick.background || (String(data.pick.id).startsWith("tt") ? `https://images.metahub.space/background/medium/${data.pick.id}/img` : ""),
-              _runtimeMinutes: data.pick.runtime || 0,
-              _director: data.pick.director || ""
+            const normPick = (rawObj) => Object.assign({}, rawObj, {
+              type: rawObj.type || ctx.type,
+              poster: rawObj.poster || (String(rawObj.id).startsWith("tt") ? `https://images.metahub.space/poster/medium/${rawObj.id}/img` : ""),
+              background: rawObj.background || (String(rawObj.id).startsWith("tt") ? `https://images.metahub.space/background/medium/${rawObj.id}/img` : ""),
+              _runtimeMinutes: rawObj.runtimeMinutes || rawObj.runtime || 0,
+              _director: rawObj.director || "",
+              _pitch: rawObj.pitch || ""
             });
+            const p = normPick(data.pick);
             const enriched = await enrichMetaFrench(p).catch(() => p);
             enriched._runtimeMinutes = enriched._runtimeMinutes || p._runtimeMinutes || 0;
             enriched._director = p._director || enriched._director || "";
-            return { pick: enriched, pitch: data.pitch || buildCinephilePitch(enriched, ctx, data.pick.description || "") };
+            const alts = Array.isArray(data.alternatives)
+              ? data.alternatives.filter(a => a?.id && !isExcluded(a.id, a.type || ctx.type, a.name)).slice(0, 6).map(a => {
+                  const na = normPick(a);
+                  return { pick: na, pitch: a.pitch || buildCinephilePitch(na, ctx, a.description || "") };
+                })
+              : [];
+            return {
+              pick: enriched,
+              pitch: data.pick.pitch || data.pitch || buildCinephilePitch(enriched, ctx, data.pick.description || ""),
+              alternatives: alts
+            };
           }
         }
       } catch {}
     }
 
-    // 1) Bibliothèques thématiques universelles intégrées (Yakuza, Mafia, Super-héros, Braquage, Samouraï, Sous-marin, Échecs, etc.)
+    // 1) Bibliothèques thématiques universelles intégrées (K-Drama PDG/Famille, Yakuza, Mafia, Super-héros, Braquage, Samouraï, Sous-marin, Échecs, etc.)
     if (Array.isArray(ctx.topics) && ctx.topics.length) {
       const topicItems = [];
+      const isHybridKdrama = /\b(k[\s-]?dramas?)\b/i.test(ctx.lastQuery || "") && /\bfilms?\b/i.test(ctx.lastQuery || "");
       for (const tKey of ctx.topics) {
         const lib = CINECHAT_TOPIC_LIBRARIES.find(l => l.key === tKey);
         if (!lib) continue;
         for (const it of lib.items) {
-          if (ctx.explicitType && it.type !== ctx.type) continue;
+          if (ctx.explicitType && !isHybridKdrama && it.type !== ctx.type) continue;
           if (isExcluded(it.id, it.type, it.name)) continue;
           if (ctx.maxRuntime && it.runtime && it.runtime > ctx.maxRuntime) continue;
           if (ctx.classic && it.year > 2005) continue;
           if (ctx.recent && it.year < 2015) continue;
-          let sc = (it.type === ctx.type ? 25 : 10) + (parseFloat(it.rating) || 7) * 2 + Math.random() * 6;
+          let sc = (it.type === ctx.type ? 25 : (isHybridKdrama ? 20 : 10)) + (parseFloat(it.rating) || 7) * 2 + Math.random() * 6;
           if (ctx.topics[0] === tKey) sc += 20;
           topicItems.push([sc, it, lib.label]);
         }
       }
       if (topicItems.length) {
         topicItems.sort((a, b) => b[0] - a[0]);
+        const toRaw = (entry) => ({
+          id: entry[1].id, type: entry[1].type, name: entry[1].name,
+          poster: `https://images.metahub.space/poster/medium/${entry[1].id}/img`,
+          background: `https://images.metahub.space/background/medium/${entry[1].id}/img`,
+          releaseInfo: String(entry[1].year), imdbRating: entry[1].rating,
+          genres: [entry[2]], description: entry[1].pitch,
+          _runtimeMinutes: entry[1].runtime, _director: entry[1].director
+        });
         const chosen = topicItems[0][1];
-        const raw = {
-          id: chosen.id, type: chosen.type, name: chosen.name,
-          poster: `https://images.metahub.space/poster/medium/${chosen.id}/img`,
-          background: `https://images.metahub.space/background/medium/${chosen.id}/img`,
-          releaseInfo: String(chosen.year), imdbRating: chosen.rating,
-          genres: [topicItems[0][2]], description: chosen.pitch,
-          _runtimeMinutes: chosen.runtime, _director: chosen.director
-        };
+        const raw = toRaw(topicItems[0]);
         const enriched = await enrichMetaFrench(raw).catch(() => raw);
         enriched._runtimeMinutes = enriched._runtimeMinutes || chosen.runtime;
         enriched._director = chosen.director;
         if (!enriched.description) enriched.description = chosen.pitch;
-        return { pick: enriched, pitch: buildCinephilePitch(enriched, ctx, chosen.pitch) };
+        const alts = topicItems.slice(1, 7).map(entry => {
+          const r = toRaw(entry);
+          return { pick: r, pitch: buildCinephilePitch(r, ctx, entry[1].pitch) };
+        });
+        return { pick: enriched, pitch: buildCinephilePitch(enriched, ctx, chosen.pitch), alternatives: alts };
       }
     }
 
@@ -7781,11 +7822,11 @@
       }
     }
     if (specificCandidates.length) {
-      const topPool = specificCandidates.slice(0, Math.min(6, specificCandidates.length));
-      shuffleArrayInPlace(topPool);
+      const topPool = specificCandidates.slice(0, Math.min(7, specificCandidates.length));
       const chosenRaw = topPool[0];
       const enriched = await enrichMetaFrench(chosenRaw).catch(() => chosenRaw);
-      return { pick: enriched, pitch: buildCinephilePitch(enriched, ctx) };
+      const alts = topPool.slice(1, 7).map(c => ({ pick: c, pitch: buildCinephilePitch(c, ctx) }));
+      return { pick: enriched, pitch: buildCinephilePitch(enriched, ctx), alternatives: alts };
     }
     if (hasSpecificTopic && !ctx.style) {
       // Ne JAMAIS retourner un film générique hors-sujet (ex: Le Seigneur des Anneaux pour Yakuza) !
@@ -7931,7 +7972,9 @@
     return { pick: enriched, pitch: buildCinephilePitch(enriched, ctx) };
   }
 
-  async function renderRandomOrAiCard(pick, { fromTaste = false, aiPitch = "", styleBadge = "", stageId = "" } = {}) {
+  let cinephileAlternativesQueue = [];
+
+  async function renderRandomOrAiCard(pick, { fromTaste = false, aiPitch = "", styleBadge = "", stageId = "", aiAlternatives = [] } = {}) {
     const targetId = stageId || (aiPitch ? "cinechat-stage" : "random-stage");
     const stage = document.getElementById(targetId);
     if (!stage || !pick) return;
@@ -7945,6 +7988,22 @@
     const metaParts = [pick.releaseInfo, rtBadge, pick.imdbRating ? `★ ${pick.imdbRating}` : "", ...genresFr].filter(Boolean);
     const curRate = getItemRating(pick);
     const pfx = aiPitch ? "cc" : "rand";
+    const altsHtml = (aiPitch && Array.isArray(aiAlternatives) && aiAlternatives.length)
+      ? `<div class="cinechat-alts-wrap" role="region" aria-label="Autres choix pour votre demande">
+          <div class="cinechat-alts-title">Autres choix pour votre demande (${aiAlternatives.length}) :</div>
+          <div class="cinechat-alts-row">
+            ${aiAlternatives.map((a, idx) => {
+              const ap = a.pick || {};
+              const img = ap.poster || ap.background || "";
+              const kind = ap.type === "series" ? "Série" : "Film";
+              return `<button class="cinechat-alt-chip" type="button" data-alt-idx="${idx}" title="${escapeHtml(ap.name || "")}">
+                ${img ? `<img src="${escapeHtml(img)}" alt="" loading="lazy" decoding="async" />` : ""}
+                <span class="cinechat-alt-info"><strong>${escapeHtml(ap.name || "")}</strong><small>${kind}${ap.releaseInfo ? ` • ${escapeHtml(String(ap.releaseInfo).slice(0, 4))}` : ""}</small></span>
+              </button>`;
+            }).join("")}
+          </div>
+        </div>`
+      : "";
 
     stage.innerHTML = `
       <article class="random-card">
@@ -7964,10 +8023,29 @@
             <button id="${pfx}-like-btn" class="btn-nf-dark ${curRate === "liked" ? "btn-rate-like" : ""}" type="button" aria-label="J'aime">👍</button>
             <button id="${pfx}-dislike-btn" class="btn-nf-dark ${curRate === "disliked" ? "btn-rate-dislike" : ""}" type="button" aria-label="Je n'aime pas, autre proposition">👎</button>
           </div>
+          ${altsHtml}
         </div>
       </article>
     `;
     bindOfficialLogoFallbacks(stage);
+    stage.querySelectorAll(".cinechat-alt-chip").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const idx = Number(btn.getAttribute("data-alt-idx"));
+        const chosen = aiAlternatives[idx];
+        if (!chosen?.pick) return;
+        stopCinephileSpeech();
+        const rest = aiAlternatives.filter((_, i) => i !== idx);
+        const enrichedAlt = await enrichMetaFrench(chosen.pick).catch(() => chosen.pick);
+        const altPitch = chosen.pitch || buildCinephilePitch(enrichedAlt, cinephileContext, enrichedAlt.description || "");
+        cinephileContext.excludedIds.add(`${enrichedAlt.type}:${enrichedAlt.id}`);
+        cinephileContext.excludedIds.add(String(enrichedAlt.id));
+        const ant = normRandomTitleKey(enrichedAlt.name);
+        if (ant) cinephileContext.excludedTitles.add(ant);
+        cinephileAlternativesQueue = rest;
+        await renderRandomOrAiCard(enrichedAlt, { aiPitch: altPitch, stageId: "cinechat-stage", aiAlternatives: rest });
+        speakCinephilePitch(altPitch);
+      });
+    });
     document.getElementById(`${pfx}-open-btn`)?.addEventListener("click", () => { stopCinephileSpeech(); openDetail(pick, false); });
     document.getElementById(`${pfx}-fav-btn`)?.addEventListener("click", () => {
       toggleFav(pick);
@@ -8014,6 +8092,23 @@
       else stage.innerHTML = '<div class="status-text" style="min-height:240px;display:flex;align-items:center;justify-content:center">CinéChat cherche la pépite idéale…</div>';
     }
 
+    const isJustNext = /\b(un autre|une autre|autre chose|pas celui|pas celle|deja vu|suivant|prochain|encore un|autre proposition|change|non autre)\b/.test(alphanemaSortKey(query)) && query.length < 48;
+    if (isJustNext && cinephileAlternativesQueue.length) {
+      const nextAlt = cinephileAlternativesQueue.shift();
+      if (nextAlt?.pick) {
+        const enrichedNext = await enrichMetaFrench(nextAlt.pick).catch(() => nextAlt.pick);
+        const nextPitch = nextAlt.pitch || buildCinephilePitch(enrichedNext, cinephileContext, enrichedNext.description || "");
+        cinephileContext.excludedIds.add(`${enrichedNext.type}:${enrichedNext.id}`);
+        cinephileContext.excludedIds.add(String(enrichedNext.id));
+        const nnt = normRandomTitleKey(enrichedNext.name);
+        if (nnt) cinephileContext.excludedTitles.add(nnt);
+        if (statusEl) statusEl.textContent = "Autre choix ciblé pour votre demande :";
+        await renderRandomOrAiCard(enrichedNext, { aiPitch: nextPitch, stageId: "cinechat-stage", aiAlternatives: cinephileAlternativesQueue });
+        speakCinephilePitch(nextPitch);
+        return;
+      }
+    }
+
     cinephileContext = parseCinephileVoiceQuery(query, cinephileContext);
     const res = await findCinephileRecommendation(cinephileContext);
     if (!res || !res.pick) {
@@ -8026,6 +8121,7 @@
     cinephileContext.excludedIds.add(String(res.pick.id));
     const nt = normRandomTitleKey(res.pick.name);
     if (nt) cinephileContext.excludedTitles.add(nt);
+    cinephileAlternativesQueue = Array.isArray(res.alternatives) ? res.alternatives.slice(0, 6) : [];
 
     if (statusEl) {
       const criteria = [
@@ -8037,7 +8133,7 @@
       ].filter(Boolean).join(" • ");
       statusEl.textContent = criteria ? `Critères compris : ${criteria}` : "Voici ma recommandation CinéChat :";
     }
-    await renderRandomOrAiCard(res.pick, { aiPitch: res.pitch, stageId: "cinechat-stage" });
+    await renderRandomOrAiCard(res.pick, { aiPitch: res.pitch, stageId: "cinechat-stage", aiAlternatives: cinephileAlternativesQueue });
     speakCinephilePitch(res.pitch);
   }
 
@@ -11222,7 +11318,7 @@
     const shift = (state.selectedSubIsEmbedded && !state.embeddedSubsAbsolute)
       ? -(state.subOffset || 0)
       : ((state.hlsStartOffset || 0) - (state.subOffset || 0));
-    const lines = ["WEBVTT", ""];
+    const lines = ["WEBVTT"];
     for (const c of state.cues) {
       const st = c.start - shift;
       const en = c.end - shift;
@@ -13113,9 +13209,9 @@
   }
 
   const CLOUD_EDGE_URL = "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev";
-  const CLOUD_REMUX_URL = "https://pinceflix-hls-v3.onrender.com";
+  const CLOUD_REMUX_URL = "";
   const DYNAMIC_GATEWAY_GIST_API_URL = "https://api.github.com/gists/e7a0f88b59d4d410e66be60768bfa6ba";
-  const DYNAMIC_GATEWAY_REGISTRY_URL = "https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pinceflix-gateway.json";
+  const DYNAMIC_GATEWAY_REGISTRY_URL = "https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pirateflix-gateway.json";
   const LOCAL_TURBO_URL = "http://127.0.0.1:8787";
   let localTurboGatewayUrl = "";
   let resolvedDynamicCloudUrl = "";
@@ -13215,7 +13311,7 @@
         clearTimeout(at);
         if (ar.ok) {
           const gist = await ar.json().catch(() => null);
-          const rawTxt = gist?.files?.["pinceflix-gateway.json"]?.content;
+          const rawTxt = gist?.files?.["pirateflix-gateway.json"]?.content;
           if (rawTxt) {
             const parsed = JSON.parse(rawTxt);
             await ingestRegistryObj(parsed);
@@ -13255,9 +13351,9 @@
         const hit = await probeSingleCloudCandidate(cand, 4500);
         if (hit) {
           const d = hit.data;
-          // CRITIQUE : ne JAMAIS enregistrer le Worker Cloudflare Edge (`pinceflix-cf-edge`, TTS/AD uniquement sans FFmpeg /hls/start)
+          // CRITIQUE : ne JAMAIS enregistrer le Worker Cloudflare Edge (`pirateflix-cf-edge`, TTS/AD uniquement sans FFmpeg /hls/start)
           // comme passerelle vidéo ! Sinon /hls/start renvoie 404 instantanément et marque tous les flux HS sur Safari/Web !
-          if (d.service === "pinceflix-cf-edge" || (!d.fmp4Stream && !d.audioStream && !d.hevcTranscodeFallback && d.hls !== true && d.hlsRemux !== true)) {
+          if (d.service === "pirateflix-cf-edge" || d.service === "pinceflix-cf-edge" || (!d.fmp4Stream && !d.audioStream && !d.hevcTranscodeFallback && d.hls !== true && d.hlsRemux !== true)) {
             if (!resolvedDynamicEdgeUrl && d.neuralTts) resolvedDynamicEdgeUrl = hit.url;
             continue;
           }
@@ -16910,7 +17006,7 @@
   async function applyAppUpdateNow(version) {
     const targetVer = version || pendingUpdateVersion || APP_VERSION;
     if (window.PINCEFLIX_DESKTOP && window.chrome?.webview) {
-      const exeUrl = pendingWindowsExeUrl || "https://github.com/b8df8ty7fw-art/Pinceflix/releases/latest/download/PirateFlix-Windows-Setup.exe";
+      const exeUrl = pendingWindowsExeUrl || "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-Windows-Setup.exe";
       window.chrome.webview.postMessage({
         type: "installWindowsUpdate",
         url: exeUrl,
@@ -16956,7 +17052,7 @@
     if (checkBtn) checkBtn.textContent = "Vérification en cours...";
     try {
       const versionUrl = window.PINCEFLIX_DESKTOP
-        ? `https://b8df8ty7fw-art.github.io/Pinceflix/version.json?ts=${Date.now()}`
+        ? `https://b8df8ty7fw-art.github.io/PirateFlix/version.json?ts=${Date.now()}`
         : `./version.json?ts=${Date.now()}`;
       const resp = await fetch(versionUrl, { cache: "no-store" });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

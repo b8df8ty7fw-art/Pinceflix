@@ -1,6 +1,6 @@
 {
-  "remuxUrl": "https://pinceflix-hls-v3.onrender.com",
-  "updatedAt": "2026-12-25T01:05:00+01:00",
-  "provider": "render-free-v3.5",
-  "note": "Passerelle Apple HLS Multi-Audio PINCEFLIX v3.5.0 (ffprobe + copy 0% CPU) permanente 24h/24 (PC éteint)"
+  "remuxUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
+  "updatedAt": "2027-01-01T12:25:00+01:00",
+  "provider": "pirateflix-gateway-v6.2",
+  "note": "Passerelle PirateFlix v6.2.0 — Registre dynamique Gist pirateflix-gateway.json"
 }

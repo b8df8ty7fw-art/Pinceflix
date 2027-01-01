@@ -36,7 +36,6 @@ jobs:
           mkdir -p dist/ios/Payload
           cp -R build/ios/Build/Products/Release-iphoneos/PirateFlix.app dist/ios/Payload/
           (cd dist/ios && zip -qr ../PirateFlix-iOS-iPadOS-macOS.ipa Payload)
-          cp dist/PirateFlix-iOS-iPadOS-macOS.ipa dist/Pinceflix-iOS-iPadOS-macOS.ipa
 
       - name: Build tvOS (.ipa)
         run: |
@@ -53,7 +52,6 @@ jobs:
           mkdir -p dist/tvos/Payload
           cp -R build/tvos/Build/Products/Release-appletvos/PirateFlix.app dist/tvos/Payload/
           (cd dist/tvos && zip -qr ../PirateFlix-tvOS.ipa Payload)
-          cp dist/PirateFlix-tvOS.ipa dist/Pinceflix-tvOS.ipa
 
       - name: Upload IPA Artifacts
         uses: actions/upload-artifact@v4
@@ -75,7 +73,7 @@ jobs:
               --notes "Mise à jour automatique PirateFlix $TAG (Apple TV, iPhone, iPad, Mac, Windows, Android & Android TV)." \
               --latest || true
           fi
-          for FILE in dist/PirateFlix-iOS-iPadOS-macOS.ipa dist/PirateFlix-tvOS.ipa dist/Pinceflix-iOS-iPadOS-macOS.ipa dist/Pinceflix-tvOS.ipa; do
+          for FILE in dist/PirateFlix-iOS-iPadOS-macOS.ipa dist/PirateFlix-tvOS.ipa; do
             NAME=$(basename "$FILE")
             gh release upload "$TAG" "$FILE" --clobber || {
               echo "Vérification si $NAME est déjà présent suite à un retry réseau..."
