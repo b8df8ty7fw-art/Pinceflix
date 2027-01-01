@@ -131,11 +131,23 @@ actor TrailerResolver {
                 let dur = Int((vd?["lengthSeconds"] as? String) ?? "0") ?? 0
                 let capsRaw = (((json["captions"] as? [String: Any])?["playerCaptionsTracklistRenderer"] as? [String: Any])?["captionTracks"] as? [[String: Any]]) ?? []
                 var subs: [StremioSubtitle] = []
+                var enBaseUrl = ""
+                var firstBaseUrl = ""
                 for (i, c) in capsRaw.enumerated() {
                     guard let baseU = (c["baseUrl"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !baseU.isEmpty else { continue }
                     let lc = ((c["languageCode"] as? String) ?? "").lowercased()
+                    if firstBaseUrl.isEmpty { firstBaseUrl = baseU }
+                    if enBaseUrl.isEmpty && lc.hasPrefix("en") { enBaseUrl = baseU }
                     let vttUrl = baseU.contains("fmt=") ? baseU : "\(baseU)\(baseU.contains("?") ? "&" : "?")fmt=vtt"
                     subs.append(StremioSubtitle(id: "yt_cap_\(vid)_\(i)", url: vttUrl, lang: lc.hasPrefix("fr") ? "fra" : (lc.isEmpty ? "und" : lc)))
+                }
+                // Si aucune piste FR native, ajouter la traduction FR officielle YouTube (&tlang=fr&fmt=vtt) pour VOSTFR + VoiceOver !
+                if !subs.contains(where: \.isFrench) {
+                    let srcBase = enBaseUrl.isEmpty ? firstBaseUrl : enBaseUrl
+                    if !srcBase.isEmpty {
+                        let sep = srcBase.contains("?") ? "&" : "?"
+                        subs.insert(StremioSubtitle(id: "yt_cap_\(vid)_fr_tr", url: "\(srcBase)\(sep)tlang=fr&fmt=vtt", lang: "fra"), at: 0)
+                    }
                 }
                 subs.sort { ($0.isFrench ? 0 : 1) < ($1.isFrench ? 0 : 1) }
                 resolved = ResolvedTrailerTrack(videoId: vid, langTag: langTag, title: title, hlsUrl: hlsUrl, durationSec: dur, captions: subs)

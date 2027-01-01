@@ -809,6 +809,84 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         "heritage","yakuza","mafia","superhero","braquage","reve","espace","prison","horreur"
     ]
 
+    // Verrou thématique strict FR+EN vérifié UNIQUEMENT sur les VRAIES métadonnées (titre + synopsis réel — JAMAIS la 'reason' du LLM)
+    private static let themeVerifyPatterns: [String: String] = [
+        "boxe": #"\b(boxe\w*|boxing|boxer\w*|prize\s?fight\w*|ring\b|heavyweight|poids lourds|mma\b|ufc\b|cage fight\w*|kickbox\w*|rocky\b|balboa|creed\b|lamotta|raging bull|muhammad ali|tyson|k\.o\.)\b"#,
+        "timetravel": #"\b(time travel\w*|voyag\w* dans le temps|voyage temporel|time machine|time loop|boucle temporell\w*|delorean|paradox\w*|back to the future|retour vers le futur|terminator|sent back in time|renvoye dans le passe)\b"#,
+        "voiture_temps": #"\b(delorean|back to the future|retour vers le futur|voiture\w*|car\b|time machine)\b"#,
+        "jeux_survie": #"\b(squid game|battle royale|hunger games|alice in borderland|liar game|pyramid game|the 8 show|night has come|survival game|death game|jeux? mortels?|jeux? de survie|jeux? d.?enfants?|children.?s games?)\b"#,
+        "shonen_cosmique": #"\b(dragon ball|saiyan|goku|vegeta|saint seiya|zodiaque|yu yu hakusho|hunter x hunter|one punch man|naruto|bleach|sonic x|kamehameha|cosmos|ki\b|nen\b|shinigami|super pouvoir\w*|energy beam|planete)\b"#,
+        "anime": #"\b(anime|animat\w*|dessin anime|manga|shonen|seinen|ghibli|cartoon|dragon ball|naruto|bleach|one piece|hunter x hunter|cowboy bebop|satoshi kon)\b"#,
+        "pdg": #"\b(pdg|ceo\b|chaebol|milliardair\w*|billionaire|conglomerat\w*|tycoon|empire familial|patron\w*|heritier\w*|heir\b|executive|corporation|entreprise|boss\b|hotelier|riche\w*|wealthy)\b"#,
+        "famille": #"\b(famill\w*|family|pere|mere|father|mother|frere\w*|soeur\w*|brother|sister|fils\b|fille\b|son\b|daughter|dynasti\w*|parents?|mariage|heritier\w*|heir)\b"#,
+        "heritage": #"\b(heritag\w*|heritier\w*|heir\b|inheritance|succession|testament|dynasti\w*|fortune)\b"#,
+        "yakuza": #"\b(yakuza|gokudo|triade?\w*|mafia japonaise|japanese mob|clan\b|tokyo|osaka|shinjuku|okinawa|kitano|miike)\b"#,
+        "mafia": #"\b(mafia|mafieux|mob\b|mobster|gangster|cosa nostra|camorra|parrain|godfather|corleone|cartel|syndicat du crime|crime family|pegre|soprano|peaky blinders|scarface|affranchis|goodfellas|casino|donnie brasco)\b"#,
+        "superhero": #"\b(super[\s-]?heros?|superhero|batman|joker|gotham|spider[\s-]?man|marvel|dc comics|avengers|wolverine|logan|x-men|watchmen|daredevil|invincible|the boys|superman|iron man|justicier|vigilante|mutant|superpouvoir)\b"#,
+        "braquage": #"\b(heist|braquag\w*|braqueur\w*|bank rob\w*|robbery|casse\b|cambriolag\w*|voleur\w*|thief|thieves|ocean.?s|casa de papel|lupin|vault|coffre-fort)\b"#,
+        "reve": #"\b(dream\w*|reve\w*|subconscient|subconscious|inception|sommeil|sleep|nightmare|cauchemar|paprika)\b"#,
+        "espace": #"\b(space\b|espace|spatial\w*|astronaut\w*|spaceship|vaisseau|planete?\w*|planet\w*|galax\w*|mars\b|moon\b|lune|interstellar|alien|nostromo|cosmos|orbit\w*)\b"#,
+        "prison": #"\b(prison\w*|jail|inmate|detenu\w*|penitentiar\w*|alcatraz|shawshank|evasion|escape from|cellule|barreau\w*|carceral)\b"#,
+        "horreur": #"\b(horror|horreur|epouvant\w*|terror|terreur|ghost|fantome|demon|haunted|hant\w*|slasher|vampire|zombie|possession|exorcis\w*|monster|monstre|evil|malefique|cauchemar|nightmare|surnaturel|supernatural)\b"#
+    ]
+
+    private struct CloudResolvedCandidate {
+        let alt: CinephileAlternative
+        let origTitle: String
+        let realOverview: String
+        let fromVault: Bool
+        let vaultThemes: Set<String>
+        let rank: Int
+    }
+
+    private static func titlesStrictlyMatch(_ candName: String, origTitle: String, titleFr: String) -> Bool {
+        let cn = normTitle(candName)
+        guard cn.count >= 2 else { return false }
+        let tOrig = normTitle(origTitle)
+        let tFr = normTitle(titleFr)
+        let targets = [tOrig, tFr].filter { $0.count >= 2 }
+        guard !targets.isEmpty else { return false }
+        for t in targets {
+            if cn == t { return true }
+            if min(cn.count, t.count) >= 5 && (cn.hasPrefix(t) || t.hasPrefix(cn)) { return true }
+        }
+        return false
+    }
+
+    private static func passesStrictThemeGate(_ cand: CloudResolvedCandidate, specificReq: [String], actors: [String]) -> Bool {
+        if specificReq.isEmpty && actors.isEmpty { return true }
+        if cand.fromVault {
+            if !specificReq.isEmpty {
+                var ok = false
+                for tag in specificReq {
+                    if cand.vaultThemes.contains(tag) { ok = true; break }
+                }
+                if !ok { return false }
+            }
+            return true
+        }
+        let gStr = (cand.alt.preview.genres ?? []).joined(separator: " ")
+        let blob = fold("\(cand.alt.preview.name) \(cand.origTitle) \(cand.realOverview) \(gStr)")
+        guard blob.count >= 3 else { return false }
+        if !specificReq.isEmpty {
+            var matched = false
+            for tag in specificReq {
+                if let pat = themeVerifyPatterns[tag], blob.range(of: pat, options: .regularExpression) != nil {
+                    matched = true
+                    break
+                }
+            }
+            if !matched { return false }
+        }
+        return true
+    }
+
+    private static func isFollowUpNextQuery(_ q: String) -> Bool {
+        let f = fold(q)
+        guard f.count < 48 else { return false }
+        return f.range(of: #"^(un autre|une autre|autre|suivant|prochain|encore un|autre proposition|autre chose|pas celui|pas celle|deja vu|change)$"#, options: .regularExpression) != nil
+    }
+
     private static var pollinationsCooldownUntil: Date = .distantPast
 
     private static func extractCloudYearWindow(_ qf: String) -> (Int?, Int?, Int?) {
@@ -833,7 +911,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         return (nil, nil, nil)
     }
 
-    private static func resolveCloudLlmItem(_ o: [String: Any], apiKey: String?) async -> CinephileAlternative? {
+    private static func resolveCloudLlmItem(_ o: [String: Any], apiKey: String?, rank: Int) async -> CloudResolvedCandidate? {
         let titleFr = ((o["title_fr"] as? String)?.isEmpty == false ? (o["title_fr"] as! String) : (o["original_title"] as? String ?? "")).trimmingCharacters(in: .whitespacesAndNewlines)
         let orig = ((o["original_title"] as? String)?.isEmpty == false ? (o["original_title"] as! String) : titleFr).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !titleFr.isEmpty || !orig.isEmpty else { return nil }
@@ -849,37 +927,74 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                 background: "https://images.metahub.space/background/medium/\(v.id)/img",
                 description: reason.isEmpty ? v.pitch : reason, releaseInfo: String(v.year), imdbRating: v.rating, genres: nil
             )
-            return CinephileAlternative(preview: meta, runtimeMinutes: v.runtime, pitch: reason.isEmpty ? v.pitch : reason)
+            return CloudResolvedCandidate(
+                alt: CinephileAlternative(preview: meta, runtimeMinutes: v.runtime, pitch: reason.isEmpty ? v.pitch : reason),
+                origTitle: v.orig,
+                realOverview: v.pitch,
+                fromVault: true,
+                vaultThemes: v.themes,
+                rank: rank
+            )
         }
         let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !key.isEmpty, let qEnc = (orig.isEmpty ? titleFr : orig).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
             let ep = (mtype == "series") ? "tv" : "movie"
             let yrP = targetY > 0 ? "&\(ep == "tv" ? "first_air_date_year" : "year")=\(targetY)" : ""
-            if let first = parseTmdbSimple(await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/search/\(ep)?api_key=\(key)&language=fr-FR&query=\(qEnc)\(yrP)"), type: mtype).first {
-                let p = reason.isEmpty ? (first.description ?? "") : reason
-                return CinephileAlternative(preview: first, runtimeMinutes: 0, pitch: p)
+            let list = parseTmdbSimple(await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/search/\(ep)?api_key=\(key)&language=fr-FR&query=\(qEnc)\(yrP)"), type: mtype)
+            for item in list {
+                if titlesStrictlyMatch(item.name, origTitle: orig, titleFr: titleFr) {
+                    let realOv = item.description ?? ""
+                    let p = reason.isEmpty ? realOv : reason
+                    return CloudResolvedCandidate(
+                        alt: CinephileAlternative(preview: item, runtimeMinutes: 0, pitch: p),
+                        origTitle: orig,
+                        realOverview: realOv,
+                        fromVault: false,
+                        vaultThemes: [],
+                        rank: rank
+                    )
+                }
             }
         }
         for qTry in Array(Set([orig, titleFr].filter { !$0.isEmpty })) {
             guard let enc = qTry.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { continue }
             let metas = parseCinemeta(await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/catalog/\(mtype)/top/search=\(enc).json"), type: mtype).prefix(8)
-            let best = metas.first(where: { m in
+            var best: MetaPreview? = nil
+            for m in metas {
                 let ry = Int(firstMatch(#"\d{4}"#, in: m.releaseInfo ?? "")?.first ?? "") ?? 0
                 let yOk = targetY == 0 || ry == 0 || abs(ry - targetY) <= 2
-                return yOk && (normTitle(m.name) == ntOrig || normTitle(m.name) == ntFr)
-            }) ?? metas.first(where: { m in
-                let ry = Int(firstMatch(#"\d{4}"#, in: m.releaseInfo ?? "")?.first ?? "") ?? 0
-                return targetY == 0 || ry == 0 || abs(ry - targetY) <= 2
-            })
+                if yOk && titlesStrictlyMatch(m.name, origTitle: orig, titleFr: titleFr) {
+                    best = m
+                    break
+                }
+            }
             if let best, best.id.hasPrefix("tt") {
+                var realOv = best.description ?? ""
+                var realGenres = best.genres
+                if realOv.count < 25,
+                   let idEnc = best.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+                   let mTxt = await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/meta/\(mtype)/\(idEnc).json"),
+                   let mData = mTxt.data(using: .utf8),
+                   let mRoot = try? JSONSerialization.jsonObject(with: mData) as? [String: Any],
+                   let mo = mRoot["meta"] as? [String: Any] {
+                    if let d = mo["description"] as? String, !d.isEmpty { realOv = d }
+                    if let ga = mo["genres"] as? [String], !ga.isEmpty { realGenres = ga }
+                }
                 let meta = MetaPreview(
                     id: best.id, type: mtype, name: titleFr.isEmpty ? best.name : titleFr,
                     poster: best.poster, background: best.background,
-                    description: reason.isEmpty ? best.description : reason,
+                    description: reason.isEmpty ? realOv : reason,
                     releaseInfo: best.releaseInfo ?? (targetY > 0 ? String(targetY) : nil),
-                    imdbRating: best.imdbRating, genres: best.genres
+                    imdbRating: best.imdbRating, genres: realGenres
                 )
-                return CinephileAlternative(preview: meta, runtimeMinutes: 0, pitch: reason.isEmpty ? (best.description ?? "") : reason)
+                return CloudResolvedCandidate(
+                    alt: CinephileAlternative(preview: meta, runtimeMinutes: 0, pitch: reason.isEmpty ? realOv : reason),
+                    origTitle: orig,
+                    realOverview: realOv,
+                    fromVault: false,
+                    vaultThemes: [],
+                    rank: rank
+                )
             }
         }
         return nil
@@ -893,12 +1008,103 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         summary: String,
         isExcl: (String, String, String) -> Bool
     ) async -> CinephileRecommendationResult? {
-        let rawQ = (ctx.lastQuery.isEmpty ? ctx.topicQuery : ctx.lastQuery).trimmingCharacters(in: .whitespacesAndNewlines)
+        // TOUJOURS prioriser ctx.topicQuery quand ctx.lastQuery est "Un autre" / "Suivant" !
+        let rawSrc = isFollowUpNextQuery(ctx.lastQuery) ? ctx.topicQuery : (ctx.topicQuery.isEmpty ? ctx.lastQuery : ctx.topicQuery)
+        let rawQ = rawSrc.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !rawQ.isEmpty else { return nil }
         let qf = fold(rawQ)
 
-        // A) LLM Cloud officiel PirateFlix (100 % Cloud, 0 PC — cooldown 5 min si rate-limit)
-        if rawQ.count >= 6 && Date() >= pollinationsCooldownUntil, let llmUrl = URL(string: "https://text.pollinations.ai/openai") {
+        // 1) Analyse sémantique AVANT tout appel LLM (indispensable pour le Verrou Anti-Hors-Sujet !)
+        let wantsMovieW = qf.range(of: #"\b(film|films|long[- ]metrage)\b"#, options: .regularExpression) != nil
+        let wantsSeriesW = qf.range(of: #"\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen)\b"#, options: .regularExpression) != nil
+        let mentionsKdrama = qf.range(of: #"\b(k[\s-]?dramas?|drama\w* coreen\w*)\b"#, options: .regularExpression) != nil
+        let hybridBoth = (wantsMovieW && mentionsKdrama) || (!wantsMovieW && !wantsSeriesW && !ctx.explicitType)
+        let mediaType: String = {
+            if wantsSeriesW && !wantsMovieW { return "series" }
+            if wantsMovieW && !wantsSeriesW && !mentionsKdrama { return "movie" }
+            if mentionsKdrama { return "series" }
+            return ctx.type
+        }()
+        var concepts: [String] = []
+        for (tag, pat) in cloudConceptRules {
+            if qf.range(of: pat, options: .regularExpression) != nil {
+                concepts.append(tag)
+            }
+        }
+        let specificReq = concepts.filter { cloudSpecificConcepts.contains($0) }
+        let originLang: String = {
+            if qf.range(of: #"\b(k[\s-]?dramas?|coreen\w*|coree|chaebols?)\b"#, options: .regularExpression) != nil { return "ko" }
+            if qf.range(of: #"\b(japonais\w*|japon|animes?|mangas?|yakuzas?|samourais?|ghibli)\b"#, options: .regularExpression) != nil { return "ja" }
+            if qf.range(of: #"\b(francais\w*|france)\b"#, options: .regularExpression) != nil { return "fr" }
+            if qf.range(of: #"\b(americain\w*|etats[\s-]?unis|hollywood|britannique\w*)\b"#, options: .regularExpression) != nil { return "en" }
+            return ""
+        }()
+        let (minYr, maxYr, targetYr) = extractCloudYearWindow(qf)
+        var actorSet = Set<String>()
+        for v in cloudEncyclopedicVault {
+            for a in v.actors where a.count >= 5 && qf.contains(a) {
+                actorSet.insert(a)
+            }
+        }
+        let actors = Array(actorSet.prefix(2))
+        let wantsAnime = concepts.contains("anime")
+
+        func yearBonus(_ yr: Int, strongTheme: Bool) -> Double {
+            guard yr > 0, (targetYr != nil || minYr != nil) else { return 0 }
+            if let ty = targetYr, yr == ty { return 135 }
+            if let ty = targetYr, abs(yr - ty) == 1 { return 100 }
+            if let lo = minYr, let hi = maxYr, yr >= lo && yr <= hi { return 85 }
+            if let lo = minYr, let hi = maxYr, yr >= lo - 6 && yr <= hi + 6 { return strongTheme ? 25 : -20 }
+            if let ty = targetYr, abs(yr - ty) <= 6 { return strongTheme ? 35 : 10 }
+            return strongTheme ? -25 : -95
+        }
+
+        var scored: [(Double, CinephileAlternative)] = []
+
+        // A) Coffre encyclopédique 100 % vérifié EN PREMIER (zéro hors-sujet, zéro hallucination)
+        for v in cloudEncyclopedicVault {
+            if isExcl(v.id, v.type, v.name) { continue }
+            var actorHits = 0
+            for a in actors {
+                if v.actors.contains(where: { $0.contains(a) }) || fold(v.director).contains(a) {
+                    actorHits += 1
+                }
+            }
+            if !actors.isEmpty && actorHits < actors.count { continue }
+            let originOk = originLang.isEmpty || v.lang == originLang
+            let allowAsia = originLang == "ko" && specificReq.contains("jeux_survie") && v.themes.contains("jeux_survie")
+            if ["ko","ja","fr"].contains(originLang) && !originOk && !allowAsia { continue }
+            if wantsAnime && !v.themes.contains("anime") { continue }
+            var ovAll = 0
+            for c in concepts where v.themes.contains(c) { ovAll += 1 }
+            var ovSpec = 0
+            for c in specificReq where v.themes.contains(c) { ovSpec += 1 }
+            if actors.isEmpty {
+                if !specificReq.isEmpty && ovSpec == 0 { continue }
+                if specificReq.isEmpty && ovAll == 0 && !( !originLang.isEmpty && originOk ) { continue }
+            }
+            var sc = 110.0 + Double(actorHits) * 190.0 + Double(ovSpec) * 105.0 + Double(ovAll) * 35.0 + yearBonus(v.year, strongTheme: ovSpec > 0)
+            if !specificReq.isEmpty && ovSpec == specificReq.count { sc += 130.0 }
+            if !originLang.isEmpty && originOk { sc += 65.0 }
+            else if originLang.isEmpty && (v.themes.contains("kdrama") || v.lang == "ko" || v.lang == "zh") && !v.themes.contains("jeux_survie") { sc -= 75.0 }
+            if !hybridBoth { sc += (v.type == mediaType ? 45.0 : -35.0) }
+            if let mr = ctx.maxRuntime, v.runtime > 0 { sc += (v.runtime <= mr ? 20.0 : -40.0) }
+            sc += (Double(v.rating) ?? 7.0) * 3.0
+            let meta = MetaPreview(
+                id: v.id, type: v.type, name: v.name,
+                poster: "https://images.metahub.space/poster/medium/\(v.id)/img",
+                background: "https://images.metahub.space/background/medium/\(v.id)/img",
+                description: v.pitch, releaseInfo: String(v.year), imdbRating: v.rating, genres: nil
+            )
+            scored.append((sc, CinephileAlternative(preview: meta, runtimeMinutes: v.runtime, pitch: v.pitch)))
+        }
+
+        // B) LLM Cloud officiel PirateFlix -> STRICTEMENT FILTRÉ par passesStrictThemeGate sur ses VRAIES métadonnées !
+        var strongVault = 0
+        for s in scored where s.0 >= 230.0 { strongVault += 1 }
+        var llmInterp = ""
+        if rawQ.count >= 6 && Date() >= pollinationsCooldownUntil && (strongVault < 8 || !actors.isEmpty || !ctx.referenceTitle.isEmpty),
+           let llmUrl = URL(string: "https://text.pollinations.ai/openai") {
             let bodyObj: [String: Any] = [
                 "model": "openai",
                 "temperature": 0.2,
@@ -913,7 +1119,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                 req.httpMethod = "POST"
                 req.timeoutInterval = 7.0
                 req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-                req.setValue("PirateFlix-Apple/6.7", forHTTPHeaderField: "User-Agent")
+                req.setValue("PirateFlix-Apple/6.9", forHTTPHeaderField: "User-Agent")
                 req.httpBody = bodyData
                 if let (data, resp) = try? await URLSession.shared.data(for: req),
                    let http = resp as? HTTPURLResponse {
@@ -930,27 +1136,17 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                         if let cData = content.data(using: .utf8),
                            let parsed = try? JSONSerialization.jsonObject(with: cData) as? [String: Any],
                            let arr = parsed["results"] as? [[String: Any]], !arr.isEmpty {
-                            var resolved: [CinephileAlternative] = []
-                            for o in arr.prefix(16) {
-                                if let a = await resolveCloudLlmItem(o, apiKey: apiKey),
-                                   !isExcl(a.preview.id, a.preview.type, a.preview.name) {
-                                    resolved.append(a)
+                            llmInterp = (parsed["interpretation"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                            for (idx, o) in arr.prefix(16).enumerated() {
+                                if let cand = await resolveCloudLlmItem(o, apiKey: apiKey, rank: idx + 1),
+                                   !isExcl(cand.alt.preview.id, cand.alt.preview.type, cand.alt.preview.name) {
+                                    // VERROU ABSOLU ANTI-HORS-SUJET : rejette tout titre LLM hors-sujet !
+                                    if !passesStrictThemeGate(cand, specificReq: specificReq, actors: actors) { continue }
+                                    let yrI = Int(firstMatch(#"\d{4}"#, in: cand.alt.preview.releaseInfo ?? "")?.first ?? "") ?? 0
+                                    var sc = 160.0 + max(0.0, 80.0 - Double(cand.rank * 4)) + yearBonus(yrI, strongTheme: true)
+                                    if !hybridBoth { sc += (cand.alt.preview.type == mediaType ? 40.0 : -35.0) }
+                                    scored.append((sc, cand.alt))
                                 }
-                            }
-                            var seenIds = Set<String>(), seenNt = Set<String>()
-                            let clean = resolved.filter { a in
-                                let nt = normTitle(a.preview.name)
-                                return seenIds.insert(a.preview.id).inserted && (nt.isEmpty || seenNt.insert(nt).inserted)
-                            }
-                            if let main = clean.first {
-                                let interp = (parsed["interpretation"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                                return CinephileRecommendationResult(
-                                    preview: main.preview,
-                                    runtimeMinutes: main.runtimeMinutes,
-                                    pitch: main.pitch,
-                                    criteriaSummary: (interp?.isEmpty == false ? interp! : summary),
-                                    alternatives: Array(clean.dropFirst().prefix(19))
-                                )
                             }
                         }
                     }
@@ -958,87 +1154,32 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
             }
         }
 
-        // B) Moteur encyclopédique + sémantique 100 % Cloud (24h/24, 0 PC)
-        let wantsMovieW = qf.range(of: #"\b(film|films|long[- ]metrage)\b"#, options: .regularExpression) != nil
-        let wantsSeriesW = qf.range(of: #"\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen)\b"#, options: .regularExpression) != nil
-        let mentionsKdrama = qf.range(of: #"\b(k[\s-]?dramas?|drama\w* coreen\w*)\b"#, options: .regularExpression) != nil
-        let hybridBoth = (wantsMovieW && mentionsKdrama) || (!wantsMovieW && !wantsSeriesW && !ctx.explicitType)
-        let mediaType: String = {
-            if wantsSeriesW && !wantsMovieW { return "series" }
-            if wantsMovieW && !wantsSeriesW && !mentionsKdrama { return "movie" }
-            if mentionsKdrama { return "series" }
-            return ctx.type
-        }()
-        let concepts = cloudConceptRules.compactMap { (tag, pat) in
-            qf.range(of: pat, options: .regularExpression) != nil ? tag : nil
-        }
-        let specificReq = concepts.filter { cloudSpecificConcepts.contains($0) }
-        let originLang: String = {
-            if qf.range(of: #"\b(k[\s-]?dramas?|coreen\w*|coree|chaebols?)\b"#, options: .regularExpression) != nil { return "ko" }
-            if qf.range(of: #"\b(japonais\w*|japon|animes?|mangas?|yakuzas?|samourais?|ghibli)\b"#, options: .regularExpression) != nil { return "ja" }
-            if qf.range(of: #"\b(francais\w*|france)\b"#, options: .regularExpression) != nil { return "fr" }
-            if qf.range(of: #"\b(americain\w*|etats[\s-]?unis|hollywood|britannique\w*)\b"#, options: .regularExpression) != nil { return "en" }
-            return ""
-        }()
-        let (minYr, maxYr, targetYr) = extractCloudYearWindow(qf)
-        let actors = Array(Set(cloudEncyclopedicVault.flatMap(\.actors))).filter { $0.count >= 5 && qf.contains($0) }.prefix(2)
-        let wantsAnime = concepts.contains("anime")
-
-        func yearBonus(_ yr: Int, strongTheme: Bool) -> Double {
-            guard yr > 0, (targetYr != nil || minYr != nil) else { return 0 }
-            if let ty = targetYr, yr == ty { return 135 }
-            if let ty = targetYr, abs(yr - ty) == 1 { return 100 }
-            if let lo = minYr, let hi = maxYr, yr >= lo && yr <= hi { return 85 }
-            if let lo = minYr, let hi = maxYr, yr >= lo - 6 && yr <= hi + 6 { return strongTheme ? 25 : -20 }
-            if let ty = targetYr, abs(yr - ty) <= 6 { return strongTheme ? 35 : 10 }
-            return strongTheme ? -25 : -95
-        }
-
-        var scored: [(Double, CinephileAlternative)] = []
-        for v in cloudEncyclopedicVault {
-            if isExcl(v.id, v.type, v.name) { continue }
-            let actorHits = actors.isEmpty ? 0 : actors.filter { a in v.actors.contains(where: { $0.contains(a) }) || fold(v.director).contains(a) }.count
-            if !actors.isEmpty && actorHits < actors.count { continue }
-            let originOk = originLang.isEmpty || v.lang == originLang
-            let allowAsia = originLang == "ko" && specificReq.contains("jeux_survie") && v.themes.contains("jeux_survie")
-            if ["ko","ja","fr"].contains(originLang) && !originOk && !allowAsia { continue }
-            if wantsAnime && !v.themes.contains("anime") { continue }
-            let ovAll = concepts.filter { v.themes.contains($0) }.count
-            let ovSpec = specificReq.filter { v.themes.contains($0) }.count
-            if actors.isEmpty {
-                if !specificReq.isEmpty && ovSpec == 0 { continue }
-                if specificReq.isEmpty && ovAll == 0 && !( !originLang.isEmpty && originOk ) { continue }
-            }
-            var sc = 75.0 + Double(actorHits) * 190.0 + Double(ovSpec) * 95.0 + Double(ovAll) * 35.0 + yearBonus(v.year, strongTheme: ovSpec > 0)
-            if !specificReq.isEmpty && ovSpec == specificReq.count { sc += 120.0 }
-            if !originLang.isEmpty && originOk { sc += 65.0 }
-            else if originLang.isEmpty && (v.themes.contains("kdrama") || v.lang == "ko" || v.lang == "zh") && !v.themes.contains("jeux_survie") { sc -= 75.0 }
-            if !hybridBoth { sc += (v.type == mediaType ? 45.0 : -35.0) }
-            if let mr = ctx.maxRuntime, v.runtime > 0 { sc += (v.runtime <= mr ? 20.0 : -40.0) }
-            sc += (Double(v.rating) ?? 7.0) * 2.5 + Double.random(in: 0...2)
-            let meta = MetaPreview(
-                id: v.id, type: v.type, name: v.name,
-                poster: "https://images.metahub.space/poster/medium/\(v.id)/img",
-                background: "https://images.metahub.space/background/medium/\(v.id)/img",
-                description: v.pitch, releaseInfo: String(v.year), imdbRating: v.rating, genres: nil
-            )
-            scored.append((sc, CinephileAlternative(preview: meta, runtimeMinutes: v.runtime, pitch: v.pitch)))
-        }
-
-        if scored.filter({ $0.0 >= 200 }).count < 6 && !ctx.freeKeywords.isEmpty {
+        // C) Complément Wikipédia FR Cloud -> aussi verrouillé par passesStrictThemeGate !
+        var strongAfterLlm = 0
+        for s in scored where s.0 >= 200.0 { strongAfterLlm += 1 }
+        if strongAfterLlm < 6 && !ctx.freeKeywords.isEmpty {
             let wikiItems = await searchWikipediaFrImdb(ctx.freeKeywords.joined(separator: " "), wantType: mediaType)
             for w in wikiItems where !isExcl(w.id, w.type, w.name) {
-                scored.append((90.0, CinephileAlternative(preview: w, runtimeMinutes: 0, pitch: buildPitch(preview: w, runtime: 0, ctx: ctx))))
+                let cand = CloudResolvedCandidate(
+                    alt: CinephileAlternative(preview: w, runtimeMinutes: 0, pitch: buildPitch(preview: w, runtime: 0, ctx: ctx)),
+                    origTitle: w.name,
+                    realOverview: w.description ?? "",
+                    fromVault: false,
+                    vaultThemes: [],
+                    rank: 20
+                )
+                if !passesStrictThemeGate(cand, specificReq: specificReq, actors: actors) { continue }
+                scored.append((95.0, cand.alt))
             }
         }
 
         guard !scored.isEmpty else { return nil }
-        let sorted = scored.sorted { $0.0 > $1.0 }
-        let topSc = sorted[0].0
-        let minKeep = max(70.0, topSc * 0.42)
+        scored.sort { $0.0 > $1.0 }
+        let topSc = scored[0].0
+        let minKeep = max(85.0, topSc * 0.45)
         var seenIds = Set<String>(), seenNt = Set<String>()
         var unique: [CinephileAlternative] = []
-        for (scVal, alt) in sorted {
+        for (scVal, alt) in scored {
             if unique.count >= 6 && scVal < minKeep { break }
             let nt = normTitle(alt.preview.name)
             guard seenIds.insert(alt.preview.id).inserted && (nt.isEmpty || seenNt.insert(nt).inserted) else { continue }
@@ -1050,7 +1191,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
             preview: main.preview,
             runtimeMinutes: main.runtimeMinutes,
             pitch: main.pitch,
-            criteriaSummary: "Sélection CinéChat Cloud pour « \(String(rawQ.prefix(65))) ».",
+            criteriaSummary: llmInterp.isEmpty ? "Sélection CinéChat Cloud pour « \(String(rawQ.prefix(65))) »." : llmInterp,
             alternatives: Array(unique.dropFirst().prefix(19))
         )
     }
@@ -1204,7 +1345,15 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
             let enriched = await StremioClient.shared.enrichPreviewFrench(chosen, apiKey: apiKey)
             return CinephileRecommendationResult(preview: enriched, runtimeMinutes: 0, pitch: buildPitch(preview: enriched, runtime: 0, ctx: ctx), criteriaSummary: summary)
         }
-        if hasSpecificTopic && ctx.styleKey == nil {
+        let rawTopicFold = fold(ctx.topicQuery.isEmpty ? ctx.lastQuery : ctx.topicQuery)
+        var rawHasSpecificConcept = false
+        for (tag, pat) in cloudConceptRules {
+            if cloudSpecificConcepts.contains(tag) && rawTopicFold.range(of: pat, options: .regularExpression) != nil {
+                rawHasSpecificConcept = true
+                break
+            }
+        }
+        if hasSpecificTopic || rawHasSpecificConcept {
             return nil
         }
 

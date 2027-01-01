@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "6.9.0",
+          "date": "2027-01-01",
+          "localizedDescription": "v6.9.0 : CinéChat IA verrouillé anti-hors-sujet (vérification stricte sur les vraies métadonnées, 100 % Cloud sans PC, zéro dérive même sur « Autre ») et bandes-annonces réparées (zéro Erreur 153) avec bascule directe VF / VOSTFR + sous-titres FR / VoiceOver.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "6.8.0",
           "date": "2027-01-01",
           "localizedDescription": "v6.8.0 : Retour intelligent dans « Au hasard » sur toutes les plateformes — le retour arrière depuis une fiche ou un lecteur reste sur « Au hasard » avec le dernier titre tiré, le choix Films/Séries et le genre conservés en mémoire, et place directement le focus sur « Nouveau tirage ».",

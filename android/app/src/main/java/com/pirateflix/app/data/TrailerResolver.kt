@@ -136,11 +136,15 @@ object TrailerResolver {
                     ?.optJSONArray("captionTracks")
                 val subs = mutableListOf<StremioSubtitle>()
                 if (capsArr != null) {
+                    var enBaseUrl = ""
+                    var firstBaseUrl = ""
                     for (i in 0 until capsArr.length()) {
                         val c = capsArr.optJSONObject(i) ?: continue
                         val baseU = c.optString("baseUrl").trim()
                         if (baseU.isBlank()) continue
                         val lc = c.optString("languageCode").lowercase()
+                        if (firstBaseUrl.isBlank()) firstBaseUrl = baseU
+                        if (enBaseUrl.isBlank() && lc.startsWith("en")) enBaseUrl = baseU
                         val vttUrl = if (baseU.contains("fmt=")) baseU else "$baseU${if (baseU.contains("?")) "&" else "?"}fmt=vtt"
                         subs.add(
                             StremioSubtitle(
@@ -149,6 +153,15 @@ object TrailerResolver {
                                 lang = if (lc.startsWith("fr")) "fra" else lc.ifBlank { "und" }
                             )
                         )
+                    }
+                    // Si aucune piste FR native n'est fournie par YouTube, ajouter la traduction FR officielle YouTube (&tlang=fr&fmt=vtt) pour VOSTFR + Voix ST !
+                    if (subs.none { it.lang.startsWith("fr") }) {
+                        val srcBase = enBaseUrl.ifBlank { firstBaseUrl }
+                        if (srcBase.isNotBlank()) {
+                            val sep = if (srcBase.contains("?")) "&" else "?"
+                            val trUrl = "$srcBase${sep}tlang=fr&fmt=vtt"
+                            subs.add(0, StremioSubtitle(id = "yt_cap_${vid}_fr_tr", url = trUrl, lang = "fra"))
+                        }
                     }
                 }
                 subs.sortBy { if (it.lang.startsWith("fr")) 0 else 1 }

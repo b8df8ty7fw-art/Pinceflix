@@ -359,7 +359,7 @@ struct DetailView: View {
                                         launchTrailer()
                                     } label: {
                                         Label(
-                                            isLoadingTrailer ? "BA…" : (trailerBundle?.vf != nil ? "Bande-annonce VF" : (trailerBundle?.vo != nil ? "Bande-annonce VO" : "Bande-annonce")),
+                                            isLoadingTrailer ? "BA…" : (trailerBundle?.vf != nil && trailerBundle?.vo != nil ? "Bande-annonce (VF / VOSTFR)" : (trailerBundle?.vf != nil ? "Bande-annonce VF" : (trailerBundle?.vo != nil ? "Bande-annonce VOSTFR" : "Bande-annonce"))),
                                             systemImage: "film.fill"
                                         )
                                         .font(isTV ? .headline.bold() : .subheadline.bold())
@@ -536,7 +536,7 @@ struct DetailView: View {
                                     VStack(spacing: 4) {
                                         Image(systemName: "film.fill")
                                             .font(.headline)
-                                        Text(isLoadingTrailer ? "BA…" : (trailerBundle?.vf != nil ? "BA VF" : "BA"))
+                                        Text(isLoadingTrailer ? "BA…" : (trailerBundle?.vf != nil && trailerBundle?.vo != nil ? "BA VF/VO" : (trailerBundle?.vf != nil ? "BA VF" : (trailerBundle?.vo != nil ? "BA VOSTFR" : "BA"))))
                                             .font(.caption2.bold())
                                     }
                                     .frame(maxWidth: .infinity)
@@ -3746,10 +3746,16 @@ struct PlayerScreen: View {
                 startTvClockLoop()
                 if appState.tvEpgMap.isEmpty { appState.refreshTvEpg(forceFull: true) }
             }
-            activeAudioDescMode = appState.preferredAudioDesc(for: request.preview, canonicalId: request.canonicalContentId)
-            activeLanguageMode = (activeAudioDescMode || isFrenchOriginalContent)
-                ? .vf
-                : appState.preferredLanguageMode(for: request.preview, canonicalId: request.canonicalContentId)
+            activeAudioDescMode = request.isTrailer ? false : appState.preferredAudioDesc(for: request.preview, canonicalId: request.canonicalContentId)
+            if request.isTrailer {
+                let firstSt = request.streams.indices.contains(request.startIndex) ? request.streams[request.startIndex] : request.streams.first
+                let firstBlob = "\(firstSt?.name ?? "") \(firstSt?.title ?? "")".uppercased()
+                activeLanguageMode = firstBlob.contains("VF") ? .vf : .vostfr
+            } else {
+                activeLanguageMode = (activeAudioDescMode || isFrenchOriginalContent)
+                    ? .vf
+                    : appState.preferredLanguageMode(for: request.preview, canonicalId: request.canonicalContentId)
+            }
             triedAutoStreamSwitchModes = []
 
             subtitleController.configure(
@@ -5498,6 +5504,56 @@ struct PlayerScreen: View {
     }
 
     private func applyPlayerLanguageMode(_ mode: PlaybackLanguageMode, showToast: Bool = false, allowStreamFallback: Bool = false) {
+        // Mode Bande-annonce : bascule fluide entre les flux « Bande-annonce VF » (sans ST) et « Bande-annonce VO » (VOSTFR + ST FR / VoiceOver) !
+        if request.isTrailer {
+            var targetIdx: Int? = nil
+            for (i, st) in activeStreams.enumerated() {
+                let blob = "\(st.name ?? "") \(st.title ?? "") \(st.description ?? "")".uppercased()
+                if mode == .vf {
+                    if blob.contains("VF") { targetIdx = i; break }
+                } else {
+                    if blob.contains("VO") && !blob.contains("VF") { targetIdx = i; break }
+                }
+            }
+            guard let tIdx = targetIdx else {
+                if showToast {
+                    presentLangToast(
+                        mode == .vf
+                            ? "Aucune bande-annonce VF publiée — VOSTFR actif"
+                            : "Aucune bande-annonce VO séparée disponible"
+                    )
+                }
+                return
+            }
+            appState.setPreferredLanguageMode(mode, for: request.preview, canonicalId: request.canonicalContentId)
+            activeLanguageMode = mode
+            if mode == .vf {
+                activeSelectedSub = nil
+                vlc.disableEmbeddedSubtitles()
+                subtitleController.isReadingEnabled = false
+                subtitleController.clearSubtitles()
+            } else {
+                vlc.disableEmbeddedSubtitles()
+                subtitleController.resetSpokenTracking()
+                subtitleController.isReadingEnabled = appState.autoReadSubtitles
+                if let frExt = activeSubtitles.first(where: \.isFrench) ?? activeSubtitles.first {
+                    activeSelectedSub = frExt
+                    Task { await subtitleController.load(from: frExt.url, isGrowingVTT: false) }
+                }
+            }
+            if tIdx != currentIndex {
+                playSource(at: tIdx, resetAttempts: false, startAt: 0)
+            }
+            if showToast {
+                presentLangToast(
+                    mode == .vf
+                        ? "Bande-annonce VF (sans sous-titres)"
+                        : "Bande-annonce VOSTFR (sous-titres FR)"
+                )
+            }
+            return
+        }
+
         appState.setPreferredLanguageMode(mode, for: request.preview, canonicalId: request.canonicalContentId)
         if mode == .vostfr && activeAudioDescMode {
             activeAudioDescMode = false

@@ -702,8 +702,9 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                     PirateFlixFocusButton(
                         text = when {
                             trailerLoading -> "BA…"
+                            trailerBundle?.vf != null && trailerBundle?.vo != null -> "Bande-annonce (VF / VOSTFR)"
                             trailerBundle?.vf != null -> "Bande-annonce VF"
-                            trailerBundle?.vo != null -> "Bande-annonce VO"
+                            trailerBundle?.vo != null -> "Bande-annonce VOSTFR"
                             else -> "Bande-annonce"
                         },
                         icon = Icons.Default.Movie,

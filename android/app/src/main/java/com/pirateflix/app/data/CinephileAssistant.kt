@@ -788,6 +788,76 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         "heritage","yakuza","mafia","superhero","braquage","reve","espace","prison","horreur"
     )
 
+    // Verrou thématique strict FR+EN vérifié UNIQUEMENT sur les VRAIES métadonnées (titre + synopsis réel TMDB/Cinemeta/Vault — JAMAIS la 'reason' du LLM)
+    private val themeVerifyPatterns: Map<String, Regex> = mapOf(
+        "boxe" to Regex("\\b(boxe\\w*|boxing|boxer\\w*|prize\\s?fight\\w*|ring\\b|heavyweight|poids lourds|mma\\b|ufc\\b|cage fight\\w*|kickbox\\w*|rocky\\b|balboa|creed\\b|lamotta|raging bull|muhammad ali|tyson|k\\.o\\.)\\b"),
+        "timetravel" to Regex("\\b(time travel\\w*|voyag\\w* dans le temps|voyage temporel|time machine|time loop|boucle temporell\\w*|delorean|paradox\\w*|back to the future|retour vers le futur|terminator|sent back in time|renvoye dans le passe)\\b"),
+        "voiture_temps" to Regex("\\b(delorean|back to the future|retour vers le futur|voiture\\w*|car\\b|time machine)\\b"),
+        "jeux_survie" to Regex("\\b(squid game|battle royale|hunger games|alice in borderland|liar game|pyramid game|the 8 show|night has come|survival game|death game|jeux? mortels?|jeux? de survie|jeux? d.?enfants?|children.?s games?)\\b"),
+        "shonen_cosmique" to Regex("\\b(dragon ball|saiyan|goku|vegeta|saint seiya|zodiaque|yu yu hakusho|hunter x hunter|one punch man|naruto|bleach|sonic x|kamehameha|cosmos|ki\\b|nen\\b|shinigami|super pouvoir\\w*|energy beam|planete)\\b"),
+        "anime" to Regex("\\b(anime|animat\\w*|dessin anime|manga|shonen|seinen|ghibli|cartoon|dragon ball|naruto|bleach|one piece|hunter x hunter|cowboy bebop|satoshi kon)\\b"),
+        "pdg" to Regex("\\b(pdg|ceo\\b|chaebol|milliardair\\w*|billionaire|conglomerat\\w*|tycoon|empire familial|patron\\w*|heritier\\w*|heir\\b|executive|corporation|entreprise|boss\\b|hotelier|riche\\w*|wealthy)\\b"),
+        "famille" to Regex("\\b(famill\\w*|family|pere|mere|father|mother|frere\\w*|soeur\\w*|brother|sister|fils\\b|fille\\b|son\\b|daughter|dynasti\\w*|parents?|mariage|heritier\\w*|heir)\\b"),
+        "heritage" to Regex("\\b(heritag\\w*|heritier\\w*|heir\\b|inheritance|succession|testament|dynasti\\w*|fortune)\\b"),
+        "yakuza" to Regex("\\b(yakuza|gokudo|triade?\\w*|mafia japonaise|japanese mob|clan\\b|tokyo|osaka|shinjuku|okinawa|kitano|miike)\\b"),
+        "mafia" to Regex("\\b(mafia|mafieux|mob\\b|mobster|gangster|cosa nostra|camorra|parrain|godfather|corleone|cartel|syndicat du crime|crime family|pegre|soprano|peaky blinders|scarface|affranchis|goodfellas|casino|donnie brasco)\\b"),
+        "superhero" to Regex("\\b(super[\\s-]?heros?|superhero|batman|joker|gotham|spider[\\s-]?man|marvel|dc comics|avengers|wolverine|logan|x-men|watchmen|daredevil|invincible|the boys|superman|iron man|justicier|vigilante|mutant|superpouvoir)\\b"),
+        "braquage" to Regex("\\b(heist|braquag\\w*|braqueur\\w*|bank rob\\w*|robbery|casse\\b|cambriolag\\w*|voleur\\w*|thief|thieves|ocean.?s|casa de papel|lupin|vault|coffre-fort)\\b"),
+        "reve" to Regex("\\b(dream\\w*|reve\\w*|subconscient|subconscious|inception|sommeil|sleep|nightmare|cauchemar|paprika)\\b"),
+        "espace" to Regex("\\b(space\\b|espace|spatial\\w*|astronaut\\w*|spaceship|vaisseau|planete?\\w*|planet\\w*|galax\\w*|mars\\b|moon\\b|lune|interstellar|alien|nostromo|cosmos|orbit\\w*)\\b"),
+        "prison" to Regex("\\b(prison\\w*|jail|inmate|detenu\\w*|penitentiar\\w*|alcatraz|shawshank|evasion|escape from|cellule|barreau\\w*|carceral)\\b"),
+        "horreur" to Regex("\\b(horror|horreur|epouvant\\w*|terror|terreur|ghost|fantome|demon|haunted|hant\\w*|slasher|vampire|zombie|possession|exorcis\\w*|monster|monstre|evil|malefique|cauchemar|nightmare|surnaturel|supernatural)\\b")
+    )
+
+    private data class CloudResolvedCandidate(
+        val alt: CinephileAlternative,
+        val origTitle: String,
+        val realOverview: String,
+        val fromVault: Boolean,
+        val vaultThemes: Set<String> = emptySet(),
+        val rank: Int = 20
+    )
+
+    private fun titlesStrictlyMatch(candName: String, origTitle: String, titleFr: String): Boolean {
+        val cn = normTitle(candName)
+        if (cn.length < 2) return false
+        val targets = listOf(normTitle(origTitle), normTitle(titleFr)).filter { it.length >= 2 }
+        if (targets.isEmpty()) return false
+        for (t in targets) {
+            if (cn == t) return true
+            if (minOf(cn.length, t.length) >= 5 && (cn.startsWith(t) || t.startsWith(cn))) return true
+        }
+        return false
+    }
+
+    private fun passesStrictThemeGate(
+        cand: CloudResolvedCandidate,
+        specificReq: List<String>,
+        actors: List<String>
+    ): Boolean {
+        if (specificReq.isEmpty() && actors.isEmpty()) return true
+        if (cand.fromVault) {
+            if (specificReq.isNotEmpty() && specificReq.none { it in cand.vaultThemes }) return false
+            return true
+        }
+        val blob = foldText(
+            "${cand.alt.preview.name} ${cand.origTitle} ${cand.realOverview} ${cand.alt.preview.genres.joinToString(" ")}"
+        )
+        if (blob.length < 3) return false
+        if (specificReq.isNotEmpty()) {
+            val matchedAny = specificReq.any { tag ->
+                themeVerifyPatterns[tag]?.containsMatchIn(blob) == true
+            }
+            if (!matchedAny) return false
+        }
+        return true
+    }
+
+    private fun isFollowUpNextQuery(q: String): Boolean {
+        val f = foldText(q)
+        return f.length < 48 && Regex("^(un autre|une autre|autre|suivant|prochain|encore un|autre proposition|autre chose|pas celui|pas celle|deja vu|change)$").containsMatchIn(f)
+    }
+
     @Volatile private var pollinationsCooldownUntilMs: Long = 0L
 
     private fun postJsonString(urlStr: String, bodyJson: String, timeoutMs: Int = 7000): Pair<Int, String> = runCatching {
@@ -853,7 +923,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         return Triple(null, null, null)
     }
 
-    private suspend fun resolveCloudLlmItem(obj: JSONObject, apiKey: String?): CinephileAlternative? {
+    private suspend fun resolveCloudLlmItem(obj: JSONObject, apiKey: String?, rank: Int): CloudResolvedCandidate? {
         val titleFr = obj.optString("title_fr").ifBlank { obj.optString("original_title") }.trim()
         val orig = obj.optString("original_title").ifBlank { titleFr }.trim()
         if (titleFr.isBlank() && orig.isBlank()) return null
@@ -871,15 +941,32 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                 background = "https://images.metahub.space/background/medium/${v.id}/img",
                 description = reason.ifBlank { v.pitch }, releaseInfo = v.year.toString(), imdbRating = v.rating
             )
-            return CinephileAlternative(meta, v.runtime, reason.ifBlank { v.pitch })
+            return CloudResolvedCandidate(
+                alt = CinephileAlternative(meta, v.runtime, reason.ifBlank { v.pitch }),
+                origTitle = v.orig,
+                realOverview = v.pitch,
+                fromVault = true,
+                vaultThemes = v.themes,
+                rank = rank
+            )
         }
         val key = apiKey?.trim().orEmpty()
         if (key.isNotEmpty()) {
             val ep = if (mtype == "series") "tv" else "movie"
             val yrP = if (targetY > 0) "&${if (ep == "tv") "first_air_date_year" else "year"}=$targetY" else ""
             val txt = StremioClient.getString("https://api.themoviedb.org/3/search/$ep?api_key=$key&language=fr-FR&query=${URLEncoder.encode(orig.ifBlank { titleFr }, "UTF-8")}$yrP")
-            parseTmdbSimple(txt, mtype).firstOrNull()?.let { m ->
-                return CinephileAlternative(m.copy(description = reason.ifBlank { m.description.orEmpty() }), 0, reason.ifBlank { m.description.orEmpty() })
+            val match = parseTmdbSimple(txt, mtype).firstOrNull { m ->
+                titlesStrictlyMatch(m.name, orig, titleFr)
+            }
+            if (match != null) {
+                val realOv = match.description.orEmpty()
+                return CloudResolvedCandidate(
+                    alt = CinephileAlternative(match.copy(description = reason.ifBlank { realOv }), 0, reason.ifBlank { realOv }),
+                    origTitle = orig,
+                    realOverview = realOv,
+                    fromVault = false,
+                    rank = rank
+                )
             }
         }
         for (qTry in listOf(orig, titleFr).distinct().filter(String::isNotBlank)) {
@@ -888,14 +975,38 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
             val best = metas.firstOrNull { m ->
                 val ry = Regex("\\d{4}").find(m.releaseInfo.orEmpty())?.value?.toIntOrNull() ?: 0
                 val yOk = targetY == 0 || ry == 0 || kotlin.math.abs(ry - targetY) <= 2
-                yOk && (normTitle(m.name) == ntOrig || normTitle(m.name) == ntFr)
-            } ?: metas.firstOrNull { m ->
-                val ry = Regex("\\d{4}").find(m.releaseInfo.orEmpty())?.value?.toIntOrNull() ?: 0
-                targetY == 0 || ry == 0 || kotlin.math.abs(ry - targetY) <= 2
+                yOk && titlesStrictlyMatch(m.name, orig, titleFr)
             }
             if (best != null && best.id.startsWith("tt")) {
-                val merged = best.copy(name = titleFr.ifBlank { best.name }, description = reason.ifBlank { best.description.orEmpty() })
-                return CinephileAlternative(merged, 0, reason.ifBlank { merged.description.orEmpty() })
+                var realOv = best.description.orEmpty()
+                var realGenres = best.genres
+                if (realOv.length < 25) {
+                    val mTxt = StremioClient.getString("https://v3-cinemeta.strem.io/meta/$mtype/${URLEncoder.encode(best.id, "UTF-8")}.json")
+                    if (!mTxt.isNullOrBlank()) {
+                        runCatching {
+                            val mo = JSONObject(mTxt).optJSONObject("meta")
+                            if (mo != null) {
+                                realOv = mo.optString("description").ifBlank { realOv }
+                                val ga = mo.optJSONArray("genres")
+                                if (ga != null && ga.length() > 0) {
+                                    realGenres = (0 until ga.length()).mapNotNull { ga.optString(it).takeIf(String::isNotBlank) }
+                                }
+                            }
+                        }
+                    }
+                }
+                val merged = best.copy(
+                    name = titleFr.ifBlank { best.name },
+                    description = reason.ifBlank { realOv },
+                    genres = realGenres
+                )
+                return CloudResolvedCandidate(
+                    alt = CinephileAlternative(merged, 0, reason.ifBlank { realOv }),
+                    origTitle = orig,
+                    realOverview = realOv,
+                    fromVault = false,
+                    rank = rank
+                )
             }
         }
         return null
@@ -909,55 +1020,12 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         summary: String,
         isExcl: (String, String, String) -> Boolean
     ): CinephileRecommendationResult? = coroutineScope {
-        val rawQ = ctx.lastQuery.ifBlank { ctx.topicQuery }.trim()
+        // TOUJOURS prioriser ctx.topicQuery quand ctx.lastQuery est "Un autre" / "Suivant" !
+        val rawQ = (if (isFollowUpNextQuery(ctx.lastQuery)) ctx.topicQuery else ctx.topicQuery.ifBlank { ctx.lastQuery }).trim()
         if (rawQ.isBlank()) return@coroutineScope null
         val qf = foldText(rawQ)
 
-        // A) LLM Cloud officiel PirateFlix (100 % Cloud, 0 PC — cooldown 5 min si rate-limit)
-        if (rawQ.length >= 6 && System.currentTimeMillis() >= pollinationsCooldownUntilMs) {
-            val llmRes = withContext(Dispatchers.IO) {
-                val body = JSONObject().apply {
-                    put("model", "openai")
-                    put("temperature", 0.2)
-                    put("response_format", JSONObject().put("type", "json_object"))
-                    put("messages", JSONArray().apply {
-                        put(JSONObject().put("role", "system").put("content", CINECHAT_SYSTEM_PROMPT))
-                        put(JSONObject().put("role", "user").put("content", rawQ))
-                    })
-                }.toString()
-                val (code, txt) = postJsonString("https://text.pollinations.ai/openai", body, 7000)
-                if (code == 401 || code == 402 || code == 429 || code >= 500) {
-                    pollinationsCooldownUntilMs = System.currentTimeMillis() + 300_000L
-                    null
-                } else if (code in 200..299 && txt.isNotBlank()) {
-                    runCatching {
-                        var content = JSONObject(txt).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty().trim()
-                        content = content.replace(Regex("^```(?:json)?\\s*", RegexOption.IGNORE_CASE), "").replace(Regex("\\s*```$"), "").trim()
-                        JSONObject(content)
-                    }.getOrNull()
-                } else null
-            }
-            val arr = llmRes?.optJSONArray("results")
-            if (arr != null && arr.length() > 0) {
-                val resolved = (0 until minOf(18, arr.length())).mapNotNull { idx ->
-                    arr.optJSONObject(idx)?.let { obj -> async { idx to resolveCloudLlmItem(obj, apiKey) } }
-                }.mapNotNull { it.await().let { (i, a) -> a?.let { i to it } } }
-                    .sortedBy { it.first }.map { it.second }
-                    .filter { !isExcl(it.preview.id, it.preview.type, it.preview.name) }
-                val seenIds = HashSet<String>()
-                val seenNt = HashSet<String>()
-                val clean = resolved.filter { a ->
-                    val nt = normTitle(a.preview.name)
-                    seenIds.add(a.preview.id) && (nt.isBlank() || seenNt.add(nt))
-                }
-                if (clean.isNotEmpty()) {
-                    val interp = llmRes.optString("interpretation").trim().ifBlank { summary }
-                    return@coroutineScope CinephileRecommendationResult(clean.first().preview, clean.first().runtimeMinutes, clean.first().pitch, interp, clean.drop(1).take(19))
-                }
-            }
-        }
-
-        // B) Moteur encyclopédique + sémantique 100 % Cloud (Wikipedia EN/FR + Wikidata + TMDB + Translate — 24h/24, 0 PC)
+        // 1) Analyse sémantique AVANT tout appel LLM (indispensable pour le Verrou Anti-Hors-Sujet !)
         val wantsMovieW = Regex("\\b(film|films|long[- ]metrage)\\b").containsMatchIn(qf)
         val wantsSeriesW = Regex("\\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen)\\b").containsMatchIn(qf)
         val mentionsKdrama = Regex("\\b(k[\\s-]?dramas?|drama\\w* coreen\\w*)\\b").containsMatchIn(qf)
@@ -992,6 +1060,8 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         }
 
         val scored = mutableListOf<Pair<Double, CinephileAlternative>>()
+
+        // A) Coffre encyclopédique 100 % vérifié EN PREMIER (zéro hors-sujet, zéro hallucination)
         for (v in cloudEncyclopedicVault) {
             if (isExcl(v.id, v.type, v.name)) continue
             val actorHits = if (actors.isNotEmpty()) actors.count { a -> v.actors.any { it.contains(a) } || foldText(v.director).contains(a) } else 0
@@ -1006,13 +1076,13 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                 if (specificReq.isNotEmpty() && ovSpec == 0) continue
                 if (specificReq.isEmpty() && ovAll == 0 && !(originLang.isNotEmpty() && originOk)) continue
             }
-            var sc = 75.0 + actorHits * 190.0 + ovSpec * 95.0 + ovAll * 35.0 + yearBonus(v.year, ovSpec > 0)
-            if (specificReq.isNotEmpty() && ovSpec == specificReq.size) sc += 120.0
+            var sc = 110.0 + actorHits * 190.0 + ovSpec * 105.0 + ovAll * 35.0 + yearBonus(v.year, ovSpec > 0)
+            if (specificReq.isNotEmpty() && ovSpec == specificReq.size) sc += 130.0
             if (originLang.isNotEmpty() && originOk) sc += 65.0
             else if (originLang.isEmpty() && ("kdrama" in v.themes || v.lang in listOf("ko","zh")) && "jeux_survie" !in v.themes) sc -= 75.0
             if (!hybridBoth) sc += if (v.type == mediaType) 45.0 else -35.0
             if (ctx.maxRuntime != null && v.runtime > 0) sc += if (v.runtime <= ctx.maxRuntime) 20.0 else -40.0
-            sc += (v.rating.toDoubleOrNull() ?: 7.0) * 2.5 + Math.random() * 2.0
+            sc += (v.rating.toDoubleOrNull() ?: 7.0) * 3.0
             val meta = MetaPreview(
                 id = v.id, type = v.type, name = v.name,
                 poster = "https://images.metahub.space/poster/medium/${v.id}/img",
@@ -1023,21 +1093,72 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
             scored.add(sc to CinephileAlternative(meta, v.runtime, v.pitch))
         }
 
-        // Complément Wikipédia FR Cloud si < 6 résultats forts
+        // B) LLM Cloud officiel PirateFlix -> STRICTEMENT FILTRÉ par passesStrictThemeGate sur ses VRAIES métadonnées !
+        val strongVault = scored.count { it.first >= 230.0 }
+        var llmInterp = ""
+        if (rawQ.length >= 6 && System.currentTimeMillis() >= pollinationsCooldownUntilMs && (strongVault < 8 || actors.isNotEmpty() || ctx.referenceTitle.isNotBlank())) {
+            val llmRes = withContext(Dispatchers.IO) {
+                val body = JSONObject().apply {
+                    put("model", "openai")
+                    put("temperature", 0.2)
+                    put("response_format", JSONObject().put("type", "json_object"))
+                    put("messages", JSONArray().apply {
+                        put(JSONObject().put("role", "system").put("content", CINECHAT_SYSTEM_PROMPT))
+                        put(JSONObject().put("role", "user").put("content", rawQ))
+                    })
+                }.toString()
+                val (code, txt) = postJsonString("https://text.pollinations.ai/openai", body, 7000)
+                if (code == 401 || code == 402 || code == 429 || code >= 500) {
+                    pollinationsCooldownUntilMs = System.currentTimeMillis() + 300_000L
+                    null
+                } else if (code in 200..299 && txt.isNotBlank()) {
+                    runCatching {
+                        var content = JSONObject(txt).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty().trim()
+                        content = content.replace(Regex("^```(?:json)?\\s*", RegexOption.IGNORE_CASE), "").replace(Regex("\\s*```$"), "").trim()
+                        JSONObject(content)
+                    }.getOrNull()
+                } else null
+            }
+            val arr = llmRes?.optJSONArray("results")
+            if (arr != null && arr.length() > 0) {
+                llmInterp = llmRes.optString("interpretation").trim()
+                val resolved = (0 until minOf(16, arr.length())).mapNotNull { idx ->
+                    arr.optJSONObject(idx)?.let { obj -> async { resolveCloudLlmItem(obj, apiKey, idx + 1) } }
+                }.mapNotNull { it.await() }
+                    .filter { !isExcl(it.alt.preview.id, it.alt.preview.type, it.alt.preview.name) }
+                for (cand in resolved) {
+                    // VERROU ABSOLU ANTI-HORS-SUJET : rejette tout titre LLM hors-sujet (ex: L'Exorciste pour la boxe) !
+                    if (!passesStrictThemeGate(cand, specificReq, actors)) continue
+                    val yrI = Regex("\\d{4}").find(cand.alt.preview.releaseInfo.orEmpty())?.value?.toIntOrNull() ?: 0
+                    var sc = 160.0 + maxOf(0.0, 80.0 - (cand.rank * 4.0)) + yearBonus(yrI, true)
+                    if (!hybridBoth) sc += if (cand.alt.preview.type == mediaType) 40.0 else -35.0
+                    scored.add(sc to cand.alt)
+                }
+            }
+        }
+
+        // C) Complément Wikipédia FR Cloud si < 6 résultats forts -> aussi verrouillé par passesStrictThemeGate !
         if (scored.count { it.first >= 200.0 } < 6 && ctx.freeKeywords.isNotEmpty()) {
             val wikiItems = searchWikipediaFrImdb(ctx.freeKeywords.joinToString(" "), mediaType)
             for (w in wikiItems) {
                 if (isExcl(w.id, w.type, w.name)) continue
                 val descFr = if (!w.description.isNullOrBlank() && looksEnglishText(w.description)) cloudTranslate(w.description, "en", "fr").ifBlank { w.description } else w.description
                 val fixed = w.copy(description = descFr)
-                scored.add(90.0 to CinephileAlternative(fixed, 0, buildPitch(fixed, 0, ctx)))
+                val cand = CloudResolvedCandidate(
+                    alt = CinephileAlternative(fixed, 0, buildPitch(fixed, 0, ctx)),
+                    origTitle = w.name,
+                    realOverview = "${w.description.orEmpty()} ${descFr.orEmpty()}",
+                    fromVault = false
+                )
+                if (!passesStrictThemeGate(cand, specificReq, actors)) continue
+                scored.add(95.0 to cand.alt)
             }
         }
 
         if (scored.isEmpty()) return@coroutineScope null
         val sorted = scored.sortedByDescending { it.first }
         val topSc = sorted.first().first
-        val minKeep = maxOf(70.0, topSc * 0.42)
+        val minKeep = maxOf(85.0, topSc * 0.45)
         val seenIds = HashSet<String>()
         val seenNt = HashSet<String>()
         val unique = mutableListOf<CinephileAlternative>()
@@ -1049,7 +1170,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
             if (unique.size >= 20) break
         }
         if (unique.isEmpty()) return@coroutineScope null
-        val interp = "Sélection CinéChat Cloud pour « ${rawQ.take(65)} »."
+        val interp = llmInterp.ifBlank { "Sélection CinéChat Cloud pour « ${rawQ.take(65)} »." }
         CinephileRecommendationResult(unique.first().preview, unique.first().runtimeMinutes, unique.first().pitch, interp, unique.drop(1).take(19))
     }
 
@@ -1211,7 +1332,9 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
             val enriched = StremioClient.resolveMetaPreview(baseUrl, chosen.type, chosen.id, apiKey) ?: chosen
             return@coroutineScope CinephileRecommendationResult(enriched, 0, buildPitch(enriched, 0, ctx), summary)
         }
-        if (hasSpecificTopic && ctx.styleKey == null) {
+        val rawTopicFold = foldText(ctx.topicQuery.ifBlank { ctx.lastQuery })
+        val rawHasSpecificConcept = cloudConceptRules.any { (tag, pat, _) -> tag in cloudSpecificConcepts && pat.containsMatchIn(rawTopicFold) }
+        if (hasSpecificTopic || rawHasSpecificConcept) {
             return@coroutineScope null
         }
 

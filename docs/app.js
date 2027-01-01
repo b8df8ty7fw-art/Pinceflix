@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "6.8.0";
+  const APP_VERSION = "6.9.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -8089,6 +8089,70 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     return null;
   }
 
+  const CINECHAT_THEME_VERIFY = {
+    boxe: /\b(boxe\w*|boxing|boxer\w*|ring\b|poids lourd|heavyweight|middleweight|welterweight|featherweight|knockout|uppercut|rocky|balboa|creed|lamotta|raging bull|muhammad ali|\bali\b|tyson|frazier|foreman|graziano|braddock|micky ward|rubin carter|hurricane|mma|ufc|pugil\w*|bare[\s-]?knuckle|the champ|le champion|fat city|southpaw|million dollar baby|cinderella man|hard times|le bagarreur|body and soul|tendre voyou|warrior|fighter|combattant\w*)\b/i,
+    timetravel: /\b(temps|temporel\w*|time\s*travel|time\s*loop|boucle|delorean|passe|past|futur|future|paradox\w*|retour vers le futur|back to the future|terminator|time bandits|bandits|time after time|final countdown|nimitz|bill & ted|peggy sue|12 monkeys|douze singes|looper|predestination|edge of tomorrow|dark\b|voyage\w* dans le temps|reincarne\w*)\b/i,
+    voiture_temps: /\b(voiture|car|delorean|retour vers le futur|back to the future|voyage\w* dans le temps|time\s*travel)\b/i,
+    jeux_survie: /\b(jeu\w*|game\w*|survi\w*|squid game|8 show|borderland|liar game|pyramid game|night has come|battle royale|epreuve\w*|mortel\w*|deadly|eliminate|elimination|tournoi|tournament|kaiji|hunger games|loup[\s-]?garou)\b/i,
+    shonen_cosmique: /\b(dragon ball|goku|saiyan|vegeta|kamehameha|saint seiya|chevaliers du zodiaque|zodiaque|yu yu hakusho|sonic|hunter x hunter|one punch man|naruto|bleach|shonen|anime|animation|rayon\w*|laser|energie|energy|planete|planet|cosmos|combat\w*|super\s*power|aura|nen)\b/i,
+    anime: /\b(anime|animation|manga|shonen|seinen|ghibli|japon\w*|japan\w*|dragon ball|naruto|one piece|bleach|hunter x hunter|death note|cowboy bebop|perfect blue|paprika|saint seiya|yu yu hakusho|one punch|sonic|dessin\w* anime\w*)\b/i,
+    kdrama: /\b(coree\w*|coreen\w*|korea\w*|seoul|kdrama|k[\s-]?drama|chaebol|joseon|busan|parasite|squid game|business proposal|queen of tears|secretary kim|king the land|reborn rich|heirs|crash landing|my demon|sky castle|penthouse|vincenzo|itaewon|reply 1988|mademoiselle|handmaiden|veteran|oldboy|memories of murder)\b/i,
+    pdg: /\b(pdg|ceo|boss|patron\w*|chaebol|milliardair\w*|billionaire|millionnair\w*|conglomerat\w*|entrepris\w*|corporate|empire|dynasti\w*|heritier\w*|heir|heiress|succession|riche\w*|fortune\w*|bureau|secretaire|secretary|office)\b/i,
+    famille: /\b(famill\w*|family|parents?|pere|father|mere|mother|frere\w*|brother|soeur\w*|sister|fils|son|fille|daughter|dynasti\w*|heritier\w*|heritage|succession|mariage|marriage|manoir|clan)\b/i,
+    yakuza: /\b(yakuza|yakusa|kitano|tokyo|osaka|clan|triad\w*|japon\w*|japan\w*|pegre|mob|gangster|syndicat|crime|mafia)\b/i,
+    mafia: /\b(mafia|mafieux|gangster\w*|parrain|godfather|corleone|mob|mobster|cosa nostra|camorra|soprano|goodfellas|affranchis|casino|scarface|donnie brasco|peaky blinders|gomorra|pegre|truand|cartel|syndicat|crime organis)\b/i,
+    superhero: /\b(super[\s-]?heros?|superhero|batman|joker|spider[\s-]?man|marvel|avengers|x[\s-]?men|wolverine|logan|watchmen|the boys|daredevil|invincible|penguin|superman|iron man|thor|hulk|deadpool|justicier|vigilante|mutant|pouvoir\w*|superpower)\b/i,
+    braquage: /\b(braquag\w*|braqueur\w*|heist|casse|robbery|bank|banque|coffre|vault|cambriol\w*|voleur|thief|thieves|arnaque|con artist|heat|ocean|casa de papel|lupin|inside man|the town|baby driver)\b/i,
+    samourai: /\b(samourai|samurai|shogun|ronin|katana|sabre|sword|ninja|feudal|feodal|kurosawa|harakiri|13 assassins|japon\w*|arts? martiaux|martial arts|kung fu|ip man)\b/i,
+    prison: /\b(prison|evasion|evade|escape|detenu|inmate|carceral|alcatraz|shawshank|le trou|prison break|cellule|barreaux|penitencier)\b/i,
+    sousmarin: /\b(sous[\s-]?marin|submarine|u[\s-]?boat|das boot|octobre rouge|red october|chant du loup|vigil|torpille|sonar|plongee)\b/i,
+    espace: /\b(espace|space|spatial|astronaut\w*|vaisseau|spaceship|planete|planet|galaxi\w*|galaxy|cosmos|mars|lune|moon|alien|extraterrestre|interstellar|expanse|nostromo|star wars|star trek|gravity|odyssee)\b/i,
+    zombie: /\b(zombie\w*|mort[\s-]?vivant|undead|infecte\w*|infected|virus|epidemie|outbreak|busan|28 jours|28 days|walking dead|last of us|apocalyp\w*)\b/i,
+    espionnage: /\b(espion\w*|spy|espionage|agent secret|secret agent|cia|mi6|dgse|stasi|bond|007|bourne|bureau des legendes|infiltr\w*|couverture)\b/i,
+    horreur: /\b(horreur|horror|epouvante|terrifiant|fantome|ghost|demon|exorcis\w*|hante\w*|haunted|slasher|vampire|monstre|monster|cauchemar|nightmare|possession|suspiria|conjuring|ring|scream|halloween|shining|alien|zombie)\b/i,
+    western: /\b(western|cowboy|cow[\s-]?boy|far west|sherif|sheriff|spaghetti|pistolero|outlaw|frontiere|frontier|ranch|saloon|cheval|duel)\b/i,
+    requin: /\b(requin\w*|shark\w*|jaws|dents de la mer|megalodon|squale)\b/i,
+    pirate: /\b(pirat\w*|corsair\w*|flibustier|galion|sparrow|caraibes|caribbean|black sails|tresor|treasure)\b/i,
+    reve: /\b(reve\w*|dream\w*|subconscient|subconscious|inception|paprika|cauchemar|nightmare|sommeil|sleep)\b/i,
+    enquete: /\b(enquet\w*|investigation|detective|inspecteur|inspector|police|policier|polar|meurtre|murder|tueur|killer|crime|disparition|missing|mystere|mystery|seven|zodiac|silence des agneaux|shutter island|memories of murder|signal|stranger)\b/i
+  };
+
+  function passesStrictThemeGate(item, specificReq, unmatchedFr, actors) {
+    if (!item || !item.name) return false;
+    // Les éléments issus directement de notre coffre thématique vérifié sont déjà pré-validés
+    if (item._fromVerifiedVault) return true;
+    // Utiliser UNIQUEMENT les vraies métadonnées TMDB/Cinemeta/Wikipedia (JAMAIS la phrase générée par le LLM !)
+    const realBlob = alphanemaSortKey(`${item.name || ""} ${item._originalTitle || ""} ${item._realDescription || item.description || ""} ${(item.genres || []).join(" ")}`);
+    if (specificReq.length) {
+      let matchedAny = false;
+      for (const concept of specificReq) {
+        const rx = CINECHAT_THEME_VERIFY[concept];
+        if (rx && rx.test(realBlob)) { matchedAny = true; break; }
+      }
+      if (!matchedAny) return false; // REJET ABSOLU (ex. L'Exorciste pour la boxe -> 0 mot de boxe dans ses vraies métadonnées -> SUPPRIMÉ !)
+    }
+    if (!specificReq.length && !actors.length && unmatchedFr.length) {
+      const hasClue = unmatchedFr.some(w => realBlob.includes(w));
+      if (!hasClue) return false;
+    }
+    return true;
+  }
+
+  function titlesStrictlyMatch(candName, origTitle, titleFr) {
+    const nc = normRandomTitleKey(candName);
+    const no = normRandomTitleKey(origTitle);
+    const nf = normRandomTitleKey(titleFr);
+    if (!nc) return false;
+    if (nc === no || nc === nf) return true;
+    for (const target of [no, nf]) {
+      if (target && target.length >= 4 && (nc.includes(target) || target.includes(nc))) {
+        const ratio = Math.min(nc.length, target.length) / Math.max(nc.length, target.length);
+        if (ratio >= 0.62) return true;
+      }
+    }
+    return false;
+  }
+
   async function resolveCloudLlmEntry(entry, tmdbKey) {
     const titleFr = String(entry.title_fr || entry.original_title || "").trim();
     const origTitle = String(entry.original_title || titleFr).trim();
@@ -8096,14 +8160,13 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     const mtype = String(entry.media_type || "movie").toLowerCase() === "tv" ? "series" : "movie";
     const targetY = parseInt(entry.year, 10) || 0;
     const reason = String(entry.reason || "").trim();
-    const ntOrig = normRandomTitleKey(origTitle);
-    const ntFr = normRandomTitleKey(titleFr);
     for (const v of CINECHAT_CLOUD_VAULT) {
-      if ((normRandomTitleKey(v.name) === ntFr || normRandomTitleKey(v.orig || v.name) === ntOrig) && (!targetY || Math.abs(v.year - targetY) <= 2)) {
+      if ((titlesStrictlyMatch(v.name, origTitle, titleFr) || titlesStrictlyMatch(v.orig || v.name, origTitle, titleFr)) && (!targetY || Math.abs(v.year - targetY) <= 2)) {
         return {
-          id: v.id, type: v.type, name: titleFr || v.name, releaseInfo: String(v.year),
-          imdbRating: v.rating, description: reason || v.pitch, _runtimeMinutes: v.runtime, _director: v.director,
-          _pitch: reason || v.pitch, _rank: Number(entry.rank) || 99,
+          id: v.id, type: v.type, name: titleFr || v.name, _originalTitle: v.orig || v.name, releaseInfo: String(v.year),
+          imdbRating: v.rating, description: v.pitch, _realDescription: v.pitch, genres: v.themes || [],
+          _runtimeMinutes: v.runtime, _director: v.director, _pitch: reason || v.pitch, _rank: Number(entry.rank) || 99,
+          _fromVerifiedVault: false, // Passe quand même la vérification stricte des thèmes !
           poster: `https://images.metahub.space/poster/medium/${v.id}/img`,
           background: `https://images.metahub.space/background/medium/${v.id}/img`
         };
@@ -8115,10 +8178,18 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
         let u = `https://api.themoviedb.org/3/search/${ep}?api_key=${encodeURIComponent(tmdbKey)}&language=fr-FR&query=${encodeURIComponent(origTitle || titleFr)}`;
         if (targetY) u += `&${ep === "tv" ? "first_air_date_year" : "year"}=${targetY}`;
         const d = await fetchJson(u, 4000);
-        const h = (d?.results || [])[0];
+        const h = (d?.results || []).find(r => {
+          const rn = r.title || r.name || "";
+          const ro = r.original_title || r.original_name || "";
+          const ry = parseInt(String(r.release_date || r.first_air_date || "").slice(0, 4), 10) || 0;
+          const yOk = !targetY || !ry || Math.abs(ry - targetY) <= 2;
+          return yOk && (titlesStrictlyMatch(rn, origTitle, titleFr) || titlesStrictlyMatch(ro, origTitle, titleFr));
+        });
         if (h?.id) {
           const m = tmdbResultToMeta(h, mtype, "");
           if (m) {
+            m._originalTitle = h.original_title || h.original_name || origTitle;
+            m._realDescription = String(h.overview || "");
             m._pitch = reason || m.description || "";
             m._rank = Number(entry.rank) || 99;
             return m;
@@ -8136,19 +8207,31 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
           if (!mid.startsWith("tt")) continue;
           const relY = parseInt(String(m.releaseInfo || "").slice(0, 4), 10) || 0;
           const yOk = !targetY || !relY || Math.abs(relY - targetY) <= 2;
-          const nm = normRandomTitleKey(m.name || "");
-          if (yOk && (nm === ntOrig || nm === ntFr || !best)) {
+          if (yOk && titlesStrictlyMatch(m.name || "", origTitle, titleFr)) {
             best = m;
-            if (nm === ntOrig || nm === ntFr) break;
+            break;
           }
         }
         if (best) {
+          // Récupérer le vrai synopsis Cinemeta/IMDb pour la vérification anti-hors-sujet !
+          let realDesc = String(best.description || "");
+          let realGenres = Array.isArray(best.genres) ? best.genres : [];
+          if (!realDesc) {
+            const fullMeta = await fetchJson(`https://v3-cinemeta.strem.io/meta/${mtype}/${encodeURIComponent(best.id)}.json`, 3000).catch(() => null);
+            if (fullMeta?.meta) {
+              realDesc = String(fullMeta.meta.description || "");
+              if (Array.isArray(fullMeta.meta.genres)) realGenres = fullMeta.meta.genres;
+            }
+          }
           return {
             id: best.id, type: mtype, name: titleFr || best.name || origTitle,
+            _originalTitle: best.name || origTitle,
             releaseInfo: String(best.releaseInfo || targetY || "").slice(0, 4),
             imdbRating: String(best.imdbRating || ""),
-            description: reason || String(best.description || ""),
-            _pitch: reason || String(best.description || ""),
+            description: reason || realDesc,
+            _realDescription: realDesc,
+            genres: realGenres,
+            _pitch: reason || realDesc,
             _rank: Number(entry.rank) || 99,
             poster: best.poster || `https://images.metahub.space/poster/medium/${best.id}/img`,
             background: best.background || `https://images.metahub.space/background/medium/${best.id}/img`
@@ -8240,36 +8323,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     if (!q) return null;
     const qf = alphanemaSortKey(q);
 
-    // 0) LLM Cloud officiel PirateFlix (100 % Cloud, 0 PC — cooldown 5 min si rate-limit)
-    if (!kidsRand && q.length >= 6) {
-      const llmRaw = await callCloudLlmCinechat(q);
-      if (llmRaw && Array.isArray(llmRaw.results) && llmRaw.results.length) {
-        const resolved = (await Promise.all(llmRaw.results.slice(0, 18).map(r => resolveCloudLlmEntry(r, tmdbKey))))
-          .filter(c => c && !isExcluded(c.id, c.type, c.name));
-        resolved.sort((a, b) => (a._rank || 99) - (b._rank || 99));
-        const seenIds = new Set(), seenNt = new Set(), clean = [];
-        for (const c of resolved) {
-          const nt = normRandomTitleKey(c.name);
-          if (seenIds.has(c.id) || (nt && seenNt.has(nt))) continue;
-          seenIds.add(c.id);
-          if (nt) seenNt.add(nt);
-          clean.push(c);
-        }
-        if (clean.length) {
-          const main = await enrichMetaFrench(clean[0]).catch(() => clean[0]);
-          main._pitch = clean[0]._pitch || main.description || "";
-          const alts = clean.slice(1, 20).map(a => ({ pick: a, pitch: a._pitch || buildCinephilePitch(a, ctx, a.description || "") }));
-          return {
-            pick: main,
-            pitch: main._pitch || buildCinephilePitch(main, ctx, main.description || ""),
-            interpretation: String(llmRaw.interpretation || "").trim(),
-            alternatives: alts
-          };
-        }
-      }
-    }
-
-    // 1) Analyse sémantique multi-facettes 100 % Cloud (thèmes, origine, acteurs minuscules, années/décennies)
+    // 1) Analyse sémantique multi-facettes AVANT tout appel LLM (indispensable pour le Verrou Anti-Hors-Sujet !)
     const wantsMovieWord = /\b(film|films|long[- ]metrage)\b/.test(qf);
     const wantsSeriesWord = /\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen)\b/.test(qf);
     const mentionsKdrama = /\b(k[\s-]?dramas?|drama\w* coreen\w*)\b/.test(qf);
@@ -8301,7 +8355,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     const unmatchedFr = freeTerms.filter(w => w.length >= 4 && !CINECHAT_CONCEPT_RULES.some(([, p]) => p.test(w)) && !CINECHAT_ORIGIN_RULES.some(([, p]) => p.test(w)));
 
     const scored = [];
-    // A) Coffre encyclopédique vérifié (0 ms, priorité absolue au thème, zéro biais asiatique)
+    // A) Coffre encyclopédique 100 % vérifié (zéro hors-sujet, zéro hallucination, priorité absolue au thème)
     if ((concepts.length || originLang || actors.length || yw.target || unmatchedFr.length) && !ctx.referenceTitle) {
       for (const v of CINECHAT_CLOUD_VAULT) {
         if (isExcluded(v.id, v.type, v.name)) continue;
@@ -8324,27 +8378,49 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
           if (specificReq.length && overlapSpec === 0) continue; // Anti-remplissage strict !
           if (!specificReq.length && overlapAll === 0 && unmHits === 0 && !(originLang && originOk)) continue;
         }
-        let sc = 75 + actorHits * 190 + overlapSpec * 95 + overlapAll * 35 + unmHits * 115 + yearBonus(v.year, overlapSpec > 0 || unmHits > 0);
-        if (specificReq.length && overlapSpec === specificReq.length) sc += 120;
+        let sc = 110 + actorHits * 190 + overlapSpec * 105 + overlapAll * 35 + unmHits * 115 + yearBonus(v.year, overlapSpec > 0 || unmHits > 0);
+        if (specificReq.length && overlapSpec === specificReq.length) sc += 130;
         if (originLang && originOk) sc += 65;
         else if (!originLang && (vThemes.has("kdrama") || v.lang === "ko" || v.lang === "zh") && !vThemes.has("jeux_survie")) sc -= 75;
         if (!hybridBoth) sc += (v.type === mediaType ? 45 : -35);
         if (ctx.maxRuntime && v.runtime) sc += (v.runtime <= ctx.maxRuntime ? 20 : -40);
         if (ctx.classic && v.year <= 2002) sc += 18;
         if (ctx.recent && v.year >= 2016) sc += 14;
-        sc += (parseFloat(v.rating) || 7) * 2.5 + Math.random() * 2;
+        sc += (parseFloat(v.rating) || 7) * 3.0;
         scored.push([sc, {
-          id: v.id, type: v.type, name: v.name, releaseInfo: String(v.year), imdbRating: v.rating,
-          description: v.pitch, _runtimeMinutes: v.runtime, _director: v.director, _pitch: v.pitch,
+          id: v.id, type: v.type, name: v.name, _originalTitle: v.orig || v.name, releaseInfo: String(v.year), imdbRating: v.rating,
+          description: v.pitch, _realDescription: v.pitch, genres: v.themes || [],
+          _runtimeMinutes: v.runtime, _director: v.director, _pitch: v.pitch, _fromVerifiedVault: true,
           poster: `https://images.metahub.space/poster/medium/${v.id}/img`,
           background: `https://images.metahub.space/background/medium/${v.id}/img`
         }]);
       }
     }
 
-    // B) Recherche Cloud multi-sources en parallèle (Google Translate FR->EN + Wikipedia EN/FR + Wikidata + TMDB + Cinemeta)
-    const strongVault = scored.filter(([s]) => s >= 200).length;
-    if (strongVault < 10 || actors.length || ctx.referenceTitle || unmatchedFr.length) {
+    // B) LLM Cloud officiel PirateFlix -> STRICTEMENT FILTRÉ par passesStrictThemeGate sur ses VRAIES métadonnées (impossible que L'Exorciste passe pour la boxe !)
+    const strongVault = scored.filter(([s]) => s >= 230).length;
+    let llmInterpretation = "";
+    if (!kidsRand && q.length >= 6 && (strongVault < 8 || actors.length || ctx.referenceTitle || unmatchedFr.length)) {
+      const llmRaw = await callCloudLlmCinechat(q);
+      if (llmRaw && Array.isArray(llmRaw.results) && llmRaw.results.length) {
+        llmInterpretation = String(llmRaw.interpretation || "").trim();
+        const resolved = (await Promise.all(llmRaw.results.slice(0, 16).map(r => resolveCloudLlmEntry(r, tmdbKey))))
+          .filter(c => c && !isExcluded(c.id, c.type, c.name));
+        for (const c of resolved) {
+          if (kidsRand && !isAllowedInWebKidsMode(c)) continue;
+          // VERROU ABSOLU ANTI-HORS-SUJET : rejette tout titre LLM qui ne colle pas au thème dans ses vraies métadonnées !
+          if (!passesStrictThemeGate(c, specificReq, unmatchedFr, actors)) continue;
+          const yrI = parseInt(String(c.releaseInfo || "").slice(0, 4), 10) || 0;
+          let sc = 160 + Math.max(0, 80 - ((c._rank || 20) * 4)) + yearBonus(yrI, true);
+          if (!hybridBoth) sc += (c.type === mediaType ? 40 : -35);
+          scored.push([sc, c]);
+        }
+      }
+    }
+
+    // C) Recherche Cloud multi-sources en parallèle (Google Translate FR->EN + Wikipedia EN/FR + Wikidata + TMDB) — aussi verrouillée par passesStrictThemeGate !
+    const strongAfterLlm = scored.filter(([s]) => s >= 200).length;
+    if (strongAfterLlm < 8 || actors.length || ctx.referenceTitle || unmatchedFr.length) {
       const enFromRules = CINECHAT_CONCEPT_RULES.filter(([t]) => concepts.includes(t) && t !== "kdrama").flatMap(([, , enL]) => enL.slice(0, 2));
       const trEn = freeTerms.length ? await cloudTranslateText(freeTerms.join(" "), "fr", "en") : "";
       const enFree = (alphanemaSortKey(trEn).match(/[a-z]{3,}/g) || []).filter(w => !["the", "and", "with", "about", "that", "from", "movie", "film", "series", "show", "story", "korean", "kdrama"].includes(w));
@@ -8362,7 +8438,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
             return works.slice(0, 24).map(r => {
               const mt = r.media_type === "tv" ? "series" : "movie";
               const m = tmdbResultToMeta(r, mt, "");
-              if (m) m._personHit = true;
+              if (m) { m._personHit = true; m._realDescription = String(r.overview || ""); }
               return m;
             }).filter(Boolean);
           } catch { return []; }
@@ -8377,26 +8453,24 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
             let u = `https://api.themoviedb.org/3/discover/${ep}?api_key=${encodeURIComponent(tmdbKey)}&language=fr-FR&with_keywords=${encodeURIComponent(kwIds)}&sort_by=vote_count.desc&vote_average.gte=5.8`;
             if (originLang) u += `&with_original_language=${originLang}`;
             const d = await fetchJson(u, 4500);
-            return (d?.results || []).slice(0, 14).map(r => tmdbResultToMeta(r, mediaType, "")).filter(Boolean);
+            return (d?.results || []).slice(0, 14).map(r => {
+              const m = tmdbResultToMeta(r, mediaType, "");
+              if (m) m._realDescription = String(r.overview || "");
+              return m;
+            }).filter(Boolean);
           } catch { return []; }
         })());
       }
       const livePool = (await Promise.all(livePromises)).flat();
-      const specRulesReq = CINECHAT_CONCEPT_RULES.filter(([t]) => specificReq.includes(t));
       for (const it of livePool) {
         if (!it?.id || isExcluded(it.id, it.type, it.name)) continue;
         if (kidsRand && !isAllowedInWebKidsMode(it)) continue;
-        const blob = alphanemaSortKey(`${it.name || ""} ${it.description || ""}`);
-        let themeHits = 0;
-        for (const [, pat, enL] of specRulesReq) {
-          if (pat.test(blob) || enL.some(ew => ew.length >= 3 && blob.includes(ew))) themeHits++;
-        }
+        if (!passesStrictThemeGate(it, specificReq, unmatchedFr, actors)) continue;
+        const blob = alphanemaSortKey(`${it.name || ""} ${it._realDescription || it.description || ""}`);
         const unmHits = unmatchedFr.filter(w => blob.includes(w)).length;
-        // Auto-vérification stricte anti-remplissage !
-        if (specificReq.length && !actors.length && !ctx.referenceTitle && themeHits === 0 && unmHits === 0) continue;
-        let sc = 65 + themeHits * 85 + unmHits * 95 + (it._personHit ? 120 : 0);
+        let sc = 110 + unmHits * 95 + (it._personHit ? 120 : 0);
         const yrI = parseInt(String(it.releaseInfo || "").slice(0, 4), 10) || 0;
-        sc += yearBonus(yrI, themeHits > 0 || unmHits > 0);
+        sc += yearBonus(yrI, true);
         if (originLang) {
           if (it.lang === originLang) sc += 55;
           else if (it.lang && it.lang !== originLang) sc -= 60;
@@ -8416,7 +8490,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     if (!scored.length) return null;
     scored.sort((a, b) => b[0] - a[0]);
     const topSc = scored[0][0];
-    const minKeep = Math.max(70, topSc * 0.42);
+    const minKeep = Math.max(85, topSc * 0.45);
     const seenIds = new Set(), seenNt = new Set(), unique = [];
     for (const [scVal, cand] of scored) {
       if (unique.length >= 6 && scVal < minKeep) break; // Anti-remplissage strict !
@@ -8453,9 +8527,9 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       horreur: "d'horreur", espace: "dans l'espace", enquete: "d'enquête", prison: "de prison / évasion"
     };
     const cLabel = concepts.map(c => conceptNames[c]).filter(Boolean).slice(0, 3).join(", ");
-    const interp = cLabel
+    const interp = llmInterpretation || (cLabel
       ? `${hybridBoth ? "Œuvres" : (mediaType === "series" ? "Séries / Animés" : "Films")} ${cLabel}${yw.min && yw.max ? ` (${yw.min}–${yw.max})` : (yw.target ? ` (vers ${yw.target})` : "")}.`
-      : `Résultats CinéChat Cloud pour « ${q.slice(0, 70)} ».`;
+      : `Résultats CinéChat Cloud pour « ${q.slice(0, 70)} ».`);
 
     return { pick: mainEnriched, pitch: mainPitch, interpretation: interp, alternatives: alts };
   }
@@ -8472,8 +8546,9 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       return dislikedKeys.has(k) || ctx.excludedIds.has(k) || ctx.excludedIds.has(String(id)) || (nt && ctx.excludedTitles.has(nt));
     };
 
-    // 0) Moteur IA CinéChat 100 % Cloud (ZERO dépendance PC — fonctionne 24h/24 sur tous les appareils)
-    const rawQ = String(ctx.lastQuery || ctx.topicQuery || "").trim();
+    // 0) Moteur IA CinéChat 100 % Cloud — TOUJOURS utiliser ctx.topicQuery en priorité (JAMAIS "Un autre" !)
+    const isFollowUpWord = /^(un autre|une autre|autre|suivant|prochain|encore un|autre proposition|autre chose)$/i.test(String(ctx.lastQuery || "").trim());
+    const rawQ = String((isFollowUpWord ? ctx.topicQuery : (ctx.topicQuery || ctx.lastQuery)) || "").trim();
     if (rawQ) {
       const cloudRes = await runCloudCinechatEngine(rawQ, ctx, key, isExcluded, kidsRand);
       if (cloudRes?.pick) return cloudRes;
@@ -8597,8 +8672,10 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       const alts = topPool.slice(1, 7).map(c => ({ pick: c, pitch: buildCinephilePitch(c, ctx) }));
       return { pick: enriched, pitch: buildCinephilePitch(enriched, ctx), alternatives: alts };
     }
-    if (hasSpecificTopic && !ctx.style) {
-      // Ne JAMAIS retourner un film générique hors-sujet (ex: Le Seigneur des Anneaux pour Yakuza) !
+    const qfSpecCheck = alphanemaSortKey(rawQ || "");
+    const rawHasSpecificConcept = CINECHAT_CONCEPT_RULES.some(([tag, pat]) => CINECHAT_SPECIFIC_CONCEPTS.has(tag) && pat.test(qfSpecCheck));
+    if (hasSpecificTopic || rawHasSpecificConcept) {
+      // Ne JAMAIS retourner un film générique hors-sujet (ex: L'Exorciste pour la boxe, ou Le Seigneur des Anneaux pour Yakuza) !
       return null;
     }
 
@@ -8825,7 +8902,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     document.getElementById("random-ai-another-btn")?.addEventListener("click", () => {
       unlockTtsAudioContext(true);
       unlockSafariSpeech();
-      runCinephileVoiceQuery(cinephileContext.lastQuery ? "Un autre" : "Un excellent film culte surprenant");
+      runCinephileQuery((cinephileContext.topicQuery || cinephileContext.lastQuery) ? "Un autre" : "Un excellent film culte surprenant", { speakPrompt: false });
     });
     document.getElementById("random-ai-reply-btn")?.addEventListener("click", () => {
       unlockTtsAudioContext(true);
@@ -10481,11 +10558,15 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
         unlockSafariSpeech();
         playWebTrailerForMeta(meta, preview);
       });
-      // Préchargement silencieux de la bande-annonce (VF priorité -> VO secours)
+      // Préchargement silencieux de la bande-annonce (VF / VOSTFR)
       discoverWebTrailerForMeta(meta, preview).then((tb) => {
         if (!tb || !tb.ok || state.currentDetail !== meta) return;
         const lbl = document.getElementById("detail-trailer-label");
-        if (lbl) lbl.textContent = tb.vf ? "Bande-annonce VF" : "Bande-annonce VO";
+        if (lbl) {
+          lbl.textContent = (tb.vf && tb.vo && tb.hasDistinctVf)
+            ? "Bande-annonce (VF / VOSTFR)"
+            : (tb.vf ? "Bande-annonce VF" : "Bande-annonce VOSTFR");
+        }
       }).catch(() => {});
 
       document.getElementById("btn-detail-fav").addEventListener("click", () => {
@@ -13382,47 +13463,82 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     if (webTrailerCache.has(key)) return webTrailerCache.get(key);
     const tmdbKey = (activeProfile()?.tmdbKey || "").trim();
 
-    // 1) Passerelle active (découverte VF + VO + proxy HLS CORS-free + captions VTT en 1 appel)
-    const gw = getActiveGateway();
-    if (gw) {
-      try {
-        const u = `${gw}/trailer/discover?id=${encodeURIComponent(id)}&type=${encodeURIComponent(type)}${tmdbKey ? `&tmdbKey=${encodeURIComponent(tmdbKey)}` : ""}`;
-        const d = await fetchJson(u, 11000, 300000);
-        if (d && d.ok) {
-          d._gateway = gw;
-          webTrailerCache.set(key, d);
-          return d;
-        }
-      } catch {}
-    }
+    const extractTmdbYtKeys = (obj) => {
+      const arr = Array.isArray(obj?.results) ? obj.results : [];
+      const scored = [];
+      for (const v of arr) {
+        if (String(v?.site || "").toLowerCase() !== "youtube") continue;
+        const k = String(v?.key || "").replace(/[^A-Za-z0-9_-]/g, "");
+        if (k.length < 6) continue;
+        const t = String(v?.type || "").toLowerCase();
+        const nm = String(v?.name || "").toLowerCase();
+        let sc = 0;
+        if (t === "trailer") sc += 40; else if (t === "teaser") sc += 15;
+        if (v?.official) sc += 20;
+        if (nm.includes("vf") || nm.includes("français") || nm.includes("francais") || nm.includes("bande-annonce") || nm.includes("bande annonce")) sc += 15;
+        if (nm.includes("vost")) sc -= 12;
+        scored.push([sc, k]);
+      }
+      scored.sort((a, b) => b[0] - a[0]);
+      return [...new Set(scored.map(x => x[1]))];
+    };
 
-    // 2) Repli direct client : TMDB Public FR (VF) + Cinemeta (VO) + Edge Worker /trailer/resolve
+    // 1) Découverte 100 % Cloud en parallèle : TMDB API (fr-FR + en-US si clé) + TMDB Public FR (VF) + Cinemeta (VO)
     try {
-      const [frMeta, voMeta] = await Promise.all([
-        fetchJson(`https://tmdb.elfhosted.com/%7B%22language%22%3A%22fr-FR%22%7D/meta/${type}/${encodeURIComponent(id)}.json`, 5500, 300000).catch(() => null),
-        fetchJson(`https://v3-cinemeta.strem.io/meta/${type}/${encodeURIComponent(id)}.json`, 5500, 300000).catch(() => null)
+      const tmdbEp = type === "movie" ? "movie" : "tv";
+      const tmdbJob = (async () => {
+        if (!tmdbKey) return { vf: [], vo: [] };
+        let tid = "";
+        if (String(id).toLowerCase().startsWith("tmdb:")) tid = String(id).slice(5).split(":")[0];
+        else if (String(id).startsWith("tt")) {
+          const fd = await fetchJson(`https://api.themoviedb.org/3/find/${encodeURIComponent(id)}?api_key=${encodeURIComponent(tmdbKey)}&external_source=imdb_id`, 4500, 300000).catch(() => null);
+          const hit = (type === "movie" ? fd?.movie_results?.[0] : fd?.tv_results?.[0]) || fd?.movie_results?.[0] || fd?.tv_results?.[0];
+          if (hit?.id) tid = String(hit.id);
+        }
+        if (!tid) return { vf: [], vo: [] };
+        const [frD, enD] = await Promise.all([
+          fetchJson(`https://api.themoviedb.org/3/${tmdbEp}/${tid}/videos?api_key=${encodeURIComponent(tmdbKey)}&language=fr-FR`, 4500, 300000).catch(() => null),
+          fetchJson(`https://api.themoviedb.org/3/${tmdbEp}/${tid}/videos?api_key=${encodeURIComponent(tmdbKey)}&language=en-US`, 4500, 300000).catch(() => null)
+        ]);
+        return { vf: extractTmdbYtKeys(frD), vo: extractTmdbYtKeys(enD) };
+      })();
+
+      const [tmdbIds, frMeta, voMeta] = await Promise.all([
+        tmdbJob,
+        fetchJson(`https://tmdb.elfhosted.com/%7B%22language%22%3A%22fr-FR%22%7D/meta/${type}/${encodeURIComponent(id)}.json`, 5000, 300000).catch(() => null),
+        fetchJson(`https://v3-cinemeta.strem.io/meta/${type}/${encodeURIComponent(id)}.json`, 5000, 300000).catch(() => null)
       ]);
-      const vfCands = ((frMeta?.meta?.trailers) || []).map(t => t?.source).filter(Boolean);
-      const voCands = ((voMeta?.meta?.trailers) || []).map(t => t?.source).filter(Boolean);
-      const edge = getEdgeGateway() || gw || "";
+      const pubFr = ((frMeta?.meta?.trailers) || []).map(t => String(t?.source || "").replace(/[^A-Za-z0-9_-]/g, "")).filter(s => s.length >= 6);
+      const cmVo = ((voMeta?.meta?.trailers) || []).map(t => String(t?.source || "").replace(/[^A-Za-z0-9_-]/g, "")).filter(s => s.length >= 6);
+      const vfCandsAll = [...new Set([...tmdbIds.vf, ...pubFr])];
+      const voCandsAll = [...new Set([...tmdbIds.vo, ...cmVo])];
+      const vfCands = vfCandsAll.filter(k => !voCandsAll.includes(k));
+      const voCands = voCandsAll.filter(k => !vfCands.includes(k));
+
+      // Essai résolution HLS native via passerelle si dispo, sinon YouTube embed officiel (0 Erreur 153 grâce à strict-origin-when-cross-origin !)
+      const gw = getHealthyGateway() || "";
       const resolveCand = async (cands) => {
+        if (!cands.length) return null;
         for (const c of cands.slice(0, 2)) {
-          if (edge) {
+          if (gw) {
             try {
-              const r = await fetchJson(`${edge}/trailer/resolve?yt=${encodeURIComponent(c)}`, 6000, 300000);
-              if (r && r.ok) return Object.assign({}, r, { _gateway: edge });
+              const r = await fetchJson(`${gw}/trailer/resolve?yt=${encodeURIComponent(c)}`, 4500, 300000);
+              if (r && r.ok) return Object.assign({}, r, { videoId: c, _gateway: gw });
             } catch {}
           }
         }
-        return cands[0] ? { ok: false, videoId: cands[0] } : null;
+        return { ok: true, videoId: cands[0], embedOnly: true };
       };
-      const [vfRes, voRes] = await Promise.all([resolveCand(vfCands), resolveCand(voCands)]);
-      const same = vfRes?.videoId && voRes?.videoId && vfRes.videoId === voRes.videoId;
+      const [vfRes, voRes] = await Promise.all([
+        resolveCand(vfCands.length ? vfCands : (voCands.length ? [] : vfCandsAll)),
+        resolveCand(voCands.length ? voCands : voCandsAll)
+      ]);
       const bundle = {
         ok: Boolean(vfRes || voRes),
-        vf: same ? null : vfRes,
-        vo: voRes || vfRes,
-        _gateway: edge
+        vf: vfRes || null,
+        vo: voRes || vfRes || null,
+        hasDistinctVf: Boolean(vfRes && (!voRes || vfRes.videoId !== voRes.videoId)),
+        _gateway: gw
       };
       if (bundle.ok) webTrailerCache.set(key, bundle);
       return bundle;
@@ -13434,6 +13550,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
   function removeWebTrailerFallbackIframe() {
     const old = document.getElementById("trailer-yt-fallback");
     if (old) old.remove();
+    document.getElementById("nf-hud")?.classList.remove("trailer-embed-mode");
   }
 
   async function startWebTrailerTrack(track, langKey, titleText, gwBase) {
@@ -13447,16 +13564,16 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     state.activeLangMode = langKey === "vf" ? "vf" : "vostfr";
     updateLangToggleButton();
     const langBtnLbl = document.getElementById("btn-player-lang-label");
-    if (langBtnLbl) langBtnLbl.textContent = langKey === "vf" ? "BA VF" : "BA VO";
+    if (langBtnLbl) langBtnLbl.textContent = langKey === "vf" ? "VF" : "VOSTFR";
 
     const cleanTitle = sanitizeCleanMetaTitle(titleText) || "Bande-annonce";
-    document.getElementById("player-title").textContent = `${cleanTitle} — Bande-annonce (${langKey.toUpperCase()})`;
-    document.getElementById("nf-subtitle-line").textContent = langKey === "vf" ? "Version Française (VF)" : "Version Originale (VO)";
+    document.getElementById("player-title").textContent = `${cleanTitle} — Bande-annonce (${langKey === "vf" ? "VF" : "VOSTFR"})`;
+    document.getElementById("nf-subtitle-line").textContent = langKey === "vf" ? "Bande-annonce VF — cliquez VF/VOSTFR pour changer" : "Bande-annonce VOSTFR (sous-titres FR) — cliquez VF/VOSTFR pour changer";
 
-    const base = track?._gateway || gwBase || getActiveGateway() || getEdgeGateway() || "";
-    const hlsPlayUrl = (track?.proxyHlsUrl && base)
+    const base = track?._gateway || gwBase || getHealthyGateway() || "";
+    const hlsPlayUrl = (!track?.embedOnly && track?.proxyHlsUrl && base)
       ? `${base.replace(/\/+$/, "")}${track.proxyHlsUrl}`
-      : (track?.hlsUrl || "");
+      : (!track?.embedOnly ? (track?.hlsUrl || "") : "");
 
     // Charge les sous-titres de la bande-annonce dans notre moteur natif (ST + Voix ST HD !)
     const caps = Array.isArray(track?.captions) ? track.captions : [];
@@ -13476,7 +13593,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     }
 
     if (hlsPlayUrl) {
-      setSpinner(true, `Chargement bande-annonce ${langKey.toUpperCase()}…`);
+      setSpinner(true, `Chargement bande-annonce ${langKey === "vf" ? "VF" : "VOSTFR"}…`);
       const isNativeHls = isAppleSafariBrowser() && Boolean(videoEl.canPlayType("application/vnd.apple.mpegurl"));
       try {
         if (isNativeHls) {
@@ -13501,7 +13618,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
           hls.on(window.Hls.Events.ERROR, (_, data) => {
             if (data?.fatal && state.isTrailerPlayback) {
               setSpinner(false, "");
-              if (track?.videoId) mountWebTrailerFallbackIframe(track.videoId);
+              if (track?.videoId) mountWebTrailerFallbackIframe(track.videoId, langKey);
             }
           });
           return true;
@@ -13509,27 +13626,35 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       } catch {}
     }
 
-    // Secours ultime uniquement si aucun flux HLS direct disponible
+    // Lecteur YouTube officiel sans Erreur 153 (Referer strict-origin-when-cross-origin + barre VF/VOSTFR toujours accessible !)
     setSpinner(false, "");
     if (track?.videoId) {
-      mountWebTrailerFallbackIframe(track.videoId);
+      mountWebTrailerFallbackIframe(track.videoId, langKey);
       return true;
     }
     return false;
   }
 
-  function mountWebTrailerFallbackIframe(videoId) {
+  function mountWebTrailerFallbackIframe(videoId, langKey = "vf") {
     removeWebTrailerFallbackIframe();
     const stage = document.getElementById("player-stage");
     if (!stage || !videoId) return;
+    const isVostfr = langKey !== "vf";
+    const origin = (window.location && /^https?:/.test(window.location.origin)) ? `&origin=${encodeURIComponent(window.location.origin)}` : "";
     const ifr = document.createElement("iframe");
     ifr.id = "trailer-yt-fallback";
-    ifr.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?autoplay=1&rel=0&hl=fr&cc_lang_pref=fr`;
-    ifr.allow = "autoplay; fullscreen; encrypted-media; picture-in-picture";
+    ifr.referrerPolicy = "strict-origin-when-cross-origin";
+    ifr.src = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&playsinline=1&rel=0&modestbranding=1&hl=fr&cc_lang_pref=fr&cc_load_policy=${isVostfr ? 1 : 0}&enablejsapi=1${origin}`;
+    ifr.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen";
     ifr.allowFullscreen = true;
-    ifr.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:12;background:#000;";
+    ifr.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:4;background:#000;";
     stage.appendChild(ifr);
-    showHud(false);
+    // Garder la barre supérieure (Retour) et la barre inférieure (choix VF / VOSTFR) TOUJOURS visibles et cliquables !
+    const hud = document.getElementById("nf-hud");
+    if (hud) {
+      hud.classList.remove("hud-hidden");
+      hud.classList.add("trailer-embed-mode");
+    }
   }
 
   async function switchWebTrailerLanguage(targetLang) {
@@ -13537,11 +13662,15 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     if (!tb) return;
     const track = targetLang === "vf" ? tb.vf : tb.vo;
     if (!track) {
-      showToast(targetLang === "vf" ? "Aucune bande-annonce VF disponible (VO en cours)" : "Aucune bande-annonce VO séparée disponible");
+      if (targetLang === "vf") {
+        showToast("Aucune bande-annonce VF publiée pour ce titre — VOSTFR actif", 2600);
+      } else {
+        showToast("Aucune bande-annonce VO séparée disponible", 2400);
+      }
       return;
     }
     tb.activeLang = targetLang;
-    showToast(targetLang === "vf" ? "Bande-annonce VF…" : "Bande-annonce VO…");
+    showToast(targetLang === "vf" ? "Bande-annonce VF…" : "Bande-annonce VOSTFR (sous-titres FR)…");
     await startWebTrailerTrack(track, targetLang, tb.title, tb._gateway);
   }
 
@@ -13549,7 +13678,11 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     const btnLbl = document.getElementById("detail-trailer-label");
     if (btnLbl) btnLbl.textContent = "Recherche…";
     const tb = await discoverWebTrailerForMeta(meta, preview);
-    if (btnLbl) btnLbl.textContent = tb?.vf ? "Bande-annonce VF" : "Bande-annonce";
+    if (btnLbl) {
+      btnLbl.textContent = (tb?.vf && tb?.vo && tb.hasDistinctVf)
+        ? "Bande-annonce (VF / VOSTFR)"
+        : (tb?.vf ? "Bande-annonce VF" : "Bande-annonce VOSTFR");
+    }
     if (!tb || !tb.ok || (!tb.vf && !tb.vo)) {
       showToast("Aucune bande-annonce trouvée pour ce titre");
       return;
@@ -13575,7 +13708,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     setBackgroundInertForPlayer(true);
     document.getElementById("btn-next-episode")?.classList.add("hidden");
     if (!wantVo && chosenLang === "vo") {
-      showToast("Bande-annonce en VO (VF non publiée)", 2800);
+      showToast("Bande-annonce en VOSTFR (VF non publiée)", 2800);
     }
     await startWebTrailerTrack(chosenTrack, chosenLang, state.trailerBundle.title, tb._gateway);
   }

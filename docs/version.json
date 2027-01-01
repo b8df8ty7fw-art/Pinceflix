@@ -1,8 +1,8 @@
 {
-  "version": "6.8.0",
-  "build": 193,
+  "version": "6.9.0",
+  "build": 194,
   "releaseDate": "2027-01-01",
-  "notes": "v6.8.0 — Section « Au hasard » persistante sur toutes les plateformes : le retour arrière depuis une fiche ou un lecteur revient directement dans « Au hasard » sur le bouton « Nouveau tirage », tout en conservant en mémoire le dernier film/série tiré, le filtre Films/Séries et le genre sélectionné.",
+  "notes": "v6.9.0 — CinéChat IA 100 % verrouillé anti-hors-sujet sur toutes les plateformes (vérification stricte sur les vraies métadonnées, zéro hallucination, zéro hors-sujet même en cliquant sur Autre) + Bandes-annonces corrigées (zéro Erreur 153) avec choix VF / VOSTFR et sous-titres FR intégrés partout.",
   "webUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

@@ -111,7 +111,10 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     }
     var activeLangMode by remember {
         mutableStateOf(
-            if (activeAdMode || isFrenchOriginalContent) PlaybackLanguageMode.VF
+            if (request.isTrailer) {
+                val firstBlob = "${request.streams.getOrNull(request.startIndex)?.name.orEmpty()} ${request.streams.getOrNull(request.startIndex)?.title.orEmpty()}".uppercase()
+                if (firstBlob.contains("VF")) PlaybackLanguageMode.VF else PlaybackLanguageMode.VOSTFR
+            } else if (activeAdMode || isFrenchOriginalContent) PlaybackLanguageMode.VF
             else appState.preferredLanguageMode(request.preview, request.canonicalContentId)
         )
     }
@@ -479,6 +482,61 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     }
 
     fun applyLanguageMode(mode: PlaybackLanguageMode, announceToast: Boolean = false, allowStreamFallback: Boolean = false) {
+        // Mode Bande-annonce : bascule fluide entre les flux « Bande-annonce VF » (sans ST) et « Bande-annonce VO » (VOSTFR + ST FR / Voix ST) !
+        if (isTrailer) {
+            val targetIdx = activeStreams.indexOfFirst { st ->
+                val blob = "${st.name.orEmpty()} ${st.title.orEmpty()} ${st.description.orEmpty()}".uppercase()
+                if (mode == PlaybackLanguageMode.VF) blob.contains("VF") else (blob.contains("VO") && !blob.contains("VF"))
+            }
+            if (targetIdx < 0) {
+                if (announceToast) {
+                    showToast(
+                        if (mode == PlaybackLanguageMode.VF) "Aucune bande-annonce VF publiée — VOSTFR actif"
+                        else "Aucune bande-annonce VO séparée disponible"
+                    )
+                }
+                return
+            }
+            activeLangMode = mode
+            appState.setPreferredLanguageMode(request.preview, mode, request.canonicalContentId)
+            val pbTr = exoPlayer.trackSelectionParameters.buildUpon()
+            pbTr.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            pbTr.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            exoPlayer.trackSelectionParameters = pbTr.build()
+            if (mode == PlaybackLanguageMode.VF) {
+                useExternalSubs = false
+                selectedSubKey = "off"
+                subEngine.isReadingEnabled = false
+                subEngine.stopSpeaking()
+                currentSubtitleText = ""
+            } else {
+                useExternalSubs = true
+                selectedSubKey = "ext:0"
+                subEngine.isReadingEnabled = appState.autoReadSubtitles
+                val frSub = activeSubtitles.firstOrNull { it.isFrench } ?: activeSubtitles.firstOrNull()
+                if (frSub != null && subEngine.externalCuesCount == 0) {
+                    scope.launch { subEngine.loadExternalSubtitles(frSub.url) }
+                }
+            }
+            if (targetIdx != currentIdx) {
+                currentIdx = targetIdx
+                isBuffering = true
+                appliedInitialTracks = true
+                activeStreams.getOrNull(targetIdx)?.url?.let { u ->
+                    exoPlayer.setMediaItem(MediaItem.fromUri(u), 0L)
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
+                }
+            }
+            if (announceToast) {
+                showToast(
+                    if (mode == PlaybackLanguageMode.VF) "Bande-annonce VF (sans sous-titres)"
+                    else "Bande-annonce VOSTFR (sous-titres FR)"
+                )
+            }
+            return
+        }
+
         val tracks = exoPlayer.currentTracks
         val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
         val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
