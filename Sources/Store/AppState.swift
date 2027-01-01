@@ -251,6 +251,17 @@ final class AppState: ObservableObject {
     @Published var restoreHomeCardNonce: Int = 0
     var isRestoringHomeCard: Bool = false
 
+    // État persistant « Au hasard » (jamais réinitialisé au retour d'une fiche / lecteur : Films/Séries + Style + dernier tirage)
+    @Published var randomFilterRaw: String = "movie"
+    @Published var randomSelectedStyleKey: String = "all"
+    @Published var randomPickedItem: MetaPreview? = nil
+    @Published var randomPickedRuntime: Int = 0
+    @Published var randomPickedAiPitch: String = ""
+    var randomSeenIds: Set<String> = []
+    var randomSeenTitles: Set<String> = []
+    @Published var openedDetailFromRandom: Bool = false
+    @Published var focusRandomRollNonce: Int = 0
+
     func rememberHomeCard(rowId: String, cardId: String) {
         lastOpenedHomeRowId = rowId
         lastOpenedHomeCardId = cardId
@@ -2959,6 +2970,14 @@ final class AppState: ObservableObject {
 
     func selectProfile(_ profile: AddonProfile) async {
         let switched = (activeProfileId != profile.id)
+        if switched {
+            randomPickedItem = nil
+            randomPickedRuntime = 0
+            randomPickedAiPitch = ""
+            randomSeenIds.removeAll()
+            randomSeenTitles.removeAll()
+            openedDetailFromRandom = false
+        }
         activeProfileId = profile.id
         loadProfileScopedData(for: profile.id)
         loadTvScopedData(for: profile)

@@ -2103,15 +2103,16 @@ fun SearchScreen(appState: AppState) {
 
 @Composable
 fun RandomPickerScreen(appState: AppState) {
-    var filter by remember { mutableStateOf("movie") }
-    var selectedStyleKey by remember { mutableStateOf("all") }
+    // État stocké dans AppState -> conservé intact (Films/Séries + Style + dernier tirage) au retour d'une fiche ou du lecteur !
+    val filter = appState.randomFilter
+    val selectedStyleKey = appState.randomSelectedStyleKey
     var showStyleDialog by remember { mutableStateOf(false) }
-    var picked by remember { mutableStateOf<MetaPreview?>(null) }
+    val picked = appState.randomPickedItem
     var rolling by remember { mutableStateOf(false) }
 
     // Mémoire de session anti-répétition infinie (ID brut + ID enrichi + titre normalisé -> 0 boucle !)
-    val seenIds = remember { mutableSetOf<String>() }
-    val seenTitles = remember { mutableSetOf<String>() }
+    val seenIds = appState.randomSeenIds
+    val seenTitles = appState.randomSeenTitles
 
     val scope = rememberCoroutineScope()
     val movieFilterFocus = remember { FocusRequester() }
@@ -2136,8 +2137,8 @@ fun RandomPickerScreen(appState: AppState) {
         if (rolling) return
         scope.launch {
             rolling = true
-            val targetType = if (filter == "series") "series" else "movie"
-            val styleKey = selectedStyleKey
+            val targetType = if (appState.randomFilter == "series") "series" else "movie"
+            val styleKey = appState.randomSelectedStyleKey
             val hardExcluded = buildSet {
                 addAll(seenIds)
                 appState.favorites.forEach { add(it.uniqueKey) }
@@ -2168,7 +2169,7 @@ fun RandomPickerScreen(appState: AppState) {
             val rawChoice = pool.firstOrNull()
             if (rawChoice != null) {
                 val enriched = StremioClient.resolveMetaPreview(appState.activeBaseURL, rawChoice.type, rawChoice.id, appState.effectiveTmdbApiKey) ?: rawChoice
-                picked = enriched
+                appState.randomPickedItem = enriched
                 markSeen(rawChoice, enriched)
             }
             rolling = false
@@ -2180,11 +2181,31 @@ fun RandomPickerScreen(appState: AppState) {
 
     OnNonceChange(appState.enterTabContentNonce) {
         if (appState.isTV && appState.selectedTab == 3) {
-            runCatching { movieFilterFocus.requestFocus() }
+            runCatching {
+                if (appState.randomPickedItem != null) rollBtnFocusRequester.requestFocus()
+                else movieFilterFocus.requestFocus()
+            }
         }
     }
 
-    LaunchedEffect(Unit) { if (picked == null) roll(keepRollFocus = false) }
+    // Retour depuis la fiche détail / lecteur d'un titre tiré au sort -> reste sur ce titre + focus DIRECT sur « Nouveau tirage » !
+    OnNonceChange(appState.focusRandomRollNonce) {
+        if (appState.selectedTab == 3 && appState.activeDetailPreview == null && appState.activePlayback == null) {
+            TvFocusCoordinator.markTransition(350L)
+            kotlinx.coroutines.delay(75)
+            runCatching { rollBtnFocusRequester.requestFocus() }
+        }
+    }
+
+    OnNonceChange(appState.restoreFocusNonce) {
+        if (appState.isTV && appState.selectedTab == 3 && appState.activeDetailPreview == null && appState.activePlayback == null) {
+            TvFocusCoordinator.markTransition(300L)
+            kotlinx.coroutines.delay(65)
+            runCatching { rollBtnFocusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(Unit) { if (appState.randomPickedItem == null) roll(keepRollFocus = false) }
 
     val topControlsRequesters = remember { listOf(movieFilterFocus, seriesFilterFocus, styleBtnFocus, rollBtnFocusRequester) }
     val bottomActionsRequesters = remember { listOf(watchBtnFocusRequester, favBtnFocusRequester, likeBtnFocusRequester, dislikeBtnFocusRequester) }
@@ -2255,7 +2276,7 @@ fun RandomPickerScreen(appState: AppState) {
             PirateFlixFocusPill(
                 text = "Films",
                 selected = filter == "movie",
-                onClick = { filter = "movie"; roll(keepRollFocus = false) },
+                onClick = { appState.randomFilter = "movie"; roll(keepRollFocus = false) },
                 modifier = Modifier.focusRequester(movieFilterFocus).then(topRowDpad(0)),
                 fontSize = if (appState.isTV) 13.sp else 12.sp,
                 horizontalPadding = if (appState.isTV) 14.dp else 10.dp,
@@ -2264,7 +2285,7 @@ fun RandomPickerScreen(appState: AppState) {
             PirateFlixFocusPill(
                 text = "Séries",
                 selected = filter == "series",
-                onClick = { filter = "series"; roll(keepRollFocus = false) },
+                onClick = { appState.randomFilter = "series"; roll(keepRollFocus = false) },
                 modifier = Modifier.focusRequester(seriesFilterFocus).then(topRowDpad(1)),
                 fontSize = if (appState.isTV) 13.sp else 12.sp,
                 horizontalPadding = if (appState.isTV) 14.dp else 10.dp,
@@ -2459,7 +2480,7 @@ fun RandomPickerScreen(appState: AppState) {
                                 text = opt.label,
                                 selected = selectedStyleKey == opt.key,
                                 onClick = {
-                                    selectedStyleKey = opt.key
+                                    appState.randomSelectedStyleKey = opt.key
                                     dismissStylePicker()
                                     roll(keepRollFocus = false)
                                 },

@@ -412,6 +412,11 @@ private struct TVRootShell: View {
         }
         .onChange(of: appState.returnToHomeTrigger) { _, _ in
             appState.recordUserActivity()
+            if appState.openedDetailFromRandom {
+                selectedTab = .random
+                appState.focusRandomRollNonce &+= 1
+                return
+            }
             selectedTab = .home
             if appState.lastOpenedHomeCardId != nil {
                 appState.restoreHomeCardNonce &+= 1
@@ -708,7 +713,12 @@ struct PirateFlixApp: App {
                             }
                         }
                         .onChange(of: appState.returnToHomeTrigger) { _, _ in
-                            iosSelectedTab = 0
+                            if appState.openedDetailFromRandom {
+                                iosSelectedTab = 3
+                                appState.focusRandomRollNonce &+= 1
+                            } else {
+                                iosSelectedTab = 0
+                            }
                         }
                         #endif
                     }

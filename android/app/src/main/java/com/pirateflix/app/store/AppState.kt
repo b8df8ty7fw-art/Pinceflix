@@ -114,6 +114,15 @@ class AppState(application: Application) : AndroidViewModel(application) {
     var isSearching by mutableStateOf(false)
     var recentSearches by mutableStateOf<List<String>>(emptyList())
 
+    // État persistant « Au hasard » (jamais réinitialisé au retour d'une fiche ou d'un épisode !)
+    var randomFilter by mutableStateOf("movie")
+    var randomSelectedStyleKey by mutableStateOf("all")
+    var randomPickedItem by mutableStateOf<MetaPreview?>(null)
+    val randomSeenIds = mutableSetOf<String>()
+    val randomSeenTitles = mutableSetOf<String>()
+    var openedDetailFromRandom by mutableStateOf(false)
+    var focusRandomRollNonce by mutableIntStateOf(0)
+
     // Réglages (alignés sur PirateFlix / Pinceflix v5.0.0)
     var appTheme by mutableStateOf("pirateflix")
     var playIntroOnLaunch by mutableStateOf(true)
@@ -982,6 +991,9 @@ class AppState(application: Application) : AndroidViewModel(application) {
     // MARK: - Navigation
 
     fun openDetail(preview: MetaPreview, resumeEpId: String? = null, originKey: String? = null) {
+        if (activeDetailPreview == null) {
+            openedDetailFromRandom = (selectedTab == 3)
+        }
         if (originKey != null) lastOpenedOriginKey = originKey
         pendingReturnToContinueWatchingPreview = null
         activeDetailPreview = preview
@@ -1019,10 +1031,17 @@ class AppState(application: Application) : AndroidViewModel(application) {
     }
 
     fun closeDetail() {
+        val fromRandom = openedDetailFromRandom || selectedTab == 3
+        openedDetailFromRandom = false
         val watched = pendingReturnToContinueWatchingPreview
         pendingReturnToContinueWatchingPreview = null
         activeDetailPreview = null
         activeDetailResumeEpId = null
+        if (fromRandom) {
+            selectedTab = 3
+            focusRandomRollNonce++
+            return
+        }
         if (watched != null && focusItemInContinueWatching(watched)) {
             return
         }
@@ -1349,6 +1368,10 @@ class AppState(application: Application) : AndroidViewModel(application) {
         if (switched) {
             homeRows = emptyList()
             heroSlides = emptyList()
+            randomPickedItem = null
+            randomSeenIds.clear()
+            randomSeenTitles.clear()
+            openedDetailFromRandom = false
         }
         showIntroNow = playIntroOnLaunch
         persistProfileScopedData()

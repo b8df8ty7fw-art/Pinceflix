@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "6.7.0";
+  const APP_VERSION = "6.8.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -10107,6 +10107,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
   let lastReturnOrigin = null;
   let webLastWatchedPreview = null;
   let webPendingReturnToCw = false;
+  let webOpenedDetailFromRandom = false;
 
   function focusWatchedItemInContinueWatching(preview) {
     const cwRow = document.getElementById("continue-watching-row");
@@ -10133,10 +10134,36 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
   function closeDetailOverlay() {
     detailOverlay.classList.add("hidden");
     if (playerOverlay?.classList.contains("hidden")) {
+      const randTab = document.getElementById("tab-random");
+      const returnToRandom = webOpenedDetailFromRandom || Boolean(randTab && !randTab.classList.contains("hidden"));
+      if (returnToRandom) {
+        webOpenedDetailFromRandom = false;
+        webPendingReturnToCw = false;
+        if (randTab?.classList.contains("hidden")) {
+          switchTab("random");
+        }
+        // Restaure les boutons Films/Séries + genre exact en mémoire sans relancer un tirage automatique
+        document.querySelectorAll(".random-filter-btn").forEach(b => {
+          b.classList.toggle("active", (b.dataset.filter || "movie") === (state.randomFilter || "movie"));
+        });
+        const gSel = document.getElementById("random-genre-select");
+        if (gSel && gSel.value !== (randomSelectedStyle || "all")) {
+          gSel.value = randomSelectedStyle || "all";
+        }
+        requestAnimationFrame(() => {
+          window.scrollTo(0, 0);
+          const rollBtn = document.getElementById("btn-roll-random");
+          if (rollBtn) {
+            try { rollBtn.scrollIntoView({ behavior: "instant", block: "nearest", inline: "nearest" }); } catch {}
+            try { rollBtn.focus({ preventScroll: true }); } catch {}
+          }
+        });
+        return;
+      }
       if (webPendingReturnToCw && webLastWatchedPreview) {
         const target = webLastWatchedPreview;
         webPendingReturnToCw = false;
-        if (document.getElementById("view-home")?.classList.contains("hidden")) {
+        if (document.getElementById("tab-home")?.classList.contains("hidden")) {
           switchTab("home");
         }
         requestAnimationFrame(() => {
@@ -10232,6 +10259,11 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
   }
 
   async function openDetail(preview, forceAutoPlay = false, resumeEpisodeId = null) {
+    const wasDetailClosed = detailOverlay.classList.contains("hidden");
+    if (wasDetailClosed) {
+      const randTab = document.getElementById("tab-random");
+      webOpenedDetailFromRandom = Boolean(randTab && !randTab.classList.contains("hidden"));
+    }
     captureHomeReturnOrigin();
     warmUpWebNeuralGateway();
     const p = activeProfile();

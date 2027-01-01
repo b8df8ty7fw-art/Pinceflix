@@ -889,13 +889,17 @@ struct DetailView: View {
                 .environmentObject(appState)
         }
         .onDisappear {
-            if didLaunchPlaybackInDetail {
+            if appState.openedDetailFromRandom {
+                appState.focusRandomRollNonce &+= 1
+            } else if didLaunchPlaybackInDetail {
                 syncContinueWatchingReturnAnchor()
                 appState.restoreHomeCardNonce &+= 1
             }
         }
         .onChange(of: appState.returnToHomeTrigger) { _, _ in
-            syncContinueWatchingReturnAnchor()
+            if !appState.openedDetailFromRandom {
+                syncContinueWatchingReturnAnchor()
+            }
             activePlayback = nil
             dismissDetail()
         }

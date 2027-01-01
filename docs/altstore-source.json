@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "6.8.0",
+          "date": "2027-01-01",
+          "localizedDescription": "v6.8.0 : Retour intelligent dans « Au hasard » sur toutes les plateformes — le retour arrière depuis une fiche ou un lecteur reste sur « Au hasard » avec le dernier titre tiré, le choix Films/Séries et le genre conservés en mémoire, et place directement le focus sur « Nouveau tirage ».",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "6.7.0",
           "date": "2027-01-01",
           "localizedDescription": "v6.7.0 : Glissement tactile du doigt d'une section à l'autre avec passage automatique au relâchement (Web, Android, iOS/iPadOS), CinéChat IA 100 % Cloud sans dépendance au PC, et suggestions « Parce que vous avez regardé » 100 % cohérentes sous chaque film et série.",

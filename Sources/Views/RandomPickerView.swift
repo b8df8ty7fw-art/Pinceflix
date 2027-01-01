@@ -13,21 +13,34 @@ struct RandomPickerView: View {
     #endif
 
     @StateObject private var voice = CinephileVoiceController()
-    @State private var filter: RandomMediaFilter = .movie
-    @State private var selectedStyleKey: String = "all"
     @State private var showStyleSheet: Bool = false
     @State private var aiMode: Bool = false
 
-    @State private var pickedItem: MetaPreview?
-    @State private var pickedRuntime: Int = 0
-    @State private var pickedAiPitch: String = ""
     @State private var selectedItemForDetail: MetaPreview?
     @State private var isRolling = false
     @State private var rollGeneration: Int = 0
 
-    // Mémoire session anti-répétition infinie (ID brut + ID enrichi + titre normalisé -> 0 boucle !)
-    @State private var seenIds: Set<String> = []
-    @State private var seenTitles: Set<String> = []
+    // État persistant stocké dans AppState -> conservé au retour d'une fiche / lecteur (Films/Séries + Style + dernier tirage) !
+    private var filter: RandomMediaFilter {
+        get { appState.randomFilterRaw == "series" ? .series : .movie }
+        nonmutating set { appState.randomFilterRaw = (newValue == .series) ? "series" : "movie" }
+    }
+    private var selectedStyleKey: String {
+        get { appState.randomSelectedStyleKey }
+        nonmutating set { appState.randomSelectedStyleKey = newValue }
+    }
+    private var pickedItem: MetaPreview? {
+        get { appState.randomPickedItem }
+        nonmutating set { appState.randomPickedItem = newValue }
+    }
+    private var pickedRuntime: Int {
+        get { appState.randomPickedRuntime }
+        nonmutating set { appState.randomPickedRuntime = newValue }
+    }
+    private var pickedAiPitch: String {
+        get { appState.randomPickedAiPitch }
+        nonmutating set { appState.randomPickedAiPitch = newValue }
+    }
 
     // État conversationnel Assistant Cinéphile IA
     @State private var aiCtx = CinephileQueryContext(type: "movie")
@@ -42,6 +55,8 @@ struct RandomPickerView: View {
         case movie, series, style, aiToggle, roll, dictation, voiceToggle, watch, fav, like, dislike
     }
     @FocusState private var tvFocus: RandomTvFocus?
+    #else
+    @FocusState private var mobileRollFocused: Bool
     #endif
 
     private var isTV: Bool {
@@ -62,6 +77,30 @@ struct RandomPickerView: View {
             .navigationDestination(item: $selectedItemForDetail) { item in
                 DetailView(preview: item)
             }
+            .onChange(of: selectedItemForDetail) { oldVal, newVal in
+                if oldVal != nil && newVal == nil {
+                    appState.openedDetailFromRandom = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) {
+                        tvFocus = .roll
+                    }
+                }
+            }
+            .onChange(of: appState.focusRandomRollNonce) { _, _ in
+                if selectedItemForDetail == nil {
+                    appState.openedDetailFromRandom = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) {
+                        tvFocus = .roll
+                    }
+                }
+            }
+            .onAppear {
+                if appState.openedDetailFromRandom && selectedItemForDetail == nil {
+                    appState.openedDetailFromRandom = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) {
+                        tvFocus = .roll
+                    }
+                }
+            }
             .onDisappear { voice.stopSpeaking() }
         #else
         NavigationStack {
@@ -71,6 +110,12 @@ struct RandomPickerView: View {
                         TopBarProfileButton(compact: true)
                     }
                 }
+        }
+        .onChange(of: appState.focusRandomRollNonce) { _, _ in
+            appState.openedDetailFromRandom = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) {
+                mobileRollFocused = true
+            }
         }
         .onDisappear {
             voice.stopSpeaking()
@@ -275,6 +320,7 @@ struct RandomPickerView: View {
                                     .foregroundStyle(.white)
                                     .clipShape(Capsule())
                             }
+                            .focused($mobileRollFocused)
                             .buttonStyle(.plain)
                         }
                         .padding(.horizontal, 14)
@@ -498,6 +544,7 @@ struct RandomPickerView: View {
                         HStack(spacing: 14) {
                             Button {
                                 voice.stopSpeaking()
+                                appState.openedDetailFromRandom = true
                                 selectedItemForDetail = item
                             } label: {
                                 Label("Regarder", systemImage: "play.fill").font(.headline.bold())
@@ -706,7 +753,10 @@ struct RandomPickerView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
-                    .simultaneousGesture(TapGesture().onEnded { voice.stopSpeaking() })
+                    .simultaneousGesture(TapGesture().onEnded {
+                        voice.stopSpeaking()
+                        appState.openedDetailFromRandom = true
+                    })
 
                     Button {
                         appState.toggleFavorite(item)
@@ -933,10 +983,10 @@ struct RandomPickerView: View {
 
     private func markSeen(raw: MetaPreview?, enriched: MetaPreview?) {
         for it in [raw, enriched].compactMap({ $0 }) {
-            seenIds.insert(it.uniqueKey)
-            seenIds.insert(it.id)
+            appState.randomSeenIds.insert(it.uniqueKey)
+            appState.randomSeenIds.insert(it.id)
             let nt = CinephileAssistant.normTitle(it.name)
-            if !nt.isEmpty { seenTitles.insert(nt) }
+            if !nt.isEmpty { appState.randomSeenTitles.insert(nt) }
         }
     }
 
@@ -1004,14 +1054,14 @@ struct RandomPickerView: View {
         let targetType: String = (filter == .series) ? "series" : "movie"
         let styleKey = selectedStyleKey
 
-        var hardExcluded = seenIds
+        var hardExcluded = appState.randomSeenIds
         for fav in appState.favorites { hardExcluded.insert(fav.uniqueKey) }
         for hist in appState.watchHistory { hardExcluded.insert(hist.item.uniqueKey) }
         for entry in appState.contentRatings.values where entry.rating == .disliked { hardExcluded.insert(entry.key) }
 
         func isAlreadySeen(_ m: MetaPreview) -> Bool {
             let nt = CinephileAssistant.normTitle(m.name)
-            return hardExcluded.contains(m.uniqueKey) || hardExcluded.contains(m.id) || (!nt.isEmpty && seenTitles.contains(nt))
+            return hardExcluded.contains(m.uniqueKey) || hardExcluded.contains(m.id) || (!nt.isEmpty && appState.randomSeenTitles.contains(nt))
         }
 
         // Vrai aléatoire profond par pages aléatoires + style sélectionné (zéro boucle !)
@@ -1033,8 +1083,8 @@ struct RandomPickerView: View {
             }.shuffled()
         }
         if pool.isEmpty {
-            seenIds.removeAll()
-            seenTitles.removeAll()
+            appState.randomSeenIds.removeAll()
+            appState.randomSeenTitles.removeAll()
             pool = discovered.filter { CinephileAssistant.matchesStyle($0, styleKey: styleKey) && !appState.isDisliked($0) }
         }
 

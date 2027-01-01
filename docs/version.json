@@ -1,8 +1,8 @@
 {
-  "version": "6.7.0",
-  "build": 192,
+  "version": "6.8.0",
+  "build": 193,
   "releaseDate": "2027-01-01",
-  "notes": "v6.7.0 — Navigation tactile fluide par glissement du doigt sur la barre de sections et balayage horizontal (passage automatique au relâchement sur Web, Android et iOS/iPadOS), CinéChat IA 100 % Cloud 24h/24 sans dépendance au PC, et cohérence stricte des suggestions « Parce que vous avez regardé » sous chaque film et série sur toutes les plateformes.",
+  "notes": "v6.8.0 — Section « Au hasard » persistante sur toutes les plateformes : le retour arrière depuis une fiche ou un lecteur revient directement dans « Au hasard » sur le bouton « Nouveau tirage », tout en conservant en mémoire le dernier film/série tiré, le filtre Films/Séries et le genre sélectionné.",
   "webUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",
