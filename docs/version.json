@@ -1,8 +1,8 @@
 {
-  "version": "6.3.0",
-  "build": 188,
+  "version": "6.4.0",
+  "build": 189,
   "releaseDate": "2027-01-01",
-  "notes": "v6.3.0 — Écran choix de profil épuré (logo navire centré et mis en valeur, 1 seul bouton Gérer les profils), synchronisation Audio/Vidéo automatique native sans intervention sur les flux décalés, CinéChat IA niveau Gemini (retrouve un film/série depuis des souvenirs flous, acteurs même en minuscules et année exacte ou approximative), réintégration complète de l'introduction PirateFlix (passage discret au clic ou touche OK sans bouton), et notifications de sorties étendues à la ligne Reprendre la lecture sur toutes les plateformes.",
+  "notes": "v6.4.0 — Correction complète de la navigation télécommande CinéChat (bouton « Autre » accessible en 1 clic sur la fiche et en haut à droite, accès fluide aux « Autres choix » sur Android TV, Apple TV et Web), et refonte anti-biais mondial de CinéChat IA (pondération notoriété Wikidata, zéro biais asiatique non sollicité, 100 % résumés en français, multi-décennies « années 70 ou 80 » et bibliothèque mondiale enrichie : Rocky, Raging Bull, Piège de cristal, etc.).",
   "webUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

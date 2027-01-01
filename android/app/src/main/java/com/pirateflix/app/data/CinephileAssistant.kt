@@ -230,7 +230,7 @@ object CinephileAssistant {
     )
 
     private val topicLibraries: List<TopicLibrary> = listOf(
-        TopicLibrary("kdrama_ceo_family", "K-Drama • PDG & Famille", listOf("pdg", "chaebol", "chaebols", "histoire de famille", "histoires de famille", "secret de famille", "secrets de famille", "mariage arrange", "faux mariage", "heritier", "heritiere", "conglomerat", "famille riche", "belle-famille", "dynastie", "secretaire", "romance de bureau", "boss riche", "patron riche", "entreprise familiale"), listOf(
+        TopicLibrary("kdrama_ceo_family", "K-Drama • PDG & Famille", listOf("chaebol", "chaebols", "kdrama", "k-drama", "drama coreen", "film coreen", "serie coreenne"), listOf(
             TopicEntry("tt6751668", "movie", "Parasite", 2019, 132, "8.5", "Bong Joon-ho", "Palme d'Or et Oscar : une famille modeste de Séoul s'infiltre au service d'un riche PDG de la tech et de sa famille dans une villa d'architecte."),
             TopicEntry("tt4016934", "movie", "Mademoiselle", 2016, 145, "8.1", "Park Chan-wook", "Dans la Corée des années 30, une jeune servante est engagée auprès d'une riche héritière cloîtrée dans un manoir familial pour détourner sa fortune."),
             TopicEntry("tt4768764", "movie", "Veteran", 2015, 124, "7.0", "Ryoo Seung-wan", "Un inspecteur incorruptible affronte le jeune héritier PDG tout-puissant d'un immense conglomérat familial (chaebol)."),
@@ -288,7 +288,16 @@ object CinephileAssistant {
             TopicEntry("tt6468322", "series", "La Casa de Papel", 2017, 50, "8.2", "Álex Pina", "Un stratège recrute huit spécialistes pour braquer la Fabrique nationale de la monnaie."),
             TopicEntry("tt2531336", "series", "Lupin", 2021, 48, "7.5", "George Kay", "Inspiré par Arsène Lupin, Assane Diop multiplie les coups de maître élégants dans Paris.")
         )),
-        TopicLibrary("samurai", "Samouraï & Arts martiaux", listOf("samourai", "samourais", "sabre", "katana", "ninja", "ronin", "shogun", "arts martiaux", "kung fu", "kung-fu", "karate", "boxe", "boxeur", "mma"), listOf(
+        TopicLibrary("boxing", "Boxe & Ring", listOf("boxe", "boxeur", "boxeurs", "ring", "poids lourds", "combat de boxe", "mma"), listOf(
+            TopicEntry("tt0075148", "movie", "Rocky", 1976, 120, "8.1", "John G. Avildsen", "À Philadelphie, un boxeur inconnu (Sylvester Stallone) obtient sa chance contre le champion du monde poids lourds. Oscar du meilleur film et mythe absolu."),
+            TopicEntry("tt0081398", "movie", "Raging Bull", 1980, 129, "8.1", "Martin Scorsese", "L'ascension et la chute du boxeur Jake LaMotta incarné magistralement par Robert De Niro sous la direction de Martin Scorsese."),
+            TopicEntry("tt0089927", "movie", "Rocky IV", 1985, 91, "6.9", "Sylvester Stallone", "Dans les années 80, Rocky Balboa affronte le colosse soviétique Ivan Drago sur le ring. Un classique survolté."),
+            TopicEntry("tt0405159", "movie", "Million Dollar Baby", 2004, 132, "8.1", "Clint Eastwood", "Un vieux coach de boxe bourru entraîne une serveuse déterminée : quatre Oscars et une émotion immense."),
+            TopicEntry("tt3076658", "movie", "Creed : L'Héritage de Rocky Balboa", 2015, 133, "7.6", "Ryan Coogler", "Le fils d'Apollo Creed demande à Rocky Balboa de devenir son entraîneur pour s'imposer sur le ring."),
+            TopicEntry("tt1291584", "movie", "Warrior", 2011, 140, "8.1", "Gavin O'Connor", "Deux frères brisés se retrouvent dans le même tournoi de MMA : intense et incroyablement émouvant."),
+            TopicEntry("tt0964517", "movie", "Fighter", 2010, 116, "7.8", "David O. Russell", "L'ascension du boxeur Micky Ward (Mark Wahlberg) entraîné par son demi-frère brillant mais tourmenté (Christian Bale).")
+        )),
+        TopicLibrary("samurai", "Samouraï & Arts martiaux", listOf("samourai", "samourais", "sabre", "katana", "ninja", "ronin", "shogun", "arts martiaux", "kung fu", "kung-fu", "karate"), listOf(
             TopicEntry("tt0047478", "movie", "Les Sept Samouraïs", 1954, 207, "8.6", "Akira Kurosawa", "Sept guerriers sans maître défendent un village paysan : le monument absolu du cinéma d'aventure."),
             TopicEntry("tt0056058", "movie", "Harakiri", 1962, 133, "8.6", "Masaki Kobayashi", "Un samouraï déchu demande à accomplir le rituel dans la cour d'un clan et dévoile un récit glaçant."),
             TopicEntry("tt1436045", "movie", "13 Assassins", 2010, 141, "7.5", "Takashi Miike", "Treize samouraïs préparent une embuscade héroïque contre un seigneur sadique : grandiose et nerveux."),

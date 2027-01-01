@@ -2545,12 +2545,16 @@ fun CineChatScreen(appState: AppState) {
     val scope = rememberCoroutineScope()
 
     val micBtnFocus = remember { FocusRequester() }
+    val replayBtnFocus = remember { FocusRequester() }
     val voiceAutoFocus = remember { FocusRequester() }
     val anotherBtnFocus = remember { FocusRequester() }
     val watchBtnFocus = remember { FocusRequester() }
     val favBtnFocus = remember { FocusRequester() }
+    val cardAnotherBtnFocus = remember { FocusRequester() }
     val likeBtnFocus = remember { FocusRequester() }
     val dislikeBtnFocus = remember { FocusRequester() }
+    val firstAltFocus = remember { FocusRequester() }
+    val firstSampleFocus = remember { FocusRequester() }
 
     // Moteur Voix Naturelle HD (Microsoft Edge Neural TTS v2 direct -> secours Android TTS)
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
@@ -2725,7 +2729,7 @@ fun CineChatScreen(appState: AppState) {
         }
     }
 
-    val bottomBtns = remember { listOf(watchBtnFocus, favBtnFocus, likeBtnFocus, dislikeBtnFocus) }
+    val bottomBtns = remember { listOf(watchBtnFocus, favBtnFocus, cardAnotherBtnFocus, likeBtnFocus, dislikeBtnFocus) }
 
     Column(
         modifier = Modifier
@@ -2761,6 +2765,7 @@ fun CineChatScreen(appState: AppState) {
                         if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (ev.key) {
                             Key.DirectionUp -> { appState.focusTopBarNonce++; true }
+                            Key.DirectionLeft -> true
                             Key.DirectionRight -> { runCatching { anotherBtnFocus.requestFocus() }; true }
                             Key.DirectionDown -> { runCatching { micBtnFocus.requestFocus() }; true }
                             else -> false
@@ -2784,7 +2789,12 @@ fun CineChatScreen(appState: AppState) {
                         when (ev.key) {
                             Key.DirectionUp -> { appState.focusTopBarNonce++; true }
                             Key.DirectionLeft -> { runCatching { voiceAutoFocus.requestFocus() }; true }
-                            Key.DirectionDown -> { runCatching { micBtnFocus.requestFocus() }; true }
+                            Key.DirectionRight -> true
+                            Key.DirectionDown -> {
+                                if (lastSpokenPitch.isNotBlank()) runCatching { replayBtnFocus.requestFocus() }
+                                else runCatching { micBtnFocus.requestFocus() }
+                                true
+                            }
                             else -> false
                         }
                     }
@@ -2816,7 +2826,17 @@ fun CineChatScreen(appState: AppState) {
                             if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                             when (ev.key) {
                                 Key.DirectionUp -> { runCatching { voiceAutoFocus.requestFocus() }; true }
-                                Key.DirectionDown -> { if (picked != null) runCatching { watchBtnFocus.requestFocus() }; true }
+                                Key.DirectionLeft -> true
+                                Key.DirectionRight -> {
+                                    if (lastSpokenPitch.isNotBlank()) runCatching { replayBtnFocus.requestFocus() }
+                                    else runCatching { anotherBtnFocus.requestFocus() }
+                                    true
+                                }
+                                Key.DirectionDown -> {
+                                    if (picked != null) runCatching { watchBtnFocus.requestFocus() }
+                                    else runCatching { firstSampleFocus.requestFocus() }
+                                    true
+                                }
                                 else -> false
                             }
                         },
@@ -2827,6 +2847,22 @@ fun CineChatScreen(appState: AppState) {
                         text = if (isSpeaking) "⏹️" else "🔊",
                         selected = isSpeaking,
                         onClick = { if (isSpeaking) stopVoice() else speakNaturalFrench(lastSpokenPitch, force = true) },
+                        modifier = Modifier
+                            .focusRequester(replayBtnFocus)
+                            .onPreviewKeyEvent { ev ->
+                                if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                when (ev.key) {
+                                    Key.DirectionLeft -> { runCatching { micBtnFocus.requestFocus() }; true }
+                                    Key.DirectionRight -> { runCatching { anotherBtnFocus.requestFocus() }; true }
+                                    Key.DirectionUp -> { runCatching { anotherBtnFocus.requestFocus() }; true }
+                                    Key.DirectionDown -> {
+                                        if (picked != null) runCatching { watchBtnFocus.requestFocus() }
+                                        else runCatching { firstSampleFocus.requestFocus() }
+                                        true
+                                    }
+                                    else -> false
+                                }
+                            },
                         fontSize = 12.sp,
                         horizontalPadding = 10.dp,
                         verticalPadding = 6.dp
@@ -2910,17 +2946,32 @@ fun CineChatScreen(appState: AppState) {
                         PirateFlixFocusPill(
                             text = "👻 Horreur < 2h niche",
                             onClick = { runAiQuery("Film d'horreur de moins de 2h classique et de niche") },
+                            modifier = Modifier.focusRequester(firstSampleFocus).onPreviewKeyEvent { ev ->
+                                if (appState.isTV && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                    runCatching { micBtnFocus.requestFocus() }; true
+                                } else false
+                            },
                             fontSize = 12.sp, horizontalPadding = 12.dp, verticalPadding = 8.dp
                         )
                         PirateFlixFocusPill(
-                            text = "🔪 Thriller coréen",
-                            onClick = { runAiQuery("Thriller coréen tendu et captivant") },
+                            text = "🥊 Boxe / Action culte",
+                            onClick = { runAiQuery("Film de boxe culte des années 70 ou 80") },
+                            modifier = Modifier.onPreviewKeyEvent { ev ->
+                                if (appState.isTV && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                    runCatching { micBtnFocus.requestFocus() }; true
+                                } else false
+                            },
                             fontSize = 12.sp, horizontalPadding = 12.dp, verticalPadding = 8.dp
                         )
                         if (appState.isTV) {
                             PirateFlixFocusPill(
                                 text = "🚀 Série SF culte",
                                 onClick = { runAiQuery("Série de science-fiction culte") },
+                                modifier = Modifier.onPreviewKeyEvent { ev ->
+                                    if (appState.isTV && ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionUp) {
+                                        runCatching { micBtnFocus.requestFocus() }; true
+                                    } else false
+                                },
                                 fontSize = 12.sp, horizontalPadding = 12.dp, verticalPadding = 8.dp
                             )
                         }
@@ -2995,7 +3046,15 @@ fun CineChatScreen(appState: AppState) {
                             fun cardDpad(pos: Int): Modifier = if (!appState.isTV) Modifier else Modifier.onPreviewKeyEvent { ev ->
                                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                                 when (ev.key) {
-                                    Key.DirectionUp -> { runCatching { micBtnFocus.requestFocus() }; true }
+                                    Key.DirectionUp -> {
+                                        if (pos >= 2) runCatching { anotherBtnFocus.requestFocus() }
+                                        else runCatching { micBtnFocus.requestFocus() }
+                                        true
+                                    }
+                                    Key.DirectionDown -> {
+                                        if (pickedAlternatives.isNotEmpty()) runCatching { firstAltFocus.requestFocus() }
+                                        true
+                                    }
                                     Key.DirectionLeft -> { if (pos > 0) runCatching { bottomBtns[pos - 1].requestFocus() }; true }
                                     Key.DirectionRight -> { if (pos + 1 < bottomBtns.size) runCatching { bottomBtns[pos + 1].requestFocus() }; true }
                                     else -> false
@@ -3014,18 +3073,26 @@ fun CineChatScreen(appState: AppState) {
                                 modifier = Modifier.focusRequester(favBtnFocus).then(cardDpad(1)),
                                 onClick = { appState.toggleFavorite(item) }
                             )
+                            PirateFlixFocusButton(
+                                text = if (loading) "…" else "Autre",
+                                icon = Icons.Default.Shuffle,
+                                modifier = Modifier.focusRequester(cardAnotherBtnFocus).then(cardDpad(2)),
+                                onClick = {
+                                    if (!loading) runAiQuery(if (aiCtx.lastQuery.isNotBlank()) "Un autre" else "Un excellent film culte surprenant")
+                                }
+                            )
                             PirateFlixFocusIconButton(
                                 icon = Icons.Default.ThumbUp,
                                 contentDescription = "J'aime",
                                 activeColor = if (appState.isLiked(item)) Color(0xFF16A34A) else null,
-                                modifier = Modifier.focusRequester(likeBtnFocus).then(cardDpad(2)),
+                                modifier = Modifier.focusRequester(likeBtnFocus).then(cardDpad(3)),
                                 onClick = { appState.setRating(ContentRating.LIKED, item) }
                             )
                             PirateFlixFocusIconButton(
                                 icon = Icons.Default.ThumbDown,
                                 contentDescription = "Je n'aime pas, autre proposition",
                                 activeColor = if (appState.isDisliked(item)) Color(0xFFDC2626) else null,
-                                modifier = Modifier.focusRequester(dislikeBtnFocus).then(cardDpad(3)),
+                                modifier = Modifier.focusRequester(dislikeBtnFocus).then(cardDpad(4)),
                                 onClick = {
                                     appState.setRating(ContentRating.DISLIKED, item)
                                     if (appState.isDisliked(item)) runAiQuery("Un autre")
@@ -3047,11 +3114,20 @@ fun CineChatScreen(appState: AppState) {
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
-                                lazyItems(pickedAlternatives, key = { it.preview.uniqueKey }) { alt ->
+                                itemsIndexed(pickedAlternatives, key = { _, a -> a.preview.uniqueKey }) { altIdx, alt ->
                                     PirateFlixFocusPill(
                                         text = "${alt.preview.name} (${if (alt.preview.type == "series") "Série" else "Film"})",
                                         selected = false,
                                         onClick = { selectAlternative(alt) },
+                                        modifier = (if (altIdx == 0) Modifier.focusRequester(firstAltFocus) else Modifier)
+                                            .onPreviewKeyEvent { ev ->
+                                                if (!appState.isTV || ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                                when (ev.key) {
+                                                    Key.DirectionUp -> { runCatching { watchBtnFocus.requestFocus() }; true }
+                                                    Key.DirectionDown -> true
+                                                    else -> false
+                                                }
+                                            },
                                         fontSize = if (appState.isTV) 11.5.sp else 11.sp,
                                         horizontalPadding = 10.dp,
                                         verticalPadding = 5.dp

@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "6.4.0",
+          "date": "2027-01-01",
+          "localizedDescription": "v6.4.0 : Bouton « Autre » de CinéChat 100 % accessible à la télécommande (en haut à droite + directement sur la fiche recommandée) et accès fluide aux « Autres choix » partout, plus refonte anti-biais mondial de CinéChat IA (notoriété Wikidata, résumés 100 % français, multi-décennies 70s/80s et zéro biais asiatique non demandé).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "6.3.0",
           "date": "2027-01-01",
           "localizedDescription": "v6.3.0 : Écran choix de profil épuré (logo navire centré et agrandi, 1 seul bouton Gérer les profils), synchronisation Audio/Vidéo automatique native sur les flux décalés, CinéChat IA niveau Gemini (retrouve un film/série à partir de souvenirs flous, d'acteurs et d'une année exacte ou approximative), introduction PirateFlix réintégrée avec passage discret (clic / OK sans bouton), et notifications de sorties actives aussi sur Reprendre la lecture.",

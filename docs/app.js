@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "6.3.0";
+  const APP_VERSION = "6.4.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -7068,7 +7068,7 @@
   const CINECHAT_TOPIC_LIBRARIES = [
     {
       key: "kdrama_ceo_family", label: "K-Drama • PDG & Famille",
-      triggers: ["pdg", "chaebol", "chaebols", "histoire de famille", "histoires de famille", "secret de famille", "secrets de famille", "mariage arrange", "faux mariage", "heritier", "heritiere", "conglomerat", "famille riche", "belle-famille", "dynastie", "secretaire", "romance de bureau", "boss riche", "patron riche", "entreprise familiale"],
+      triggers: ["chaebol", "chaebols", "kdrama", "k-drama", "drama coreen", "film coreen", "serie coreenne"],
       tmdbKeywords: ["chaebol", "ceo", "rich family", "family drama", "office romance", "contract marriage"],
       items: [
         { id: "tt6751668", type: "movie", name: "Parasite", year: 2019, runtime: 132, rating: "8.5", director: "Bong Joon-ho", pitch: "Palme d'Or et Oscar : une famille modeste de Séoul s'infiltre au service d'un riche PDG de la tech et de sa famille dans une villa d'architecte. Entre satire familiale mordante, luxe et suspense implacable." },
@@ -7154,9 +7154,23 @@
       ]
     },
     {
+      key: "boxing", label: "Boxe & Ring",
+      triggers: ["boxe", "boxeur", "boxeurs", "ring", "poids lourds", "combat de boxe", "mma"],
+      tmdbKeywords: ["boxing", "boxer", "prize fighter"],
+      items: [
+        { id: "tt0075148", type: "movie", name: "Rocky", year: 1976, runtime: 120, rating: "8.1", director: "John G. Avildsen", pitch: "À Philadelphie, un boxeur inconnu (Sylvester Stallone) obtient sa chance contre le champion du monde poids lourds. Oscar du meilleur film et mythe absolu." },
+        { id: "tt0081398", type: "movie", name: "Raging Bull", year: 1980, runtime: 129, rating: "8.1", director: "Martin Scorsese", pitch: "L'ascension et la chute du boxeur Jake LaMotta incarné magistralement par Robert De Niro sous la direction de Martin Scorsese." },
+        { id: "tt0089927", type: "movie", name: "Rocky IV", year: 1985, runtime: 91, rating: "6.9", director: "Sylvester Stallone", pitch: "Dans les années 80, Rocky Balboa affronte le colosse soviétique Ivan Drago sur le ring. Un classique survolté." },
+        { id: "tt0405159", type: "movie", name: "Million Dollar Baby", year: 2004, runtime: 132, rating: "8.1", director: "Clint Eastwood", pitch: "Un vieux coach de boxe bourru entraîne une serveuse déterminée : quatre Oscars et une émotion immense." },
+        { id: "tt3076658", type: "movie", name: "Creed : L'Héritage de Rocky Balboa", year: 2015, runtime: 133, rating: "7.6", director: "Ryan Coogler", pitch: "Le fils d'Apollo Creed demande à Rocky Balboa de devenir son entraîneur pour s'imposer sur le ring." },
+        { id: "tt1291584", type: "movie", name: "Warrior", year: 2011, runtime: 140, rating: "8.1", director: "Gavin O'Connor", pitch: "Deux frères brisés se retrouvent dans le même tournoi de MMA : intense et incroyablement émouvant." },
+        { id: "tt0964517", type: "movie", name: "Fighter", year: 2010, runtime: 116, rating: "7.8", director: "David O. Russell", pitch: "L'ascension du boxeur Micky Ward (Mark Wahlberg) entraîné par son demi-frère brillant mais tourmenté (Christian Bale)." }
+      ]
+    },
+    {
       key: "samurai", label: "Samouraï & Arts martiaux",
-      triggers: ["samourai", "samourais", "sabre", "katana", "ninja", "ronin", "shogun", "arts martiaux", "kung fu", "kung-fu", "karate", "boxe", "boxeur", "mma"],
-      tmdbKeywords: ["samurai", "martial arts", "boxing"],
+      triggers: ["samourai", "samourais", "sabre", "katana", "ninja", "ronin", "shogun", "arts martiaux", "kung fu", "kung-fu", "karate"],
+      tmdbKeywords: ["samurai", "martial arts"],
       items: [
         { id: "tt0047478", type: "movie", name: "Les Sept Samouraïs", year: 1954, runtime: 207, rating: "8.6", director: "Akira Kurosawa", pitch: "Sept guerriers sans maître défendent un village paysan : le monument absolu du cinéma d'aventure." },
         { id: "tt0056058", type: "movie", name: "Harakiri", year: 1962, runtime: 133, rating: "8.6", director: "Masaki Kobayashi", pitch: "Un samouraï déchu demande à accomplir le rituel dans la cour d'un clan et dévoile un récit glaçant." },
@@ -8023,6 +8037,7 @@
           <div class="random-actions ${aiPitch ? "has-ai-actions" : ""}">
             <button id="${pfx}-open-btn" class="btn-nf-white" type="button">▶ Regarder</button>
             <button id="${pfx}-fav-btn" class="btn-nf-dark" type="button">${isFav(pick) ? "✓ Ma liste" : "+ Ma liste"}</button>
+            ${aiPitch ? `<button id="random-ai-another-btn" class="btn-nf-dark" type="button">🔀 Autre</button>` : ""}
             ${aiPitch ? `<button id="random-ai-reply-btn" class="btn-nf-dark" type="button">🎙️ Répondre</button>` : ""}
             <button id="${pfx}-like-btn" class="btn-nf-dark ${curRate === "liked" ? "btn-rate-like" : ""}" type="button" aria-label="J'aime">👍</button>
             <button id="${pfx}-dislike-btn" class="btn-nf-dark ${curRate === "disliked" ? "btn-rate-dislike" : ""}" type="button" aria-label="Je n'aime pas, autre proposition">👎</button>
@@ -8055,6 +8070,11 @@
       toggleFav(pick);
       const fb = document.getElementById(`${pfx}-fav-btn`);
       if (fb) fb.textContent = isFav(pick) ? "✓ Ma liste" : "+ Ma liste";
+    });
+    document.getElementById("random-ai-another-btn")?.addEventListener("click", () => {
+      unlockTtsAudioContext(true);
+      unlockSafariSpeech();
+      runCinephileVoiceQuery(cinephileContext.lastQuery ? "Un autre" : "Un excellent film culte surprenant");
     });
     document.getElementById("random-ai-reply-btn")?.addEventListener("click", () => {
       unlockTtsAudioContext(true);

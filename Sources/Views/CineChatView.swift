@@ -21,7 +21,7 @@ struct CineChatView: View {
 
     #if os(tvOS)
     private enum CineChatTvFocus: Hashable {
-        case autoVoice, another, dictation, voiceToggle, watch, fav, like, dislike
+        case autoVoice, another, dictation, voiceToggle, watch, fav, cardAnother, like, dislike
     }
     @FocusState private var tvFocus: CineChatTvFocus?
     #endif
@@ -354,6 +354,20 @@ struct CineChatView: View {
                         .buttonStyle(.plain)
 
                         Button {
+                            guard !isLoading else { return }
+                            Task { await runAiQuery(aiCtx.lastQuery.isEmpty ? "Un excellent film culte surprenant" : "Un autre") }
+                        } label: {
+                            Image(systemName: "shuffle")
+                                .font(.caption.bold())
+                                .foregroundStyle(.white)
+                                .frame(width: 38, height: 38)
+                                .background(Color.white.opacity(0.16))
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Autre proposition")
+
+                        Button {
                             voice.toggleListening { spoken in Task { await runAiQuery(spoken) } }
                         } label: {
                             Image(systemName: "mic.fill")
@@ -422,7 +436,7 @@ struct CineChatView: View {
                 VStack(spacing: 8) {
                     ForEach([
                         ("👻 Horreur < 2h classique & niche", "Film d'horreur de moins de 2h classique et de niche"),
-                        ("🔪 Thriller coréen tendu", "Thriller coréen tendu et captivant"),
+                        ("🥊 Boxe / Action culte 70s-80s", "Film de boxe culte des années 70 ou 80"),
                         ("🚀 Série SF culte", "Série de science-fiction culte"),
                         ("😂 Comédie culte < 1h45", "Comédie française culte de moins de 1h45")
                     ], id: \.0) { lbl, q in
@@ -509,6 +523,16 @@ struct CineChatView: View {
                             .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: appState.isFavorite(item), horizontalPadding: 20, verticalPadding: 12))
 
                             Button {
+                                guard !isLoading else { return }
+                                Task { await runAiQuery(aiCtx.lastQuery.isEmpty ? "Un excellent film culte surprenant" : "Un autre") }
+                            } label: {
+                                Label(isLoading ? "…" : "Autre", systemImage: "shuffle")
+                                    .font(.callout.bold())
+                            }
+                            .focused($tvFocus, equals: .cardAnother)
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 18, verticalPadding: 12))
+
+                            Button {
                                 appState.setRating(.liked, for: item)
                             } label: {
                                 Image(systemName: appState.isLiked(item) ? "hand.thumbsup.fill" : "hand.thumbsup")
@@ -543,6 +567,7 @@ struct CineChatView: View {
                                     }
                                 }
                             }
+                            .focusSection()
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -560,7 +585,7 @@ struct CineChatView: View {
                     HStack(spacing: 14) {
                         Button("👻 Horreur < 2h niche") { Task { await runAiQuery("Film d'horreur de moins de 2h classique et de niche") } }
                             .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 18, verticalPadding: 12))
-                        Button("🔪 Thriller coréen") { Task { await runAiQuery("Thriller coréen tendu et captivant") } }
+                        Button("🥊 Boxe / Action culte") { Task { await runAiQuery("Film de boxe culte des années 70 ou 80") } }
                             .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 18, verticalPadding: 12))
                         Button("🚀 Série SF culte") { Task { await runAiQuery("Série de science-fiction culte") } }
                             .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 18, verticalPadding: 12))

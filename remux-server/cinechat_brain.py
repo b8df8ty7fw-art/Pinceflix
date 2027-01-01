@@ -55,7 +55,7 @@ def translate_fr_to_en(text: str) -> str:
     clean = re.sub(r"\s+", " ", str(text or "")).strip()
     if len(clean) < 2:
         return ""
-    ck = fold(clean)
+    ck = "fr2en:" + fold(clean)
     cached = TRANS_CACHE.get(ck)
     if cached and (time.time() - cached[0]) < 86400:
         return cached[1]
@@ -70,6 +70,34 @@ def translate_fr_to_en(text: str) -> str:
     except Exception:
         pass
     return ""
+
+
+def translate_en_to_fr(text: str) -> str:
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if len(clean) < 6:
+        return clean
+    ck = "en2fr:" + fold(clean[:280])
+    cached = TRANS_CACHE.get(ck)
+    if cached and (time.time() - cached[0]) < 86400:
+        return cached[1]
+    try:
+        u = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=fr&dt=t&q=" + urllib.parse.quote(clean[:450])
+        d = _fetch_json(u, timeout=3.5)
+        if isinstance(d, list) and d and isinstance(d[0], list):
+            fr = "".join(str(seg[0]) for seg in d[0] if isinstance(seg, list) and seg and seg[0]).strip()
+            if fr:
+                TRANS_CACHE[ck] = (time.time(), fr)
+                return fr
+    except Exception:
+        pass
+    return clean
+
+
+def _looks_english(text: str) -> bool:
+    low = " " + fold(text) + " "
+    en_hits = sum(1 for w in (" is a ", " was a ", " directed by ", " starring ", " film ", " about a ", " who ", " with ", " their ", " from ", " the ") if w in low)
+    fr_hits = sum(1 for w in (" est un ", " est une ", " realise par ", " avec ", " dans ", " pour ", " une ", " des ", " qui ", " son ", " sa ") if w in low)
+    return en_hits >= 2 and en_hits > fr_hits
 
 
 # Coffre cinéphile encyclopédique (vrais IDs IMDb vérifiés + thèmes multi-facettes + pitchs naturels FR sans spoiler)
@@ -159,7 +187,33 @@ THEMATIC_VAULT: list[dict] = [
     {"id": "tt7458762", "type": "movie", "name": "Le Chant du loup", "year": 2019, "runtime": 115, "rating": "6.9", "lang": "fr", "themes": ["sousmarin", "thriller", "guerre", "action"], "director": "Antonin Baudry", "pitch": "Un analyste acoustique à l'oreille d'or à bord d'un sous-marin nucléaire français doit identifier un son inconnu au bord de la crise."},
     {"id": "tt5700672", "type": "movie", "name": "Dernier train pour Busan", "year": 2016, "runtime": 118, "rating": "7.6", "lang": "ko", "themes": ["kdrama", "zombie", "horreur", "action", "survie", "famille"], "director": "Yeon Sang-ho", "pitch": "Un virus foudroyant envahit un train à grande vitesse entre Séoul et Busan : un père et sa fille luttent pour survivre dans un huis clos survolté."},
     {"id": "tt4063800", "type": "series", "name": "Le Bureau des légendes", "year": 2015, "runtime": 52, "rating": "8.7", "lang": "fr", "themes": ["espionnage", "thriller", "drame"], "director": "Éric Rochant", "pitch": "De retour de six ans sous couverture, un agent de la DGSE peine à quitter sa fausse identité. La meilleure série d'espionnage française."},
-    {"id": "tt1291584", "type": "movie", "name": "Warrior", "year": 2011, "runtime": 140, "rating": "8.1", "lang": "en", "themes": ["boxe", "sport", "famille", "drame", "action"], "director": "Gavin O'Connor", "pitch": "Deux frères brouillés montent dans la même cage d'un tournoi de MMA pour sauver leurs familles. Combats viscéraux et émotion énorme."},
+    {"id": "tt1291584", "type": "movie", "name": "Warrior", "year": 2011, "runtime": 140, "rating": "8.1", "lang": "en", "themes": ["boxe", "sport", "famille", "drame", "action"], "director": "Gavin O'Connor", "actors": ["tom hardy", "joel edgerton", "nick nolte"], "pitch": "Deux frères brouillés montent dans la même cage d'un tournoi de MMA pour sauver leurs familles. Combats viscéraux et émotion énorme."},
+    {"id": "tt0075148", "type": "movie", "name": "Rocky", "year": 1976, "runtime": 120, "rating": "8.1", "lang": "en", "themes": ["boxe", "sport", "drame", "classique", "feelgood"], "director": "John G. Avildsen", "actors": ["sylvester stallone", "talia shire", "carl weathers", "burgess meredith"], "pitch": "À Philadelphie, un boxeur inconnu de quartier, Rocky Balboa (Sylvester Stallone), obtient soudain sa chance contre le champion du monde poids lourds Apollo Creed. Oscar du meilleur film et mythe absolu du cinéma de boxe."},
+    {"id": "tt0079817", "type": "movie", "name": "Rocky II : La Revanche", "year": 1979, "runtime": 119, "rating": "7.3", "lang": "en", "themes": ["boxe", "sport", "drame", "classique"], "director": "Sylvester Stallone", "actors": ["sylvester stallone", "talia shire", "carl weathers"], "pitch": "Après son combat héroïque face à Apollo Creed, Rocky Balboa tente de raccrocher les gants… jusqu'au défi de la revanche ultime sur le ring."},
+    {"id": "tt0084602", "type": "movie", "name": "Rocky III : L'Œil du tigre", "year": 1982, "runtime": 99, "rating": "6.8", "lang": "en", "themes": ["boxe", "sport", "action", "drame", "classique"], "director": "Sylvester Stallone", "actors": ["sylvester stallone", "mr. t", "carl weathers"], "pitch": "Devenu champion célébré, Rocky perd son titre face au féroce Clubber Lang (Mr. T) et retrouve l'œil du tigre grâce à son ancien rival Apollo Creed."},
+    {"id": "tt0089927", "type": "movie", "name": "Rocky IV", "year": 1985, "runtime": 91, "rating": "6.9", "lang": "en", "themes": ["boxe", "sport", "action", "drame", "classique"], "director": "Sylvester Stallone", "actors": ["sylvester stallone", "dolph lundgren", "carl weathers"], "pitch": "Dans les années 80, Rocky Balboa s'envole en URSS pour affronter le colosse soviétique Ivan Drago (Dolph Lundgren) après un drame sur le ring. Un classique survolté de 1h31."},
+    {"id": "tt0081398", "type": "movie", "name": "Raging Bull", "year": 1980, "runtime": 129, "rating": "8.1", "lang": "en", "themes": ["boxe", "sport", "drame", "histoire", "classique"], "director": "Martin Scorsese", "actors": ["robert de niro", "joe pesci", "cathy moriarty"], "pitch": "Chef-d'œuvre en noir et blanc de Martin Scorsese : l'ascension fulgurante et la chute autodestructrice du boxeur Jake LaMotta, incarné magistralement par Robert De Niro (Oscar du meilleur acteur)."},
+    {"id": "tt0405159", "type": "movie", "name": "Million Dollar Baby", "year": 2004, "runtime": 132, "rating": "8.1", "lang": "en", "themes": ["boxe", "sport", "drame", "classique"], "director": "Clint Eastwood", "actors": ["clint eastwood", "hilary swank", "morgan freeman"], "pitch": "Un vieux entraîneur de boxe bourru (Clint Eastwood) accepte d'entraîner une serveuse déterminée de 31 ans (Hilary Swank). Quatre Oscars et une émotion bouleversante."},
+    {"id": "tt0248667", "type": "movie", "name": "Ali", "year": 2001, "runtime": 157, "rating": "6.8", "lang": "en", "themes": ["boxe", "sport", "drame", "histoire"], "director": "Michael Mann", "actors": ["will smith", "jamie foxx", "jon voight"], "pitch": "Dix années décisives de la vie du légendaire champion de boxe Mohamed Ali (Will Smith), entre combats mythiques sur le ring et engagements hors norme."},
+    {"id": "tt0352248", "type": "movie", "name": "De l'ombre à la lumière", "year": 2005, "runtime": 144, "rating": "8.0", "lang": "en", "themes": ["boxe", "sport", "drame", "famille", "histoire"], "director": "Ron Howard", "actors": ["russell crowe", "renee zellweger", "paul giamatti"], "pitch": "L'histoire vraie du boxeur Jim Braddock (Russell Crowe) qui, ruiné par la Grande Dépression, remonte sur le ring pour sauver sa famille."},
+    {"id": "tt0964517", "type": "movie", "name": "Fighter", "year": 2010, "runtime": 116, "rating": "7.8", "lang": "en", "themes": ["boxe", "sport", "drame", "famille", "histoire"], "director": "David O. Russell", "actors": ["mark wahlberg", "christian bale", "amy adams"], "pitch": "L'ascension du boxeur Micky Ward (Mark Wahlberg) entraîné par son demi-frère brillant mais tourmenté (Christian Bale, oscarisé)."},
+    {"id": "tt3076658", "type": "movie", "name": "Creed : L'Héritage de Rocky Balboa", "year": 2015, "runtime": 133, "rating": "7.6", "lang": "en", "themes": ["boxe", "sport", "drame", "action"], "director": "Ryan Coogler", "actors": ["michael b. jordan", "sylvester stallone", "tessa thompson"], "pitch": "Le fils d'Apollo Creed demande à Rocky Balboa de devenir son entraîneur pour se faire un nom sur le ring. Moderne, tendu et vibrant."},
+    {"id": "tt1798684", "type": "movie", "name": "La Rage au ventre", "year": 2015, "runtime": 124, "rating": "7.4", "lang": "en", "themes": ["boxe", "sport", "drame", "famille"], "director": "Antoine Fuqua", "actors": ["jake gyllenhaal", "rachel mcadams", "forest whitaker"], "pitch": "Après un drame qui lui coûte tout, un champion de boxe (Jake Gyllenhaal) repart de zéro dans une salle modeste pour reconquérir sa fille et sa dignité."},
+    {"id": "tt0083944", "type": "movie", "name": "Rambo", "year": 1982, "runtime": 93, "rating": "7.7", "lang": "en", "themes": ["action", "guerre", "survie", "classique"], "director": "Ted Kotcheff", "actors": ["sylvester stallone", "brian dennehy", "richard crenna"], "pitch": "Poussé à bout par le shérif d'une petite ville, un vétéran du Vietnam (Sylvester Stallone) se retranche en forêt et mène une guérilla implacable."},
+    {"id": "tt0095016", "type": "movie", "name": "Piège de cristal", "year": 1988, "runtime": 132, "rating": "8.2", "lang": "en", "themes": ["action", "thriller", "braquage", "classique"], "director": "John McTiernan", "actors": ["bruce willis", "alan rickman"], "pitch": "Le soir de Noël, un flic new-yorkais (Bruce Willis) se retrouve seul pieds nus dans un gratte-ciel pris d'assaut par un commando redoutable. Le roi absolu du film d'action des années 80."},
+    {"id": "tt0088247", "type": "movie", "name": "Terminator", "year": 1984, "runtime": 107, "rating": "8.1", "lang": "en", "themes": ["scifi", "action", "timetravel", "thriller", "classique"], "director": "James Cameron", "actors": ["arnold schwarzenegger", "linda hamilton", "michael biehn"], "pitch": "Un cyborg tueur venu du futur (Arnold Schwarzenegger) débarque dans le Los Angeles de 1984 pour éliminer Sarah Connor avant la naissance de son fils."},
+    {"id": "tt0103064", "type": "movie", "name": "Terminator 2 : Le Jugement dernier", "year": 1991, "runtime": 137, "rating": "8.6", "lang": "en", "themes": ["scifi", "action", "timetravel", "classique"], "director": "James Cameron", "actors": ["arnold schwarzenegger", "linda hamilton", "edward furlong"], "pitch": "Un Terminator reprogrammé doit protéger le jeune John Connor face à un prototype en métal liquide quasi indestructible. Sommet absolu du cinéma d'action-SF."},
+    {"id": "tt0086250", "type": "movie", "name": "Scarface", "year": 1983, "runtime": 170, "rating": "8.3", "lang": "en", "themes": ["mafia", "crime", "drame", "classique"], "director": "Brian De Palma", "actors": ["al pacino", "michelle pfeiffer", "steven bauer"], "pitch": "L'ascension fulgurante et mégalomane de Tony Montana (Al Pacino), immigré cubain devenu roi de la drogue dans le Miami des années 80."},
+    {"id": "tt0087538", "type": "movie", "name": "Karaté Kid", "year": 1984, "runtime": 126, "rating": "7.3", "lang": "en", "themes": ["sport", "lycee", "feelgood", "classique"], "director": "John G. Avildsen", "actors": ["ralph macchio", "pat morita", "elisabeth shue"], "pitch": "Harcelé dans son nouveau lycée en Californie, Daniel apprend le karaté auprès du sage M. Miyagi à travers des exercices inattendus avant le grand tournoi."},
+    {"id": "tt0092675", "type": "movie", "name": "Bloodsport : Tous les coups sont permis", "year": 1988, "runtime": 92, "rating": "6.8", "lang": "en", "themes": ["action", "sport", "classique"], "director": "Newt Arnold", "actors": ["jean-claude van damme", "bolo yeung", "forest whitaker"], "pitch": "Un combattant américain (Jean-Claude Van Damme) participe au Kumite, tournoi clandestin d'arts martiaux à Hong Kong où s'affrontent les meilleurs du monde."},
+    {"id": "tt0088763", "type": "movie", "name": "Retour vers le futur", "year": 1985, "runtime": 116, "rating": "8.5", "lang": "en", "themes": ["timetravel", "scifi", "comedie", "aventure", "classique"], "director": "Robert Zemeckis", "actors": ["michael j. fox", "christopher lloyd"], "pitch": "Propulsé en 1955 à bord de la DeLorean du Doc Brown, Marty McFly doit absolument faire tomber ses parents amoureux pour ne pas disparaître."},
+    {"id": "tt0075314", "type": "movie", "name": "Taxi Driver", "year": 1976, "runtime": 114, "rating": "8.2", "lang": "en", "themes": ["drame", "crime", "thriller", "classique"], "director": "Martin Scorsese", "actors": ["robert de niro", "jodie foster", "harvey keitel"], "pitch": "Insomniaque dans le New York nocturne des années 70, un chauffeur de taxi solitaire (Robert De Niro) s'enfonce dans une obsession vertigineuse."},
+    {"id": "tt0102926", "type": "movie", "name": "Le Silence des agneaux", "year": 1991, "runtime": 118, "rating": "8.6", "lang": "en", "themes": ["enquete", "thriller", "crime", "horreur", "classique"], "director": "Jonathan Demme", "actors": ["jodie foster", "anthony hopkins"], "pitch": "Pour arrêter un tueur en série, une jeune recrue du FBI (Jodie Foster) doit collaborer avec le brillant et terrifiant psychiatre cannibale Hannibal Lecter (Anthony Hopkins)."},
+    {"id": "tt0110912", "type": "movie", "name": "Pulp Fiction", "year": 1994, "runtime": 154, "rating": "8.9", "lang": "en", "themes": ["crime", "mafia", "boxe", "comedie", "classique"], "director": "Quentin Tarantino", "actors": ["john travolta", "samuel l. jackson", "uma thurman", "bruce willis"], "pitch": "Les destins croisés de deux tueurs à gages philosophes, d'un boxeur qui refuse de se coucher et d'un parrain de Los Angeles dans le chef-d'œuvre culte de Quentin Tarantino."},
+    {"id": "tt0110413", "type": "movie", "name": "Léon", "year": 1994, "runtime": 110, "rating": "8.5", "lang": "fr", "themes": ["action", "crime", "drame", "thriller", "classique"], "director": "Luc Besson", "actors": ["jean reno", "natalie portman", "gary oldman"], "pitch": "Un tueur à gages solitaire de New York (Jean Reno) recueille sa jeune voisine (Natalie Portman) après le massacre de sa famille par un flic corrompu."},
+    {"id": "tt0113247", "type": "movie", "name": "La Haine", "year": 1995, "runtime": 98, "rating": "8.1", "lang": "fr", "themes": ["drame", "crime", "classique"], "director": "Mathieu Kassovitz", "actors": ["vincent cassel", "hubert kounde", "said taghmaoui"], "pitch": "Vingt-quatre heures électriques dans la vie de trois amis de banlieue parisienne après une nuit d'émeutes. Un classique fulgurant du cinéma français."},
+    {"id": "tt0119038", "type": "movie", "name": "Le Dîner de cons", "year": 1998, "runtime": 80, "rating": "7.7", "lang": "fr", "themes": ["comedie_fr", "comedie", "classique"], "director": "Francis Veber", "actors": ["jacques villeret", "thierry lhermitte", "daniel prevost"], "pitch": "Un éditeur parisien invite François Pignon à son dîner hebdomadaire pour se moquer de lui, mais un lumbago transforme la soirée en catastrophe hilarante."},
+    {"id": "tt0250223", "type": "movie", "name": "Astérix et Obélix : Mission Cléopâtre", "year": 2002, "runtime": 107, "rating": "6.7", "lang": "fr", "themes": ["comedie_fr", "comedie", "aventure", "histoire", "classique"], "director": "Alain Chabat", "actors": ["christian clavier", "gerard depardieu", "jamel debbouze", "monica bellucci", "alain chabat"], "pitch": "Cléopâtre parie avec César de bâtir un palais en trois mois : l'architecte Numérobis appelle à la rescousse Astérix, Obélix et Panoramix. Culte absolu de l'humour français."},
     {"id": "tt0114369", "type": "movie", "name": "Seven", "year": 1995, "runtime": 127, "rating": "8.6", "lang": "en", "themes": ["enquete", "thriller", "crime", "classique", "twist"], "director": "David Fincher", "pitch": "Deux inspecteurs traquent un tueur méthodique qui met en scène les sept péchés capitaux. Sombre, tendu et inoubliable."},
     {"id": "tt0936501", "type": "movie", "name": "Taken", "year": 2008, "runtime": 90, "rating": "7.8", "lang": "en", "themes": ["action", "thriller", "famille", "kidnapping", "vengeance"], "director": "Pierre Morel", "pitch": "Lorsque sa fille est kidnappée lors d'un voyage à Paris, un ancien agent d'élite (Liam Neeson) dispose de 96 heures pour la retrouver. Ultra-efficace en 1h30."},
     {"id": "tt0078907", "type": "movie", "name": "Les Bronzés font du ski", "year": 1979, "runtime": 87, "rating": "7.5", "lang": "fr", "themes": ["comedie_fr", "comedie", "amitie", "ski", "classique"], "director": "Patrice Leconte", "pitch": "La bande du Splendid se retrouve aux sports d'hiver entre télésiège en panne, crêpes au sucre et répliques cultes. Un monument de la comédie française en 1h27."},
@@ -280,6 +334,8 @@ STOPWORDS_FR = {
     "debut", "fin", "milieu", "il", "elle", "ils", "elles", "lui", "leur", "y", "a", "ont",
     "etait", "avaient", "avait", "gars", "mec", "homme", "femme", "personnage", "gens", "monde",
     "s", "se", "son", "sa", "ses", "entre", "ans", "an", "quand", "alors", "tout", "tous", "toute",
+    "nom", "noms", "titre", "sais", "sait", "savoir", "connais", "connait", "oublie", "oubliee",
+    "appelle", "appelait", "comment", "pas", "suis", "bref", "voila", "vraiment", "juste", "peut",
 }
 
 NON_PERSON_LEAD_WORDS = {
@@ -329,7 +385,19 @@ def extract_year_window(qf: str) -> tuple[int | None, int | None, int | None]:
             y = cur_yr - n
             return y - 3, y + 3, y
 
-    # 4) Décennie : « années 80 », « début des années 2000 », « fin des années 90 », « 80s », « 90s »
+    # 4) Deux décennies combinées : « années 80 ou 70 », « années 70 ou 80 », « années 70-80 »
+    m = re.search(
+        r"\bannees?\s*(40|50|60|70|80|90|2000|2010|2020|1940|1950|1960|1970|1980|1990)\s*(?:ou|et|a|-)\s*(?:les\s+)?(?:annees?\s*)?(40|50|60|70|80|90|2000|2010|2020|1940|1950|1960|1970|1980|1990)\b",
+        qf,
+    )
+    if m:
+        d1 = int(m.group(1))
+        d2 = int(m.group(2))
+        dec1 = (1900 + d1) if d1 < 100 else d1
+        dec2 = (1900 + d2) if d2 < 100 else d2
+        return min(dec1, dec2), max(dec1, dec2) + 9, None
+
+    # 4b) Décennie simple : « années 80 », « début des années 2000 », « fin des années 90 », « 80s », « 90s »
     m = re.search(r"\b(?:(debut|fin|milieu)\s+(?:des\s+)?)?annees?\s*(40|50|60|70|80|90|2000|2010|2020|1940|1950|1960|1970|1980|1990)\b", qf)
     if m:
         part = (m.group(1) or "").strip()
@@ -499,7 +567,7 @@ def _resolve_wiki_titles_to_imdb(titles: list[str], wiki_lang: str, forced_type:
         return []
 
     wd = _fetch_json(
-        "https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims|labels&languages=fr|en&format=json&ids="
+        "https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims|labels|sitelinks&languages=fr|en&format=json&ids="
         + urllib.parse.quote("|".join(list(qids.keys())[:10])),
         timeout=5.0,
     )
@@ -508,6 +576,9 @@ def _resolve_wiki_titles_to_imdb(titles: list[str], wiki_lang: str, forced_type:
     for qid, (wt, ext) in qids.items():
         ent = ents.get(qid) or {}
         claims = ent.get("claims") or {}
+        sitelinks = ent.get("sitelinks") or {}
+        sitelinks_count = len(sitelinks) if isinstance(sitelinks, dict) else 0
+        has_fr_wiki = "frwiki" in sitelinks if isinstance(sitelinks, dict) else False
         imdb = ""
         for cl in (claims.get("P345") or []):
             val = ((cl.get("mainsnak") or {}).get("datavalue") or {}).get("value")
@@ -526,7 +597,19 @@ def _resolve_wiki_titles_to_imdb(titles: list[str], wiki_lang: str, forced_type:
         )
         mtype = "series" if is_series else ("movie" if forced_type != "series" else "series")
         labels = ent.get("labels") or {}
-        fr_name = (labels.get("fr") or {}).get("value") or (labels.get("en") or {}).get("value") or re.sub(r"\s*\([^)]*\)$", "", wt)
+        lbl_fr = (labels.get("fr") or {}).get("value") or ""
+        lbl_en = (labels.get("en") or {}).get("value") or ""
+        wt_clean = re.sub(r"\s*\([^)]*\)$", "", wt)
+        # Éviter d'afficher un titre brut en idéogrammes CJK si un titre français ou anglais existe !
+        has_cjk = lambda s: bool(re.search(r"[\u3000-\u9fff\uac00-\ud7af\u0600-\u06ff\u0900-\u097f]", s or ""))
+        if lbl_fr and not has_cjk(lbl_fr):
+            fr_name = lbl_fr
+        elif lbl_en and not has_cjk(lbl_en):
+            fr_name = lbl_en
+        elif not has_cjk(wt_clean):
+            fr_name = wt_clean
+        else:
+            fr_name = lbl_fr or lbl_en or wt_clean
         # Année précise depuis Wikidata P577 (date de publication) en priorité, sinon intro Wikipedia
         yr_str = ""
         years_p577: list[int] = []
@@ -540,6 +623,21 @@ def _resolve_wiki_titles_to_imdb(titles: list[str], wiki_lang: str, forced_type:
         else:
             yr_m = re.search(r"\b(19\d{2}|20\d{2})\b", ext)
             yr_str = yr_m.group(1) if yr_m else ""
+        # Détecter origine régionale (Hong Kong / Chine / Corée / Japon / Inde) pour éviter tout biais non demandé
+        ext_low = fold(f"{wt} {ext}")
+        inferred_lang = ""
+        if re.search(r"\b(hong kong|chinese|mandarin|cantonese|taiwan|martial arts film)\b", ext_low):
+            inferred_lang = "zh"
+        elif re.search(r"\b(south korean|korean|seoul)\b", ext_low):
+            inferred_lang = "ko"
+        elif re.search(r"\b(japanese|japan|tokyo)\b", ext_low):
+            inferred_lang = "ja"
+        elif re.search(r"\b(indian|hindi|bollywood|tamil|telugu)\b", ext_low):
+            inferred_lang = "hi"
+        elif re.search(r"\b(french|francais|france)\b", ext_low):
+            inferred_lang = "fr"
+        elif re.search(r"\b(american|united states|british|english)\b", ext_low):
+            inferred_lang = "en"
         out.append({
             "id": imdb,
             "type": mtype,
@@ -547,6 +645,10 @@ def _resolve_wiki_titles_to_imdb(titles: list[str], wiki_lang: str, forced_type:
             "releaseInfo": yr_str,
             "imdbRating": "",
             "description": ext[:380],
+            "lang": inferred_lang,
+            "sitelinksCount": sitelinks_count,
+            "hasFrWiki": has_fr_wiki,
+            "isNonLatinTitle": has_cjk(fr_name),
             "poster": f"https://images.metahub.space/poster/medium/{imdb}/img",
             "background": f"https://images.metahub.space/background/medium/{imdb}/img",
             "wikiRank": rank_map.get(fold(wt), 6),
@@ -917,6 +1019,7 @@ def recommend_universal(payload: dict) -> dict:
                 max_runtime = int(m_min.group(1))
     classic = bool(payload.get("classic")) or bool(re.search(r"\b(classique\w*|ancien\w*|vieux|culte\w*|retro)\b", qf))
     recent = bool(payload.get("recent")) or bool(re.search(r"\b(recent\w*|nouveau\w*|nouvell\w*|moderne\w*|202[0-7])\b", qf))
+    wants_niche = bool(payload.get("niche")) or bool(re.search(r"\b(niche|meconnu\w*|confidentiel\w*|pepite\w*|cache\w*|obscur\w*)\b", qf))
 
     concepts = detect_concepts(qf)
     origin_lang, origin_en = detect_origin(qf)
@@ -1004,11 +1107,14 @@ def recommend_universal(payload: dict) -> dict:
                 if not specific_req and overlap_all == 0 and unmatched_hits == 0 and not (origin_lang and origin_ok):
                     continue
 
-            sc = actor_hits * 190.0 + overlap_spec * 75.0 + overlap_all * 35.0 + unmatched_hits * 105.0 + yr_b
+            sc = 65.0 + actor_hits * 190.0 + overlap_spec * 75.0 + overlap_all * 35.0 + unmatched_hits * 115.0 + yr_b
             if specific_req and overlap_spec == len(specific_req):
                 sc += 110.0
             if origin_lang and origin_ok:
                 sc += 65.0
+            elif not origin_lang and ("kdrama" in v_themes or v.get("lang") in ("ko", "zh")):
+                # Zéro biais asiatique non sollicité : les K-dramas/films asiatiques ne passent devant que si l'utilisateur le demande !
+                sc -= 70.0
             if unmatched_all and unmatched_hits == 0 and actor_hits == 0:
                 sc -= 85.0
 
@@ -1140,7 +1246,25 @@ def recommend_universal(payload: dict) -> dict:
                 pass
             if it.get("source") in ("wiki_en", "wiki_fr"):
                 wr = int(it.get("wikiRank", 6))
-                sc += (55.0 if it.get("wikiPlotQuery") else 15.0) + max(0.0, 95.0 - wr * 16.0)
+                sc += (40.0 if it.get("wikiPlotQuery") else 12.0) + max(0.0, 60.0 - wr * 12.0)
+                sl = int(it.get("sitelinksCount") or 0)
+                has_fr_w = bool(it.get("hasFrWiki"))
+                if not wants_niche:
+                    if sl >= 55:
+                        sc += 70.0
+                    elif sl >= 30:
+                        sc += 45.0
+                    elif sl >= 15:
+                        sc += 20.0
+                    elif sl < 8 and not has_fr_w:
+                        sc -= 115.0
+                if has_fr_w:
+                    sc += 20.0
+            if not origin_lang:
+                if it.get("isNonLatinTitle"):
+                    sc -= 160.0
+                elif it.get("lang") in ("ko", "zh", "ja", "hi") and int(it.get("sitelinksCount") or 0) < 45:
+                    sc -= 115.0
             scored_candidates.append((sc, it))
 
     # Tri par score décroissant + déduplication stricte
@@ -1154,10 +1278,23 @@ def recommend_universal(payload: dict) -> dict:
         seen_ids.add(cid)
         if nt:
             seen_nt.add(nt)
-        c["pitch"] = build_natural_pitch(c, raw_query, ref_title=ref_title, person_name=person_name, concepts=concepts)
         unique.append(c)
         if len(unique) >= 8:
             break
+    # Traduction FR en parallèle uniquement pour le top 4 en anglais (rapide < 0.8s, 0 anglais parlé à l'écran !)
+    to_tr = [c for c in unique[:4] if not c.get("pitch") and c.get("description") and _looks_english(c["description"])]
+    if to_tr:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as tr_ex:
+            fmap = {tr_ex.submit(translate_en_to_fr, c["description"]): c for c in to_tr}
+            for fut, cand in fmap.items():
+                try:
+                    fr_d = fut.result(timeout=2.5)
+                    if fr_d:
+                        cand["description"] = fr_d
+                except Exception:
+                    pass
+    for c in unique:
+        c["pitch"] = build_natural_pitch(c, raw_query, ref_title=ref_title, person_name=person_name, concepts=concepts)
 
     return {
         "ok": len(unique) > 0,
