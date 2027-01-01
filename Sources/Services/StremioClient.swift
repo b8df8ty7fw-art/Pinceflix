@@ -1801,14 +1801,18 @@ final class StremioClient {
             if results.count < 12 && !queryGenre.isEmpty && !(seedIsKorean && results.count >= 6),
                let encGenre = queryGenre.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
                let cinGenre: CatalogResponse = try? await fetch("https://v3-cinemeta.strem.io/catalog/\(mediaType)/top/genre=\(encGenre).json") {
-                let scored: [(MetaPreview, Double)] = (cinGenre.metas ?? []).compactMap { m in
+                var scored: [(MetaPreview, Double)] = []
+                for m in (cinGenre.metas ?? []) {
                     let mf = Self.detectCoherenceFlags(m)
-                    if seedIsAnim != mf.isAnim { return nil }
+                    if seedIsAnim != mf.isAnim { continue }
                     let ov = seedGenresEn.intersection(mf.genresEn)
-                    if seedGenresEn.count >= 2 && ov.count < 2 && !(ov.count == 1 && !ov.contains("Drama")) { return nil }
-                    let sc = Double(ov.count) * 10.0 + Double(ov.filter { $0 != "Drama" }.count) * 8.0 + (Double(m.imdbRating ?? "") ?? 0) * 0.15
-                    return (m, sc)
-                }.sorted { $0.1 > $1.1 }
+                    if seedGenresEn.count >= 2 && ov.count < 2 && !(ov.count == 1 && !ov.contains("Drama")) { continue }
+                    let specCount = ov.filter { $0 != "Drama" }.count
+                    let ratingVal = Double(m.imdbRating ?? "") ?? 0.0
+                    let sc = Double(ov.count) * 10.0 + Double(specCount) * 8.0 + ratingVal * 0.15
+                    scored.append((m, sc))
+                }
+                scored.sort { $0.1 > $1.1 }
                 for (m, _) in scored {
                     appendUnique(m)
                     if results.count >= 18 { break }
