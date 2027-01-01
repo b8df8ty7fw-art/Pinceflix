@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "7.1.0",
+          "date": "2027-01-02",
+          "localizedDescription": "v7.1.0 : Lecteur de bandes-annonces 100 % identique au lecteur films/séries (interface escamotable au tap pour voir l'image pure, Play/Pause, -10s/+10s, timeline, VF/VOSTFR) + aperçu vidéo réel à la seconde près en déplaçant le curseur de la barre de temps (comme YouTube) sur toutes les plateformes.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "7.0.0",
           "date": "2027-01-01",
           "localizedDescription": "v7.0.0 : CinéChat IA refondu avec séparation stricte Format vs Sujet et verrou ET (ALL) sur toutes les plateformes (ex. animé japonais de voiture → Initial D, Wangan Midnight, MF Ghost, Capeta, Overtake!, Redline, zéro animé hors-sujet) + mise en page propre des boutons d'action CinéChat sur mobile.",

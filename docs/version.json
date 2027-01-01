@@ -1,8 +1,8 @@
 {
-  "version": "7.0.0",
-  "build": 195,
-  "releaseDate": "2027-01-01",
-  "notes": "v7.0.0 — CinéChat IA nouvelle génération : séparation stricte Format (Animé, Film, Série, K-Drama) vs Sujet avec verrou ET obligatoire (impossible qu'un animé générique comme Hunter x Hunter sorte pour « animé de voiture » -> Initial D, Wangan Midnight, MF Ghost, Capeta, Overtake!, Redline…), +34 œuvres cultes vérifiées, résolution Wikipédia/Cinemeta universelle et correction complète de la mise en page des boutons CinéChat sur mobile.",
+  "version": "7.1.0",
+  "build": 196,
+  "releaseDate": "2027-01-02",
+  "notes": "v7.1.0 — Lecteur de bandes-annonces 100 % unifié avec le lecteur films/séries (tap/clic pour masquer l'interface et profiter de l'image pure, auto-masquage, Play/Pause, -10s/+10s, double-tap, timeline, VF/VOSTFR) + aperçu vidéo réel à la seconde près lors du déplacement sur la barre de temps (comme YouTube) sur toutes les plateformes.",
   "webUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

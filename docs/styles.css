@@ -1924,20 +1924,16 @@ html[data-poster-size="large"] { --poster-w: 132px; }
 .nf-hud.hud-hidden {
   opacity: 0; pointer-events: none; visibility: hidden;
 }
-.nf-hud.trailer-embed-mode {
-  background: none;
-  pointer-events: none;
+.nf-hud {
+  z-index: 8;
 }
-.nf-hud.trailer-embed-mode .nf-hud-top,
-.nf-hud.trailer-embed-mode .nf-hud-bottom {
-  pointer-events: auto;
-  background: linear-gradient(180deg, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0.45) 100%);
-  border-radius: 14px;
-  padding: 6px 10px;
-}
-.nf-hud.trailer-embed-mode .nf-hud-center,
-.nf-hud.trailer-embed-mode .nf-timeline-row {
-  display: none !important;
+#trailer-gesture-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
 }
 #player-overlay, #player-stage, #video-el, #nf-hud:focus, #btn-play-pause:focus {
   outline: none !important;
@@ -2103,8 +2099,12 @@ html[data-poster-size="large"] { --poster-w: 132px; }
 .nf-seek-preview-media {
   position: relative; width: 184px; height: 104px; background: #0c0c12; overflow: hidden;
 }
-.nf-seek-preview-img, .nf-seek-preview-canvas {
+.nf-seek-preview-img, .nf-seek-preview-canvas, .nf-seek-preview-video {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+.nf-seek-preview-video {
+  background: #000;
+  pointer-events: none;
 }
 .nf-seek-preview-time {
   padding: 4px 10px; font-size: 0.8rem; font-weight: 800; color: #fff;

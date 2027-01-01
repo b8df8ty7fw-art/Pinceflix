@@ -8,6 +8,143 @@ struct MediaTrackOption: Identifiable, Equatable {
     let name: String
 }
 
+/// Délégué bridge Objective-C léger pour VLCMediaThumbnailer (compatibilité stricte Swift 5.10 / VLCKit 3.6.6)
+private final class VLCThumbDelegateProxy: NSObject, VLCMediaThumbnailerDelegate {
+    let secKey: Int
+    let onFinish: (Int, UIImage?) -> Void
+
+    init(secKey: Int, onFinish: @escaping (Int, UIImage?) -> Void) {
+        self.secKey = secKey
+        self.onFinish = onFinish
+    }
+
+    func mediaThumbnailer(_ mediaThumbnailer: VLCMediaThumbnailer, didFinishThumbnail thumbnail: CGImage) {
+        let img = UIImage(cgImage: thumbnail)
+        onFinish(secKey, img)
+    }
+
+    func mediaThumbnailerDidTimeOut(_ mediaThumbnailer: VLCMediaThumbnailer) {
+        onFinish(secKey, nil)
+    }
+}
+
+/// Extracteur natif de miniatures vidéo à la seconde près (comme YouTube) :
+/// - Voie rapide AVAssetImageGenerator pour MP4 / M4V / MOV / HLS (.m3u8, bandes-annonces)
+/// - Voie native VLCMediaThumbnailer pour les flux MKV / Matroska
+/// - Cache mémoire par seconde arrondie (zéro latence au retour sur une seconde déjà vue)
+@MainActor
+final class VideoFramePreviewExtractor: ObservableObject {
+    @Published var currentFrame: UIImage? = nil
+
+    private let cache = NSCache<NSNumber, UIImage>()
+    private var currentUrlString: String = ""
+    private var avGenerator: AVAssetImageGenerator?
+    private var avUnsupportedForUrl: Bool = false
+    private var activeTask: Task<Void, Never>?
+    private var activeThumbnailer: VLCMediaThumbnailer?
+    private var activeProxy: VLCThumbDelegateProxy?
+
+    init() {
+        cache.countLimit = 48
+    }
+
+    func reset() {
+        activeTask?.cancel()
+        activeTask = nil
+        avGenerator?.cancelAllCGImageGeneration()
+        avGenerator = nil
+        avUnsupportedForUrl = false
+        activeThumbnailer = nil
+        activeProxy = nil
+        currentUrlString = ""
+        cache.removeAllObjects()
+        currentFrame = nil
+    }
+
+    func requestFrame(url: URL?, atSeconds sec: Double, duration: Double, isTrailer: Bool) {
+        guard let url, sec.isFinite, sec >= 0 else { return }
+        let urlStr = url.absoluteString
+        if currentUrlString != urlStr {
+            reset()
+            currentUrlString = urlStr
+        }
+        let secKey = max(0, Int(sec.rounded()))
+        if let cached = cache.object(forKey: NSNumber(value: secKey)) {
+            currentFrame = cached
+            return
+        }
+
+        activeTask?.cancel()
+        let lowPath = url.path.lowercased()
+        let likelyMkv = lowPath.hasSuffix(".mkv") || lowPath.hasSuffix(".avi") || urlStr.lowercased().contains(".mkv")
+        let safeDur = max(duration, 1.0)
+        let frac = Float(max(0.01, min(0.99, sec / safeDur)))
+
+        activeTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 90_000_000)
+            guard let self, !Task.isCancelled, self.currentUrlString == urlStr else { return }
+
+            // 1) Voie rapide AVAssetImageGenerator pour MP4 / MOV / M4V / HLS (.m3u8)
+            if !likelyMkv && !self.avUnsupportedForUrl {
+                let gen: AVAssetImageGenerator
+                if let existing = self.avGenerator {
+                    gen = existing
+                } else {
+                    let ua = isTrailer
+                        ? "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X; fr_FR)"
+                        : "PirateFlix-Apple/7.1"
+                    let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": ["User-Agent": ua]])
+                    let g = AVAssetImageGenerator(asset: asset)
+                    g.appliesPreferredTrackTransform = true
+                    g.maximumSize = CGSize(width: 320, height: 180)
+                    g.requestedTimeToleranceBefore = CMTime(seconds: 1.0, preferredTimescale: 600)
+                    g.requestedTimeToleranceAfter = CMTime(seconds: 1.0, preferredTimescale: 600)
+                    self.avGenerator = g
+                    gen = g
+                }
+
+                let targetTime = CMTime(seconds: sec, preferredTimescale: 600)
+                let decodedImg: UIImage? = await withCheckedContinuation { cont in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        if let cg = try? gen.copyCGImage(at: targetTime, actualTime: nil) {
+                            cont.resume(returning: UIImage(cgImage: cg))
+                        } else {
+                            cont.resume(returning: nil)
+                        }
+                    }
+                }
+                guard !Task.isCancelled, self.currentUrlString == urlStr else { return }
+                if let img = decodedImg {
+                    self.cache.setObject(img, forKey: NSNumber(value: secKey))
+                    self.currentFrame = img
+                    return
+                } else {
+                    self.avUnsupportedForUrl = true
+                }
+            }
+
+            // 2) Voie native VLCMediaThumbnailer pour MKV / Matroska / formats étendus
+            let media = VLCMedia(url: url)
+            let proxy = VLCThumbDelegateProxy(secKey: secKey) { [weak self] key, img in
+                Task { @MainActor [weak self] in
+                    guard let self, self.currentUrlString == urlStr else { return }
+                    if let img {
+                        self.cache.setObject(img, forKey: NSNumber(value: key))
+                        self.currentFrame = img
+                    }
+                }
+            }
+            let thumb = VLCMediaThumbnailer(media: media, andDelegate: proxy)
+            thumb.thumbnailWidth = 320
+            thumb.thumbnailHeight = 180
+            thumb.snapshotPosition = frac
+            self.activeProxy = proxy
+            self.activeThumbnailer = thumb
+            thumb.fetchThumbnail()
+        }
+    }
+}
+
 @MainActor
 final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDelegate {
     let mediaPlayer = VLCMediaPlayer()

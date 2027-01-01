@@ -5,6 +5,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import android.util.LruCache
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -12,6 +15,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -42,6 +46,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -2897,11 +2903,19 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 ) {
                     if (hasTimeline) {
                         val frac = (currentPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                        // Aperçu de scène facultatif au-dessus de la barre de lecture pendant l'avance/retour
+                        // Aperçu de scène précis à la seconde près (comme YouTube) au-dessus de la barre de lecture
                         if (appState.seekPreviewEnabled && seekPreviewMs >= 0L) {
+                            val activeStreamRawUrl = activeStreams.getOrNull(currentIdx)?.url
+                            val activeStreamDirectUrl = remember(activeStreamRawUrl, isTrailer) {
+                                if (activeStreamRawUrl.isNullOrBlank()) null
+                                else if (isTrailer) activeStreamRawUrl
+                                else StremioClient.getCachedDirectUrl(activeStreamRawUrl)
+                            }
                             PlayerSeekPreviewBar(
                                 seekPreviewMs = seekPreviewMs,
                                 durationMs = durationMs,
+                                streamUrl = activeStreamDirectUrl,
+                                isTrailer = isTrailer,
                                 previewImgUrl = request.allEpisodes.firstOrNull { it.id == activeEpId }?.thumbnail
                                     ?: request.preview.background ?: request.preview.poster,
                                 isTV = appState.isTV
@@ -3695,13 +3709,86 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     }
 }
 
+private class ScrubFrameExtractor {
+    private val lock = Any()
+    private val cache = LruCache<Int, ImageBitmap>(48)
+    private var retriever: MediaMetadataRetriever? = null
+    private var loadedUrl: String = ""
+
+    fun cachedFrame(secKey: Int): ImageBitmap? = cache.get(secKey)
+
+    suspend fun getFrameAt(url: String, timeMs: Long, isTrailer: Boolean): ImageBitmap? {
+        val secKey = (timeMs / 1000L).toInt().coerceAtLeast(0)
+        cache.get(secKey)?.let { return it }
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            synchronized(lock) {
+                cache.get(secKey)?.let { return@withContext it }
+                runCatching {
+                    if (loadedUrl != url || retriever == null) {
+                        runCatching { retriever?.release() }
+                        cache.evictAll()
+                        val mmr = MediaMetadataRetriever()
+                        val ua = if (isTrailer) {
+                            "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X; fr_FR)"
+                        } else {
+                            "PirateFlix-Android/7.1.0"
+                        }
+                        mmr.setDataSource(url, mapOf("User-Agent" to ua))
+                        retriever = mmr
+                        loadedUrl = url
+                    }
+                    val mmr = retriever ?: return@runCatching null
+                    val timeUs = (timeMs.coerceAtLeast(0L)) * 1000L
+                    val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        mmr.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 180)
+                    } else {
+                        mmr.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    }
+                    bmp?.asImageBitmap()?.also { img -> cache.put(secKey, img) }
+                }.getOrNull()
+            }
+        }
+    }
+
+    fun release() {
+        synchronized(lock) {
+            runCatching { retriever?.release() }
+            retriever = null
+            loadedUrl = ""
+            cache.evictAll()
+        }
+    }
+}
+
 @Composable
 private fun PlayerSeekPreviewBar(
     seekPreviewMs: Long,
     durationMs: Long,
+    streamUrl: String?,
+    isTrailer: Boolean,
     previewImgUrl: String?,
     isTV: Boolean
 ) {
+    val extractor = remember { ScrubFrameExtractor() }
+    var liveFrame by remember(streamUrl) { mutableStateOf<ImageBitmap?>(null) }
+    DisposableEffect(Unit) {
+        onDispose { extractor.release() }
+    }
+    val secKey = (seekPreviewMs / 1000L).toInt().coerceAtLeast(0)
+    LaunchedEffect(streamUrl, secKey) {
+        if (streamUrl.isNullOrBlank()) return@LaunchedEffect
+        val instant = extractor.cachedFrame(secKey)
+        if (instant != null) {
+            liveFrame = instant
+            return@LaunchedEffect
+        }
+        delay(95L)
+        val decoded = extractor.getFrameAt(streamUrl, seekPreviewMs, isTrailer)
+        if (decoded != null) {
+            liveFrame = decoded
+        }
+    }
+
     val prevFrac = (seekPreviewMs.toFloat() / durationMs.toFloat().coerceAtLeast(1f)).coerceIn(0.08f, 0.92f)
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(if (isTV) 118.dp else 94.dp)) {
         val cardW = if (isTV) 188.dp else 148.dp
@@ -3719,6 +3806,14 @@ private fun PlayerSeekPreviewBar(
             if (!previewImgUrl.isNullOrBlank()) {
                 AsyncImage(
                     model = previewImgUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            liveFrame?.let { bmp ->
+                Image(
+                    bitmap = bmp,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()

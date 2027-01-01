@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "7.0.0";
+  const APP_VERSION = "7.1.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -11720,6 +11720,25 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
 
   function togglePlayPauseClean() {
     unlockSafariSpeech();
+    if (ytTrailerState.active) {
+      if (!ytTrailerState.playing) {
+        ytTrailerState.playing = true;
+        syncPlayPauseButtonUi(false);
+        ytTrailerCmd("playVideo");
+        clearTimeout(hudHideTimer);
+        hudHideTimer = setTimeout(() => {
+          if (ytTrailerState.active && ytTrailerState.playing && avDrawer.classList.contains("hidden") && sourcesDrawer.classList.contains("hidden")) {
+            hideHud(true);
+          }
+        }, 160);
+      } else {
+        ytTrailerState.playing = false;
+        syncPlayPauseButtonUi(true);
+        ytTrailerCmd("pauseVideo");
+        showHud(false);
+      }
+      return;
+    }
     if (videoEl.paused) {
       syncPlayPauseButtonUi(false);
       resumeSpeakGateUntil = Date.now() + 380;
@@ -11965,11 +11984,15 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     }
   }
 
+  function isActivePlayerPaused() {
+    return ytTrailerState.active ? !ytTrailerState.playing : videoEl.paused;
+  }
+
   function hideHud(force = false) {
     clearTimeout(hudHideTimer);
     const tvEpgDr = document.getElementById("tv-epg-drawer");
     if (!avDrawer.classList.contains("hidden") || !sourcesDrawer.classList.contains("hidden") || (tvEpgDr && !tvEpgDr.classList.contains("hidden"))) return;
-    if (!force && videoEl.paused) return;
+    if (!force && isActivePlayerPaused()) return;
     if (state.isLiveTvPlayback) {
       document.getElementById("tv-box-hud")?.classList.add("hud-hidden");
       playerOverlay.classList.remove("hud-visible");
@@ -11991,7 +12014,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     clearTimeout(hudHideTimer);
     const delayMs = (voiceOverDetected || state.voiceStActive) ? 5000 : 3000;
     hudHideTimer = setTimeout(() => {
-      if (!videoEl.paused && avDrawer.classList.contains("hidden") && sourcesDrawer.classList.contains("hidden")) {
+      if (!isActivePlayerPaused() && avDrawer.classList.contains("hidden") && sourcesDrawer.classList.contains("hidden")) {
         hideHud(true);
       }
     }, delayMs);
@@ -12026,10 +12049,12 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
   }
 
   function realCurrentTime() {
+    if (ytTrailerState.active) return Number.isFinite(ytTrailerState.currentTime) ? ytTrailerState.currentTime : 0;
     return (state.hlsStartOffset || 0) + (Number.isFinite(videoEl.currentTime) ? videoEl.currentTime : 0);
   }
 
   function realDuration() {
+    if (ytTrailerState.active) return Number.isFinite(ytTrailerState.duration) && ytTrailerState.duration > 0 ? ytTrailerState.duration : (state.hlsTotalDuration || 150);
     if (state.hlsTotalDuration > 1) return state.hlsTotalDuration;
     return Number.isFinite(videoEl.duration) ? videoEl.duration : 0;
   }
@@ -13668,9 +13693,65 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     }
   }
 
+  const ytTrailerState = {
+    active: false,
+    videoId: "",
+    playing: true,
+    currentTime: 0,
+    duration: 0,
+    pollTimer: null
+  };
+
+  function ytTrailerCmd(func, args = []) {
+    const ifr = document.getElementById("trailer-yt-fallback");
+    if (!ifr || !ifr.contentWindow) return;
+    try {
+      ifr.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*");
+    } catch {}
+  }
+
+  window.addEventListener("message", (ev) => {
+    if (!ytTrailerState.active) return;
+    if (!ev.origin || !/youtube(-nocookie)?\.com$/i.test(ev.origin)) return;
+    let data = ev.data;
+    if (typeof data === "string") {
+      try { data = JSON.parse(data); } catch { return; }
+    }
+    if (!data || typeof data !== "object") return;
+    const info = data.info;
+    if (info && typeof info === "object") {
+      if (typeof info.duration === "number" && info.duration > 1) {
+        ytTrailerState.duration = info.duration;
+        state.hlsTotalDuration = info.duration;
+      }
+      if (typeof info.currentTime === "number" && Number.isFinite(info.currentTime) && !isSeekingSlider) {
+        ytTrailerState.currentTime = info.currentTime;
+      }
+      if (typeof info.playerState === "number") {
+        // 1 = playing, 2 = paused, 0 = ended, 3 = buffering
+        if (info.playerState === 1) {
+          ytTrailerState.playing = true;
+          syncPlayPauseButtonUi(false);
+        } else if (info.playerState === 2 || info.playerState === 0) {
+          ytTrailerState.playing = false;
+          syncPlayPauseButtonUi(true);
+          if (info.playerState === 0) showHud(false);
+        }
+      }
+      syncHudTimelineNow();
+    }
+  });
+
   function removeWebTrailerFallbackIframe() {
-    const old = document.getElementById("trailer-yt-fallback");
-    if (old) old.remove();
+    clearInterval(ytTrailerState.pollTimer);
+    ytTrailerState.pollTimer = null;
+    ytTrailerState.active = false;
+    ytTrailerState.videoId = "";
+    ytTrailerState.playing = false;
+    ytTrailerState.currentTime = 0;
+    ytTrailerState.duration = 0;
+    document.getElementById("trailer-yt-fallback")?.remove();
+    document.getElementById("trailer-gesture-shield")?.remove();
     document.getElementById("nf-hud")?.classList.remove("trailer-embed-mode");
   }
 
@@ -13765,17 +13846,52 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     const ifr = document.createElement("iframe");
     ifr.id = "trailer-yt-fallback";
     ifr.referrerPolicy = "strict-origin-when-cross-origin";
-    ifr.src = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&playsinline=1&rel=0&modestbranding=1&hl=fr&cc_lang_pref=fr&cc_load_policy=${isVostfr ? 1 : 0}&enablejsapi=1${origin}`;
+    // controls=0 + enablejsapi=1 : notre lecteur PirateFlix natif pilote Play/Pause, -10s/+10s, timeline, VF/VOSTFR et masquage auto du HUD au tap !
+    ifr.src = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&playsinline=1&controls=0&disablekb=1&fs=0&iv_load_policy=3&rel=0&modestbranding=1&hl=fr&cc_lang_pref=fr&cc_load_policy=${isVostfr ? 1 : 0}&enablejsapi=1${origin}`;
     ifr.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen";
     ifr.allowFullscreen = true;
     ifr.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;z-index:4;background:#000;";
     stage.appendChild(ifr);
-    // Garder la barre supérieure (Retour) et la barre inférieure (choix VF / VOSTFR) TOUJOURS visibles et cliquables !
-    const hud = document.getElementById("nf-hud");
-    if (hud) {
-      hud.classList.remove("hud-hidden");
-      hud.classList.add("trailer-embed-mode");
-    }
+
+    // Bouclier tactile/souris transparent par-dessus l'iframe (sous le HUD) :
+    // 1 clic/tap -> masque ou réaffiche toute l'interface exactement comme sur les films & séries !
+    // Double-tap gauche/droite -> -10s / +10s !
+    const shield = document.createElement("div");
+    shield.id = "trailer-gesture-shield";
+    shield.setAttribute("aria-hidden", "true");
+    stage.appendChild(shield);
+
+    ytTrailerState.active = true;
+    ytTrailerState.videoId = videoId;
+    ytTrailerState.playing = true;
+    ytTrailerState.currentTime = 0;
+    ytTrailerState.duration = state.hlsTotalDuration || 150;
+    syncPlayPauseButtonUi(false);
+
+    // Active l'écoute des événements YouTube (currentTime / duration / playerState)
+    const sendListening = () => {
+      try {
+        ifr.contentWindow?.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), "*");
+        ifr.contentWindow?.postMessage(JSON.stringify({ event: "command", func: "addEventListener", args: ["onStateChange"] }), "*");
+      } catch {}
+    };
+    ifr.addEventListener("load", () => {
+      sendListening();
+      setTimeout(sendListening, 450);
+    });
+    ytTrailerState.pollTimer = setInterval(() => {
+      if (!ytTrailerState.active) return;
+      sendListening();
+      if (ytTrailerState.playing && !isSeekingSlider) {
+        ytTrailerState.currentTime = Math.min(ytTrailerState.duration || 300, ytTrailerState.currentTime + 0.5);
+        syncHudTimelineNow();
+      }
+    }, 500);
+
+    // Afficher notre HUD standard (avec Play/Pause, -10s/+10s, timeline, VF/VOSTFR) puis masquage auto après 3 s !
+    btnSeekBack?.classList.remove("hidden");
+    btnSeekFwd?.classList.remove("hidden");
+    showHud(true);
   }
 
   async function switchWebTrailerLanguage(targetLang) {
@@ -15746,6 +15862,13 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     lastSpokenVoText = "";
     const totalDur = realDuration();
     const clamped = Math.max(0, totalDur > 1 ? Math.min(totalDur - 1, targetReal) : targetReal);
+    if (ytTrailerState.active) {
+      ytTrailerState.currentTime = clamped;
+      ytTrailerCmd("seekTo", [clamped, true]);
+      nfTimeCur.textContent = formatShortTime(clamped);
+      nfSeek.value = String(clamped);
+      return;
+    }
     const offset = state.hlsStartOffset || 0;
     const localTarget = clamped - offset;
 
@@ -15814,30 +15937,37 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     const baseReal = pendingRemoteSeekTarget != null ? pendingRemoteSeekTarget : realCurrentTime();
     const totalDur = realDuration();
     const targetReal = Math.max(0, totalDur > 1 ? Math.min(totalDur - 1, baseReal + delta) : baseReal + delta);
-    const offset = state.hlsStartOffset || 0;
-    const localTarget = targetReal - offset;
-
-    if (playbackEngineMode !== "dual-av" && canSeekLocally(localTarget)) {
-      pendingRemoteSeekTarget = null;
-      clearTimeout(remoteSeekDebounceTimer);
-      stopSpeech();
-      state.lastSpokenIdx = -1;
-      lastSpokenCueKey = "";
-      lastSpokenVoText = "";
-      try { videoEl.currentTime = localTarget; } catch {}
+    if (ytTrailerState.active) {
+      ytTrailerState.currentTime = targetReal;
+      ytTrailerCmd("seekTo", [targetReal, true]);
       nfTimeCur.textContent = formatShortTime(targetReal);
       nfSeek.value = String(targetReal);
     } else {
-      // Hors tampon -> debounce court 220ms pour cumuler -20s/-30s/+20s/+30s sans ralentir
-      pendingRemoteSeekTarget = targetReal;
-      nfTimeCur.textContent = formatShortTime(targetReal);
-      nfSeek.value = String(targetReal);
-      clearTimeout(remoteSeekDebounceTimer);
-      remoteSeekDebounceTimer = setTimeout(() => {
-        const dest = pendingRemoteSeekTarget;
+      const offset = state.hlsStartOffset || 0;
+      const localTarget = targetReal - offset;
+
+      if (playbackEngineMode !== "dual-av" && canSeekLocally(localTarget)) {
         pendingRemoteSeekTarget = null;
-        if (dest != null) seekToRealSeconds(dest);
-      }, 220);
+        clearTimeout(remoteSeekDebounceTimer);
+        stopSpeech();
+        state.lastSpokenIdx = -1;
+        lastSpokenCueKey = "";
+        lastSpokenVoText = "";
+        try { videoEl.currentTime = localTarget; } catch {}
+        nfTimeCur.textContent = formatShortTime(targetReal);
+        nfSeek.value = String(targetReal);
+      } else {
+        // Hors tampon -> debounce court 220ms pour cumuler -20s/-30s/+20s/+30s sans ralentir
+        pendingRemoteSeekTarget = targetReal;
+        nfTimeCur.textContent = formatShortTime(targetReal);
+        nfSeek.value = String(targetReal);
+        clearTimeout(remoteSeekDebounceTimer);
+        remoteSeekDebounceTimer = setTimeout(() => {
+          const dest = pendingRemoteSeekTarget;
+          pendingRemoteSeekTarget = null;
+          if (dest != null) seekToRealSeconds(dest);
+        }, 220);
+      }
     }
 
     clearTimeout(seekFlashTimer);
@@ -15936,13 +16066,97 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
   const nfSpeedPill = document.getElementById("nf-speed-pill");
   const nfSeekPreview = document.getElementById("nf-seek-preview");
   const nfSeekPreviewImg = document.getElementById("nf-seek-preview-img");
+  const nfSeekPreviewVideo = document.getElementById("nf-seek-preview-video");
   const nfSeekPreviewCanvas = document.getElementById("nf-seek-preview-canvas");
   const nfSeekPreviewTime = document.getElementById("nf-seek-preview-time");
   let webHoldBoostTimer = null;
   let webSpeedBoosting = false;
   let webPointerHoldBoosted = false;
-  let webPreviewScrubVideo = null;
-  let webPreviewLastDrawTs = 0;
+  let webPreviewLoadedUrl = "";
+  let webPreviewHlsInstance = null;
+  let webPreviewSeeking = false;
+  let webPreviewPendingSec = null;
+  let webPreviewLastSeekTs = 0;
+
+  function resetWebSeekPreviewMedia() {
+    webPreviewLoadedUrl = "";
+    webPreviewSeeking = false;
+    webPreviewPendingSec = null;
+    if (webPreviewHlsInstance) {
+      try { webPreviewHlsInstance.destroy(); } catch {}
+      webPreviewHlsInstance = null;
+    }
+    if (nfSeekPreviewVideo) {
+      try {
+        nfSeekPreviewVideo.pause();
+        nfSeekPreviewVideo.removeAttribute("src");
+        nfSeekPreviewVideo.load();
+      } catch {}
+      nfSeekPreviewVideo.classList.add("hidden");
+    }
+    nfSeekPreviewCanvas?.classList.add("hidden");
+  }
+
+  function flushWebPreviewSeek() {
+    if (!nfSeekPreviewVideo || webPreviewPendingSec == null) return;
+    if (nfSeekPreviewVideo.readyState < 1) return;
+    const sec = webPreviewPendingSec;
+    webPreviewPendingSec = null;
+    webPreviewSeeking = true;
+    webPreviewLastSeekTs = Date.now();
+    try {
+      const maxD = Number.isFinite(nfSeekPreviewVideo.duration) && nfSeekPreviewVideo.duration > 1 ? nfSeekPreviewVideo.duration : sec + 1;
+      nfSeekPreviewVideo.currentTime = Math.max(0, Math.min(maxD - 0.25, sec));
+    } catch {
+      webPreviewSeeking = false;
+    }
+  }
+
+  if (nfSeekPreviewVideo) {
+    nfSeekPreviewVideo.addEventListener("loadedmetadata", () => {
+      flushWebPreviewSeek();
+    });
+    nfSeekPreviewVideo.addEventListener("seeked", () => {
+      webPreviewSeeking = false;
+      if (nfSeekPreviewVideo.videoWidth > 0) {
+        nfSeekPreviewVideo.classList.remove("hidden");
+      }
+      if (webPreviewPendingSec != null) {
+        flushWebPreviewSeek();
+      }
+    });
+    nfSeekPreviewVideo.addEventListener("error", () => {
+      webPreviewSeeking = false;
+      nfSeekPreviewVideo.classList.add("hidden");
+    });
+  }
+
+  function ensureWebPreviewMediaSource() {
+    if (!nfSeekPreviewVideo || ytTrailerState.active) return false;
+    // Résoudre la meilleure URL vidéo seekable (flux direct MP4/MKV/WebM ou HLS actif)
+    const candidateUrl = (playbackEngineMode === "direct" || playbackEngineMode === "dual-av")
+      ? (state.currentStreamUrl || videoEl.currentSrc || "")
+      : (activeHlsInstance && activeHlsInstance.url ? activeHlsInstance.url : (videoEl.currentSrc || ""));
+    if (!candidateUrl || candidateUrl.startsWith("blob:")) return false;
+    if (webPreviewLoadedUrl === candidateUrl) return true;
+    resetWebSeekPreviewMedia();
+    webPreviewLoadedUrl = candidateUrl;
+    const isHlsUrl = /\.m3u8(\?|$)/i.test(candidateUrl);
+    if (isHlsUrl && window.Hls && window.Hls.isSupported() && !(isAppleSafariBrowser() && nfSeekPreviewVideo.canPlayType("application/vnd.apple.mpegurl"))) {
+      try {
+        const ph = new window.Hls({ enableWorker: true, maxBufferLength: 4, maxMaxBufferLength: 8, startLevel: 0, autoStartLoad: true });
+        webPreviewHlsInstance = ph;
+        ph.loadSource(candidateUrl);
+        ph.attachMedia(nfSeekPreviewVideo);
+      } catch {
+        return false;
+      }
+    } else {
+      nfSeekPreviewVideo.src = candidateUrl;
+      nfSeekPreviewVideo.load();
+    }
+    return true;
+  }
 
   function startWebSpeedBoost() {
     const rate = Number(state.settings.holdSpeedRate ?? 2.0);
@@ -16032,45 +16246,35 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
 
     const curEpStill = (state.currentEpisodes || []).find(ep => ep.id === state.currentEpisodeId)?.thumbnail || "";
     const fallbackImg = curEpStill || state.currentDetail?.background || state.currentPreview?.background || state.currentDetail?.poster || state.currentPreview?.poster || "";
+
+    // 1) Mode Bande-annonce YouTube : vraies images extraites de la vidéo selon la position (1.jpg / 2.jpg / 3.jpg / mqdefault.jpg)
+    if (ytTrailerState.active && ytTrailerState.videoId) {
+      nfSeekPreviewVideo?.classList.add("hidden");
+      nfSeekPreviewCanvas?.classList.add("hidden");
+      const frameKey = ratio < 0.15 ? "mqdefault" : (ratio < 0.45 ? "1" : (ratio < 0.75 ? "2" : "3"));
+      const ytThumb = `https://i.ytimg.com/vi/${encodeURIComponent(ytTrailerState.videoId)}/${frameKey}.jpg`;
+      if (nfSeekPreviewImg && nfSeekPreviewImg.src !== ytThumb) {
+        nfSeekPreviewImg.src = ytThumb;
+      }
+      nfSeekPreview.classList.remove("hidden");
+      return;
+    }
+
     if (nfSeekPreviewImg && fallbackImg && nfSeekPreviewImg.src !== fallbackImg) {
       nfSeekPreviewImg.src = fallbackImg;
     }
     nfSeekPreview.classList.remove("hidden");
 
-    // Capture réelle d'image sur flux direct (throttlée 280 ms, sans jamais perturber le lecteur principal !)
-    const now = Date.now();
-    if (playbackEngineMode === "direct" && state.currentStreamUrl && nfSeekPreviewCanvas && now - webPreviewLastDrawTs > 280) {
-      webPreviewLastDrawTs = now;
-      try {
-        if (!webPreviewScrubVideo) {
-          webPreviewScrubVideo = document.createElement("video");
-          webPreviewScrubVideo.muted = true;
-          webPreviewScrubVideo.preload = "metadata";
-          webPreviewScrubVideo.playsInline = true;
-        }
-        if (webPreviewScrubVideo.src !== state.currentStreamUrl) {
-          webPreviewScrubVideo.src = state.currentStreamUrl;
-          webPreviewScrubVideo.load();
-        }
-        if (webPreviewScrubVideo.readyState >= 1) {
-          webPreviewScrubVideo.onseeked = () => {
-            try {
-              const ctx = nfSeekPreviewCanvas.getContext("2d");
-              if (ctx && webPreviewScrubVideo.videoWidth > 0) {
-                ctx.drawImage(webPreviewScrubVideo, 0, 0, nfSeekPreviewCanvas.width, nfSeekPreviewCanvas.height);
-                nfSeekPreviewCanvas.classList.remove("hidden");
-              }
-            } catch {
-              nfSeekPreviewCanvas.classList.add("hidden");
-            }
-          };
-          webPreviewScrubVideo.currentTime = clampedSec;
-        }
-      } catch {
-        nfSeekPreviewCanvas?.classList.add("hidden");
+    // 2) Aperçu vidéo RÉEL à la seconde près (directement via <video id="nf-seek-preview-video">, 0 blocage CORS, 0 gêne sur le lecteur principal !)
+    if (ensureWebPreviewMediaSource()) {
+      const targetPreviewSec = (currentStreamUsedRemux && state.hlsStartOffset > 0)
+        ? Math.max(0, clampedSec - state.hlsStartOffset)
+        : clampedSec;
+      webPreviewPendingSec = targetPreviewSec;
+      const now = Date.now();
+      if (!webPreviewSeeking && (now - webPreviewLastSeekTs >= 85)) {
+        flushWebPreviewSeek();
       }
-    } else if (playbackEngineMode !== "direct") {
-      nfSeekPreviewCanvas?.classList.add("hidden");
     }
   }
 
@@ -17422,6 +17626,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     state.isTrailerPlayback = false;
     state.trailerBundle = null;
     removeWebTrailerFallbackIframe();
+    resetWebSeekPreviewMedia();
     const playedPreview = (!wasLiveTv && !wasTrailer) ? state.currentPreview : null;
     const playedEpId = (!wasLiveTv && !wasTrailer) ? state.currentEpisodeId : null;
     if (!wasLiveTv && !wasTrailer && playedPreview) {

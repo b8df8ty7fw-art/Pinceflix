@@ -1829,6 +1829,7 @@ struct PlayerScreen: View {
     @State private var seekPreviewSeconds: Double? = nil
     @State private var seekPreviewHideTask: Task<Void, Never>?
     @State private var isDraggingSlider: Bool = false
+    @StateObject private var scrubPreviewExtractor = VideoFramePreviewExtractor()
     @State private var apiSkipSegments: [SkipSegment] = []
     @State private var dismissedSkipIds: Set<String> = []
     @State private var skipLoadTask: Task<Void, Never>?
@@ -2839,6 +2840,13 @@ struct PlayerScreen: View {
                                         }
                                         .frame(width: cardW, height: cardH)
                                         .clipped()
+                                        if let liveFrame = scrubPreviewExtractor.currentFrame {
+                                            Image(uiImage: liveFrame)
+                                                .resizable()
+                                                .scaledToFill()
+                                                .frame(width: cardW, height: cardH)
+                                                .clipped()
+                                        }
                                         Text(formatTime(previewSec))
                                             .font(.caption.bold().monospacedDigit())
                                             .foregroundStyle(.white)
@@ -3865,6 +3873,13 @@ struct PlayerScreen: View {
                 endSuggestions = Array(ranked.prefix(8))
             } else {
                 endSuggestions = Array(appState.rankByUserTaste(appState.homeRows.flatMap(\.items), excludingKeys: [request.preview.uniqueKey]).prefix(8))
+            }
+        }
+        .onChange(of: seekPreviewSeconds) { _, newSec in
+            guard appState.seekPreviewEnabled, let sec = newSec, vlc.durationSeconds > 1 else { return }
+            if currentIndex >= 0, currentIndex < activeStreams.count, let rawUrl = activeStreams[currentIndex].playableURL {
+                let targetUrl = (request.isLiveTv || request.isTrailer) ? rawUrl : StremioClient.shared.cachedDirectURL(for: rawUrl)
+                scrubPreviewExtractor.requestFrame(url: targetUrl, atSeconds: sec, duration: vlc.durationSeconds, isTrailer: request.isTrailer)
             }
         }
         .onChange(of: vlc.didReachEnd) { _, ended in
@@ -5637,6 +5652,7 @@ struct PlayerScreen: View {
         if resetAttempts {
             failedSourceIndices = []
         }
+        scrubPreviewExtractor.reset()
         // Toujours masquer l'encart fin d'épisode dès le lancement d'une nouvelle source + garde anti-réapparition 6,5 s !
         cancelNextEpisodeCountdown()
         showNextEpisodeCard = false
