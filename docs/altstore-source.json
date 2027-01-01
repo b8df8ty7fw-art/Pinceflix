@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "6.6.0",
+          "date": "2027-01-01",
+          "localizedDescription": "v6.6.0 : Suppression de la création de profils locaux sur toutes les plateformes (les profils synchronisés se créent sur Nuvio) et édition de profil simplifiée : Photo de profil, Nom et Classification d'âge (Tout contenu / Enfant -10 ans).",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "6.5.0",
           "date": "2027-01-01",
           "localizedDescription": "v6.5.0 : Prompt système officiel CinéChat PirateFlix intégré nativement (raisonnement encyclopédique mondial films/séries/animés/K-dramas, priorité absolue au thème sur la date, règle stricte anti-remplissage zéro hors-sujet, 12 à 20 choix classés vérifiés IMDb/TMDB et interprétation affichée partout).",

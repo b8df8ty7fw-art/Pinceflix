@@ -16,13 +16,13 @@
   <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="manifest" href="manifest.webmanifest?v=6.5.0" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=6.5.0" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=6.5.0" />
-  <link rel="stylesheet" href="styles.css?v=6.5.0" />
+  <link rel="manifest" href="manifest.webmanifest?v=6.6.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=6.6.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=6.6.0" />
+  <link rel="stylesheet" href="styles.css?v=6.6.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=6.5.0" preload="none"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=6.6.0" preload="none"></audio>
   <!-- Ancre technique hors-écran (strictement masquée à VoiceOver / TalkBack) -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-hidden="true"></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -54,7 +54,7 @@
   <section id="profile-screen" class="profile-screen" aria-label="Choix du profil">
     <header class="profile-header">
       <div class="brand-logo profile-brand-hero" aria-label="PirateFlix">
-        <img class="brand-pirate-img" src="pirateflix-logo.jpg?v=6.5.0" alt="PirateFlix" decoding="async" />
+        <img class="brand-pirate-img" src="pirateflix-logo.jpg?v=6.6.0" alt="PirateFlix" decoding="async" />
         <span class="brand-classic-text">PINCEFLIX</span>
       </div>
       <h1 id="profile-screen-title">Qui est-ce ?</h1>
@@ -70,19 +70,19 @@
     </main>
   </section>
 
-  <!-- MODAL AJOUT / ÉDITION PROFIL -->
+  <!-- MODAL ÉDITION PROFIL (Photo, Nom & Classification d'âge) -->
   <div id="profile-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal-card profile-modal-card">
       <div class="profile-modal-header">
-        <h2 id="modal-title">Ajouter un profil</h2>
+        <h2 id="modal-title">Modifier le profil</h2>
         <button id="btn-close-profile-x" class="btn-icon-close" type="button" aria-label="Fermer">✕</button>
       </div>
 
       <div class="profile-modal-body">
         <section class="profile-modal-section">
-          <div class="profile-modal-section-title">Identité &amp; Photo</div>
+          <div class="profile-modal-section-title">Photo &amp; Nom</div>
           <div class="avatar-preview-row profile-avatar-hero">
-            <div id="modal-avatar-preview" class="avatar-preview-box" style="background:#b91c1c"></div>
+            <div id="modal-avatar-preview" class="avatar-preview-box" style="background:#3b82a6"></div>
             <div class="avatar-preview-actions">
               <input id="input-prof-photo" type="file" accept="image/*" class="hidden" />
               <input id="input-prof-camera" type="file" accept="image/*" capture="user" class="hidden" />
@@ -95,44 +95,32 @@
           </div>
 
           <label class="field-label" for="input-prof-name">Nom du profil</label>
-          <input id="input-prof-name" class="input" type="text" placeholder="Ex. Yanis, Salon, Enfant, TV..." autocomplete="off" />
+          <input id="input-prof-name" class="input" type="text" placeholder="Ex. Yanis, Salon, Enfant..." autocomplete="off" />
 
           <div class="field-label">Couleur d'avatar (si pas de photo)</div>
           <div id="color-picker" class="color-picker" role="radiogroup" aria-label="Couleur de l'avatar"></div>
+
+          <label class="field-label" for="input-prof-avatar-url" style="margin-top:8px">Lien URL de photo (optionnel)</label>
+          <input id="input-prof-avatar-url" class="input" type="url" placeholder="https://..." autocomplete="off" autocapitalize="none" spellcheck="false" />
         </section>
 
         <section id="modal-kids-wrap" class="profile-modal-section modal-kids-wrap">
-          <div class="profile-modal-section-title">Mode d'affichage</div>
-          <label class="toggle-row">
-            <span>🧸 Mode Enfant (Jeunesse filtrée)</span>
-            <input id="input-prof-kids" type="checkbox" />
-          </label>
+          <div class="profile-modal-section-title">Classification d'âge</div>
+          <label class="field-label" for="select-prof-age">Filtrage du contenu pour ce profil</label>
+          <select id="select-prof-age" class="input" aria-label="Classification d'âge du profil">
+            <option value="all">🔞 Tout contenu (Adulte — aucune restriction)</option>
+            <option value="kids">🧸 Jeunesse / Enfant (-10 ans — dessins animés &amp; famille uniquement)</option>
+          </select>
         </section>
 
-        <div id="modal-nuvio-needed" class="status-text hidden" style="padding:8px 12px;color:#fbbf24;background:rgba(251,191,36,0.08);border-radius:10px">
-          Connectez d'abord votre compte Nuvio (QR Code ou e-mail) pour activer automatiquement vos catalogues.
+        <div class="status-text" style="padding:6px 4px;font-size:0.82rem;color:rgba(255,255,255,0.62);line-height:1.45">
+          Les nouveaux profils avec historique synchronisé se créent directement depuis votre compte Nuvio.
         </div>
-
-        <details id="modal-advanced-details" class="profile-modal-advanced">
-          <summary>⚙️ Options avancées (Lien photo URL, Catalogues, Clé TMDB)</summary>
-          <div class="profile-modal-advanced-inner">
-            <label class="field-label" for="input-prof-avatar-url">Lien URL d'image (optionnel)</label>
-            <input id="input-prof-avatar-url" class="input" type="url" placeholder="https://..." autocomplete="off" autocapitalize="none" spellcheck="false" />
-
-            <div id="modal-sources-wrap" class="hidden">
-              <div class="field-label">Catalogues &amp; sources à activer</div>
-              <div id="modal-sources-list" class="modal-sources-list"></div>
-            </div>
-
-            <label class="field-label" for="input-prof-tmdb">Clé API TMDB (isolée uniquement à ce profil)</label>
-            <input id="input-prof-tmdb" class="input" type="text" placeholder="Optionnel : clé API TMDB dédiée à ce profil" autocomplete="off" autocapitalize="none" spellcheck="false" />
-          </div>
-        </details>
       </div>
 
       <div class="modal-actions profile-modal-footer">
         <button id="btn-save-profile" class="btn-primary" type="button">Enregistrer</button>
-        <button id="btn-delete-profile" class="btn-danger hidden" type="button">Supprimer</button>
+        <button id="btn-delete-profile" class="btn-danger hidden" type="button">Supprimer ce profil local</button>
         <button id="btn-cancel-profile" class="btn-secondary" type="button">Annuler</button>
       </div>
     </div>
@@ -141,7 +129,7 @@
   <!-- APPLICATION PRINCIPALE -->
   <div id="app-shell" class="app-shell hidden">
     <header class="top-bar">
-      <div class="brand-logo" aria-label="PirateFlix"><img class="brand-pirate-img" src="pirateflix-logo.jpg?v=6.5.0" alt="" aria-hidden="true" /><span>PIRATEFLIX</span></div>
+      <div class="brand-logo" aria-label="PirateFlix"><img class="brand-pirate-img" src="pirateflix-logo.jpg?v=6.6.0" alt="" aria-hidden="true" /><span>PIRATEFLIX</span></div>
       <nav class="top-nav" aria-label="Navigation principale">
         <button class="nav-btn active" data-tab="home" type="button">Accueil</button>
         <button class="nav-btn" data-tab="mylist" type="button">Ma liste</button>
@@ -1181,6 +1169,6 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=6.5.0" defer></script>
+  <script src="app.js?v=6.6.0" defer></script>
 </body>
 </html>

@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "6.5.0";
+  const APP_VERSION = "6.6.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -3176,19 +3176,8 @@
       frag.appendChild(btn);
     });
 
-    // Tuile « + Ajouter » accessible à droite des profils une fois le compte Nuvio connecté (création illimitée avec choix des catalogues)
-    if (hasProfiles) {
-      const addBtn = document.createElement("button");
-      addBtn.type = "button";
-      addBtn.className = "profile-tile";
-      addBtn.setAttribute("aria-label", "Ajouter un nouveau profil");
-      addBtn.innerHTML = `
-        <div class="avatar-box avatar-add" aria-hidden="true">+</div>
-        <span class="profile-name">Ajouter</span>
-      `;
-      addBtn.addEventListener("click", () => openProfileModal(null));
-      frag.appendChild(addBtn);
-    } else {
+    // Création de profil retirée (les nouveaux profils avec historique synchronisé se créent depuis Nuvio)
+    if (!hasProfiles) {
       const welcomeNote = document.createElement("div");
       welcomeNote.className = "status-text";
       welcomeNote.style.cssText = "max-width:460px;text-align:center;font-size:0.95rem;line-height:1.5;color:rgba(255,255,255,0.78);padding:8px 16px;";
@@ -3210,13 +3199,11 @@
 
   btnToggleManage?.addEventListener("click", () => { state.manageMode = !state.manageMode; renderProfileScreen(); focusActiveProfileTile(); });
   btnManageBottom?.addEventListener("click", () => { state.manageMode = !state.manageMode; renderProfileScreen(); focusActiveProfileTile(); });
-  document.getElementById("btn-add-profile-bottom")?.addEventListener("click", () => openProfileModal(null));
 
-  // ==================== MODAL PROFIL ====================
+  // ==================== MODAL ÉDITION PROFIL (Photo, Nom & Classification d'âge) ====================
   const profileModal = document.getElementById("profile-modal");
   const modalTitle = document.getElementById("modal-title");
   const inputProfName = document.getElementById("input-prof-name");
-  const inputProfTmdb = document.getElementById("input-prof-tmdb");
   const colorPicker = document.getElementById("color-picker");
   const btnDeleteProfile = document.getElementById("btn-delete-profile");
   const modalAvatarPreview = document.getElementById("modal-avatar-preview");
@@ -3226,7 +3213,8 @@
   const btnCameraProfPhoto = document.getElementById("btn-camera-prof-photo");
   const btnClearProfPhoto = document.getElementById("btn-clear-prof-photo");
   const inputProfAvatarUrl = document.getElementById("input-prof-avatar-url");
-  const modalAdvancedDetails = document.getElementById("modal-advanced-details");
+  const modalKidsWrap = document.getElementById("modal-kids-wrap");
+  const selectProfAge = document.getElementById("select-prof-age");
 
   async function handlePickedAvatarFile(file) {
     if (!file) return;
@@ -3291,70 +3279,20 @@
     }
   });
 
-  const modalSourcesWrap = document.getElementById("modal-sources-wrap");
-  const modalSourcesList = document.getElementById("modal-sources-list");
-  const modalKidsWrap = document.getElementById("modal-kids-wrap");
-  const inputProfKids = document.getElementById("input-prof-kids");
-  const modalNuvioNeeded = document.getElementById("modal-nuvio-needed");
-  let modalCurrentSources = [];
-
-  function syncModalKidsVisibility() {
-    if (!modalKidsWrap) return;
-    const checkedIds = new Set(Array.from(modalSourcesList?.querySelectorAll("input[type='checkbox']:checked") || []).map(el => el.dataset.srcId));
-    const chosen = modalCurrentSources.filter(s => checkedIds.has(s.id));
-    const tvOnly = chosen.length > 0 && chosen.every(s => s.isTvSource);
-    modalKidsWrap.classList.toggle("hidden", tvOnly || !modalCurrentSources.length);
-  }
-
   function openProfileModal(prof) {
-    state.editingProfileId = prof ? prof.id : null;
-    modalTitle.textContent = prof ? "Modifier le profil" : "Ajouter un profil";
-    inputProfName.value = prof ? prof.name : "";
-    inputProfTmdb.value = prof ? (prof.tmdbKey || "") : "";
-    state.selectedColor = prof ? (prof.color || AVATAR_COLORS[0].bg) : AVATAR_COLORS[state.profiles.length % AVATAR_COLORS.length].bg;
-    const existingImg = prof ? getProfileAvatarSrc(prof) : "";
+    if (!prof) return; // Création de profil désactivée (se fait uniquement depuis Nuvio)
+    state.editingProfileId = prof.id;
+    modalTitle.textContent = "Modifier le profil";
+    inputProfName.value = prof.name || "";
+    state.selectedColor = prof.color || AVATAR_COLORS[0].bg;
+    const existingImg = getProfileAvatarSrc(prof);
     state.selectedAvatarImage = existingImg;
     if (inputProfAvatarUrl) inputProfAvatarUrl.value = existingImg.startsWith("data:") ? "" : existingImg;
-    if (inputProfKids) inputProfKids.checked = prof ? isProfileKidsMode(prof) : false;
-
-    modalCurrentSources = getAvailableWebCatalogSources();
-    if (modalSourcesWrap && modalSourcesList) {
-      modalSourcesList.innerHTML = "";
-      if (modalCurrentSources.length) {
-        modalSourcesWrap.classList.remove("hidden");
-        modalNuvioNeeded?.classList.add("hidden");
-        const profIsTv = prof ? isProfileTvMode(prof) : false;
-        const profUrls = new Set(prof ? [prof.manifestUrl, ...(prof.extraManifestUrls || [])].map(u => String(u || "").trim().toLowerCase()) : []);
-        let prechecked = new Set();
-        if (prof) {
-          modalCurrentSources.forEach(s => {
-            if (profIsTv ? s.isTvSource : (!s.isTvSource && profUrls.has(s.manifestUrl.trim().toLowerCase()))) {
-              prechecked.add(s.id);
-            }
-          });
-          if (!prechecked.size) {
-            const fb = modalCurrentSources.find(s => s.isTvSource === profIsTv);
-            if (fb) prechecked.add(fb.id);
-          }
-        } else {
-          const defSrc = modalCurrentSources.find(s => !s.isTvSource) || modalCurrentSources[0];
-          if (defSrc) prechecked.add(defSrc.id);
-        }
-        modalCurrentSources.forEach(src => {
-          const lbl = document.createElement("label");
-          lbl.className = "modal-source-row";
-          lbl.innerHTML = `<span>${escapeHtml(src.label)}<small>${escapeHtml(src.subtitle)}</small></span><input type="checkbox" data-src-id="${escapeHtml(src.id)}" ${prechecked.has(src.id) ? "checked" : ""} />`;
-          lbl.querySelector("input")?.addEventListener("change", syncModalKidsVisibility);
-          modalSourcesList.appendChild(lbl);
-        });
-      } else {
-        modalSourcesWrap.classList.add("hidden");
-        modalNuvioNeeded?.classList.remove("hidden");
-      }
-    }
-    syncModalKidsVisibility();
-    if (modalAdvancedDetails) modalAdvancedDetails.open = false;
-    btnDeleteProfile.classList.toggle("hidden", !prof);
+    const profIsTv = isProfileTvMode(prof);
+    if (modalKidsWrap) modalKidsWrap.classList.toggle("hidden", profIsTv);
+    if (selectProfAge) selectProfAge.value = isProfileKidsMode(prof) ? "kids" : "all";
+    // Supprimer uniquement autorisé sur d'éventuels anciens profils locaux (jamais sur un profil Nuvio officiel)
+    btnDeleteProfile.classList.toggle("hidden", prof.nuvioProfileIndex != null);
     renderColorPicker();
     refreshModalAvatarPreview();
     profileModal.classList.remove("hidden");
@@ -3373,65 +3311,28 @@
   });
 
   document.getElementById("btn-save-profile").addEventListener("click", () => {
-    const checkedIds = new Set(Array.from(modalSourcesList?.querySelectorAll("input[type='checkbox']:checked") || []).map(el => el.dataset.srcId));
-    const chosen = modalCurrentSources.filter(s => checkedIds.has(s.id));
-    const primarySrc = chosen.find(s => !s.isTvSource) || chosen[0] || null;
     const editingExisting = state.editingProfileId ? state.profiles.find(x => x.id === state.editingProfileId) : null;
-    const finalUrl = primarySrc?.manifestUrl || editingExisting?.manifestUrl || "";
-    if (!finalUrl) {
-      alert("Connectez d'abord votre compte Nuvio (QR Code ou e-mail) pour activer vos catalogues.");
+    if (!editingExisting) {
+      profileModal.classList.add("hidden");
       return;
     }
-    const extraSet = new Set();
-    chosen.forEach(s => {
-      if (s.manifestUrl) extraSet.add(s.manifestUrl);
-      (s.extraUrls || []).forEach(u => { if (u) extraSet.add(u); });
-    });
-    extraSet.delete(finalUrl);
-    const extraManifestUrls = Array.from(extraSet);
-
-    const tvOnly = chosen.length > 0 && chosen.every(s => s.isTvSource);
-    const kidsFlag = tvOnly ? false : Boolean(inputProfKids?.checked);
-    const fallbackName = tvOnly ? "TV" : (kidsFlag ? "Enfant" : `Profil ${state.profiles.length + 1}`);
-    const name = inputProfName.value.trim() || fallbackName;
-    const tmdbKey = inputProfTmdb.value.trim();
+    const profIsTv = isProfileTvMode(editingExisting);
+    const kidsFlag = profIsTv ? false : (selectProfAge?.value === "kids");
+    const name = inputProfName.value.trim() || editingExisting.name || "Profil";
     const avatarImage = String(state.selectedAvatarImage || "").trim();
 
-    if (editingExisting) {
-      editingExisting.name = name;
-      saveCustomNameForProfile(editingExisting, name);
-      editingExisting.manifestUrl = finalUrl;
-      editingExisting.extraManifestUrls = extraManifestUrls;
-      editingExisting.color = state.selectedColor;
-      setProfileTvMode(editingExisting, tvOnly, false);
-      setProfileKidsMode(editingExisting, kidsFlag, false);
-      saveScopedTmdbForProfile(editingExisting, tmdbKey);
-      saveCustomAvatarForProfile(editingExisting, avatarImage, true);
-      if (editingExisting.nuvioProfileIndex != null) schedulePushWebProfileConfig(editingExisting, true);
-      else pushWebPrimaryExtraProfilesSync();
-      saveState();
-      profileModal.classList.add("hidden");
-      renderProfileScreen();
-      updateActiveAvatarBtn();
-      if (state.activeId === editingExisting.id && !appShell.classList.contains("hidden")) loadHome();
-    } else {
-      const id = (typeof crypto !== "undefined" && crypto.randomUUID) ? crypto.randomUUID() : ("prof_" + Date.now());
-      const newProf = {
-        id, name, manifestUrl: finalUrl, extraManifestUrls, tmdbKey,
-        color: state.selectedColor, avatarImage, isTvMode: tvOnly, isKidsMode: kidsFlag,
-        nuvioProfileIndex: null
-      };
-      state.profiles.push(newProf);
-      setProfileTvMode(newProf, tvOnly, false);
-      setProfileKidsMode(newProf, kidsFlag, false);
-      saveScopedTmdbForProfile(newProf, tmdbKey);
-      saveCustomAvatarForProfile(newProf, avatarImage);
-      state.activeId = id;
-      saveState();
-      pushWebPrimaryExtraProfilesSync();
-      profileModal.classList.add("hidden");
-      selectProfile(id);
-    }
+    editingExisting.name = name;
+    saveCustomNameForProfile(editingExisting, name);
+    editingExisting.color = state.selectedColor;
+    setProfileKidsMode(editingExisting, kidsFlag, false);
+    saveCustomAvatarForProfile(editingExisting, avatarImage, true);
+    if (editingExisting.nuvioProfileIndex != null) schedulePushWebProfileConfig(editingExisting, true);
+    else pushWebPrimaryExtraProfilesSync();
+    saveState();
+    profileModal.classList.add("hidden");
+    renderProfileScreen();
+    updateActiveAvatarBtn();
+    if (state.activeId === editingExisting.id && !appShell.classList.contains("hidden")) loadHome();
   });
 
   btnDeleteProfile.addEventListener("click", () => {

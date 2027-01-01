@@ -403,60 +403,6 @@ fun ProfilePickerScreen(appState: AppState) {
                         )
                     }
                 }
-
-                // Tuile « + Ajouter un profil » toujours accessible à droite des profils
-                item(key = "__add_profile_tile__") {
-                    val addInteraction = remember { MutableInteractionSource() }
-                    var addFocused by remember { mutableStateOf(false) }
-                    val addScale by animateFloatAsState(
-                        targetValue = if (addFocused) 1.08f else 1.0f,
-                        animationSpec = tween(durationMillis = 85),
-                        label = "addProfileFocus"
-                    )
-                    val boxSize = if (appState.isTV) 168.dp else 112.dp
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .zIndex(if (addFocused) 10f else 0f)
-                            .scale(addScale)
-                            .onFocusChanged { addFocused = it.isFocused || it.hasFocus }
-                            .clickable(interactionSource = addInteraction, indication = null) {
-                                openCreateProfileForm()
-                            }
-                            .padding(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(boxSize)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(if (addFocused) Color.White.copy(alpha = 0.16f) else Color(0xFF161622))
-                                .border(
-                                    width = if (addFocused) 5.dp else 2.dp,
-                                    color = if (addFocused) Color.White else Color.White.copy(alpha = 0.30f),
-                                    shape = RoundedCornerShape(18.dp)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Default.Add,
-                                contentDescription = "Ajouter un profil",
-                                tint = Color.White,
-                                modifier = Modifier.size(if (appState.isTV) 62.dp else 44.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "Ajouter",
-                            color = if (addFocused) Color.Black else Color.White.copy(alpha = 0.85f),
-                            fontSize = if (appState.isTV) 20.sp else 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (addFocused) Color.White else Color.Transparent)
-                                .padding(horizontal = 14.dp, vertical = 4.dp)
-                        )
-                    }
-                }
             }
             Spacer(Modifier.height(28.dp))
         } else {
@@ -610,20 +556,17 @@ fun ProfilePickerScreen(appState: AppState) {
             Spacer(Modifier.height(12.dp))
         }
 
-        // Formulaire complet de création / édition de profil (avec choix des catalogues, Mode Enfant, photo et couleur)
-        if (showAddForm) {
+        // Formulaire épuré d'édition d'un profil existant (Photo, Nom et Classification d'âge uniquement)
+        if (showAddForm && editingProfile != null) {
             val previewObj = AddonProfile(
-                id = editingProfile?.id ?: "draft",
-                name = draftName.ifBlank { "P" },
-                manifestURL = "",
+                id = editingProfile.id,
+                name = draftName.ifBlank { editingProfile.name },
+                manifestURL = editingProfile.manifestURL,
                 colorHex = draftColor,
                 avatarImageBase64 = draftAvatarB64,
                 avatarImageUrl = draftAvatarUrl.trim().takeIf { it.isNotEmpty() }
             )
-            val chosenSources = catalogSources.filter { draftSelectedSourceIds.contains(it.id) }
-            val hasStreamingSelected = chosenSources.any { !it.isTvSource }
-            val hasTvOnlySelected = chosenSources.isNotEmpty() && chosenSources.all { it.isTvSource }
-            val canSave = chosenSources.isNotEmpty() || (editingProfile?.manifestURL?.isNotBlank() == true)
+            val isTvProf = appState.isProfileTvMode(editingProfile)
 
             Column(
                 modifier = Modifier
@@ -645,20 +588,20 @@ fun ProfilePickerScreen(appState: AppState) {
                     )
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (editingProfile != null) "Modifier « ${editingProfile.name} »" else "Créer un nouveau profil",
+                            "Modifier « ${editingProfile.name} »",
                             color = Color.White,
                             fontWeight = FontWeight.Black,
                             fontSize = 18.sp
                         )
                         Text(
-                            "Nom, photo, couleur et modes d'affichage.",
+                            "Photo de profil, nom et classification d'âge.",
                             color = Color.White.copy(alpha = 0.70f),
                             fontSize = 12.sp
                         )
                     }
                 }
 
-                // Section 1 : Identité & Photo
+                // Section 1 : Photo & Nom
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -669,7 +612,7 @@ fun ProfilePickerScreen(appState: AppState) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        "IDENTITÉ & PHOTO",
+                        "PHOTO & NOM",
                         color = AppBrandTheme.accentBright,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 11.sp,
@@ -688,7 +631,7 @@ fun ProfilePickerScreen(appState: AppState) {
                             icon = Icons.Default.PhotoLibrary,
                             onClick = {
                                 runCatching { photoPickerLauncher.launch("image/*") }
-                                    .onFailure { photoStatusMsg = "Aucune galerie sur cet appareil TV — ouvrez Options avancées pour coller une URL." }
+                                    .onFailure { photoStatusMsg = "Aucune galerie sur cet appareil TV — collez un lien URL d'image ci-dessous." }
                             },
                             modifier = Modifier.weight(1f)
                         )
@@ -732,87 +675,58 @@ fun ProfilePickerScreen(appState: AppState) {
                             )
                         }
                     }
-                }
-
-                // Section 2 : Mode Enfant (si streaming sélectionné)
-                if (hasStreamingSelected && !hasTvOnlySelected) {
-                    PirateFlixFocusButton(
-                        text = if (draftKidsMode) "✓ Mode Enfant (Jeunesse filtrée) : ACTIVÉ" else "🧸 Mode Enfant (Jeunesse filtrée) : Désactivé",
-                        primary = draftKidsMode,
-                        onClick = { draftKidsMode = !draftKidsMode },
+                    PirateFlixTvTextField(
+                        value = draftAvatarUrl,
+                        onValueChange = {
+                            draftAvatarUrl = it
+                            if (it.trim().isNotEmpty()) draftAvatarB64 = null
+                        },
+                        label = "Lien URL de photo (optionnel)",
+                        isTV = appState.isTV,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                // Section 3 : Options avancées repliables (Lien URL, Catalogues, Clé TMDB)
-                PirateFlixFocusButton(
-                    text = if (showAdvancedOptions) "Masquer les options avancées" else "Options avancées (URL photo, Catalogues, Clé TMDB)",
-                    icon = if (showAdvancedOptions) Icons.Default.ExpandLess else Icons.Default.Tune,
-                    onClick = { showAdvancedOptions = !showAdvancedOptions },
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                if (showAdvancedOptions) {
+                // Section 2 : Classification d'âge (filtrage du contenu)
+                if (!isTvProf) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.03f))
+                            .background(Color.White.copy(alpha = 0.04f))
                             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
                             .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        PirateFlixTvTextField(
-                            value = draftAvatarUrl,
-                            onValueChange = {
-                                draftAvatarUrl = it
-                                if (it.trim().isNotEmpty()) draftAvatarB64 = null
-                            },
-                            label = "Lien URL d'une photo (optionnel)",
-                            isTV = appState.isTV,
-                            modifier = Modifier.fillMaxWidth()
+                        Text(
+                            "CLASSIFICATION D'ÂGE",
+                            color = AppBrandTheme.accentBright,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp,
+                            letterSpacing = 1.sp
                         )
-                        if (catalogSources.isNotEmpty()) {
-                            Text("Catalogues & sources à activer", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            catalogSources.forEach { src ->
-                                val checked = draftSelectedSourceIds.contains(src.id)
-                                PirateFlixFocusButton(
-                                    text = "${if (checked) "✓ " else ""}${src.label}",
-                                    icon = if (checked) Icons.Default.Check else Icons.Default.Add,
-                                    primary = checked,
-                                    onClick = {
-                                        draftSelectedSourceIds = if (checked) draftSelectedSourceIds - src.id else draftSelectedSourceIds + src.id
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            PirateFlixFocusButton(
+                                text = "🔞 Tout contenu",
+                                primary = !draftKidsMode,
+                                onClick = { draftKidsMode = false },
+                                modifier = Modifier.weight(1f)
+                            )
+                            PirateFlixFocusButton(
+                                text = "🧸 Enfant (-10 ans)",
+                                primary = draftKidsMode,
+                                onClick = { draftKidsMode = true },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                        PirateFlixTvTextField(
-                            value = draftTmdbKey,
-                            onValueChange = { draftTmdbKey = it },
-                            label = "Clé API TMDB isolée à ce profil (optionnel)",
-                            isTV = appState.isTV,
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
 
-                if (catalogSources.isEmpty()) {
-                    Text(
-                        "Connectez d'abord votre compte Nuvio (QR Code ou e-mail) pour activer automatiquement vos catalogues.",
-                        color = Color(0xFFFBBF24),
-                        fontSize = 13.sp
-                    )
-                    PirateFlixFocusButton(
-                        text = "Connexion Nuvio (QR Code)",
-                        icon = Icons.Default.QrCode2,
-                        primary = true,
-                        onClick = {
-                            showAddForm = false
-                            appState.startNuvioQRLogin()
-                        }
-                    )
-                }
+                Text(
+                    "Les nouveaux profils avec historique synchronisé se créent directement depuis votre compte Nuvio.",
+                    color = Color.White.copy(alpha = 0.62f),
+                    fontSize = 12.sp
+                )
 
                 if (photoStatusMsg.isNotBlank()) {
                     Text(photoStatusMsg, color = Color(0xFF4ADE80), fontSize = 12.sp)
@@ -820,53 +734,28 @@ fun ProfilePickerScreen(appState: AppState) {
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     PirateFlixFocusButton(
-                        text = if (editingProfile != null) "Enregistrer" else "Créer le profil",
+                        text = "Enregistrer",
                         primary = true,
-                        enabled = canSave,
                         onClick = {
-                            val primarySrc = chosenSources.firstOrNull { !it.isTvSource } ?: chosenSources.firstOrNull()
-                            val finalUrl = primarySrc?.manifestUrl ?: editingProfile?.manifestURL ?: ""
-                            val finalExtras = buildList {
-                                chosenSources.forEach { s ->
-                                    add(s.manifestUrl)
-                                    addAll(s.extraUrls)
-                                }
-                            }.distinct().filter { it != finalUrl }
-                            val tvFlag = hasTvOnlySelected
-                            val kidsFlag = if (tvFlag) false else draftKidsMode
-
-                            if (editingProfile != null) {
-                                appState.updateProfileDetails(
-                                    profile = editingProfile,
-                                    name = draftName,
-                                    manifestUrl = finalUrl,
-                                    extraManifestUrls = finalExtras,
-                                    colorHex = draftColor,
-                                    tmdbApiKey = draftTmdbKey,
-                                    isTvMode = tvFlag,
-                                    isKidsMode = kidsFlag,
-                                    avatarImageBase64 = draftAvatarB64,
-                                    avatarImageUrl = draftAvatarUrl
-                                )
-                            } else {
-                                appState.addProfile(
-                                    name = draftName.ifBlank { if (tvFlag) "TV" else if (kidsFlag) "Enfant" else "Profil ${appState.profiles.size + 1}" },
-                                    manifestUrl = finalUrl,
-                                    colorHex = draftColor,
-                                    extraManifestUrls = finalExtras,
-                                    tmdbApiKey = draftTmdbKey,
-                                    isTvMode = tvFlag,
-                                    isKidsMode = kidsFlag,
-                                    avatarImageBase64 = draftAvatarB64,
-                                    avatarImageUrl = draftAvatarUrl
-                                )
-                            }
+                            val kidsFlag = if (isTvProf) false else draftKidsMode
+                            appState.updateProfileDetails(
+                                profile = editingProfile,
+                                name = draftName.ifBlank { editingProfile.name },
+                                manifestUrl = editingProfile.manifestURL,
+                                extraManifestUrls = editingProfile.extraManifestURLs,
+                                colorHex = draftColor,
+                                tmdbApiKey = editingProfile.tmdbApiKey ?: "",
+                                isTvMode = isTvProf,
+                                isKidsMode = kidsFlag,
+                                avatarImageBase64 = draftAvatarB64,
+                                avatarImageUrl = draftAvatarUrl
+                            )
                             showAddForm = false
                             editingProfileId = null
                             isManaging = false
                         }
                     )
-                    if (editingProfile != null && editingProfile.nuvioProfileIndex == null) {
+                    if (editingProfile.nuvioProfileIndex == null) {
                         PirateFlixFocusButton(
                             text = "Supprimer",
                             icon = Icons.Default.Delete,

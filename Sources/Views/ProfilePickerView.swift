@@ -277,15 +277,11 @@ struct ProfilePickerView: View {
                 }
             }
             .sheet(isPresented: $showEditor) {
-                let sources = appState.availableCatalogSources()
-                let chosenSources = sources.filter { draftSelectedSourceIds.contains($0.id) }
-                let hasStreamingSelected = chosenSources.contains { !$0.isTvSource }
-                let hasTvOnlySelected = !chosenSources.isEmpty && chosenSources.allSatisfy(\.isTvSource)
-                let canSave = !chosenSources.isEmpty || (editingProfile != nil)
+                let isTvProf = editingProfile.map { appState.isProfileTvMode($0) } ?? false
 
                 NavigationStack {
                     Form {
-                        Section("Identité & Photo") {
+                        Section("Photo & Nom") {
                             HStack(spacing: 16) {
                                 ProfileAvatarView(
                                     colorHex: draftColor,
@@ -316,7 +312,7 @@ struct ProfilePickerView: View {
                                         }
                                         .font(.caption.bold())
                                     } else {
-                                        Text("Personnalisez votre profil.")
+                                        Text("Personnalisez votre photo de profil.")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
@@ -324,7 +320,7 @@ struct ProfilePickerView: View {
                             }
                             .padding(.vertical, 4)
 
-                            TextField("Nom du profil (ex. Yanis, Salon, Enfant, TV...)", text: $draftName)
+                            TextField("Nom du profil", text: $draftName)
 
                             HStack(spacing: 12) {
                                 Text("Couleur")
@@ -345,138 +341,68 @@ struct ProfilePickerView: View {
                                     .buttonStyle(.plain)
                                 }
                             }
-                        }
 
-                        if hasStreamingSelected && !hasTvOnlySelected {
-                            Section("Mode d'affichage") {
-                                Toggle(isOn: $draftKidsMode) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("Mode Enfant (Jeunesse filtrée)").font(.subheadline.bold())
-                                        Text("N'affiche que les dessins animés et contenus jeunesse adaptés.").font(.caption).foregroundStyle(.secondary)
+                            TextField("Lien URL de photo (optionnel)", text: $draftAvatarUrl)
+                                #if os(iOS)
+                                .keyboardType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                #endif
+                                .onChange(of: draftAvatarUrl) { _, newVal in
+                                    if !newVal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        draftAvatarBase64 = nil
                                     }
                                 }
-                            }
                         }
 
-                        if sources.isEmpty {
-                            Section("Connexion Nuvio requise") {
-                                Text("Connectez votre compte Nuvio par QR Code ou e-mail pour activer automatiquement vos catalogues.")
+                        if !isTvProf {
+                            Section("Classification d'âge") {
+                                Picker("Filtrage du contenu", selection: $draftKidsMode) {
+                                    Text("🔞 Tout contenu (Adulte)").tag(false)
+                                    Text("🧸 Jeunesse / Enfant (-10 ans)").tag(true)
+                                }
+                                Text(draftKidsMode
+                                     ? "N'affiche que les dessins animés et contenus jeunesse adaptés (-10 ans)."
+                                     : "Accès complet à l'ensemble des films, séries et animés.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                Button("Connecter mon compte Nuvio") {
-                                    showEditor = false
-                                    showNuvioLogin = true
-                                }
                             }
                         }
 
                         Section {
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    showAdvancedSection.toggle()
-                                }
-                            } label: {
-                                HStack {
-                                    Label("Options avancées (URL photo, Catalogues, Clé TMDB)", systemImage: "slider.horizontal.3")
-                                        .font(.subheadline.bold())
-                                    Spacer()
-                                    Image(systemName: showAdvancedSection ? "chevron.up" : "chevron.down")
-                                        .font(.caption.bold())
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-
-                            if showAdvancedSection {
-                                TextField("Lien URL d'une photo (optionnel)", text: $draftAvatarUrl)
-                                    #if os(iOS)
-                                    .keyboardType(.URL)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                                    #endif
-                                    .onChange(of: draftAvatarUrl) { _, newVal in
-                                        if !newVal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                            draftAvatarBase64 = nil
-                                        }
-                                    }
-
-                                if !sources.isEmpty {
-                                    ForEach(sources) { src in
-                                        Toggle(isOn: Binding(
-                                            get: { draftSelectedSourceIds.contains(src.id) },
-                                            set: { on in
-                                                if on { draftSelectedSourceIds.insert(src.id) }
-                                                else { draftSelectedSourceIds.remove(src.id) }
-                                            }
-                                        )) {
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(src.label).font(.subheadline.bold())
-                                                Text(src.subtitle).font(.caption).foregroundStyle(.secondary)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                TextField("Clé API TMDB isolée à ce profil (optionnel)", text: $draftTmdbKey)
-                                    #if os(iOS)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
-                                    #endif
-                            }
+                            Text("Les nouveaux profils avec historique synchronisé se créent directement depuis votre compte Nuvio.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
 
                         Section {
-                            Button(editingProfile == nil ? "Créer le profil" : "Enregistrer") {
-                                let primarySrc = chosenSources.first(where: { !$0.isTvSource }) ?? chosenSources.first
-                                let finalUrl = primarySrc?.manifestURL ?? editingProfile?.manifestURL ?? ""
-                                var extras: [String] = []
-                                for s in chosenSources {
-                                    if !extras.contains(s.manifestURL) { extras.append(s.manifestURL) }
-                                    for ex in s.extraURLs where !extras.contains(ex) { extras.append(ex) }
-                                }
-                                extras.removeAll { $0 == finalUrl }
-                                let tvFlag = hasTvOnlySelected
-                                let kidsFlag = tvFlag ? false : draftKidsMode
-
+                            Button("Enregistrer") {
                                 if let existing = editingProfile {
+                                    let kidsFlag = isTvProf ? false : draftKidsMode
+                                    let finalName = draftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? existing.name : draftName
                                     appState.updateProfile(
                                         existing,
-                                        name: draftName,
-                                        manifestURL: finalUrl,
+                                        name: finalName,
+                                        manifestURL: existing.manifestURL,
                                         colorHex: draftColor,
-                                        tmdbApiKey: draftTmdbKey,
+                                        tmdbApiKey: existing.tmdbApiKey ?? "",
                                         avatarImageBase64: draftAvatarBase64,
                                         avatarImageUrl: draftAvatarUrl,
                                         updateAvatar: true,
-                                        extraManifestURLs: extras,
-                                        isTvMode: tvFlag,
+                                        extraManifestURLs: existing.extraManifestURLs ?? [],
+                                        isTvMode: isTvProf,
                                         isKidsMode: kidsFlag
                                     )
                                     if appState.activeProfileId == existing.id {
                                         Task { await appState.refreshHome() }
                                     }
-                                } else {
-                                    let fallbackName = tvFlag ? "TV" : (kidsFlag ? "Enfant" : "Profil \(appState.profiles.count + 1)")
-                                    let finalName = draftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? fallbackName : draftName
-                                    Task {
-                                        await appState.addProfile(
-                                            name: finalName,
-                                            manifestURL: finalUrl,
-                                            colorHex: draftColor,
-                                            tmdbApiKey: draftTmdbKey,
-                                            avatarImageBase64: draftAvatarBase64,
-                                            avatarImageUrl: draftAvatarUrl,
-                                            extraManifestURLs: extras,
-                                            isTvMode: tvFlag,
-                                            isKidsMode: kidsFlag
-                                        )
-                                    }
                                 }
                                 showEditor = false
                             }
-                            .disabled(!canSave)
+                            .disabled(editingProfile == nil)
 
-                            if let existing = editingProfile {
-                                Button("Supprimer ce profil", role: .destructive) {
+                            if let existing = editingProfile, existing.nuvioProfileIndex == nil {
+                                Button("Supprimer ce profil local", role: .destructive) {
                                     appState.deleteProfile(existing)
                                     showEditor = false
                                 }
@@ -507,7 +433,7 @@ struct ProfilePickerView: View {
                         }
                     }
                     #endif
-                    .navigationTitle(editingProfile == nil ? "Ajouter un profil" : "Modifier le profil")
+                    .navigationTitle("Modifier le profil")
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Annuler") { showEditor = false }
@@ -827,31 +753,6 @@ struct ProfilePickerView: View {
             #endif
             .accessibilityLabel(isManaging ? "Modifier le profil \(profile.name)" : "Ouvrir le profil \(profile.name)")
         }
-
-        // Tuile « + Ajouter » toujours accessible à droite des profils (création illimitée avec choix des catalogues)
-        Button {
-            openCreateProfileEditor()
-        } label: {
-            VStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: avatarSize * 0.12)
-                    .strokeBorder(Color.gray.opacity(0.65), style: StrokeStyle(lineWidth: 2, dash: [8]))
-                    .frame(width: avatarSize, height: avatarSize)
-                    .overlay(
-                        Image(systemName: "plus")
-                            .font(.system(size: avatarSize * 0.32, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.85))
-                    )
-                Text("Ajouter")
-                    .font(.headline)
-                    .foregroundStyle(.white.opacity(0.85))
-            }
-        }
-        #if os(tvOS)
-        .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: avatarSize * 0.12))
-        #else
-        .buttonStyle(.plain)
-        #endif
-        .accessibilityLabel("Ajouter un nouveau profil")
     }
 }
 

@@ -1,8 +1,8 @@
 {
-  "version": "6.5.0",
-  "build": 190,
+  "version": "6.6.0",
+  "build": 191,
   "releaseDate": "2027-01-01",
-  "notes": "v6.5.0 — Intégration du prompt système officiel CinéChat PirateFlix (raisonnement encyclopédique mondial 1920–aujourd'hui, priorité absolue au thème sur la date, auto-vérification stricte anti-remplissage zéro hors-sujet, 12 à 20 résultats classés avec titre FR + titre original + raison, résolution IMDb/TMDB vérifiée zéro hallucination, et affichage de l'interprétation sur toutes les plateformes).",
+  "notes": "v6.6.0 — Suppression de la création de profils locaux (non synchronisables en compte Nuvio séparé) sur toutes les plateformes, et épuration de l'édition de profil : uniquement Photo de profil, Nom et Classification d'âge (Tout contenu / Jeunesse -10 ans) synchronisés sur tous les appareils.",
   "webUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",
