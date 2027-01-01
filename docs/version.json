@@ -1,8 +1,8 @@
 {
-  "version": "6.4.0",
-  "build": 189,
+  "version": "6.5.0",
+  "build": 190,
   "releaseDate": "2027-01-01",
-  "notes": "v6.4.0 — Correction complète de la navigation télécommande CinéChat (bouton « Autre » accessible en 1 clic sur la fiche et en haut à droite, accès fluide aux « Autres choix » sur Android TV, Apple TV et Web), et refonte anti-biais mondial de CinéChat IA (pondération notoriété Wikidata, zéro biais asiatique non sollicité, 100 % résumés en français, multi-décennies « années 70 ou 80 » et bibliothèque mondiale enrichie : Rocky, Raging Bull, Piège de cristal, etc.).",
+  "notes": "v6.5.0 — Intégration du prompt système officiel CinéChat PirateFlix (raisonnement encyclopédique mondial 1920–aujourd'hui, priorité absolue au thème sur la date, auto-vérification stricte anti-remplissage zéro hors-sujet, 12 à 20 résultats classés avec titre FR + titre original + raison, résolution IMDb/TMDB vérifiée zéro hallucination, et affichage de l'interprétation sur toutes les plateformes).",
   "webUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

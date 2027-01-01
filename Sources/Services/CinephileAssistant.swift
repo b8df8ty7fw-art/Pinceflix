@@ -734,9 +734,9 @@ enum CinephileAssistant {
 
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
-        req.timeoutInterval = 7.0
+        req.timeoutInterval = 12.0
         req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        req.setValue("PirateFlix-Apple/6.2", forHTTPHeaderField: "User-Agent")
+        req.setValue("PirateFlix-Apple/6.5", forHTTPHeaderField: "User-Agent")
         req.httpBody = bodyData
 
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
@@ -769,12 +769,13 @@ enum CinephileAssistant {
 
         guard let mainPick = parseAlt(pickObj) else { return nil }
         let altsRaw = (root["alternatives"] as? [[String: Any]]) ?? []
-        let alts = Array(altsRaw.compactMap(parseAlt).prefix(6))
+        let alts = Array(altsRaw.compactMap(parseAlt).prefix(19))
+        let interp = (root["interpretation"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         return CinephileRecommendationResult(
             preview: mainPick.preview,
             runtimeMinutes: mainPick.runtimeMinutes,
             pitch: mainPick.pitch,
-            criteriaSummary: summary,
+            criteriaSummary: (interp?.isEmpty == false ? interp! : summary),
             alternatives: alts
         )
     }

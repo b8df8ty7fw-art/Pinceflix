@@ -715,11 +715,11 @@ object CinephileAssistant {
             }
             val conn = (URL("$gw/cinechat/recommend").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 4500
-                readTimeout = 7000
+                connectTimeout = 5000
+                readTimeout = 12000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("User-Agent", "PirateFlix-Android/6.2")
+                setRequestProperty("User-Agent", "PirateFlix-Android/6.5")
             }
             conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
             if (conn.responseCode !in 200..299) return@runCatching null
@@ -752,11 +752,12 @@ object CinephileAssistant {
             val mainPick = parseItem(pickObj) ?: return@runCatching null
             val alts = mutableListOf<CinephileAlternative>()
             root.optJSONArray("alternatives")?.let { arr ->
-                for (i in 0 until minOf(6, arr.length())) {
+                for (i in 0 until minOf(19, arr.length())) {
                     arr.optJSONObject(i)?.let { parseItem(it)?.let { a -> alts.add(a) } }
                 }
             }
-            CinephileRecommendationResult(mainPick.preview, mainPick.runtimeMinutes, mainPick.pitch, summary, alts)
+            val interp = root.optString("interpretation").trim().ifBlank { summary }
+            CinephileRecommendationResult(mainPick.preview, mainPick.runtimeMinutes, mainPick.pitch, interp, alts)
         }.getOrNull()
     }
 

@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "6.4.0";
+  const APP_VERSION = "6.5.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -7679,7 +7679,7 @@
     if (gw && !kidsRand) {
       try {
         const ctrl = new AbortController();
-        const tm = setTimeout(() => ctrl.abort(), 7500);
+        const tm = setTimeout(() => ctrl.abort(), 12500);
         const rawQ = String(ctx.lastQuery || ctx.topicQuery || "").trim();
         const resp = await fetch(`${gw}/cinechat/recommend`, {
           method: "POST",
@@ -7706,21 +7706,22 @@
               background: rawObj.background || (String(rawObj.id).startsWith("tt") ? `https://images.metahub.space/background/medium/${rawObj.id}/img` : ""),
               _runtimeMinutes: rawObj.runtimeMinutes || rawObj.runtime || 0,
               _director: rawObj.director || "",
-              _pitch: rawObj.pitch || ""
+              _pitch: rawObj.pitch || rawObj.reason || ""
             });
             const p = normPick(data.pick);
             const enriched = await enrichMetaFrench(p).catch(() => p);
             enriched._runtimeMinutes = enriched._runtimeMinutes || p._runtimeMinutes || 0;
             enriched._director = p._director || enriched._director || "";
             const alts = Array.isArray(data.alternatives)
-              ? data.alternatives.filter(a => a?.id && !isExcluded(a.id, a.type || ctx.type, a.name)).slice(0, 6).map(a => {
+              ? data.alternatives.filter(a => a?.id && !isExcluded(a.id, a.type || ctx.type, a.name)).slice(0, 19).map(a => {
                   const na = normPick(a);
-                  return { pick: na, pitch: a.pitch || buildCinephilePitch(na, ctx, a.description || "") };
+                  return { pick: na, pitch: a.pitch || a.reason || buildCinephilePitch(na, ctx, a.description || "") };
                 })
               : [];
             return {
               pick: enriched,
-              pitch: data.pick.pitch || data.pitch || buildCinephilePitch(enriched, ctx, data.pick.description || ""),
+              pitch: data.pick.pitch || data.pick.reason || data.pitch || buildCinephilePitch(enriched, ctx, data.pick.description || ""),
+              interpretation: String(data.interpretation || "").trim(),
               alternatives: alts
             };
           }
@@ -8145,17 +8146,21 @@
     cinephileContext.excludedIds.add(String(res.pick.id));
     const nt = normRandomTitleKey(res.pick.name);
     if (nt) cinephileContext.excludedTitles.add(nt);
-    cinephileAlternativesQueue = Array.isArray(res.alternatives) ? res.alternatives.slice(0, 6) : [];
+    cinephileAlternativesQueue = Array.isArray(res.alternatives) ? res.alternatives.slice(0, 19) : [];
 
     if (statusEl) {
-      const criteria = [
-        cinephileContext.type === "series" ? "Série" : "Film",
-        cinephileContext.style ? RANDOM_STYLE_DEFS[cinephileContext.style]?.label : null,
-        cinephileContext.maxRuntime ? `≤ ${formatDurationFr(cinephileContext.maxRuntime)}` : null,
-        cinephileContext.classic ? "Classique" : (cinephileContext.recent ? "Récent" : null),
-        cinephileContext.niche ? "De niche" : null
-      ].filter(Boolean).join(" • ");
-      statusEl.textContent = criteria ? `Critères compris : ${criteria}` : "Voici ma recommandation CinéChat :";
+      if (res.interpretation) {
+        statusEl.textContent = res.interpretation;
+      } else {
+        const criteria = [
+          cinephileContext.type === "series" ? "Série" : "Film",
+          cinephileContext.style ? RANDOM_STYLE_DEFS[cinephileContext.style]?.label : null,
+          cinephileContext.maxRuntime ? `≤ ${formatDurationFr(cinephileContext.maxRuntime)}` : null,
+          cinephileContext.classic ? "Classique" : (cinephileContext.recent ? "Récent" : null),
+          cinephileContext.niche ? "De niche" : null
+        ].filter(Boolean).join(" • ");
+        statusEl.textContent = criteria ? `Critères compris : ${criteria}` : "Voici ma recommandation CinéChat :";
+      }
     }
     await renderRandomOrAiCard(res.pick, { aiPitch: res.pitch, stageId: "cinechat-stage", aiAlternatives: cinephileAlternativesQueue });
     speakCinephilePitch(res.pitch);

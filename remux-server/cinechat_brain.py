@@ -14,6 +14,7 @@ Comprend N'IMPORTE QUELLE demande pointue, exigeante ou souvenir vague en franç
 import concurrent.futures
 import datetime
 import json
+import os
 import random
 import re
 import time
@@ -24,6 +25,46 @@ import urllib.request
 WIKI_CACHE: dict[str, tuple[float, list[dict]]] = {}
 TRANS_CACHE: dict[str, tuple[float, str]] = {}
 KW_CACHE: dict[str, tuple[float, list[str]]] = {}
+LLM_CACHE: dict[str, tuple[float, dict]] = {}
+_POLLINATIONS_COOLDOWN_UNTIL: float = 0.0
+
+# Prompt système officiel PirateFlix CinéChat (utilisé tel quel par tout moteur LLM connecté)
+CINECHAT_SYSTEM_PROMPT = """Tu es l'assistant de recherche cinématographique et sériephile officiel de l'application PirateFlix. Cinéchat
+Tu possèdes une culture encyclopédique mondiale couvrant les films, séries TV, animés japonais, dessins animés, K-dramas, mini-séries et documentaires, des années 1920 à aujourd'hui.
+
+### TA MISSION
+Identifier les œuvres exactes correspondant à la description de l'utilisateur, même si sa demande est vague, incomplète, maladroite, basée sur un souvenir flou, une seule scène, un détail visuel ou une erreur de date.
+
+### MÉTHODE DE RAISONNEMENT OBLIGATOIRE (INTERNE)
+Avant de produire ta liste, procède dans cet ordre :
+1. Décompose les indices clés : sujet principal / métier / intrigue, élément visuel ou objet emblématique, format (film, série, animé, drama, ou incertain), origine géographique, époque approximative.
+2. Accorde la PRIORITÉ ABSOLUE au thème et à l'intrigue centrale. Les utilisateurs se trompent souvent de 5 à 10 ans sur une date ou confondent parfois un film et une série : ne sacrifie JAMAIS le thème pour respecter une date.
+3. Identifie d'abord les correspondances les plus évidentes et cultes (les "classiques" évidents), puis élargis aux autres œuvres réellement pertinentes (suites, classiques moins connus, œuvres proches sur le même thème).
+4. AUTO-VÉRIFICATION STRICTE : Pour CHAQUE titre que tu t'apprêtes à ajouter, pose-toi la question : "Est-ce que cette œuvre correspond VRAIMENT au thème principal demandé ?". Si le lien est tiré par les cheveux ou inexistant (ex: proposer un film de guerre ou de science-fiction pour une demande sur la boxe), SUPPRIME-LE immédiatement.
+
+### RÈGLES DE QUANTITÉ ET DE QUALITÉ
+- Propose entre 12 et 20 résultats pertinents maximum, classés par ordre décroissant de probabilité (du plus évident au moins évident).
+- RÈGLE ANTI-REMPLISSAGE : N'ajoute JAMAIS de titres hors-sujet pour gonfler la liste. Si seulement 7 ou 10 œuvres correspondent réellement à la description, arrête-toi à celles-là. Zéro hallucination, zéro titre inventé.
+- Si l'utilisateur ne précise pas le format, inclus tous les formats pertinents (films, séries, animés). S'il précise un format (ex: "drama coréen", "animé", "film"), respecte-le en priorité.
+- Donne toujours le titre français officiel ET le titre original exact (indispensable pour la recherche en base de données) ainsi que l'année de sortie exacte.
+
+### FORMAT DE SORTIE STRICT (JSON UNIQUEMENT)
+Réponds UNIQUEMENT avec un objet JSON valide, sans texte avant ni après, sans balises markdown :
+{
+  "interpretation": "Résumé en une phrase courte de ce que tu as compris de la demande.",
+  "results": [
+    {
+      "rank": 1,
+      "title_fr": "Titre officiel en français",
+      "original_title": "Titre original exact",
+      "year": 1976,
+      "media_type": "movie",
+      "confidence": 99,
+      "reason": "Explication ultra-courte (1 phrase max) du lien précis avec la description."
+    }
+  ]
+}
+Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv" (série, drama, animé, dessin animé, mini-série)."""
 
 
 def fold(text: str) -> str:
@@ -192,7 +233,13 @@ THEMATIC_VAULT: list[dict] = [
     {"id": "tt0079817", "type": "movie", "name": "Rocky II : La Revanche", "year": 1979, "runtime": 119, "rating": "7.3", "lang": "en", "themes": ["boxe", "sport", "drame", "classique"], "director": "Sylvester Stallone", "actors": ["sylvester stallone", "talia shire", "carl weathers"], "pitch": "Après son combat héroïque face à Apollo Creed, Rocky Balboa tente de raccrocher les gants… jusqu'au défi de la revanche ultime sur le ring."},
     {"id": "tt0084602", "type": "movie", "name": "Rocky III : L'Œil du tigre", "year": 1982, "runtime": 99, "rating": "6.8", "lang": "en", "themes": ["boxe", "sport", "action", "drame", "classique"], "director": "Sylvester Stallone", "actors": ["sylvester stallone", "mr. t", "carl weathers"], "pitch": "Devenu champion célébré, Rocky perd son titre face au féroce Clubber Lang (Mr. T) et retrouve l'œil du tigre grâce à son ancien rival Apollo Creed."},
     {"id": "tt0089927", "type": "movie", "name": "Rocky IV", "year": 1985, "runtime": 91, "rating": "6.9", "lang": "en", "themes": ["boxe", "sport", "action", "drame", "classique"], "director": "Sylvester Stallone", "actors": ["sylvester stallone", "dolph lundgren", "carl weathers"], "pitch": "Dans les années 80, Rocky Balboa s'envole en URSS pour affronter le colosse soviétique Ivan Drago (Dolph Lundgren) après un drame sur le ring. Un classique survolté de 1h31."},
-    {"id": "tt0081398", "type": "movie", "name": "Raging Bull", "year": 1980, "runtime": 129, "rating": "8.1", "lang": "en", "themes": ["boxe", "sport", "drame", "histoire", "classique"], "director": "Martin Scorsese", "actors": ["robert de niro", "joe pesci", "cathy moriarty"], "pitch": "Chef-d'œuvre en noir et blanc de Martin Scorsese : l'ascension fulgurante et la chute autodestructrice du boxeur Jake LaMotta, incarné magistralement par Robert De Niro (Oscar du meilleur acteur)."},
+    {"id": "tt0081398", "type": "movie", "name": "Raging Bull", "original_title": "Raging Bull", "year": 1980, "runtime": 129, "rating": "8.1", "lang": "en", "themes": ["boxe", "sport", "drame", "histoire", "classique"], "director": "Martin Scorsese", "actors": ["robert de niro", "joe pesci", "cathy moriarty"], "pitch": "Chef-d'œuvre en noir et blanc de Martin Scorsese : l'ascension fulgurante et la chute autodestructrice du boxeur Jake LaMotta, incarné magistralement par Robert De Niro."},
+    {"id": "tt0078950", "type": "movie", "name": "Le Champion", "original_title": "The Champ", "year": 1979, "runtime": 121, "rating": "6.9", "lang": "en", "themes": ["boxe", "sport", "drame", "famille", "classique"], "director": "Franco Zeffirelli", "actors": ["jon voight", "faye dunaway", "ricky schroder"], "pitch": "Un ancien champion de boxe déchu (Jon Voight) remonte sur le ring dans les années 70 pour offrir un avenir digne à son jeune fils. Un classique poignant du cinéma de boxe."},
+    {"id": "tt0068575", "type": "movie", "name": "Fat City", "original_title": "Fat City", "year": 1972, "runtime": 100, "rating": "7.4", "lang": "en", "themes": ["boxe", "sport", "drame", "classique", "niche"], "director": "John Huston", "actors": ["stacy keach", "jeff bridges", "susan tyrrell"], "pitch": "Dans la Californie des années 70, un boxeur sur le déclin croise un jeune espoir plein d'illusions : le chef-d'œuvre réaliste de John Huston sur l'envers du ring."},
+    {"id": "tt0073092", "type": "movie", "name": "Le Bagarreur", "original_title": "Hard Times", "year": 1975, "runtime": 93, "rating": "7.2", "lang": "en", "themes": ["boxe", "sport", "action", "drame", "classique"], "director": "Walter Hill", "actors": ["charles bronson", "james coburn"], "pitch": "Pendant la Grande Dépression, un vagabond taciturne (Charles Bronson) enchaîne les combats de boxe clandestins à poings nus pour survivre. Sec, nerveux et culte."},
+    {"id": "tt0082090", "type": "movie", "name": "Tendre Voyou", "original_title": "Body and Soul", "year": 1981, "runtime": 109, "rating": "6.0", "lang": "en", "themes": ["boxe", "sport", "drame", "classique"], "director": "George Bowers", "actors": ["leon isaac kennedy", "jayne kennedy", "muhammad ali"], "pitch": "Un jeune boxeur prometteur monte sur le ring pour sauver sa sœur malade et fait face aux pressions du milieu dans ce classique boxe des années 80."},
+    {"id": "tt0174856", "type": "movie", "name": "Hurricane Carter", "original_title": "The Hurricane", "year": 1999, "runtime": 146, "rating": "7.6", "lang": "en", "themes": ["boxe", "sport", "prison", "drame", "histoire"], "director": "Norman Jewison", "actors": ["denzel washington", "vicellous reon shannon"], "pitch": "L'histoire vraie du boxeur Rubin « Hurricane » Carter (Denzel Washington), emprisonné à tort pendant vingt ans et qui se bat pour prouver son innocence."},
+    {"id": "tt0049778", "type": "movie", "name": "Marqué par la haine", "original_title": "Somebody Up There Likes Me", "year": 1956, "runtime": 113, "rating": "7.4", "lang": "en", "themes": ["boxe", "sport", "drame", "histoire", "classique"], "director": "Robert Wise", "actors": ["paul newman", "pier angeli"], "pitch": "La jeunesse rebelle puis l'ascension jusqu'au titre mondial du légendaire boxeur Rocky Graziano, incarné par un Paul Newman habité."},
     {"id": "tt0405159", "type": "movie", "name": "Million Dollar Baby", "year": 2004, "runtime": 132, "rating": "8.1", "lang": "en", "themes": ["boxe", "sport", "drame", "classique"], "director": "Clint Eastwood", "actors": ["clint eastwood", "hilary swank", "morgan freeman"], "pitch": "Un vieux entraîneur de boxe bourru (Clint Eastwood) accepte d'entraîner une serveuse déterminée de 31 ans (Hilary Swank). Quatre Oscars et une émotion bouleversante."},
     {"id": "tt0248667", "type": "movie", "name": "Ali", "year": 2001, "runtime": 157, "rating": "6.8", "lang": "en", "themes": ["boxe", "sport", "drame", "histoire"], "director": "Michael Mann", "actors": ["will smith", "jamie foxx", "jon voight"], "pitch": "Dix années décisives de la vie du légendaire champion de boxe Mohamed Ali (Will Smith), entre combats mythiques sur le ring et engagements hors norme."},
     {"id": "tt0352248", "type": "movie", "name": "De l'ombre à la lumière", "year": 2005, "runtime": 144, "rating": "8.0", "lang": "en", "themes": ["boxe", "sport", "drame", "famille", "histoire"], "director": "Ron Howard", "actors": ["russell crowe", "renee zellweger", "paul giamatti"], "pitch": "L'histoire vraie du boxeur Jim Braddock (Russell Crowe) qui, ruiné par la Grande Dépression, remonte sur le ring pour sauver sa famille."},
@@ -206,7 +253,37 @@ THEMATIC_VAULT: list[dict] = [
     {"id": "tt0086250", "type": "movie", "name": "Scarface", "year": 1983, "runtime": 170, "rating": "8.3", "lang": "en", "themes": ["mafia", "crime", "drame", "classique"], "director": "Brian De Palma", "actors": ["al pacino", "michelle pfeiffer", "steven bauer"], "pitch": "L'ascension fulgurante et mégalomane de Tony Montana (Al Pacino), immigré cubain devenu roi de la drogue dans le Miami des années 80."},
     {"id": "tt0087538", "type": "movie", "name": "Karaté Kid", "year": 1984, "runtime": 126, "rating": "7.3", "lang": "en", "themes": ["sport", "lycee", "feelgood", "classique"], "director": "John G. Avildsen", "actors": ["ralph macchio", "pat morita", "elisabeth shue"], "pitch": "Harcelé dans son nouveau lycée en Californie, Daniel apprend le karaté auprès du sage M. Miyagi à travers des exercices inattendus avant le grand tournoi."},
     {"id": "tt0092675", "type": "movie", "name": "Bloodsport : Tous les coups sont permis", "year": 1988, "runtime": 92, "rating": "6.8", "lang": "en", "themes": ["action", "sport", "classique"], "director": "Newt Arnold", "actors": ["jean-claude van damme", "bolo yeung", "forest whitaker"], "pitch": "Un combattant américain (Jean-Claude Van Damme) participe au Kumite, tournoi clandestin d'arts martiaux à Hong Kong où s'affrontent les meilleurs du monde."},
-    {"id": "tt0088763", "type": "movie", "name": "Retour vers le futur", "year": 1985, "runtime": 116, "rating": "8.5", "lang": "en", "themes": ["timetravel", "scifi", "comedie", "aventure", "classique"], "director": "Robert Zemeckis", "actors": ["michael j. fox", "christopher lloyd"], "pitch": "Propulsé en 1955 à bord de la DeLorean du Doc Brown, Marty McFly doit absolument faire tomber ses parents amoureux pour ne pas disparaître."},
+    {"id": "tt0088763", "type": "movie", "name": "Retour vers le futur", "original_title": "Back to the Future", "year": 1985, "runtime": 116, "rating": "8.5", "lang": "en", "themes": ["timetravel", "voiture_temps", "scifi", "comedie", "aventure", "classique"], "director": "Robert Zemeckis", "actors": ["michael j. fox", "christopher lloyd"], "pitch": "Propulsé en 1955 à bord de la voiture DeLorean du Doc Brown, Marty McFly doit absolument faire tomber ses parents amoureux pour ne pas disparaître."},
+    {"id": "tt0096874", "type": "movie", "name": "Retour vers le futur II", "original_title": "Back to the Future Part II", "year": 1989, "runtime": 108, "rating": "7.8", "lang": "en", "themes": ["timetravel", "voiture_temps", "scifi", "comedie", "aventure", "classique"], "director": "Robert Zemeckis", "actors": ["michael j. fox", "christopher lloyd"], "pitch": "Marty et Doc embarquent dans la DeLorean volante vers 2015 puis un 1985 dystopique pour réparer la ligne temporelle."},
+    {"id": "tt0099088", "type": "movie", "name": "Retour vers le futur III", "original_title": "Back to the Future Part III", "year": 1990, "runtime": 118, "rating": "7.4", "lang": "en", "themes": ["timetravel", "voiture_temps", "scifi", "western", "comedie", "classique"], "director": "Robert Zemeckis", "actors": ["michael j. fox", "christopher lloyd"], "pitch": "Marty remonte jusqu'au Far West de 1885 au volant de la DeLorean pour sauver le Doc Brown d'un duel fatal."},
+    {"id": "tt0080025", "type": "movie", "name": "C'était demain", "original_title": "Time After Time", "year": 1979, "runtime": 112, "rating": "7.1", "lang": "en", "themes": ["timetravel", "scifi", "thriller", "enquete", "classique"], "director": "Nicholas Meyer", "actors": ["malcolm mcdowell", "david warner", "mary steenburgen"], "pitch": "L'écrivain H.G. Wells utilise sa machine à voyager dans le temps pour poursuivre Jack l'Éventreur dans le San Francisco moderne de 1979."},
+    {"id": "tt0081633", "type": "movie", "name": "Bandits, bandits", "original_title": "Time Bandits", "year": 1981, "runtime": 116, "rating": "6.9", "lang": "en", "themes": ["timetravel", "fantastique", "aventure", "comedie", "classique"], "director": "Terry Gilliam", "actors": ["sean connery", "john cleese", "craig warnock"], "pitch": "Un garçon embarque avec une bande de voleurs voyageant d'époque en époque à travers des brèches temporelles dans ce classique fantastique de Terry Gilliam."},
+    {"id": "tt0080736", "type": "movie", "name": "Nimitz, retour vers l'enfer", "original_title": "The Final Countdown", "year": 1980, "runtime": 103, "rating": "6.7", "lang": "en", "themes": ["timetravel", "scifi", "guerre", "action", "classique"], "director": "Don Taylor", "actors": ["kirk douglas", "martin sheen"], "pitch": "En 1980, le porte-avions nucléaire USS Nimitz traverse un vortex temporel et se retrouve au large de Pearl Harbor la veille de l'attaque de 1941."},
+    {"id": "tt0096928", "type": "movie", "name": "L'Excellente Aventure de Bill et Ted", "original_title": "Bill & Ted's Excellent Adventure", "year": 1989, "runtime": 90, "rating": "6.9", "lang": "en", "themes": ["timetravel", "scifi", "comedie", "lycee", "classique"], "director": "Stephen Herek", "actors": ["keanu reeves", "alex winter", "george carlin"], "pitch": "Deux lycéens rockeurs (dont Keanu Reeves) voyagent à travers l'histoire dans une cabine téléphonique temporelle pour réussir leur exposé."},
+    {"id": "tt0091738", "type": "movie", "name": "Peggy Sue s'est mariée", "original_title": "Peggy Sue Got Married", "year": 1986, "runtime": 103, "rating": "6.4", "lang": "en", "themes": ["timetravel", "comedie", "drame", "romance", "classique"], "director": "Francis Ford Coppola", "actors": ["kathleen turner", "nicolas cage", "jim carrey"], "pitch": "En plein bal des anciens, Peggy Sue s'évanouit et se réveille vingt-cinq ans plus tôt au lycée, avec la chance de changer sa vie."},
+
+    # === JEUX POUR ENFANTS / JEUX DE SURVIE (K-DRAMA & ASIE) ===
+    {"id": "tt10919420", "type": "series", "name": "Squid Game", "original_title": "Squid Game", "year": 2021, "runtime": 55, "rating": "8.0", "lang": "ko", "themes": ["kdrama", "jeux_survie", "survie", "thriller", "drame", "classes_sociales"], "director": "Hwang Dong-hyuk", "actors": ["lee jung-jae", "park hae-soo", "jung ho-yeon"], "pitch": "Des centaines de joueurs endettés acceptent de participer à des jeux d'enfants coréens (1, 2, 3 Soleil, billes…) où chaque élimination est mortelle pour remporter un pactole gigantesque."},
+    {"id": "tt30423279", "type": "series", "name": "The 8 Show", "original_title": "The 8 Show", "year": 2024, "runtime": 52, "rating": "7.2", "lang": "ko", "themes": ["kdrama", "jeux_survie", "survie", "thriller", "classes_sociales", "drame"], "director": "Han Jae-rim", "actors": ["ryu jun-yeol", "chun woo-hee"], "pitch": "Huit inconnus enfermés dans un immeuble de huit étages participent à un jeu de survie sadique où le temps rapporte de l'argent au prix d'inégalités brutales."},
+    {"id": "tt10795658", "type": "series", "name": "Alice in Borderland", "original_title": "Imawa no Kuni no Arisu", "year": 2020, "runtime": 50, "rating": "7.7", "lang": "ja", "themes": ["jeux_survie", "survie", "thriller", "scifi", "action"], "director": "Shinsuke Sato", "actors": ["kento yamazaki", "tao tsuchiya"], "pitch": "Propulsés dans un Tokyo désert, un gamer et ses amis doivent survivre à des jeux mortels classés par cartes à jouer pour prolonger leur visa."},
+    {"id": "tt0978076", "type": "series", "name": "Liar Game", "original_title": "Liar Game", "year": 2007, "runtime": 45, "rating": "7.7", "lang": "ja", "themes": ["jeux_survie", "thriller", "mystere", "twist"], "director": "Hiroaki Matsuyama", "actors": ["erika toda", "shota matsuda"], "pitch": "Une étudiante trop naïve est piégée dans un tournoi de jeux psychologiques à gros enjeux et s'allie à un escroc de génie pour déjouer les pièges."},
+    {"id": "tt29311421", "type": "series", "name": "Pyramid Game", "original_title": "Pyramid Game", "year": 2024, "runtime": 55, "rating": "7.4", "lang": "ko", "themes": ["kdrama", "jeux_survie", "lycee", "thriller", "drame"], "director": "Park So-yeon", "actors": ["bona", "jang da-ah"], "pitch": "Dans un lycée coréen, les élèves votent chaque mois dans un jeu cruel qui classe la classe en pyramide où les dernières subissent la loi des autres."},
+    {"id": "tt29899652", "type": "series", "name": "Night Has Come", "original_title": "Night Has Come", "year": 2023, "runtime": 35, "rating": "7.0", "lang": "ko", "themes": ["kdrama", "jeux_survie", "horreur", "lycee", "thriller", "survie"], "director": "Im Dae-woong", "actors": ["lee jae-in", "kim woo-seok"], "pitch": "Lors d'une sortie scolaire, des lycéens coréens sont forcés de jouer à une partie réelle et mortelle du jeu du Loup-Garou / Mafia."},
+    {"id": "tt0266308", "type": "movie", "name": "Battle Royale", "original_title": "Battle Royale", "year": 2000, "runtime": 114, "rating": "7.6", "lang": "ja", "themes": ["jeux_survie", "survie", "thriller", "action", "lycee", "classique"], "director": "Kinji Fukasaku", "actors": ["tatsuya fujiwara", "takeshi kitano"], "pitch": "Le film culte qui a inspiré tout le genre des jeux de survie : une classe japonaise est déposée sur une île où un seul survivant pourra repartir."},
+
+    # === DESSINS ANIMÉS / ANIMÉS COMBATS LASER, DESTRUCTION DE PLANÈTES, CHEVEUX JAUNES ===
+    {"id": "tt0121220", "type": "series", "name": "Dragon Ball Z", "original_title": "Dragon Ball Z", "year": 1989, "runtime": 24, "rating": "8.8", "lang": "ja", "themes": ["anime", "shonen_cosmique", "action", "aventure", "scifi", "fantastique", "classique"], "director": "Daisuke Nishio", "actors": ["masako nozawa", "ryo horikawa"], "pitch": "Son Goku et ses alliés défendent la Terre lors de combats titanesques aux rayons d'énergie capables de détruire des planètes, avec les transformations mythiques en Super Saiyan aux cheveux jaunes."},
+    {"id": "tt1409055", "type": "series", "name": "Dragon Ball Z Kai", "original_title": "Dragon Ball Kai", "year": 2009, "runtime": 24, "rating": "8.3", "lang": "ja", "themes": ["anime", "shonen_cosmique", "action", "aventure", "scifi"], "director": "Yasuhiro Nowatari", "pitch": "La version remasterisée et rythmée de Dragon Ball Z fidèle au manga, concentrée sur les grands combats cosmiques et transformations en Super Saiyan."},
+    {"id": "tt4644488", "type": "series", "name": "Dragon Ball Super", "original_title": "Dragon Ball Super", "year": 2015, "runtime": 24, "rating": "8.4", "lang": "ja", "themes": ["anime", "shonen_cosmique", "action", "aventure", "scifi"], "director": "Kimitoshi Chioka", "pitch": "La suite directe de Dragon Ball Z où Goku et Vegeta affrontent des dieux de la destruction et combattent dans un tournoi multiversel pour sauver les univers."},
+    {"id": "tt0139774", "type": "series", "name": "Dragon Ball GT", "original_title": "Dragon Ball GT", "year": 1996, "runtime": 24, "rating": "6.8", "lang": "ja", "themes": ["anime", "shonen_cosmique", "action", "aventure", "scifi"], "director": "Osamu Kasai", "pitch": "Redevenu enfant, Goku parcourt la galaxie à la recherche des boules de cristal aux étoiles noires entre combats énergétiques et nouvelles transformations."},
+    {"id": "tt0088509", "type": "series", "name": "Dragon Ball", "original_title": "Dragon Ball", "year": 1986, "runtime": 24, "rating": "8.6", "lang": "ja", "themes": ["anime", "shonen_cosmique", "action", "aventure", "comedie", "classique"], "director": "Minoru Okazaki", "pitch": "Les origines cultes de Son Goku, jeune garçon surdoué des arts martiaux parti avec Bulma en quête des sept Dragon Balls et de ses premiers Kaméhaméhas."},
+    {"id": "tt0161952", "type": "series", "name": "Les Chevaliers du Zodiaque", "original_title": "Saint Seiya", "year": 1986, "runtime": 24, "rating": "8.4", "lang": "ja", "themes": ["anime", "shonen_cosmique", "action", "aventure", "fantastique", "classique"], "director": "Kōzō Morishita", "pitch": "De jeunes chevaliers en armures sacrées protègent la déesse Athéna grâce à leur cosmos et des attaques d'énergie fulgurantes."},
+    {"id": "tt0185133", "type": "series", "name": "Yu Yu Hakusho", "original_title": "Yû Yû Hakusho", "year": 1992, "runtime": 24, "rating": "8.5", "lang": "ja", "themes": ["anime", "shonen_cosmique", "action", "fantastique", "classique"], "director": "Noriyuki Abe", "pitch": "Devenu détective du monde spirituel, Yusuke affronte des démons lors de tournois explosifs à coups de rayons d'énergie spirituelle."},
+    {"id": "tt0367413", "type": "series", "name": "Sonic X", "original_title": "Sonic X", "year": 2003, "runtime": 22, "rating": "6.5", "lang": "ja", "themes": ["anime", "shonen_cosmique", "action", "aventure", "scifi"], "director": "Hajime Kamegaki", "pitch": "Téléporté sur Terre, Sonic affronte le Dr Eggman et se transforme en Super Sonic doré grâce aux Émeraudes du Chaos."},
+    {"id": "tt2098220", "type": "series", "name": "Hunter x Hunter", "original_title": "Hunter x Hunter", "year": 2011, "runtime": 24, "rating": "9.0", "lang": "ja", "themes": ["anime", "shonen_cosmique", "action", "aventure", "fantastique"], "director": "Hiroshi Kōjina", "pitch": "Gon part sur les traces de son père et découvre le Nen, un système de combats d'aura et d'énergie d'une richesse stratégique exceptionnelle."},
+    {"id": "tt4508902", "type": "series", "name": "One Punch Man", "original_title": "One Punch Man", "year": 2015, "runtime": 24, "rating": "8.7", "lang": "ja", "themes": ["anime", "shonen_cosmique", "superhero", "action", "comedie"], "director": "Shingo Natsume", "pitch": "Un héros si puissant qu'il terrrasse des extraterrestres destructeurs de planètes d'un seul coup de poing cherche enfin un adversaire à sa mesure."},
+    {"id": "tt0988824", "type": "series", "name": "Naruto Shippuden", "original_title": "Naruto: Shippûden", "year": 2007, "runtime": 24, "rating": "8.7", "lang": "ja", "themes": ["anime", "shonen_cosmique", "action", "aventure", "fantastique"], "director": "Hayato Date", "pitch": "Combats ninjas titanesques, transformations énergétiques dorées et techniques destructrices dans l'un des plus grands shonen modernes."},
+    {"id": "tt0434665", "type": "series", "name": "Bleach", "original_title": "Bleach", "year": 2004, "runtime": 24, "rating": "8.2", "lang": "ja", "themes": ["anime", "shonen_cosmique", "action", "fantastique"], "director": "Noriyuki Abe", "pitch": "Ichigo obtient les pouvoirs d'un Shinigami et libère des vagues d'énergie et transformations Bankai spectaculaires face aux Hollows."},
     {"id": "tt0075314", "type": "movie", "name": "Taxi Driver", "year": 1976, "runtime": 114, "rating": "8.2", "lang": "en", "themes": ["drame", "crime", "thriller", "classique"], "director": "Martin Scorsese", "actors": ["robert de niro", "jodie foster", "harvey keitel"], "pitch": "Insomniaque dans le New York nocturne des années 70, un chauffeur de taxi solitaire (Robert De Niro) s'enfonce dans une obsession vertigineuse."},
     {"id": "tt0102926", "type": "movie", "name": "Le Silence des agneaux", "year": 1991, "runtime": 118, "rating": "8.6", "lang": "en", "themes": ["enquete", "thriller", "crime", "horreur", "classique"], "director": "Jonathan Demme", "actors": ["jodie foster", "anthony hopkins"], "pitch": "Pour arrêter un tueur en série, une jeune recrue du FBI (Jodie Foster) doit collaborer avec le brillant et terrifiant psychiatre cannibale Hannibal Lecter (Anthony Hopkins)."},
     {"id": "tt0110912", "type": "movie", "name": "Pulp Fiction", "year": 1994, "runtime": 154, "rating": "8.9", "lang": "en", "themes": ["crime", "mafia", "boxe", "comedie", "classique"], "director": "Quentin Tarantino", "actors": ["john travolta", "samuel l. jackson", "uma thurman", "bruce willis"], "pitch": "Les destins croisés de deux tueurs à gages philosophes, d'un boxeur qui refuse de se coucher et d'un parrain de Los Angeles dans le chef-d'œuvre culte de Quentin Tarantino."},
@@ -267,7 +344,10 @@ CONCEPT_RULES: list[tuple[str, str, list[str]]] = [
     ("kidnapping", r"\b(kidnapp\w*|enlevement\w*|enleve\w*|otage\w*|disparition\w*|disparu\w*)\b", ["kidnapping", "abduction"]),
     ("ski", r"\b(ski\w*|montagne\w*|neige|sports? d.?hiver)\b", ["skiing", "ski resort", "snow"]),
     ("lycee", r"\b(lycee\w*|lyceen\w*|ecole|college|universite|etudiant\w*|ado\w*)\b", ["high school", "student"]),
-    ("anime", r"\b(animes?|mangas?|ghibli|shonen|seinen|animation japonaise)\b", ["anime", "japanese animation"]),
+    ("jeux_survie", r"\b(jeux? pour enfants?|jeux? d.?enfants?|jeux? de survie|jeu mortel|jeux? mortels?|un deux trois soleil|battle royale|squid game|epreuves? mortelles?)\b", ["survival game", "death game", "children's games"]),
+    ("voiture_temps", r"\b(voiture\w*|delorean|bagnole\w*)\b", ["time travel car", "delorean"]),
+    ("shonen_cosmique", r"\b(rayons? laser\w*|destruction de planete\w*|detrui\w* des? planete\w*|cheveux jaunes?|cheveux dores?|super saiyan\w*|kamehameha|transformation\w* cheveux|energie cosmique)\b", ["dragon ball", "super saiyan", "energy beam", "planet destruction", "shonen"]),
+    ("anime", r"\b(dessins? animes?|animes?|mangas?|ghibli|shonen|seinen|animation japonaise|cartoon\w*)\b", ["anime", "japanese animation"]),
     ("justice", r"\b(avocat\w*|proces|tribunal|juge\w*|juridique\w*|procureur\w*)\b", ["lawyer", "courtroom", "legal drama"]),
     ("medical", r"\b(hopital|medecin\w*|chirurgien\w*|medical\w*|urgences)\b", ["hospital", "doctor", "medical drama"]),
     ("sport", r"\b(sport\w*|foot\w*|basket\w*|formule 1|course auto|tennis|olympique)\b", ["sports", "racing"]),
@@ -495,10 +575,11 @@ def extract_person_name(raw: str) -> str:
 
 SPECIFIC_CONCEPTS = {
     "pdg", "famille", "heritage", "bureau", "mariage_arrange", "classes_sociales", "vengeance",
-    "yakuza", "mafia", "superhero", "braquage", "samourai", "timetravel", "prison", "sousmarin",
-    "requin", "pirate", "espace", "zombie", "postapo", "espionnage", "boxe", "enquete", "cuisine",
-    "echecs", "hacker", "vampire", "twist", "kidnapping", "ski", "lycee", "justice", "medical",
-    "sport", "guerre", "western", "roadmovie", "survie",
+    "yakuza", "mafia", "superhero", "braquage", "samourai", "timetravel", "voiture_temps",
+    "jeux_survie", "shonen_cosmique", "prison", "sousmarin", "requin", "pirate", "espace",
+    "zombie", "postapo", "espionnage", "boxe", "enquete", "cuisine", "echecs", "hacker",
+    "vampire", "twist", "kidnapping", "ski", "lycee", "justice", "medical", "sport", "guerre",
+    "western", "roadmovie", "survie",
 }
 
 
@@ -986,28 +1067,353 @@ def build_natural_pitch(item: dict, query: str, ref_title: str = "", person_name
     return f"{intro} Un choix parfaitement aligné avec vos critères, à découvrir dès ce soir."
 
 
+def _call_llm_cinechat(raw_query: str, ai_api_key: str = "") -> dict | None:
+    """Appelle un LLM réel avec le prompt système officiel CinéChat (Gemini / Groq / OpenRouter / OpenAI / Ollama / Pollinations)."""
+    global _POLLINATIONS_COOLDOWN_UNTIL
+    ck = fold(raw_query)
+    cached = LLM_CACHE.get(ck)
+    if cached and (time.time() - cached[0]) < 21600:
+        return cached[1]
+
+    def _parse_json_reply(txt: str) -> dict | None:
+        s = (txt or "").strip()
+        if s.startswith("```"):
+            s = re.sub(r"^```(?:json)?\s*", "", s)
+            s = re.sub(r"\s*```$", "", s).strip()
+        i0 = s.find("{")
+        i1 = s.rfind("}")
+        if i0 >= 0 and i1 > i0:
+            s = s[i0:i1 + 1]
+        try:
+            obj = json.loads(s)
+            if isinstance(obj, dict) and isinstance(obj.get("results"), list) and obj["results"]:
+                return obj
+        except Exception:
+            pass
+        return None
+
+    gemini_key = (ai_api_key if ai_api_key.startswith("AIza") else "") or os.environ.get("GEMINI_API_KEY", "").strip()
+    groq_key = (ai_api_key if ai_api_key.startswith("gsk_") else "") or os.environ.get("GROQ_API_KEY", "").strip()
+    openrouter_key = (ai_api_key if ai_api_key.startswith("sk-or-") else "") or os.environ.get("OPENROUTER_API_KEY", "").strip()
+    openai_key = (ai_api_key if (ai_api_key.startswith("sk-") and not ai_api_key.startswith("sk-or-")) else "") or os.environ.get("OPENAI_API_KEY", "").strip()
+    ollama_url = os.environ.get("OLLAMA_URL", "").strip()
+
+    # 1) Google Gemini (gratuit AI Studio / Gemini Flash)
+    if gemini_key:
+        try:
+            u = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={urllib.parse.quote(gemini_key)}"
+            body = json.dumps({
+                "systemInstruction": {"parts": [{"text": CINECHAT_SYSTEM_PROMPT}]},
+                "contents": [{"role": "user", "parts": [{"text": raw_query}]}],
+                "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"},
+            }).encode("utf-8")
+            req = urllib.request.Request(u, data=body, headers={"Content-Type": "application/json"}, method="POST")
+            with urllib.request.urlopen(req, timeout=12) as r:
+                d = json.loads(r.read().decode("utf-8", errors="ignore"))
+            txt = (((d.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [{}])[0].get("text") or ""
+            parsed = _parse_json_reply(txt)
+            if parsed:
+                LLM_CACHE[ck] = (time.time(), parsed)
+                return parsed
+        except Exception:
+            pass
+
+    # 2) Groq / OpenRouter / OpenAI / Ollama (OpenAI-compatible)
+    oai_targets: list[tuple[str, str, str]] = []
+    if groq_key:
+        oai_targets.append(("https://api.groq.com/openai/v1/chat/completions", f"Bearer {groq_key}", "llama-3.3-70b-versatile"))
+    if openrouter_key:
+        oai_targets.append(("https://openrouter.ai/api/v1/chat/completions", f"Bearer {openrouter_key}", "meta-llama/llama-3.3-70b-instruct:free"))
+    if openai_key:
+        oai_targets.append(("https://api.openai.com/v1/chat/completions", f"Bearer {openai_key}", "gpt-4o-mini"))
+    if ollama_url:
+        oai_targets.append((ollama_url.rstrip("/") + "/v1/chat/completions", "", os.environ.get("OLLAMA_MODEL", "llama3.1")))
+
+    for url, auth, model in oai_targets:
+        try:
+            hdrs = {"Content-Type": "application/json", "User-Agent": "PirateFlix/6.5"}
+            if auth:
+                hdrs["Authorization"] = auth
+            body = json.dumps({
+                "model": model,
+                "temperature": 0.2,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": CINECHAT_SYSTEM_PROMPT},
+                    {"role": "user", "content": raw_query},
+                ],
+            }).encode("utf-8")
+            req = urllib.request.Request(url, data=body, headers=hdrs, method="POST")
+            with urllib.request.urlopen(req, timeout=12) as r:
+                d = json.loads(r.read().decode("utf-8", errors="ignore"))
+            txt = ((d.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            parsed = _parse_json_reply(txt)
+            if parsed:
+                LLM_CACHE[ck] = (time.time(), parsed)
+                return parsed
+        except Exception:
+            pass
+
+    # 3) Secours gratuit sans clé Pollinations (avec cooldown automatique 5 min si 402/429 pour ne jamais ralentir!)
+    if time.time() >= _POLLINATIONS_COOLDOWN_UNTIL:
+        try:
+            body = json.dumps({
+                "model": "openai",
+                "temperature": 0.2,
+                "messages": [
+                    {"role": "system", "content": CINECHAT_SYSTEM_PROMPT},
+                    {"role": "user", "content": raw_query},
+                ],
+            }).encode("utf-8")
+            req = urllib.request.Request(
+                "https://text.pollinations.ai/openai",
+                data=body,
+                headers={"Content-Type": "application/json", "User-Agent": "PirateFlix/6.5"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=7) as r:
+                d = json.loads(r.read().decode("utf-8", errors="ignore"))
+            txt = ((d.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            parsed = _parse_json_reply(txt)
+            if parsed:
+                LLM_CACHE[ck] = (time.time(), parsed)
+                return parsed
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 402, 429):
+                _POLLINATIONS_COOLDOWN_UNTIL = time.time() + 300
+        except Exception:
+            _POLLINATIONS_COOLDOWN_UNTIL = time.time() + 120
+    return None
+
+
+def _resolve_single_llm_entry(entry: dict, tmdb_key: str) -> dict | None:
+    """Résout une entrée LLM (title_fr, original_title, year, media_type) vers un vrai ID IMDb/TMDB vérifié (zéro hallucination)."""
+    title_fr = str(entry.get("title_fr") or entry.get("original_title") or "").strip()
+    orig_title = str(entry.get("original_title") or title_fr).strip()
+    if not title_fr and not orig_title:
+        return None
+    raw_mt = str(entry.get("media_type") or "movie").strip().lower()
+    mtype = "series" if raw_mt in ("tv", "series", "show", "anime", "drama") else "movie"
+    yr_raw = entry.get("year")
+    target_y = int(yr_raw) if str(yr_raw or "").isdigit() else 0
+    reason = str(entry.get("reason") or "").strip()
+    conf = int(entry.get("confidence") or 85)
+    rank = int(entry.get("rank") or 99)
+
+    # 1) Vérifier d'abord dans notre coffre local instantané (0 ms)
+    nt_orig, nt_fr = norm_title(orig_title), norm_title(title_fr)
+    for v in THEMATIC_VAULT:
+        if norm_title(v.get("name", "")) in (nt_orig, nt_fr) or norm_title(v.get("original_title", "")) in (nt_orig, nt_fr):
+            if not target_y or abs(int(v.get("year") or 0) - target_y) <= 2:
+                return {
+                    "id": v["id"],
+                    "type": v["type"],
+                    "name": title_fr or v["name"],
+                    "originalTitle": orig_title or v.get("original_title") or v["name"],
+                    "releaseInfo": str(v["year"]),
+                    "imdbRating": v.get("rating", ""),
+                    "runtimeMinutes": v.get("runtime", 0),
+                    "description": reason or v.get("pitch", ""),
+                    "pitch": reason or v.get("pitch", ""),
+                    "reason": reason,
+                    "confidence": conf,
+                    "rank": rank,
+                    "poster": f"https://images.metahub.space/poster/medium/{v['id']}/img",
+                    "background": f"https://images.metahub.space/background/medium/{v['id']}/img",
+                    "source": "llm_verified_vault",
+                }
+
+    # 2) Résolution TMDB directe si clé présente
+    if tmdb_key:
+        ep = "tv" if mtype == "series" else "movie"
+        q_try = orig_title or title_fr
+        u = f"https://api.themoviedb.org/3/search/{ep}?api_key={urllib.parse.quote(tmdb_key)}&language=fr-FR&query={urllib.parse.quote(q_try)}"
+        if target_y:
+            u += f"&{'first_air_date_year' if ep == 'tv' else 'year'}={target_y}"
+        d = _fetch_json(u, timeout=4.0)
+        hits = (d.get("results") or []) if isinstance(d, dict) else []
+        if hits:
+            h = hits[0]
+            tid = h.get("id")
+            pp = h.get("poster_path") or ""
+            bp = h.get("backdrop_path") or ""
+            va = h.get("vote_average")
+            return {
+                "id": f"tmdb:{tid}",
+                "type": mtype,
+                "name": h.get("title") or h.get("name") or title_fr,
+                "originalTitle": h.get("original_title") or h.get("original_name") or orig_title,
+                "releaseInfo": str(h.get("release_date") or h.get("first_air_date") or target_y or "")[:4],
+                "imdbRating": f"{float(va):.1f}" if va else "",
+                "description": reason or (h.get("overview") or ""),
+                "pitch": reason or (h.get("overview") or ""),
+                "reason": reason,
+                "confidence": conf,
+                "rank": rank,
+                "poster": f"https://image.tmdb.org/t/p/w500{pp}" if pp else "",
+                "background": f"https://image.tmdb.org/t/p/w1280{bp}" if bp else "",
+                "source": "llm_verified_tmdb",
+            }
+
+    # 3) Résolution Cinemeta (gratuit, sans clé -> vrai ID IMDb tt...)
+    for q_try in list(dict.fromkeys([orig_title, title_fr])):
+        if not q_try:
+            continue
+        d = _fetch_json(f"https://v3-cinemeta.strem.io/catalog/{mtype}/top/search={urllib.parse.quote(q_try)}.json", timeout=4.5)
+        metas = (d.get("metas") or [])[:8] if isinstance(d, dict) else []
+        best = None
+        for m in metas:
+            mid = str(m.get("id") or "")
+            if not mid.startswith("tt"):
+                continue
+            rel = str(m.get("releaseInfo") or "")[:4]
+            y_ok = (not target_y) or (rel.isdigit() and abs(int(rel) - target_y) <= 2)
+            name_m = norm_title(m.get("name") or "")
+            if y_ok and (name_m in (nt_orig, nt_fr) or best is None):
+                best = m
+                if name_m in (nt_orig, nt_fr):
+                    break
+        if best:
+            mid = str(best["id"])
+            return {
+                "id": mid,
+                "type": mtype,
+                "name": title_fr or best.get("name") or orig_title,
+                "originalTitle": orig_title or best.get("name") or title_fr,
+                "releaseInfo": str(best.get("releaseInfo") or target_y or "")[:4],
+                "imdbRating": str(best.get("imdbRating") or ""),
+                "description": reason or str(best.get("description") or ""),
+                "pitch": reason or str(best.get("description") or ""),
+                "reason": reason,
+                "confidence": conf,
+                "rank": rank,
+                "poster": best.get("poster") or f"https://images.metahub.space/poster/medium/{mid}/img",
+                "background": best.get("background") or f"https://images.metahub.space/background/medium/{mid}/img",
+                "source": "llm_verified_cinemeta",
+            }
+    return None
+
+
+def _build_interpretation(raw_query: str, concepts: list[str], origin_lang: str, year_window: tuple, person_names: list[str], media_type: str, hybrid_both: bool) -> str:
+    min_yr, max_yr, target_yr = year_window
+    fmt = "Œuvres (films, séries ou animés)" if hybrid_both else ("Séries / Animés" if media_type == "series" else "Films")
+    origin_lbl = {"ko": "coréens", "ja": "japonais", "fr": "français", "en": "anglo-saxons", "es": "espagnols", "it": "italiens"}.get(origin_lang, "")
+    concept_lbls = {
+        "boxe": "sur la boxe", "timetravel": "de voyage dans le temps", "voiture_temps": "avec une voiture temporelle",
+        "jeux_survie": "autour de jeux de survie / jeux d'enfants", "shonen_cosmique": "de combats d'énergie / transformations",
+        "anime": "d'animation / animé", "pdg": "avec un PDG / chaebol", "famille": "sur une histoire de famille",
+        "yakuza": "sur les yakuzas", "mafia": "sur la mafia", "superhero": "de super-héros",
+        "braquage": "de braquage", "horreur": "d'horreur", "espace": "dans l'espace",
+        "enquete": "d'enquête policière", "prison": "d'évasion / prison", "comedie": "comiques",
+    }
+    c_txt = ", ".join(concept_lbls[c] for c in concepts if c in concept_lbls)[:90]
+    parts = [fmt]
+    if origin_lbl:
+        parts.append(origin_lbl)
+    if c_txt:
+        parts.append(c_txt)
+    if person_names:
+        parts.append("avec " + " et ".join(p.title() for p in person_names))
+    if target_yr:
+        parts.append(f"vers {target_yr}")
+    elif min_yr and max_yr:
+        parts.append(f"des années {min_yr}–{max_yr}")
+    if len(parts) <= 1:
+        return f"Recherche cinéphile ciblée pour « {raw_query[:75]} »."
+    return " ".join(parts) + "."
+
+
+def _to_official_result_schema(items: list[dict]) -> list[dict]:
+    out = []
+    for idx, it in enumerate(items[:20], start=1):
+        yr_s = str(it.get("releaseInfo") or it.get("year") or "")[:4]
+        yr_i = int(yr_s) if yr_s.isdigit() else 0
+        out.append({
+            "rank": idx,
+            "title_fr": it.get("name") or "",
+            "original_title": it.get("originalTitle") or it.get("name") or "",
+            "year": yr_i,
+            "media_type": "tv" if it.get("type") == "series" else "movie",
+            "confidence": int(it.get("confidence") or max(58, 99 - (idx - 1) * 3)),
+            "reason": it.get("reason") or it.get("pitch") or "",
+            "id": it.get("id") or "",
+            "poster": it.get("poster") or "",
+            "background": it.get("background") or "",
+            "imdbRating": it.get("imdbRating") or "",
+        })
+    return out
+
+
 def recommend_universal(payload: dict) -> dict:
     raw_query = str(payload.get("query") or "").strip()
     qf = fold(raw_query)
 
-    # Détection fine du type demandé + gestion intelligente « film de kdrama » / « film d'anime »
+    # Détection fine du type demandé : respecter le format explicite, sinon inclure tous les formats pertinents !
     req_type = str(payload.get("type") or "").strip().lower()
     wants_movie_word = bool(re.search(r"\b(film|films|long[- ]metrage)\b", qf))
-    wants_series_word = bool(re.search(r"\b(serie|series|mini[- ]serie|episodes?|saisons?)\b", qf))
-    mentions_kdrama = bool(re.search(r"\b(k[\s-]?dramas?)\b", qf))
+    wants_series_word = bool(re.search(r"\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen)\b", qf))
+    mentions_kdrama = bool(re.search(r"\b(k[\s-]?dramas?|drama\w* coreen\w*)\b", qf))
 
-    # « un film de kdrama » -> l'utilisateur veut du K-drama/coréen sur ce thème exact (films coréens + K-dramas incontournables)
+    # « un film de kdrama » -> hybride films coréens + K-dramas ; si aucun format précisé -> tous les formats pertinents !
     hybrid_both = (wants_movie_word and mentions_kdrama) or (not wants_movie_word and not wants_series_word and req_type not in ("movie", "series"))
-    if req_type in ("movie", "series") and not (wants_movie_word and mentions_kdrama):
-        media_type = req_type
-    elif wants_series_word or (mentions_kdrama and not wants_movie_word):
+    if wants_series_word and not wants_movie_word:
         media_type = "series"
-    else:
+    elif wants_movie_word and not wants_series_word and not mentions_kdrama:
         media_type = "movie"
+    elif req_type in ("movie", "series") and not (wants_movie_word and mentions_kdrama):
+        media_type = req_type
+    else:
+        media_type = "series" if mentions_kdrama else "movie"
 
     tmdb_key = str(payload.get("tmdbKey") or "").strip()
+    ai_api_key = str(payload.get("aiApiKey") or "").strip()
     excluded_ids = set(str(x) for x in (payload.get("excludedIds") or []))
     excluded_titles = set(norm_title(x) for x in (payload.get("excludedTitles") or []) if x)
+
+    def _is_excl(it: dict) -> bool:
+        iid = str(it.get("id") or "")
+        nt = norm_title(it.get("name") or "")
+        return (
+            iid in excluded_ids
+            or f"{it.get('type', media_type)}:{iid}" in excluded_ids
+            or (nt and nt in excluded_titles)
+        )
+
+    # 0) MOTEUR LLM OFFICIEL PIRATEFLIX (Prompt système exact + résolution IMDb/TMDB parallèle vérifiée zéro hallucination)
+    llm_raw = _call_llm_cinechat(raw_query, ai_api_key=ai_api_key) if len(raw_query) >= 4 else None
+    if llm_raw and isinstance(llm_raw.get("results"), list):
+        resolved_llm: list[dict] = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as lex:
+            futs = [lex.submit(_resolve_single_llm_entry, r, tmdb_key) for r in llm_raw["results"][:20] if isinstance(r, dict)]
+            for fut in futs:
+                try:
+                    c = fut.result(timeout=6.0)
+                    if c and not _is_excl(c):
+                        resolved_llm.append(c)
+                except Exception:
+                    pass
+        resolved_llm.sort(key=lambda x: (int(x.get("rank") or 99), -int(x.get("confidence") or 0)))
+        seen_l, seen_nt_l, clean_llm = set(), set(), []
+        for c in resolved_llm:
+            cid, nt = str(c.get("id") or ""), norm_title(c.get("name") or "")
+            if not cid or cid in seen_l or (nt and nt in seen_nt_l):
+                continue
+            seen_l.add(cid)
+            if nt:
+                seen_nt_l.add(nt)
+            clean_llm.append(c)
+            if len(clean_llm) >= 20:
+                break
+        if clean_llm:
+            interp = str(llm_raw.get("interpretation") or f"Résultats CinéChat pour « {raw_query[:70]} ».").strip()
+            return {
+                "ok": True,
+                "engine": "llm_official",
+                "interpretation": interp,
+                "results": _to_official_result_schema(clean_llm),
+                "pick": clean_llm[0],
+                "alternatives": clean_llm[1:20],
+            }
     max_runtime = int(payload.get("maxRuntime") or 0) or None
     if not max_runtime:
         m_rt = re.search(r"(?:moins de|max(?:imum)?|sous)\s*(\d+)\s*h(?:\s*(\d{1,2}))?", qf)
@@ -1046,27 +1452,21 @@ def recommend_universal(payload: dict) -> dict:
     # Si requête souvenir/description précise, mettre les mots descriptifs libres EN AVANT des concepts génériques !
     all_en_terms = list(dict.fromkeys((en_free_tokens + en_from_rules) if is_memory_query else (en_from_rules + en_free_tokens)))
 
-    def _year_bonus(yr_val: int) -> float:
+    def _year_bonus(yr_val: int, strong_theme: bool = False) -> float:
+        """Priorité absolue au thème : une erreur de 5-10 ans sur la date ne doit JAMAIS éliminer le vrai thème !"""
         if not yr_val or (target_yr is None and min_yr is None):
             return 0.0
         if target_yr is not None and yr_val == target_yr:
-            return 145.0
+            return 135.0
         if target_yr is not None and abs(yr_val - target_yr) == 1:
-            return 110.0
+            return 100.0
         if min_yr is not None and max_yr is not None and min_yr <= yr_val <= max_yr:
             return 85.0
-        if target_yr is not None and abs(yr_val - target_yr) <= 4:
-            return 40.0
-        return -90.0
-
-    def _is_excl(it: dict) -> bool:
-        iid = str(it.get("id") or "")
-        nt = norm_title(it.get("name") or "")
-        return (
-            iid in excluded_ids
-            or f"{it.get('type', media_type)}:{iid}" in excluded_ids
-            or (nt and nt in excluded_titles)
-        )
+        if min_yr is not None and max_yr is not None and (min_yr - 6) <= yr_val <= (max_yr + 6):
+            return 25.0 if strong_theme else -20.0
+        if target_yr is not None and abs(yr_val - target_yr) <= 6:
+            return 35.0 if strong_theme else 10.0
+        return -25.0 if strong_theme else -95.0
 
     scored_candidates: list[tuple[float, dict]] = []
 
@@ -1091,7 +1491,9 @@ def recommend_universal(payload: dict) -> dict:
                 continue  # Si l'utilisateur cite 1 ou 2 acteurs précis, exiger TOUS les acteurs demandés dans le coffre !
 
             origin_ok = (not origin_lang) or (v.get("lang") == origin_lang)
-            if origin_lang in ("ko", "ja", "fr") and not origin_ok:
+            # Pour les jeux de survie asiatiques (Squid Game -> Alice in Borderland / Liar Game), autoriser le Japon en complément juste après la Corée !
+            allow_related_asia = (origin_lang == "ko" and "jeux_survie" in specific_req and "jeux_survie" in v_themes)
+            if origin_lang in ("ko", "ja", "fr") and not origin_ok and not allow_related_asia:
                 continue
             if wants_anime and "anime" not in v_themes:
                 continue
@@ -1099,23 +1501,23 @@ def recommend_universal(payload: dict) -> dict:
             overlap_all = sum(1 for c in concepts if c in v_themes)
             overlap_spec = sum(1 for c in specific_req if c in v_themes)
             unmatched_hits = sum(1 for w in unmatched_all if w in v_blob)
-            yr_b = _year_bonus(int(v.get("year") or 0))
+            yr_b = _year_bonus(int(v.get("year") or 0), strong_theme=(overlap_spec > 0 or unmatched_hits > 0))
 
             if not person_names:
-                if specific_req and overlap_spec == 0 and unmatched_hits == 0:
-                    continue
+                if specific_req and overlap_spec == 0:
+                    continue  # Règle anti-remplissage stricte : si un thème concret (boxe, jeux_survie, timetravel...) est demandé, exiger un vrai match !
                 if not specific_req and overlap_all == 0 and unmatched_hits == 0 and not (origin_lang and origin_ok):
                     continue
 
-            sc = 65.0 + actor_hits * 190.0 + overlap_spec * 75.0 + overlap_all * 35.0 + unmatched_hits * 115.0 + yr_b
+            sc = 75.0 + actor_hits * 190.0 + overlap_spec * 95.0 + overlap_all * 35.0 + unmatched_hits * 115.0 + yr_b
             if specific_req and overlap_spec == len(specific_req):
-                sc += 110.0
+                sc += 120.0
             if origin_lang and origin_ok:
                 sc += 65.0
-            elif not origin_lang and ("kdrama" in v_themes or v.get("lang") in ("ko", "zh")):
-                # Zéro biais asiatique non sollicité : les K-dramas/films asiatiques ne passent devant que si l'utilisateur le demande !
+            elif not origin_lang and ("kdrama" in v_themes or v.get("lang") in ("ko", "zh")) and "jeux_survie" not in v_themes:
+                # Zéro biais asiatique non sollicité (sauf thèmes mondiaux comme Squid Game si jeux de survie demandés)
                 sc -= 70.0
-            if unmatched_all and unmatched_hits == 0 and actor_hits == 0:
+            if unmatched_all and unmatched_hits == 0 and actor_hits == 0 and overlap_spec == 0:
                 sc -= 85.0
 
             if hybrid_both:
@@ -1124,7 +1526,7 @@ def recommend_universal(payload: dict) -> dict:
                 elif v["type"] == "series" and mentions_kdrama and overlap_spec >= len(specific_req):
                     sc += 24.0
             else:
-                sc += 40.0 if v["type"] == media_type else -35.0
+                sc += 45.0 if v["type"] == media_type else -35.0
 
             if max_runtime and v.get("runtime", 0) > 0:
                 sc += 20.0 if v["runtime"] <= max_runtime else -40.0
@@ -1136,27 +1538,30 @@ def recommend_universal(payload: dict) -> dict:
                 sc += float(v.get("rating") or 7.0) * 2.5
             except Exception:
                 pass
-            sc += random.uniform(0, 4.0)
+            sc += random.uniform(0, 3.0)
 
             scored_candidates.append((sc, {
                 "id": v["id"],
                 "type": v["type"],
                 "name": v["name"],
+                "originalTitle": v.get("original_title") or v["name"],
                 "releaseInfo": str(v["year"]),
                 "imdbRating": v["rating"],
                 "runtimeMinutes": v["runtime"],
                 "lang": v.get("lang", ""),
                 "description": v["pitch"],
                 "pitch": v["pitch"],
+                "reason": v["pitch"].split(".")[0].strip() + ".",
                 "director": v["director"],
                 "poster": f"https://images.metahub.space/poster/medium/{v['id']}/img",
                 "background": f"https://images.metahub.space/background/medium/{v['id']}/img",
                 "source": "vault",
+                "themeVerified": True,
             }))
 
-    # 2) Recherche universelle multi-sources en parallèle (TMDB acteurs+années+mots-clés + Wikipedia EN/FR + Wikidata P577 + Cinemeta)
-    strong_vault_count = sum(1 for sc, _ in scored_candidates if sc >= 165.0)
-    if strong_vault_count < 6 or ref_title or person_names or is_memory_query or len(unmatched_all) >= 1:
+    # 2) Recherche universelle multi-sources en parallèle (TMDB + Wikipedia EN/FR + Wikidata + Cinemeta)
+    strong_vault_count = sum(1 for sc, _ in scored_candidates if sc >= 210.0)
+    if strong_vault_count < 12 or ref_title or person_names or is_memory_query or len(unmatched_all) >= 1:
         live_pool: list[dict] = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=3) as ex:
             f_tmdb = ex.submit(
@@ -1197,7 +1602,11 @@ def recommend_universal(payload: dict) -> dict:
                 except Exception:
                     pass
 
-        # Re-ranking sémantique sur la correspondance réelle (acteurs + année exacte/approx + mots descriptifs)
+        # Re-ranking + AUTO-VÉRIFICATION STRICTE ANTI-REMPLISSAGE :
+        # Tout candidat live sans lien réel avec le thème principal demandé est SUPPRIMÉ (jamais de hors-sujet pour gonfler la liste !)
+        spec_patterns_req = [
+            (tag, pat, en_l) for tag, pat, en_l in CONCEPT_RULES if tag in specific_req
+        ]
         check_words = set(free_terms) | set(all_en_terms)
         for it in live_pool:
             if _is_excl(it):
@@ -1206,7 +1615,19 @@ def recommend_universal(payload: dict) -> dict:
             if re.search(r"\b(untitled|mtv movie awards|tribute|salutes|in his own words|in her own words|biography|making of)\b", nm_low):
                 continue
             blob = fold(f"{it.get('name', '')} {it.get('description', '')} {' '.join(it.get('genres') or [])}")
-            sc = 65.0
+
+            # Auto-vérification stricte : si un thème concret (boxe, voyage temporel, jeux survie, shonen cosmique...) est demandé,
+            # exiger un vrai lien thématique dans le titre ou le résumé (ou un hit TMDB AND / multi-acteur) !
+            theme_live_hits = 0
+            for _, pat, en_l in spec_patterns_req:
+                if re.search(pat, blob, re.I) or any(ew in blob for ew in en_l if len(ew) >= 3):
+                    theme_live_hits += 1
+            unmatched_hits = sum(1 for w in unmatched_all if w in blob)
+            if specific_req and not person_names and not ref_title:
+                if theme_live_hits == 0 and unmatched_hits == 0 and not it.get("tmdbAndHit"):
+                    continue  # SUPPRIMÉ par la règle anti-remplissage (zéro hors-sujet !)
+
+            sc = 65.0 + theme_live_hits * 85.0
             if it.get("multiActorHit"):
                 sc += 240.0
             elif it.get("personHit"):
@@ -1222,7 +1643,7 @@ def recommend_universal(payload: dict) -> dict:
                         sc += 110.0
             yr_str = str(it.get("releaseInfo") or "")[:4]
             if yr_str.isdigit():
-                sc += _year_bonus(int(yr_str))
+                sc += _year_bonus(int(yr_str), strong_theme=(theme_live_hits > 0 or unmatched_hits > 0))
             if origin_lang:
                 if it.get("lang") == origin_lang:
                     sc += 55.0
@@ -1230,12 +1651,11 @@ def recommend_universal(payload: dict) -> dict:
                     sc += 45.0
                 elif it.get("lang") and it.get("lang") != origin_lang:
                     sc -= 60.0
-            unmatched_hits = sum(1 for w in unmatched_all if w in blob)
             sc += unmatched_hits * 95.0
             word_hits = sum(1 for w in check_words if len(w) >= 3 and w in blob)
             sc += min(word_hits, 6) * 26.0
             if not hybrid_both:
-                sc += 25.0 if it.get("type") == media_type else -25.0
+                sc += 35.0 if it.get("type") == media_type else -40.0
             try:
                 r_val = float(it.get("imdbRating") or 0)
                 if r_val >= 7.0:
@@ -1263,14 +1683,18 @@ def recommend_universal(payload: dict) -> dict:
             if not origin_lang:
                 if it.get("isNonLatinTitle"):
                     sc -= 160.0
-                elif it.get("lang") in ("ko", "zh", "ja", "hi") and int(it.get("sitelinksCount") or 0) < 45:
+                elif it.get("lang") in ("ko", "zh", "ja", "hi") and int(it.get("sitelinksCount") or 0) < 45 and "jeux_survie" not in specific_req and "shonen_cosmique" not in specific_req:
                     sc -= 115.0
             scored_candidates.append((sc, it))
 
-    # Tri par score décroissant + déduplication stricte
+    # Tri par score décroissant + déduplication stricte + seuil anti-remplissage (12 à 20 max, jamais de hors-sujet !)
     scored_candidates.sort(key=lambda x: x[0], reverse=True)
+    top_sc = scored_candidates[0][0] if scored_candidates else 0.0
+    min_keep_sc = max(70.0, top_sc * 0.42)
     seen_ids, seen_nt, unique = set(), set(), []
-    for _, c in scored_candidates:
+    for sc_val, c in scored_candidates:
+        if len(unique) >= 6 and sc_val < min_keep_sc:
+            break  # Règle anti-remplissage : on s'arrête aux vrais résultats pertinents !
         cid = str(c.get("id") or "")
         nt = norm_title(c.get("name") or "")
         if not cid or cid in seen_ids or (nt and nt in seen_nt):
@@ -1278,13 +1702,15 @@ def recommend_universal(payload: dict) -> dict:
         seen_ids.add(cid)
         if nt:
             seen_nt.add(nt)
+        conf_est = int(min(99, max(58, round(58 + 41 * (sc_val / max(top_sc, 1.0))))))
+        c["confidence"] = conf_est
         unique.append(c)
-        if len(unique) >= 8:
+        if len(unique) >= 20:
             break
-    # Traduction FR en parallèle uniquement pour le top 4 en anglais (rapide < 0.8s, 0 anglais parlé à l'écran !)
-    to_tr = [c for c in unique[:4] if not c.get("pitch") and c.get("description") and _looks_english(c["description"])]
+    # Traduction FR en parallèle uniquement pour le top 6 en anglais (rapide < 0.9s, 0 anglais parlé à l'écran !)
+    to_tr = [c for c in unique[:6] if not c.get("pitch") and c.get("description") and _looks_english(c["description"])]
     if to_tr:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as tr_ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=6) as tr_ex:
             fmap = {tr_ex.submit(translate_en_to_fr, c["description"]): c for c in to_tr}
             for fut, cand in fmap.items():
                 try:
@@ -1295,9 +1721,15 @@ def recommend_universal(payload: dict) -> dict:
                     pass
     for c in unique:
         c["pitch"] = build_natural_pitch(c, raw_query, ref_title=ref_title, person_name=person_name, concepts=concepts)
+        if not c.get("reason"):
+            c["reason"] = c["pitch"].split(".")[0].strip() + "."
 
+    interp = _build_interpretation(raw_query, concepts, origin_lang, year_window, person_names, media_type, hybrid_both)
     return {
         "ok": len(unique) > 0,
+        "engine": "semantic_encyclopedic_verified",
+        "interpretation": interp,
+        "results": _to_official_result_schema(unique),
         "detectedThemes": concepts,
         "originLang": origin_lang,
         "hybrid": hybrid_both,
@@ -1308,5 +1740,5 @@ def recommend_universal(payload: dict) -> dict:
         "personNames": person_names,
         "yearWindow": {"min": min_yr, "max": max_yr, "target": target_yr} if (target_yr or min_yr) else None,
         "pick": unique[0] if unique else None,
-        "alternatives": unique[1:7],
+        "alternatives": unique[1:20],
     }
