@@ -2821,46 +2821,17 @@ struct PlayerScreen: View {
 
                         Spacer()
 
-                        // Barre basse Netflix (aperçu de scène facultatif + timeline rouge + actions propres)
+                        // Barre basse Netflix (aperçu vidéo précis à la seconde près + timeline + actions propres)
                         VStack(spacing: 12) {
                             if appState.seekPreviewEnabled, let previewSec = seekPreviewSeconds, vlc.durationSeconds > 1 {
-                                let frac = max(0.08, min(0.92, previewSec / max(vlc.durationSeconds, 1)))
-                                let epThumb = request.allEpisodes.first(where: { $0.id == activeEpisodeId })?.thumbnail
-                                let thumbUrl = epThumb ?? request.preview.background ?? request.preview.poster
-                                GeometryReader { geo in
-                                    let cardW: CGFloat = isPlayerTV ? 210 : 148
-                                    let cardH: CGFloat = isPlayerTV ? 118 : 84
-                                    let rawX: CGFloat = geo.size.width * CGFloat(frac) - cardW / 2
-                                    let pad: CGFloat = 12
-                                    let maxOff: CGFloat = max(pad, geo.size.width - cardW - pad)
-                                    let clampedX: CGFloat = max(pad, min(rawX, maxOff))
-                                    ZStack(alignment: .bottom) {
-                                        CachedAsyncImage(urlString: thumbUrl) {
-                                            Color(red: 0.08, green: 0.08, blue: 0.12)
-                                        }
-                                        .frame(width: cardW, height: cardH)
-                                        .clipped()
-                                        if let liveFrame = scrubPreviewExtractor.currentFrame {
-                                            Image(uiImage: liveFrame)
-                                                .resizable()
-                                                .scaledToFill()
-                                                .frame(width: cardW, height: cardH)
-                                                .clipped()
-                                        }
-                                        Text(formatTime(previewSec))
-                                            .font(.caption.bold().monospacedDigit())
-                                            .foregroundStyle(.white)
-                                            .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 3)
-                                            .background(Color.black.opacity(0.78))
-                                    }
-                                    .frame(width: cardW, height: cardH)
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.85), lineWidth: 2))
-                                    .offset(x: clampedX)
-                                }
-                                .frame(height: isPlayerTV ? 122 : 88)
-                                .allowsHitTesting(false)
+                                PlayerScrubPreviewOverlay(
+                                    previewSec: previewSec,
+                                    duration: vlc.durationSeconds,
+                                    thumbUrl: request.allEpisodes.first(where: { $0.id == activeEpisodeId })?.thumbnail ?? request.preview.background ?? request.preview.poster,
+                                    liveFrame: scrubPreviewExtractor.currentFrame,
+                                    timeLabel: formatTime(previewSec),
+                                    isTV: isPlayerTV
+                                )
                             }
                             #if os(iOS)
                             if vlc.durationSeconds > 1 {

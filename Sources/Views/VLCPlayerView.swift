@@ -3,6 +3,54 @@ import UIKit
 import AVFoundation
 import VLCKit
 
+/// Bulle d'aperçu vidéo précis à la seconde près (extrait hors de PlayerView.body pour compilation Swift instantanée)
+struct PlayerScrubPreviewOverlay: View {
+    let previewSec: Double
+    let duration: Double
+    let thumbUrl: String?
+    let liveFrame: UIImage?
+    let timeLabel: String
+    let isTV: Bool
+
+    var body: some View {
+        let frac = max(0.08, min(0.92, previewSec / max(duration, 1)))
+        let cardW: CGFloat = isTV ? 210 : 148
+        let cardH: CGFloat = isTV ? 118 : 84
+        GeometryReader { geo in
+            let rawX: CGFloat = geo.size.width * CGFloat(frac) - cardW / 2
+            let pad: CGFloat = 12
+            let maxOff: CGFloat = max(pad, geo.size.width - cardW - pad)
+            let clampedX: CGFloat = max(pad, min(rawX, maxOff))
+            ZStack(alignment: .bottom) {
+                CachedAsyncImage(urlString: thumbUrl) {
+                    Color(red: 0.08, green: 0.08, blue: 0.12)
+                }
+                .frame(width: cardW, height: cardH)
+                .clipped()
+                if let img = liveFrame {
+                    Image(uiImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: cardW, height: cardH)
+                        .clipped()
+                }
+                Text(timeLabel)
+                    .font(.caption.bold().monospacedDigit())
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 3)
+                    .background(Color.black.opacity(0.78))
+            }
+            .frame(width: cardW, height: cardH)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.85), lineWidth: 2))
+            .offset(x: clampedX)
+        }
+        .frame(height: isTV ? 122 : 88)
+        .allowsHitTesting(false)
+    }
+}
+
 struct MediaTrackOption: Identifiable, Equatable {
     let id: Int32
     let name: String
