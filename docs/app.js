@@ -17661,9 +17661,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     stopSubtitleTicker();
     stopWebSpeedBoost();
     hideSeekPreview();
-    if (webPreviewScrubVideo) {
-      try { webPreviewScrubVideo.pause(); webPreviewScrubVideo.removeAttribute("src"); webPreviewScrubVideo.load(); } catch {}
-    }
+    resetWebSeekPreviewMedia();
     clearTimeout(playbackCheckTimer);
     clearTimeout(videoBlackCheckTimer);
     clearTimeout(hudHideTimer);
