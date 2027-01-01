@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "6.9.0";
+  const APP_VERSION = "7.0.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -7897,7 +7897,44 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     { id: "tt0095016", type: "movie", name: "Piège de cristal", orig: "Die Hard", year: 1988, runtime: 132, rating: "8.2", lang: "en", themes: ["action", "thriller", "braquage", "classique"], director: "John McTiernan", actors: ["bruce willis", "alan rickman"], pitch: "Le soir de Noël, un flic new-yorkais affronte seul un commando dans un gratte-ciel." },
     { id: "tt0092099", type: "movie", name: "Top Gun", orig: "Top Gun", year: 1986, runtime: 110, rating: "6.9", lang: "en", themes: ["action", "guerre", "romance", "classique"], director: "Tony Scott", actors: ["tom cruise", "val kilmer"], pitch: "Un jeune pilote d'avion de chasse surdoué intègre l'école d'élite de l'aéronavale américaine." },
     { id: "tt0172495", type: "movie", name: "Gladiator", orig: "Gladiator", year: 2000, runtime: 155, rating: "8.5", lang: "en", themes: ["action", "histoire", "vengeance", "drame", "classique"], director: "Ridley Scott", actors: ["russell crowe", "joaquin phoenix"], pitch: "Trahi et réduit en esclavage, un général romain devient gladiateur dans l'arène du Colisée." },
-    { id: "tt0053459", type: "movie", name: "Les Yeux sans visage", orig: "Eyes Without a Face", year: 1960, runtime: 88, rating: "7.6", lang: "fr", themes: ["horreur", "classique", "niche", "mystere"], director: "Georges Franju", actors: [], pitch: "Chef-d'œuvre poétique et glaçant du fantastique français de 1h28." }
+    { id: "tt0053459", type: "movie", name: "Les Yeux sans visage", orig: "Eyes Without a Face", year: 1960, runtime: 88, rating: "7.6", lang: "fr", themes: ["horreur", "classique", "niche", "mystere"], director: "Georges Franju", actors: [], pitch: "Chef-d'œuvre poétique et glaçant du fantastique français de 1h28." },
+    // Animés de voitures & courses automobiles (100 % vérifiés IMDb/Cinemeta)
+    { id: "tt0385426", type: "series", name: "Initial D", orig: "Initial D: First Stage", year: 1998, runtime: 25, rating: "8.5", lang: "ja", themes: ["anime", "voiture", "sport", "action", "classique"], director: "Shin Misawa", actors: [], pitch: "Le roi absolu des animés de voitures : Takumi, jeune livreur de tofu, défie les pilotes de drift des cols de montagne japonais au volant de sa Toyota AE86 sur une BO Eurobeat légendaire." },
+    { id: "tt3385730", type: "series", name: "Wangan Midnight", orig: "Wangan Midnight", year: 2007, runtime: 24, rating: "7.6", lang: "ja", themes: ["anime", "voiture", "sport", "action"], director: "Tsuneo Tominaga", actors: [], pitch: "Courses nocturnes à plus de 300 km/h sur l'autoroute Wangan de Tokyo autour de la légendaire Nissan Fairlady Z « Devil Z »." },
+    { id: "tt28299608", type: "series", name: "MF Ghost", orig: "MF Ghost", year: 2023, runtime: 24, rating: "7.4", lang: "ja", themes: ["anime", "voiture", "sport", "action"], director: "Tomohito Naka", actors: [], pitch: "La suite spirituelle officielle d'Initial D : un prodige formé en Europe débarque au Japon pour affronter des supercars en course sur route au volant d'une Toyota GT86." },
+    { id: "tt3488064", type: "series", name: "Capeta", orig: "Capeta", year: 2005, runtime: 24, rating: "7.8", lang: "ja", themes: ["anime", "voiture", "sport", "drame"], director: "Shin Misawa", actors: [], pitch: "De son premier kart assemblé avec des pièces de récupération jusqu'aux circuits de monoplace, l'ascension passionnante d'un jeune pilote surdoué." },
+    { id: "tt27679458", type: "series", name: "Overtake!", orig: "Overtake!", year: 2023, runtime: 24, rating: "7.3", lang: "ja", themes: ["anime", "voiture", "sport", "drame"], director: "Ei Aoki", actors: [], pitch: "Un photographe en crise retrouve la flamme en suivant un jeune pilote de Formule 4 déterminé à briller sur les circuits japonais." },
+    { id: "tt0462654", type: "series", name: "Future GPX Cyber Formula", orig: "Future GPX Cyber Formula", year: 1991, runtime: 24, rating: "7.4", lang: "ja", themes: ["anime", "voiture", "scifi", "sport", "action", "classique"], director: "Mitsuo Fukuda", actors: [], pitch: "Courses futuristes à très haute vitesse où un jeune pilote fait équipe avec une voiture de course dotée d'une intelligence artificielle." },
+    { id: "tt1000946", type: "series", name: "éX-Driver", orig: "eX-Driver", year: 2000, runtime: 25, rating: "6.7", lang: "ja", themes: ["anime", "voiture", "scifi", "action"], director: "Jun Kawagoe", actors: [], pitch: "Dans un futur dominé par les voitures autonomes, une escouade d'élite pilote des sportives thermiques manuelles pour stopper les véhicules fous." },
+    { id: "tt0061300", type: "series", name: "Speed Racer", orig: "Speed Racer", year: 1967, runtime: 24, rating: "7.2", lang: "ja", themes: ["anime", "voiture", "sport", "action", "aventure", "classique"], director: "Tatsuo Yoshida", actors: [], pitch: "Le grand classique pionnier de l'animation japonaise automobile : Speed Racer et sa mythique Mach 5 pleine de gadgets sur les circuits du monde entier." },
+    { id: "tt0487183", type: "series", name: "IGPX : Immortal Grand Prix", orig: "IGPX: Immortal Grand Prix", year: 2005, runtime: 24, rating: "7.1", lang: "ja", themes: ["anime", "voiture", "scifi", "sport", "action"], director: "Mitsuru Hongo", actors: [], pitch: "Courses futuristes à 500 km/h signées Production I.G mêlant stratégie d'équipe, adrénaline mécanique et rivalités sur circuit." },
+    { id: "tt1483797", type: "movie", name: "Redline", orig: "Redline", year: 2009, runtime: 102, rating: "7.5", lang: "ja", themes: ["anime", "voiture", "scifi", "action", "sport"], director: "Takeshi Koike", actors: [], pitch: "Sept ans d'animation dessinée à la main par Madhouse pour la course automobile intergalactique la plus folle et nerveuse jamais réalisée." },
+    // Films de voitures & course automobile
+    { id: "tt1950186", type: "movie", name: "Le Mans 66", orig: "Ford v Ferrari", year: 2019, runtime: 152, rating: "8.1", lang: "en", themes: ["voiture", "sport", "drame", "histoire", "action"], director: "James Mangold", actors: ["matt damon", "christian bale"], pitch: "Carroll Shelby et le pilote Ken Miles construisent une voiture capable de détrôner Ferrari aux 24 Heures du Mans 1966." },
+    { id: "tt1979320", type: "movie", name: "Rush", orig: "Rush", year: 2013, runtime: 123, rating: "8.1", lang: "en", themes: ["voiture", "sport", "drame", "histoire", "action"], director: "Ron Howard", actors: ["chris hemsworth", "daniel bruhl"], pitch: "La rivalité légendaire en Formule 1 entre James Hunt et Niki Lauda lors de la saison 1976." },
+    { id: "tt0232500", type: "movie", name: "Fast & Furious", orig: "The Fast and the Furious", year: 2001, runtime: 106, rating: "6.8", lang: "en", themes: ["voiture", "action", "crime", "braquage"], director: "Rob Cohen", actors: ["vin diesel", "paul walker"], pitch: "Un policier infiltre le milieu des courses de rue nocturnes de Los Angeles mené par Dominic Toretto." },
+    { id: "tt0463985", type: "movie", name: "Fast & Furious : Tokyo Drift", orig: "The Fast and the Furious: Tokyo Drift", year: 2006, runtime: 104, rating: "6.1", lang: "en", themes: ["voiture", "action", "sport"], director: "Justin Lin", actors: ["lucas black", "sung kang"], pitch: "Un jeune pilote américain découvre l'univers spectaculaire du drift clandestin dans les rues de Tokyo." },
+    { id: "tt0780504", type: "movie", name: "Drive", orig: "Drive", year: 2011, runtime: 100, rating: "7.8", lang: "en", themes: ["voiture", "crime", "thriller", "action", "braquage"], director: "Nicolas Winding Refn", actors: ["ryan gosling", "carey mulligan"], pitch: "Cascadeur le jour, chauffeur de braquage la nuit : un thriller néon électrisant porté par Ryan Gosling." },
+    { id: "tt3890160", type: "movie", name: "Baby Driver", orig: "Baby Driver", year: 2017, runtime: 113, rating: "7.5", lang: "en", themes: ["voiture", "braquage", "action", "musique", "crime"], director: "Edgar Wright", actors: ["ansel elgort", "jamie foxx"], pitch: "Un jeune pilote de braquage virtuose synchronise chaque course-poursuite au rythme de sa playlist." },
+    { id: "tt4495098", type: "movie", name: "Gran Turismo", orig: "Gran Turismo", year: 2023, runtime: 134, rating: "7.1", lang: "en", themes: ["voiture", "sport", "action", "drame", "histoire"], director: "Neill Blomkamp", actors: ["david harbour", "orlando bloom"], pitch: "L'histoire vraie d'un joueur de Gran Turismo devenu véritable pilote de course professionnel sur circuit." },
+    { id: "tt0152930", type: "movie", name: "Taxi", orig: "Taxi", year: 1998, runtime: 89, rating: "7.0", lang: "fr", themes: ["voiture", "comedie", "comedie_fr", "action", "classique"], director: "Gérard Pirès", actors: ["samy naceri", "frederic diefenthal"], pitch: "Un chauffeur de taxi marseillais fou du volant aide un jeune inspecteur à traquer un gang de braqueurs en Mercedes." },
+    { id: "tt0317219", type: "movie", name: "Cars : Quatre Roues", orig: "Cars", year: 2006, runtime: 117, rating: "7.2", lang: "en", themes: ["voiture", "comedie", "famille", "sport", "aventure"], director: "John Lasseter", actors: [], pitch: "Flash McQueen, bolide de course arrogant, se perd sur la Route 66 et redécouvre le vrai sens de la course." },
+    // Animés de sport & cuisine & classiques thématiques
+    { id: "tt0481256", type: "series", name: "Hajime no Ippo", orig: "Fighting Spirit", year: 2000, runtime: 24, rating: "8.8", lang: "ja", themes: ["anime", "boxe", "sport", "action", "comedie"], director: "Satoshi Nishimura", actors: [], pitch: "L'animé de boxe culte : Ippo, lycéen timide, découvre la puissance de ses poings sur le ring." },
+    { id: "tt7965802", type: "series", name: "Megalo Box", orig: "Megalo Box", year: 2018, runtime: 24, rating: "7.9", lang: "ja", themes: ["anime", "boxe", "sport", "scifi", "action"], director: "You Moriyama", actors: [], pitch: "Un boxeur des bas-fonds défie l'élite de la boxe cybernétique sans aucun exosquelette." },
+    { id: "tt1690397", type: "series", name: "Ashita no Joe", orig: "Tomorrow's Joe", year: 1970, runtime: 25, rating: "8.7", lang: "ja", themes: ["anime", "boxe", "sport", "drame", "classique"], director: "Osamu Dezaki", actors: [], pitch: "Le monument historique de l'animé de boxe des années 70 : le destin brûlant du rebelle Joe Yabuki." },
+    { id: "tt0965547", type: "series", name: "Slam Dunk", orig: "Slam Dunk", year: 1993, runtime: 24, rating: "8.7", lang: "ja", themes: ["anime", "basket", "sport", "comedie", "lycee", "classique"], director: "Nobutaka Nishizawa", actors: [], pitch: "Le chef-d'œuvre absolu de l'animé de basket : Hanamichi Sakuragi rejoint l'équipe de son lycée pour impressionner une fille et se découvre un vrai talent." },
+    { id: "tt2348803", type: "series", name: "Kuroko's Basket", orig: "Kuroko's Basketball", year: 2012, runtime: 24, rating: "8.2", lang: "ja", themes: ["anime", "basket", "sport", "action", "lycee"], director: "Shunsuke Tada", actors: [], pitch: "Le sixième homme fantôme de la Génération Miracle et un joueur explosif défient les meilleurs basketteurs du Japon." },
+    { id: "tt0294023", type: "series", name: "Captain Tsubasa (Olive et Tom)", orig: "Captain Tsubasa", year: 1983, runtime: 24, rating: "8.0", lang: "ja", themes: ["anime", "foot", "sport", "classique"], director: "Isamu Imakake", actors: [], pitch: "L'animé de football le plus culte de l'histoire : les matchs épiques et tirs spectaculaires d'Olivier Atton." },
+    { id: "tt15222080", type: "series", name: "Blue Lock", orig: "Blue Lock", year: 2022, runtime: 24, rating: "8.2", lang: "ja", themes: ["anime", "foot", "sport", "action", "jeux_survie"], director: "Tetsuaki Watanabe", actors: [], pitch: "Trois cents jeunes attaquants enfermés dans un centre d'élite s'affrontent pour devenir le meilleur buteur du Japon." },
+    { id: "tt15792808", type: "series", name: "Ao Ashi", orig: "Aoashi", year: 2022, runtime: 24, rating: "8.2", lang: "ja", themes: ["anime", "foot", "sport", "drame"], director: "Akira Sato", actors: [], pitch: "Un jeune footballeur instinctif intègre un grand centre de formation de Tokyo et apprend la tactique au plus haut niveau." },
+    { id: "tt3398540", type: "series", name: "Haikyu!!", orig: "Haikyuu!!", year: 2014, runtime: 24, rating: "8.7", lang: "ja", themes: ["anime", "volley", "sport", "lycee", "comedie"], director: "Susumu Mitsunaka", actors: [], pitch: "Un duo explosif redonne vie au club de volley de Karasuno dans des matchs d'une intensité folle." },
+    { id: "tt2942228", type: "series", name: "Yowamushi Pedal", orig: "Yowamushi Pedal", year: 2013, runtime: 24, rating: "7.7", lang: "ja", themes: ["anime", "velo", "sport", "lycee"], director: "Osamu Nabeshima", actors: [], pitch: "Un lycéen otaku qui pédale 90 km chaque semaine rejoint le club de cyclisme sur route de son lycée." },
+    { id: "tt4731072", type: "series", name: "Food Wars! Shokugeki no Soma", orig: "Food Wars: Shokugeki no Soma", year: 2015, runtime: 24, rating: "8.1", lang: "ja", themes: ["anime", "cuisine", "comedie", "lycee"], director: "Yoshitomo Yonetani", actors: [], pitch: "Un jeune prodige de la cuisine intègre l'académie gastronomique la plus exigeante du Japon où tout se règle en duels culinaires." },
+    { id: "tt0382932", type: "movie", name: "Ratatouille", orig: "Ratatouille", year: 2007, runtime: 111, rating: "8.1", lang: "en", themes: ["cuisine", "comedie", "famille", "feelgood"], director: "Brad Bird", actors: [], pitch: "Rémy, un jeune rat doué d'un palais extraordinaire, rêve de devenir grand chef dans un restaurant parisien." },
+    { id: "tt14452776", type: "series", name: "The Bear", orig: "The Bear", year: 2022, runtime: 32, rating: "8.6", lang: "en", themes: ["cuisine", "drame", "famille"], director: "Christopher Storer", actors: ["jeremy allen white"], pitch: "Un jeune chef étoilé revient à Chicago reprendre la sandwicherie familiale au bord du chaos." },
+    { id: "tt2883512", type: "movie", name: "Chef", orig: "Chef", year: 2014, runtime: 114, rating: "7.3", lang: "en", themes: ["cuisine", "comedie", "famille", "feelgood"], director: "Jon Favreau", actors: ["jon favreau", "scarlett johansson"], pitch: "Après un clash viral, un chef renommé plaque son restaurant pour lancer un food truck avec son fils." },
+    { id: "tt0107290", type: "movie", name: "Jurassic Park", orig: "Jurassic Park", year: 1993, runtime: 127, rating: "8.2", lang: "en", themes: ["dinosaure", "aventure", "scifi", "action", "classique"], director: "Steven Spielberg", actors: ["sam neill", "jeff goldblum"], pitch: "Un parc d'attractions peuplé de véritables dinosaures clonés bascule dans la survie pure après une panne électrique." }
   ];
 
   const CINECHAT_CONCEPT_RULES = [
@@ -7909,11 +7946,28 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     ["mariage_arrange", /\b(mariage arrange|faux mariage|faux couple|contrat de mariage)\b/, ["contract marriage", "arranged marriage"]],
     ["classes_sociales", /\b(pauvre\w*|classe\w* sociale\w*|inegalit\w*|modeste\w*|bourgeois\w*)\b/, ["social class", "class divide"]],
     ["boxe", /\b(boxe\w*|ring\b|poids lourds|mma|ufc|arts? martiaux)\b/, ["boxing", "boxer", "ring"]],
+    ["voiture", /\b(voiture\w*|bagnole\w*|automobil\w*|course\w*\s*(?:de\s*voiture\w*|auto\w*|automobil\w*)|drift\w*|rallye\w*|formule\s*1|\bf1\b|pilote\w*\s*(?:de\s*course|auto)|circuit\w*\s*auto|street\s*racing|bolide\w*|tuning|karting)\b/, ["car racing", "street racing", "automobile", "motorsport", "drift"]],
+    ["moto", /\b(motos?|motard\w*|motocycl\w*|biker\w*|superbike)\b/, ["motorcycle", "motorbike", "biker"]],
+    ["foot", /\b(foot|football\w*|soccer|ballon rond|buteur\w*)\b/, ["football", "soccer"]],
+    ["basket", /\b(basket\w*|nba|dunk\w*)\b/, ["basketball"]],
+    ["volley", /\b(volley\w*)\b/, ["volleyball"]],
+    ["velo", /\b(velo\w*|cyclism\w*|cyclist\w*|tour de france)\b/, ["cycling", "bicycle racing"]],
+    ["tennis", /\b(tennis|raquette\w*|roland garros|wimbledon)\b/, ["tennis"]],
+    ["cuisine", /\b(cuisin\w*|chef\w*\s*(?:cuisinier|etoile)|gastronomi\w*|restaurant\w*|patisseri\w*|food\s*truck|recette\w*)\b/, ["cooking", "chef", "culinary", "restaurant"]],
+    ["dinosaure", /\b(dinosaur\w*|t[\s-]?rex|jurass\w*)\b/, ["dinosaur", "jurassic"]],
+    ["vampire", /\b(vampir\w*|dracula|nosferatu)\b/, ["vampire", "dracula"]],
+    ["avion", /\b(avion\w*|aviateur\w*|aviation|detournement d.?avion|pilote d.?avion|aeroport)\b/, ["airplane", "aviation", "flight", "hijack"]],
+    ["chien", /\b(chiens?|chiot\w*|canin\w*)\b/, ["dog", "puppy"]],
+    ["echecs", /\b(echecs|joueur d.?echecs|echiquier)\b/, ["chess"]],
+    ["musique", /\b(musiqu\w*|musicien\w*|chanteur\w*|chanteus\w*|rock\b|jazz\b|piano|guitar\w*|orchestr\w*|concert\w*|rap\b|hip[\s-]?hop)\b/, ["music", "musician", "band"]],
+    ["medecin", /\b(medecin\w*|docteur\w*|hopital|hopitaux|chirurgien\w*|medical\w*|urgences)\b/, ["doctor", "hospital", "medical", "surgeon"]],
+    ["avocat", /\b(avocat\w*|tribunal|proces|juridique|procureur\w*|juge\w*)\b/, ["lawyer", "courtroom", "attorney", "trial"]],
+    ["pompier", /\b(pompier\w*|sapeur\w*|incendi\w*)\b/, ["firefighter", "fire"]],
     ["timetravel", /\b(voyag\w* dans le temps|voyage temporel|boucle temporell\w*|temporel\w*|retour dans le passe|reincarne\w*)\b/, ["time travel", "time loop"]],
-    ["voiture_temps", /\b(voiture\w*|delorean|bagnole\w*)\b/, ["delorean", "time travel car"]],
+    ["voiture_temps", /\b(delorean)\b/, ["delorean", "time travel car"]],
     ["jeux_survie", /\b(jeux? pour enfants?|jeux? d.?enfants?|jeux? de survie|jeu mortel|jeux? mortels?|un deux trois soleil|battle royale|squid game|epreuves? mortelles?)\b/, ["survival game", "death game", "children games"]],
     ["shonen_cosmique", /\b(rayons? laser\w*|destruction de planete\w*|detrui\w* des? planete\w*|cheveux jaunes?|cheveux dores?|super saiyan\w*|kamehameha|transformation\w* cheveux|energie cosmique)\b/, ["dragon ball", "super saiyan", "energy beam", "planet"]],
-    ["anime", /\b(dessins? animes?|animes?|mangas?|ghibli|shonen|seinen|animation japonaise|cartoon\w*)\b/, ["anime", "japanese animation"]],
+    ["anime", /\b(dessins? animes?|animes?|mangas?|ghibli|shonen|seinen|animation\s*japonaise|serie\s*d.?animation|film\s*d.?animation|cartoon\w*)\b/, ["anime", "japanese animation"]],
     ["yakuza", /\b(yakuzas?|pegr\w* japonais\w*)\b/, ["yakuza"]],
     ["mafia", /\b(mafia\w*|mafieux|gangster\w*|parrain\w*|camorra|cosa nostra|pegr\w*|truand\w*)\b/, ["mafia", "gangster"]],
     ["superhero", /\b(super[\s-]?heros?|superhero\w*|marvel|dc comics|batman|spider[\s-]?man|avengers|justicier\w*)\b/, ["superhero"]],
@@ -7944,8 +7998,11 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     ["feelgood", /\b(feel[\s-]?good|optimist\w*|chaleureux|amitie\w*)\b/, ["feel-good"]]
   ];
 
+  // UNIQUEMENT de vrais SUJETS (JAMAIS les formats "anime" ou "kdrama" qui sont des filtres de format séparés !)
   const CINECHAT_SPECIFIC_CONCEPTS = new Set([
-    "boxe", "timetravel", "voiture_temps", "jeux_survie", "shonen_cosmique", "anime", "pdg", "famille",
+    "boxe", "voiture", "moto", "foot", "basket", "volley", "velo", "tennis", "cuisine", "dinosaure",
+    "vampire", "avion", "chien", "echecs", "musique", "medecin", "avocat", "pompier",
+    "timetravel", "voiture_temps", "jeux_survie", "shonen_cosmique", "pdg", "famille",
     "heritage", "bureau", "mariage_arrange", "classes_sociales", "yakuza", "mafia", "superhero", "braquage",
     "samourai", "prison", "sousmarin", "espace", "zombie", "espionnage", "enquete", "horreur", "reve", "western"
   ]);
@@ -8090,19 +8147,36 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
   }
 
   const CINECHAT_THEME_VERIFY = {
-    boxe: /\b(boxe\w*|boxing|boxer\w*|ring\b|poids lourd|heavyweight|middleweight|welterweight|featherweight|knockout|uppercut|rocky|balboa|creed|lamotta|raging bull|muhammad ali|\bali\b|tyson|frazier|foreman|graziano|braddock|micky ward|rubin carter|hurricane|mma|ufc|pugil\w*|bare[\s-]?knuckle|the champ|le champion|fat city|southpaw|million dollar baby|cinderella man|hard times|le bagarreur|body and soul|tendre voyou|warrior|fighter|combattant\w*)\b/i,
-    timetravel: /\b(temps|temporel\w*|time\s*travel|time\s*loop|boucle|delorean|passe|past|futur|future|paradox\w*|retour vers le futur|back to the future|terminator|time bandits|bandits|time after time|final countdown|nimitz|bill & ted|peggy sue|12 monkeys|douze singes|looper|predestination|edge of tomorrow|dark\b|voyage\w* dans le temps|reincarne\w*)\b/i,
+    boxe: /\b(boxe\w*|boxing|boxer\w*|ring\b|poids lourd|heavyweight|middleweight|welterweight|featherweight|knockout|uppercut|rocky|balboa|creed|lamotta|raging bull|muhammad ali|\bali\b|tyson|frazier|foreman|graziano|braddock|micky ward|rubin carter|hurricane|mma|ufc|pugil\w*|bare[\s-]?knuckle|the champ|le champion|fat city|southpaw|million dollar baby|cinderella man|hard times|le bagarreur|body and soul|tendre voyou|warrior|fighter|ippo|megalo box|ashita no joe)\b/i,
+    voiture: /\b(voiture\w*|car\b|cars\b|racing|racer|race\b|course\w*|drift\w*|street racing|rally\w*|rallye|formula|formule|f1\b|driver|pilote|motorsport|automobile|auto\b|initial d|wangan|mf ghost|capeta|overtake|cyber formula|ex[\s-]?driver|speed racer|redline|igpx|fast\s*&?\s*furious|ford v ferrari|le mans|rush\b|gran turismo|taxi\b|baby driver|drive\b|kart\w*|circuit|volant|bolide|supercar|gt86|ae86|mach 5|nascar|speedway)\b/i,
+    moto: /\b(moto\w*|motorcycle|motorbike|biker|superbike|sons of anarchy|akira|bakuon)\b/i,
+    foot: /\b(foot\w*|soccer|tsubasa|olive et tom|blue lock|ao ashi|aoashi|inazuma|ballon|buteur|striker|goalkeeper|ted lasso|shaolin soccer)\b/i,
+    basket: /\b(basket\w*|nba|slam dunk|kuroko|dunk|hoops|space jam|coach carter)\b/i,
+    volley: /\b(volley\w*|haikyu\w*|karasuno)\b/i,
+    velo: /\b(velo\w*|cycl\w*|bicycle|bike|yowamushi pedal|tour de france)\b/i,
+    tennis: /\b(tennis|prince of tennis|challengers|king richard|wimbledon|roland garros|match point)\b/i,
+    cuisine: /\b(cuisin\w*|cook\w*|chef\b|culinar\w*|gastronom\w*|restaurant\w*|food wars|shokugeki|ratatouille|the bear|burnt|boiling point|patisser\w*|food truck|dish|recipe|kitchen|bistrot)\b/i,
+    dinosaure: /\b(dinosaur\w*|jurassic|t[\s-]?rex|raptor|prehistor\w*)\b/i,
+    vampire: /\b(vampir\w*|dracula|nosferatu|blade\b|hellsing|castlevania|underworld|twilight|buffy|bloodsuck\w*)\b/i,
+    avion: /\b(avion\w*|airplane|plane\b|aircraft|aviation|flight|vol\b|hijack|pilot\w*|air force|top gun|sully|non-stop|flightplan|porco rosso)\b/i,
+    chien: /\b(chien\w*|dog\b|dogs\b|puppy|canin\w*|hachi|hatchi|marley|beethoven|lassie|turner|belle et sebastien)\b/i,
+    echecs: /\b(echec\w*|chess|queen.?s gambit|jeu de la dame|bobby fischer|grandmaster)\b/i,
+    musique: /\b(musiqu\w*|music\w*|singer|chanteur|chanteuse|band\b|rock\b|jazz\b|piano|guitar|orchestr|concert|whiplash|bohemian rhapsody|bocchi|k-on|beck|nana|your lie in april|nodame)\b/i,
+    medecin: /\b(medecin\w*|doctor|docteur|hospital|hopital|medical|surgeon|chirurg\w*|grey.?s anatomy|dr house|good doctor|urgences|scrubs|black jack)\b/i,
+    avocat: /\b(avocat\w*|lawyer|attorney|courtroom|trial|proces|tribunal|suits|better call saul|daredevil|ace attorney|lincoln lawyer|juridique)\b/i,
+    pompier: /\b(pompier\w*|firefighter|fireman|firemen|backdraft|fire force|chicago fire|incendie|flames)\b/i,
+    timetravel: /\b(temps|temporel\w*|time\s*travel|time\s*loop|boucle|delorean|passe|past|futur|future|paradox\w*|retour vers le futur|back to the future|terminator|time bandits|bandits|time after time|final countdown|nimitz|bill & ted|peggy sue|12 monkeys|douze singes|looper|predestination|edge of tomorrow|dark\b|steins;gate|erased|tokyo revengers|voyage\w* dans le temps|reincarne\w*)\b/i,
     voiture_temps: /\b(voiture|car|delorean|retour vers le futur|back to the future|voyage\w* dans le temps|time\s*travel)\b/i,
     jeux_survie: /\b(jeu\w*|game\w*|survi\w*|squid game|8 show|borderland|liar game|pyramid game|night has come|battle royale|epreuve\w*|mortel\w*|deadly|eliminate|elimination|tournoi|tournament|kaiji|hunger games|loup[\s-]?garou)\b/i,
-    shonen_cosmique: /\b(dragon ball|goku|saiyan|vegeta|kamehameha|saint seiya|chevaliers du zodiaque|zodiaque|yu yu hakusho|sonic|hunter x hunter|one punch man|naruto|bleach|shonen|anime|animation|rayon\w*|laser|energie|energy|planete|planet|cosmos|combat\w*|super\s*power|aura|nen)\b/i,
-    anime: /\b(anime|animation|manga|shonen|seinen|ghibli|japon\w*|japan\w*|dragon ball|naruto|one piece|bleach|hunter x hunter|death note|cowboy bebop|perfect blue|paprika|saint seiya|yu yu hakusho|one punch|sonic|dessin\w* anime\w*)\b/i,
+    shonen_cosmique: /\b(dragon ball|goku|saiyan|vegeta|kamehameha|saint seiya|chevaliers du zodiaque|zodiaque|yu yu hakusho|sonic|hunter x hunter|one punch man|naruto|bleach|rayon\w*|laser|energie|energy|planete|planet|cosmos|super\s*power|aura|nen)\b/i,
+    anime: /\b(anime|animation|animated|manga|shonen|seinen|ghibli|ova\b|madhouse|toei|sunrise|mappa|bones|production i\.g|kyoto animation|dessin\w* anime\w*|dragon ball|naruto|one piece|bleach|hunter x hunter|death note|cowboy bebop|initial d|wangan|mf ghost|capeta|overtake|cyber formula|ex[\s-]?driver|speed racer|redline|igpx|slam dunk|kuroko|tsubasa|blue lock|aoashi|haikyu|ippo|megalo box|shokugeki|food wars|yowamushi)\b/i,
     kdrama: /\b(coree\w*|coreen\w*|korea\w*|seoul|kdrama|k[\s-]?drama|chaebol|joseon|busan|parasite|squid game|business proposal|queen of tears|secretary kim|king the land|reborn rich|heirs|crash landing|my demon|sky castle|penthouse|vincenzo|itaewon|reply 1988|mademoiselle|handmaiden|veteran|oldboy|memories of murder)\b/i,
     pdg: /\b(pdg|ceo|boss|patron\w*|chaebol|milliardair\w*|billionaire|millionnair\w*|conglomerat\w*|entrepris\w*|corporate|empire|dynasti\w*|heritier\w*|heir|heiress|succession|riche\w*|fortune\w*|bureau|secretaire|secretary|office)\b/i,
     famille: /\b(famill\w*|family|parents?|pere|father|mere|mother|frere\w*|brother|soeur\w*|sister|fils|son|fille|daughter|dynasti\w*|heritier\w*|heritage|succession|mariage|marriage|manoir|clan)\b/i,
     yakuza: /\b(yakuza|yakusa|kitano|tokyo|osaka|clan|triad\w*|japon\w*|japan\w*|pegre|mob|gangster|syndicat|crime|mafia)\b/i,
     mafia: /\b(mafia|mafieux|gangster\w*|parrain|godfather|corleone|mob|mobster|cosa nostra|camorra|soprano|goodfellas|affranchis|casino|scarface|donnie brasco|peaky blinders|gomorra|pegre|truand|cartel|syndicat|crime organis)\b/i,
-    superhero: /\b(super[\s-]?heros?|superhero|batman|joker|spider[\s-]?man|marvel|avengers|x[\s-]?men|wolverine|logan|watchmen|the boys|daredevil|invincible|penguin|superman|iron man|thor|hulk|deadpool|justicier|vigilante|mutant|pouvoir\w*|superpower)\b/i,
-    braquage: /\b(braquag\w*|braqueur\w*|heist|casse|robbery|bank|banque|coffre|vault|cambriol\w*|voleur|thief|thieves|arnaque|con artist|heat|ocean|casa de papel|lupin|inside man|the town|baby driver)\b/i,
+    superhero: /\b(super[\s-]?heros?|superhero|batman|joker|spider[\s-]?man|marvel|avengers|x[\s-]?men|wolverine|logan|watchmen|the boys|daredevil|invincible|penguin|superman|iron man|thor|hulk|deadpool|justicier|vigilante|mutant|pouvoir\w*|superpower|one punch)\b/i,
+    braquage: /\b(braquag\w*|braqueur\w*|heist|casse|robbery|bank|banque|coffre|vault|cambriol\w*|voleur|thief|thieves|arnaque|con artist|heat|ocean|casa de papel|lupin|inside man|the town|baby driver|inception)\b/i,
     samourai: /\b(samourai|samurai|shogun|ronin|katana|sabre|sword|ninja|feudal|feodal|kurosawa|harakiri|13 assassins|japon\w*|arts? martiaux|martial arts|kung fu|ip man)\b/i,
     prison: /\b(prison|evasion|evade|escape|detenu|inmate|carceral|alcatraz|shawshank|le trou|prison break|cellule|barreaux|penitencier)\b/i,
     sousmarin: /\b(sous[\s-]?marin|submarine|u[\s-]?boat|das boot|octobre rouge|red october|chant du loup|vigil|torpille|sonar|plongee)\b/i,
@@ -8112,27 +8186,34 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     horreur: /\b(horreur|horror|epouvante|terrifiant|fantome|ghost|demon|exorcis\w*|hante\w*|haunted|slasher|vampire|monstre|monster|cauchemar|nightmare|possession|suspiria|conjuring|ring|scream|halloween|shining|alien|zombie)\b/i,
     western: /\b(western|cowboy|cow[\s-]?boy|far west|sherif|sheriff|spaghetti|pistolero|outlaw|frontiere|frontier|ranch|saloon|cheval|duel)\b/i,
     requin: /\b(requin\w*|shark\w*|jaws|dents de la mer|megalodon|squale)\b/i,
-    pirate: /\b(pirat\w*|corsair\w*|flibustier|galion|sparrow|caraibes|caribbean|black sails|tresor|treasure)\b/i,
+    pirate: /\b(pirat\w*|corsair\w*|flibustier|galion|sparrow|caraibes|caribbean|black sails|tresor|treasure|one piece)\b/i,
     reve: /\b(reve\w*|dream\w*|subconscient|subconscious|inception|paprika|cauchemar|nightmare|sommeil|sleep)\b/i,
-    enquete: /\b(enquet\w*|investigation|detective|inspecteur|inspector|police|policier|polar|meurtre|murder|tueur|killer|crime|disparition|missing|mystere|mystery|seven|zodiac|silence des agneaux|shutter island|memories of murder|signal|stranger)\b/i
+    enquete: /\b(enquet\w*|investigation|detective|inspecteur|inspector|police|policier|polar|meurtre|murder|tueur|killer|crime|disparition|missing|mystere|mystery|seven|zodiac|silence des agneaux|shutter island|memories of murder|signal|stranger|death note)\b/i
   };
 
-  function passesStrictThemeGate(item, specificReq, unmatchedFr, actors) {
+  function passesStrictThemeGate(item, subjectConcepts, wantsAnime, unmatchedFr, unmatchedEn, actors) {
     if (!item || !item.name) return false;
     // Les éléments issus directement de notre coffre thématique vérifié sont déjà pré-validés
     if (item._fromVerifiedVault) return true;
     // Utiliser UNIQUEMENT les vraies métadonnées TMDB/Cinemeta/Wikipedia (JAMAIS la phrase générée par le LLM !)
     const realBlob = alphanemaSortKey(`${item.name || ""} ${item._originalTitle || ""} ${item._realDescription || item.description || ""} ${(item.genres || []).join(" ")}`);
-    if (specificReq.length) {
-      let matchedAny = false;
-      for (const concept of specificReq) {
-        const rx = CINECHAT_THEME_VERIFY[concept];
-        if (rx && rx.test(realBlob)) { matchedAny = true; break; }
-      }
-      if (!matchedAny) return false; // REJET ABSOLU (ex. L'Exorciste pour la boxe -> 0 mot de boxe dans ses vraies métadonnées -> SUPPRIMÉ !)
+    if (wantsAnime) {
+      const genresLow = alphanemaSortKey((item.genres || []).join(" "));
+      const isAnim = genresLow.includes("animat") || genresLow.includes("anime") || CINECHAT_THEME_VERIFY.anime.test(realBlob);
+      if (!isAnim) return false;
     }
-    if (!specificReq.length && !actors.length && unmatchedFr.length) {
-      const hasClue = unmatchedFr.some(w => realBlob.includes(w));
+    if (subjectConcepts.length) {
+      let matchedCount = 0;
+      for (const concept of subjectConcepts) {
+        const rx = CINECHAT_THEME_VERIFY[concept];
+        if (rx && rx.test(realBlob)) matchedCount += 1;
+      }
+      const required = subjectConcepts.length <= 2 ? subjectConcepts.length : 2;
+      if (matchedCount < required) return false; // VERROU STRICT ET (ALL) : impossible que Hunter x Hunter passe pour "voiture" !
+    }
+    const freeClues = [...(unmatchedFr || []), ...(unmatchedEn || [])].filter(w => w && w.length >= 3);
+    if (!subjectConcepts.length && !actors.length && freeClues.length) {
+      const hasClue = freeClues.some(w => realBlob.includes(w));
       if (!hasClue) return false;
     }
     return true;
@@ -8242,15 +8323,19 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     return null;
   }
 
-  async function searchCloudWikipediaBilingual(enTerms, frTerms, originEn, mediaType, hybridBoth, actors, yw) {
+  async function searchCloudWikipediaBilingual(enTerms, frTerms, originEn, mediaType, hybridBoth, actors, yw, wantsAnime = false) {
     const yrTok = yw.target ? String(yw.target) : (yw.min && yw.max && (yw.max - yw.min) === 9 ? `${yw.min}s` : "");
-    const enCore = enTerms.slice(0, 5).join(" ").trim();
-    const frCore = frTerms.slice(0, 5).join(" ").trim();
+    const enCore = enTerms.filter(w => !["anime", "japanese", "animation"].includes(w)).slice(0, 5).join(" ").trim();
+    const frCore = frTerms.filter(w => !["anime", "animes", "animation", "japonaise", "japonais", "dessin"].includes(w)).slice(0, 5).join(" ").trim();
     const queries = [];
     if (actors.length) {
       const mEn = (mediaType === "series" && !hybridBoth) ? "television series" : "film";
       queries.push(["en", `${actors.join(" ")} ${yrTok} ${mEn} ${enCore}`.trim(), mediaType]);
       queries.push(["fr", `${actors.join(" ")} ${yrTok} ${mediaType === "series" ? "série" : "film"} ${frCore}`.trim(), mediaType]);
+    } else if (wantsAnime) {
+      if (enCore) queries.push(["en", `anime ${yrTok} ${enCore} series`.trim(), mediaType]);
+      if (enCore) queries.push(["en", `${enCore} manga anime`.trim(), mediaType]);
+      if (frCore) queries.push(["fr", `anime ${yrTok} ${frCore}`.trim(), mediaType]);
     } else {
       if (enCore) {
         if (hybridBoth || mediaType === "movie") queries.push(["en", `${originEn} ${yrTok} film ${enCore}`.trim(), "movie"]);
@@ -8278,15 +8363,25 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
         const out = [];
         for (const [qid, { wt, ext }] of qMap.entries()) {
           const ent = wd?.entities?.[qid];
-          const imdb = ent?.claims?.P345?.[0]?.mainsnak?.datavalue?.value;
-          if (!imdb || !/^tt\d+$/i.test(imdb)) continue;
+          let imdb = ent?.claims?.P345?.[0]?.mainsnak?.datavalue?.value || "";
           const p31 = new Set((ent?.claims?.P31 || []).map(c => c?.mainsnak?.datavalue?.value?.id).filter(Boolean));
-          const isSer = p31.has("Q5398426") || p31.has("Q15416") || p31.has("Q581714") || /\b(tv series|television series|série télévisée|miniseries|mini-série|drama)\b/i.test(`${wt} ${ext}`);
+          const isSer = p31.has("Q5398426") || p31.has("Q15416") || p31.has("Q581714") || p31.has("Q63952888") || /\b(tv series|television series|anime|manga|série télévisée|miniseries|mini-série|drama)\b/i.test(`${wt} ${ext}`);
           const mtype = isSer ? "series" : (forcedType === "series" && !hybridBoth ? "series" : "movie");
           const lblFr = ent?.labels?.fr?.value || "";
           const lblEn = ent?.labels?.en?.value || "";
           const wtClean = wt.replace(/\s*\([^)]*\)$/, "");
           const name = (lblFr && !hasCjk(lblFr)) ? lblFr : ((lblEn && !hasCjk(lblEn)) ? lblEn : (!hasCjk(wtClean) ? wtClean : (lblFr || lblEn || wtClean)));
+          // Si l'article Wikipédia (souvent un manga/anime comme Initial D ou Slam Dunk) n'a pas de P345 sur Wikidata, résoudre via Cinemeta !
+          if (!imdb || !/^tt\d+$/i.test(imdb)) {
+            if (wantsAnime || /\b(anime|manga|film|series|television|série)\b/i.test(`${wt} ${ext}`)) {
+              try {
+                const cmRes = await fetchJson(`https://v3-cinemeta.strem.io/catalog/${mtype}/top/search=${encodeURIComponent(lblEn || wtClean)}.json`, 3200);
+                const hit = (cmRes?.metas || []).find(m => String(m.id || "").startsWith("tt") && titlesStrictlyMatch(m.name || "", lblEn || wtClean, name));
+                if (hit) imdb = hit.id;
+              } catch {}
+            }
+          }
+          if (!imdb || !/^tt\d+$/i.test(imdb)) continue;
           let yrStr = "";
           const p577Years = (ent?.claims?.P577 || []).map(c => {
             const tm = String(c?.mainsnak?.datavalue?.value?.time || "").match(/\b(19\d{2}|20\d{2})\b/);
@@ -8300,11 +8395,13 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
           let lang = "";
           if (/\b(hong kong|chinese|mandarin|cantonese|martial arts film)\b/.test(extLow)) lang = "zh";
           else if (/\b(south korean|korean|seoul)\b/.test(extLow)) lang = "ko";
-          else if (/\b(japanese|japan|tokyo)\b/.test(extLow)) lang = "ja";
+          else if (/\b(japanese|japan|tokyo|anime|manga)\b/.test(extLow)) lang = "ja";
           else if (/\b(french|francais|france)\b/.test(extLow)) lang = "fr";
           else if (/\b(american|united states|british|english)\b/.test(extLow)) lang = "en";
           out.push({
-            id: imdb, type: mtype, name, releaseInfo: yrStr, description: ext.slice(0, 340),
+            id: imdb, type: mtype, name, _originalTitle: lblEn || wtClean, releaseInfo: yrStr,
+            description: ext.slice(0, 340), _realDescription: `${wt} ${ext}`.slice(0, 420),
+            genres: /\b(anime|animated|animation|manga)\b/i.test(`${wt} ${ext}`) ? ["Animation"] : [],
             lang, sitelinks, hasFrWiki, isNonLatinTitle: hasCjk(name),
             poster: `https://images.metahub.space/poster/medium/${imdb}/img`,
             background: `https://images.metahub.space/background/medium/${imdb}/img`,
@@ -8323,15 +8420,23 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     if (!q) return null;
     const qf = alphanemaSortKey(q);
 
-    // 1) Analyse sémantique multi-facettes AVANT tout appel LLM (indispensable pour le Verrou Anti-Hors-Sujet !)
+    // 1) Analyse sémantique multi-facettes AVANT tout appel LLM : séparation stricte FORMAT vs SUJET !
     const wantsMovieWord = /\b(film|films|long[- ]metrage)\b/.test(qf);
-    const wantsSeriesWord = /\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen)\b/.test(qf);
+    const wantsSeriesWord = /\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen|animation)\b/.test(qf);
     const mentionsKdrama = /\b(k[\s-]?dramas?|drama\w* coreen\w*)\b/.test(qf);
     const hybridBoth = (wantsMovieWord && mentionsKdrama) || (!wantsMovieWord && !wantsSeriesWord && !ctx.explicitType);
     const mediaType = (wantsSeriesWord && !wantsMovieWord) ? "series" : ((wantsMovieWord && !wantsSeriesWord && !mentionsKdrama) ? "movie" : (mentionsKdrama ? "series" : (ctx.type || "movie")));
 
     const concepts = CINECHAT_CONCEPT_RULES.filter(([, pat]) => pat.test(qf)).map(([tag]) => tag);
-    const specificReq = concepts.filter(c => CINECHAT_SPECIFIC_CONCEPTS.has(c));
+    const wantsAnime = concepts.includes("anime") || /\b(animation|anime|animes|manga|dessin anime)\b/.test(qf);
+    // Si voiture + voyage dans le temps -> voiture_temps (ex. Retour vers le futur), sinon voiture = course/auto !
+    let subjectConcepts = concepts.filter(c => CINECHAT_SPECIFIC_CONCEPTS.has(c));
+    if (subjectConcepts.includes("voiture") && subjectConcepts.includes("timetravel")) {
+      subjectConcepts = subjectConcepts.filter(c => c !== "voiture");
+      if (!subjectConcepts.includes("voiture_temps")) subjectConcepts.push("voiture_temps");
+    }
+    const requiredSubjects = subjectConcepts.length <= 2 ? subjectConcepts.length : 2;
+
     let originLang = "", originEn = "";
     for (const [code, pat, enLbl] of CINECHAT_ORIGIN_RULES) {
       if (pat.test(qf)) { originLang = code; originEn = enLbl; break; }
@@ -8339,7 +8444,6 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     const yw = extractCloudYearWindow(qf);
     const actors = extractCloudActors(q);
     const wantsNiche = Boolean(ctx.niche) || /\b(niche|meconnu\w*|confidentiel\w*|pepite\w*)\b/.test(qf);
-    const wantsAnime = concepts.includes("anime");
 
     const yearBonus = (yr, strongTheme) => {
       if (!yr || (yw.target === null && yw.min === null)) return 0;
@@ -8351,12 +8455,20 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       return strongTheme ? -25 : -95;
     };
 
-    const freeTerms = extractFreeTopicKeywords(q).filter(w => !actors.some(a => a.includes(w)));
+    const formatIgnoreWords = new Set(["animation", "anime", "animes", "dessin", "dessins", "japonais", "japonaise", "japon", "coreen", "coreenne", "coree", "francais", "francaise", "americain", "americaine", "serie", "series", "film", "films", "drama", "dramas", "kdrama", "manga", "mangas", "classique", "classiques", "recent", "recente", "niche", "acteur", "actrice", "annees", "annee", "histoire", "genre", "style", "truc", "chose", "quelque", "cherche", "voudrais", "regarder", "propose", "trouve"]);
+    const freeTerms = extractFreeTopicKeywords(q).filter(w => !actors.some(a => a.includes(w)) && !formatIgnoreWords.has(w));
     const unmatchedFr = freeTerms.filter(w => w.length >= 4 && !CINECHAT_CONCEPT_RULES.some(([, p]) => p.test(w)) && !CINECHAT_ORIGIN_RULES.some(([, p]) => p.test(w)));
 
+    // Traduction FR -> EN des termes libres dès le début pour le Verrou Anti-Hors-Sujet sur sujets inédits (ex. "badminton", "apiculteur")
+    let unmatchedEn = [];
+    if (unmatchedFr.length) {
+      const trFree = await cloudTranslateText(unmatchedFr.join(" "), "fr", "en");
+      unmatchedEn = (alphanemaSortKey(trFree).match(/[a-z]{3,}/g) || []).filter(w => !["the", "and", "with", "about", "that", "from", "movie", "film", "series", "show", "story", "anime", "japanese"].includes(w));
+    }
+
     const scored = [];
-    // A) Coffre encyclopédique 100 % vérifié (zéro hors-sujet, zéro hallucination, priorité absolue au thème)
-    if ((concepts.length || originLang || actors.length || yw.target || unmatchedFr.length) && !ctx.referenceTitle) {
+    // A) Coffre encyclopédique 100 % vérifié — MATCH STRICT ET (ALL) sur les sujets + format !
+    if ((subjectConcepts.length || wantsAnime || originLang || actors.length || yw.target || unmatchedFr.length) && !ctx.referenceTitle) {
       for (const v of CINECHAT_CLOUD_VAULT) {
         if (isExcluded(v.id, v.type, v.name)) continue;
         if (kidsRand && !isAllowedInWebKidsMode(v)) continue;
@@ -8367,19 +8479,22 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
         if (actors.length && actorHits < actors.length) continue;
 
         const originOk = !originLang || v.lang === originLang;
-        const allowRelatedAsia = originLang === "ko" && specificReq.includes("jeux_survie") && vThemes.has("jeux_survie");
+        const allowRelatedAsia = originLang === "ko" && subjectConcepts.includes("jeux_survie") && vThemes.has("jeux_survie");
         if (["ko", "ja", "fr"].includes(originLang) && !originOk && !allowRelatedAsia) continue;
         if (wantsAnime && !vThemes.has("anime")) continue;
 
         const overlapAll = concepts.filter(c => vThemes.has(c)).length;
-        const overlapSpec = specificReq.filter(c => vThemes.has(c)).length;
-        const unmHits = unmatchedFr.filter(w => vBlob.includes(w)).length;
+        const overlapSpec = subjectConcepts.filter(c => vThemes.has(c)).length;
+        const unmHits = [...unmatchedFr, ...unmatchedEn].filter(w => vBlob.includes(w)).length;
         if (!actors.length) {
-          if (specificReq.length && overlapSpec === 0) continue; // Anti-remplissage strict !
-          if (!specificReq.length && overlapAll === 0 && unmHits === 0 && !(originLang && originOk)) continue;
+          // VERROU STRICT ET : chaque sujet demandé doit être satisfait (ex: anime + voiture -> DOIT avoir voiture, JAMAIS Hunter x Hunter !)
+          if (subjectConcepts.length && overlapSpec < requiredSubjects) continue;
+          // Si sujet libre inconnu du coffre (ex: "animé de badminton"), NE PAS renvoyer tous les animés du coffre !
+          if (!subjectConcepts.length && unmatchedFr.length && unmHits === 0) continue;
+          if (!subjectConcepts.length && !unmatchedFr.length && overlapAll === 0 && !(originLang && originOk)) continue;
         }
-        let sc = 110 + actorHits * 190 + overlapSpec * 105 + overlapAll * 35 + unmHits * 115 + yearBonus(v.year, overlapSpec > 0 || unmHits > 0);
-        if (specificReq.length && overlapSpec === specificReq.length) sc += 130;
+        let sc = 110 + actorHits * 190 + overlapSpec * 115 + overlapAll * 35 + unmHits * 120 + yearBonus(v.year, overlapSpec > 0 || unmHits > 0);
+        if (subjectConcepts.length && overlapSpec === subjectConcepts.length) sc += 140;
         if (originLang && originOk) sc += 65;
         else if (!originLang && (vThemes.has("kdrama") || v.lang === "ko" || v.lang === "zh") && !vThemes.has("jeux_survie")) sc -= 75;
         if (!hybridBoth) sc += (v.type === mediaType ? 45 : -35);
@@ -8397,7 +8512,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       }
     }
 
-    // B) LLM Cloud officiel PirateFlix -> STRICTEMENT FILTRÉ par passesStrictThemeGate sur ses VRAIES métadonnées (impossible que L'Exorciste passe pour la boxe !)
+    // B) LLM Cloud officiel PirateFlix -> STRICTEMENT FILTRÉ par passesStrictThemeGate (ALL subjects + wantsAnime) sur ses VRAIES métadonnées !
     const strongVault = scored.filter(([s]) => s >= 230).length;
     let llmInterpretation = "";
     if (!kidsRand && q.length >= 6 && (strongVault < 8 || actors.length || ctx.referenceTitle || unmatchedFr.length)) {
@@ -8408,8 +8523,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
           .filter(c => c && !isExcluded(c.id, c.type, c.name));
         for (const c of resolved) {
           if (kidsRand && !isAllowedInWebKidsMode(c)) continue;
-          // VERROU ABSOLU ANTI-HORS-SUJET : rejette tout titre LLM qui ne colle pas au thème dans ses vraies métadonnées !
-          if (!passesStrictThemeGate(c, specificReq, unmatchedFr, actors)) continue;
+          if (!passesStrictThemeGate(c, subjectConcepts, wantsAnime, unmatchedFr, unmatchedEn, actors)) continue;
           const yrI = parseInt(String(c.releaseInfo || "").slice(0, 4), 10) || 0;
           let sc = 160 + Math.max(0, 80 - ((c._rank || 20) * 4)) + yearBonus(yrI, true);
           if (!hybridBoth) sc += (c.type === mediaType ? 40 : -35);
@@ -8418,15 +8532,13 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       }
     }
 
-    // C) Recherche Cloud multi-sources en parallèle (Google Translate FR->EN + Wikipedia EN/FR + Wikidata + TMDB) — aussi verrouillée par passesStrictThemeGate !
+    // C) Recherche Cloud multi-sources en parallèle (Google Translate FR->EN + Wikipedia EN/FR + Wikidata/Cinemeta + TMDB) — verrouillée par passesStrictThemeGate !
     const strongAfterLlm = scored.filter(([s]) => s >= 200).length;
     if (strongAfterLlm < 8 || actors.length || ctx.referenceTitle || unmatchedFr.length) {
-      const enFromRules = CINECHAT_CONCEPT_RULES.filter(([t]) => concepts.includes(t) && t !== "kdrama").flatMap(([, , enL]) => enL.slice(0, 2));
-      const trEn = freeTerms.length ? await cloudTranslateText(freeTerms.join(" "), "fr", "en") : "";
-      const enFree = (alphanemaSortKey(trEn).match(/[a-z]{3,}/g) || []).filter(w => !["the", "and", "with", "about", "that", "from", "movie", "film", "series", "show", "story", "korean", "kdrama"].includes(w));
-      const allEn = [...new Set([...enFromRules, ...enFree])];
+      const enFromRules = CINECHAT_CONCEPT_RULES.filter(([t]) => subjectConcepts.includes(t) && t !== "kdrama" && t !== "anime").flatMap(([, , enL]) => enL.slice(0, 2));
+      const allEn = [...new Set([...enFromRules, ...unmatchedEn])];
       const livePromises = [
-        searchCloudWikipediaBilingual(allEn, freeTerms, originEn, mediaType, hybridBoth, actors, yw)
+        searchCloudWikipediaBilingual(allEn, freeTerms, originEn, mediaType, hybridBoth, actors, yw, wantsAnime)
       ];
       if (tmdbKey && actors.length) {
         livePromises.push((async () => {
@@ -8451,6 +8563,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
             if (!kwIds) return [];
             const ep = mediaType === "series" ? "tv" : "movie";
             let u = `https://api.themoviedb.org/3/discover/${ep}?api_key=${encodeURIComponent(tmdbKey)}&language=fr-FR&with_keywords=${encodeURIComponent(kwIds)}&sort_by=vote_count.desc&vote_average.gte=5.8`;
+            if (wantsAnime) u += "&with_genres=16";
             if (originLang) u += `&with_original_language=${originLang}`;
             const d = await fetchJson(u, 4500);
             return (d?.results || []).slice(0, 14).map(r => {
@@ -8465,9 +8578,9 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       for (const it of livePool) {
         if (!it?.id || isExcluded(it.id, it.type, it.name)) continue;
         if (kidsRand && !isAllowedInWebKidsMode(it)) continue;
-        if (!passesStrictThemeGate(it, specificReq, unmatchedFr, actors)) continue;
+        if (!passesStrictThemeGate(it, subjectConcepts, wantsAnime, unmatchedFr, unmatchedEn, actors)) continue;
         const blob = alphanemaSortKey(`${it.name || ""} ${it._realDescription || it.description || ""}`);
-        const unmHits = unmatchedFr.filter(w => blob.includes(w)).length;
+        const unmHits = [...unmatchedFr, ...unmatchedEn].filter(w => blob.includes(w)).length;
         let sc = 110 + unmHits * 95 + (it._personHit ? 120 : 0);
         const yrI = parseInt(String(it.releaseInfo || "").slice(0, 4), 10) || 0;
         sc += yearBonus(yrI, true);
@@ -8476,7 +8589,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
           else if (it.lang && it.lang !== originLang) sc -= 60;
         } else {
           if (it.isNonLatinTitle) sc -= 160;
-          else if (["ko", "zh", "ja", "hi"].includes(it.lang) && (it.sitelinks || 0) < 45 && !specificReq.includes("jeux_survie") && !specificReq.includes("shonen_cosmique")) sc -= 115;
+          else if (["ko", "zh", "ja", "hi"].includes(it.lang) && (it.sitelinks || 0) < 45 && !wantsAnime && !subjectConcepts.includes("jeux_survie") && !subjectConcepts.includes("shonen_cosmique")) sc -= 115;
         }
         if (it.source && it.source.startsWith("wiki_") && !wantsNiche) {
           if ((it.sitelinks || 0) >= 45) sc += 55;
@@ -8520,15 +8633,23 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       pitch: a._pitch || buildCinephilePitch(a, ctx, a.description || "")
     }));
     const conceptNames = {
-      boxe: "sur la boxe", timetravel: "de voyage dans le temps", voiture_temps: "avec une voiture temporelle",
+      boxe: "sur la boxe", voiture: "sur les voitures / courses automobiles", moto: "sur la moto",
+      foot: "sur le football", basket: "sur le basketball", volley: "sur le volley", velo: "sur le cyclisme",
+      tennis: "sur le tennis", cuisine: "sur la cuisine / gastronomie", dinosaure: "avec des dinosaures",
+      vampire: "sur les vampires", avion: "d'aviation", chien: "avec un chien", echecs: "sur les échecs",
+      musique: "sur la musique", medecin: "médicales", avocat: "judiciaires / d'avocats", pompier: "sur les pompiers",
+      timetravel: "de voyage dans le temps", voiture_temps: "avec une voiture temporelle",
       jeux_survie: "autour de jeux de survie / jeux d'enfants", shonen_cosmique: "de combats d'énergie / transformations",
-      anime: "d'animation / animé", pdg: "avec un PDG / chaebol", famille: "sur une histoire de famille",
+      pdg: "avec un PDG / chaebol", famille: "sur une histoire de famille",
       yakuza: "sur les yakuzas", mafia: "sur la mafia", superhero: "de super-héros", braquage: "de braquage",
       horreur: "d'horreur", espace: "dans l'espace", enquete: "d'enquête", prison: "de prison / évasion"
     };
-    const cLabel = concepts.map(c => conceptNames[c]).filter(Boolean).slice(0, 3).join(", ");
+    const cLabel = subjectConcepts.map(c => conceptNames[c]).filter(Boolean).slice(0, 3).join(", ");
+    const kindLbl = wantsAnime
+      ? (mediaType === "movie" && !hybridBoth ? "Films d'animation" : "Séries / Animés")
+      : (hybridBoth ? "Œuvres" : (mediaType === "series" ? "Séries" : "Films"));
     const interp = llmInterpretation || (cLabel
-      ? `${hybridBoth ? "Œuvres" : (mediaType === "series" ? "Séries / Animés" : "Films")} ${cLabel}${yw.min && yw.max ? ` (${yw.min}–${yw.max})` : (yw.target ? ` (vers ${yw.target})` : "")}.`
+      ? `${kindLbl} ${cLabel}${yw.min && yw.max ? ` (${yw.min}–${yw.max})` : (yw.target ? ` (vers ${yw.target})` : "")}.`
       : `Résultats CinéChat Cloud pour « ${q.slice(0, 70)} ».`);
 
     return { pick: mainEnriched, pitch: mainPitch, interpretation: interp, alternatives: alts };
@@ -8863,12 +8984,12 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
             ? `<div class="ai-pitch-box" role="region" aria-label="Conseil CinéChat"><span class="ai-pitch-label">🍿 Avis CinéChat (sans spoiler)</span><div>${escapeHtml(aiPitch)}</div></div>`
             : (pick.description ? `<p class="random-desc">${escapeHtml(pick.description.slice(0, 240))}${pick.description.length > 240 ? "…" : ""}</p>` : "")}
           <div class="random-actions ${aiPitch ? "has-ai-actions" : ""}">
-            <button id="${pfx}-open-btn" class="btn-nf-white" type="button">▶ Regarder</button>
-            <button id="${pfx}-fav-btn" class="btn-nf-dark" type="button">${isFav(pick) ? "✓ Ma liste" : "+ Ma liste"}</button>
-            ${aiPitch ? `<button id="random-ai-another-btn" class="btn-nf-dark" type="button">🔀 Autre</button>` : ""}
-            ${aiPitch ? `<button id="random-ai-reply-btn" class="btn-nf-dark" type="button">🎙️ Répondre</button>` : ""}
-            <button id="${pfx}-like-btn" class="btn-nf-dark ${curRate === "liked" ? "btn-rate-like" : ""}" type="button" aria-label="J'aime">👍</button>
-            <button id="${pfx}-dislike-btn" class="btn-nf-dark ${curRate === "disliked" ? "btn-rate-dislike" : ""}" type="button" aria-label="Je n'aime pas, autre proposition">👎</button>
+            <button id="${pfx}-open-btn" class="btn-nf-white act-open" type="button">▶ Regarder</button>
+            <button id="${pfx}-fav-btn" class="btn-nf-dark act-fav" type="button">${isFav(pick) ? "✓ Ma liste" : "+ Ma liste"}</button>
+            ${aiPitch ? `<button id="random-ai-another-btn" class="btn-nf-dark act-another" type="button">🔀 Autre</button>` : ""}
+            ${aiPitch ? `<button id="random-ai-reply-btn" class="btn-nf-dark act-reply" type="button">🎙️ Répondre</button>` : ""}
+            <button id="${pfx}-like-btn" class="btn-nf-dark act-like ${curRate === "liked" ? "btn-rate-like" : ""}" type="button" aria-label="J'aime">👍</button>
+            <button id="${pfx}-dislike-btn" class="btn-nf-dark act-dislike ${curRate === "disliked" ? "btn-rate-dislike" : ""}" type="button" aria-label="Je n'aime pas, autre proposition">👎</button>
           </div>
           ${altsHtml}
         </div>

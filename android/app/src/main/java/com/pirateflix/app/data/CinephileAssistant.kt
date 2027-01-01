@@ -759,7 +759,44 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         CloudVaultEntry("tt0137523", "movie", "Fight Club", "Fight Club", 1999, 139, "8.8", "en", setOf("thriller","twist","drame","classique"), "David Fincher", listOf("brad pitt","edward norton"), "Un employé insomniaque fonde un club de combat clandestin avec un vendeur de savon."),
         CloudVaultEntry("tt0133093", "movie", "Matrix", "The Matrix", 1999, 136, "8.7", "en", setOf("scifi","action","hacker","classique"), "Lana Wachowski", listOf("keanu reeves"), "Un hacker découvre que le monde est une simulation informatique."),
         CloudVaultEntry("tt0110912", "movie", "Pulp Fiction", "Pulp Fiction", 1994, 154, "8.9", "en", setOf("crime","mafia","boxe","comedie","classique"), "Quentin Tarantino", listOf("john travolta","samuel l. jackson","bruce willis"), "Destins croisés de deux tueurs philosophes, d'un boxeur rebelle et d'un parrain."),
-        CloudVaultEntry("tt0095016", "movie", "Piège de cristal", "Die Hard", 1988, 132, "8.2", "en", setOf("action","thriller","braquage","classique"), "John McTiernan", listOf("bruce willis"), "Le soir de Noël, un flic new-yorkais affronte seul un commando dans un gratte-ciel.")
+        CloudVaultEntry("tt0095016", "movie", "Piège de cristal", "Die Hard", 1988, 132, "8.2", "en", setOf("action","thriller","braquage","classique"), "John McTiernan", listOf("bruce willis"), "Le soir de Noël, un flic new-yorkais affronte seul un commando dans un gratte-ciel."),
+        // Animés de voitures & courses automobiles (100 % vérifiés IMDb/Cinemeta)
+        CloudVaultEntry("tt0385426", "series", "Initial D", "Initial D: First Stage", 1998, 25, "8.5", "ja", setOf("anime","voiture","sport","action","classique"), "Shin Misawa", emptyList(), "Le roi absolu des animés de voitures : Takumi, jeune livreur de tofu, défie les pilotes de drift des cols japonais au volant de sa Toyota AE86."),
+        CloudVaultEntry("tt3385730", "series", "Wangan Midnight", "Wangan Midnight", 2007, 24, "7.6", "ja", setOf("anime","voiture","sport","action"), "Tsuneo Tominaga", emptyList(), "Courses nocturnes à plus de 300 km/h sur l'autoroute Wangan de Tokyo autour de la légendaire Nissan Fairlady Z « Devil Z »."),
+        CloudVaultEntry("tt28299608", "series", "MF Ghost", "MF Ghost", 2023, 24, "7.4", "ja", setOf("anime","voiture","sport","action"), "Tomohito Naka", emptyList(), "La suite spirituelle officielle d'Initial D : un prodige affronte des supercars sur les routes japonaises au volant d'une Toyota GT86."),
+        CloudVaultEntry("tt3488064", "series", "Capeta", "Capeta", 2005, 24, "7.8", "ja", setOf("anime","voiture","sport","drame"), "Shin Misawa", emptyList(), "De son premier kart assemblé de toutes pièces jusqu'aux circuits de monoplace, l'ascension passionnante d'un jeune pilote."),
+        CloudVaultEntry("tt27679458", "series", "Overtake!", "Overtake!", 2023, 24, "7.3", "ja", setOf("anime","voiture","sport","drame"), "Ei Aoki", emptyList(), "Un photographe retrouve la flamme en suivant un jeune pilote de Formule 4 sur les circuits japonais."),
+        CloudVaultEntry("tt0462654", "series", "Future GPX Cyber Formula", "Future GPX Cyber Formula", 1991, 24, "7.4", "ja", setOf("anime","voiture","scifi","sport","action","classique"), "Mitsuo Fukuda", emptyList(), "Courses futuristes à très haute vitesse où un jeune pilote fait équipe avec une voiture dotée d'une IA."),
+        CloudVaultEntry("tt1000946", "series", "éX-Driver", "eX-Driver", 2000, 25, "6.7", "ja", setOf("anime","voiture","scifi","action"), "Jun Kawagoe", emptyList(), "Dans un futur dominé par les voitures autonomes, une escouade pilote des sportives manuelles pour stopper les véhicules fous."),
+        CloudVaultEntry("tt0061300", "series", "Speed Racer", "Speed Racer", 1967, 24, "7.2", "ja", setOf("anime","voiture","sport","action","aventure","classique"), "Tatsuo Yoshida", emptyList(), "Le grand classique pionnier de l'animation japonaise automobile : Speed Racer et sa mythique Mach 5."),
+        CloudVaultEntry("tt0487183", "series", "IGPX : Immortal Grand Prix", "IGPX: Immortal Grand Prix", 2005, 24, "7.1", "ja", setOf("anime","voiture","scifi","sport","action"), "Mitsuru Hongo", emptyList(), "Courses futuristes à 500 km/h signées Production I.G mêlant stratégie d'équipe et adrénaline mécanique."),
+        CloudVaultEntry("tt1483797", "movie", "Redline", "Redline", 2009, 102, "7.5", "ja", setOf("anime","voiture","scifi","action","sport"), "Takeshi Koike", emptyList(), "Sept ans d'animation dessinée à la main pour la course automobile intergalactique la plus folle jamais réalisée."),
+        // Films de voitures & course automobile
+        CloudVaultEntry("tt1950186", "movie", "Le Mans 66", "Ford v Ferrari", 2019, 152, "8.1", "en", setOf("voiture","sport","drame","histoire","action"), "James Mangold", listOf("matt damon","christian bale"), "Carroll Shelby et Ken Miles construisent une voiture capable de détrôner Ferrari aux 24 Heures du Mans 1966."),
+        CloudVaultEntry("tt1979320", "movie", "Rush", "Rush", 2013, 123, "8.1", "en", setOf("voiture","sport","drame","histoire","action"), "Ron Howard", listOf("chris hemsworth","daniel bruhl"), "La rivalité légendaire en Formule 1 entre James Hunt et Niki Lauda lors de la saison 1976."),
+        CloudVaultEntry("tt0232500", "movie", "Fast & Furious", "The Fast and the Furious", 2001, 106, "6.8", "en", setOf("voiture","action","crime","braquage"), "Rob Cohen", listOf("vin diesel","paul walker"), "Un policier infiltre le milieu des courses de rue nocturnes de Los Angeles."),
+        CloudVaultEntry("tt0463985", "movie", "Fast & Furious : Tokyo Drift", "The Fast and the Furious: Tokyo Drift", 2006, 104, "6.1", "en", setOf("voiture","action","sport"), "Justin Lin", listOf("lucas black","sung kang"), "Un jeune pilote américain découvre l'univers spectaculaire du drift clandestin à Tokyo."),
+        CloudVaultEntry("tt0780504", "movie", "Drive", "Drive", 2011, 100, "7.8", "en", setOf("voiture","crime","thriller","action","braquage"), "Nicolas Winding Refn", listOf("ryan gosling","carey mulligan"), "Cascadeur le jour, chauffeur de braquage la nuit : un thriller néon électrisant."),
+        CloudVaultEntry("tt3890160", "movie", "Baby Driver", "Baby Driver", 2017, 113, "7.5", "en", setOf("voiture","braquage","action","musique","crime"), "Edgar Wright", listOf("ansel elgort","jamie foxx"), "Un jeune pilote de braquage synchronise chaque course-poursuite sur sa playlist."),
+        CloudVaultEntry("tt4495098", "movie", "Gran Turismo", "Gran Turismo", 2023, 134, "7.1", "en", setOf("voiture","sport","action","drame","histoire"), "Neill Blomkamp", listOf("david harbour","orlando bloom"), "L'histoire vraie d'un joueur de Gran Turismo devenu pilote de course professionnel."),
+        CloudVaultEntry("tt0152930", "movie", "Taxi", "Taxi", 1998, 89, "7.0", "fr", setOf("voiture","comedie","action","classique"), "Gérard Pirès", listOf("samy naceri","frederic diefenthal"), "Un chauffeur de taxi marseillais fou du volant aide un jeune inspecteur à traquer un gang de braqueurs."),
+        CloudVaultEntry("tt0317219", "movie", "Cars : Quatre Roues", "Cars", 2006, 117, "7.2", "en", setOf("voiture","comedie","famille","sport","aventure"), "John Lasseter", emptyList(), "Flash McQueen, bolide de course, se perd sur la Route 66 et redécouvre l'esprit de la course."),
+        // Animés de sport & cuisine & classiques thématiques
+        CloudVaultEntry("tt0481256", "series", "Hajime no Ippo", "Fighting Spirit", 2000, 24, "8.8", "ja", setOf("anime","boxe","sport","action","comedie"), "Satoshi Nishimura", emptyList(), "L'animé de boxe culte : Ippo, lycéen timide, découvre la puissance de ses poings sur le ring."),
+        CloudVaultEntry("tt7965802", "series", "Megalo Box", "Megalo Box", 2018, 24, "7.9", "ja", setOf("anime","boxe","sport","scifi","action"), "You Moriyama", emptyList(), "Un boxeur des bas-fonds défie l'élite de la boxe cybernétique sans exosquelette."),
+        CloudVaultEntry("tt1690397", "series", "Ashita no Joe", "Tomorrow's Joe", 1970, 25, "8.7", "ja", setOf("anime","boxe","sport","drame","classique"), "Osamu Dezaki", emptyList(), "Le monument historique de l'animé de boxe des années 70 : le destin brûlant de Joe Yabuki."),
+        CloudVaultEntry("tt0965547", "series", "Slam Dunk", "Slam Dunk", 1993, 24, "8.7", "ja", setOf("anime","basket","sport","comedie","lycee","classique"), "Nobutaka Nishizawa", emptyList(), "Le chef-d'œuvre absolu de l'animé de basket au lycée."),
+        CloudVaultEntry("tt2348803", "series", "Kuroko's Basket", "Kuroko's Basketball", 2012, 24, "8.2", "ja", setOf("anime","basket","sport","action","lycee"), "Shunsuke Tada", emptyList(), "Le sixième homme fantôme de la Génération Miracle défie les meilleurs basketteurs du Japon."),
+        CloudVaultEntry("tt0294023", "series", "Captain Tsubasa (Olive et Tom)", "Captain Tsubasa", 1983, 24, "8.0", "ja", setOf("anime","foot","sport","classique"), "Isamu Imakake", emptyList(), "L'animé de football le plus culte de l'histoire autour d'Olivier Atton."),
+        CloudVaultEntry("tt15222080", "series", "Blue Lock", "Blue Lock", 2022, 24, "8.2", "ja", setOf("anime","foot","sport","action","jeux_survie"), "Tetsuaki Watanabe", emptyList(), "Trois cents jeunes attaquants enfermés dans un centre d'élite s'affrontent pour devenir le meilleur buteur."),
+        CloudVaultEntry("tt15792808", "series", "Ao Ashi", "Aoashi", 2022, 24, "8.2", "ja", setOf("anime","foot","sport","drame"), "Akira Sato", emptyList(), "Un jeune footballeur instinctif intègre un grand centre de formation de Tokyo."),
+        CloudVaultEntry("tt3398540", "series", "Haikyu!!", "Haikyuu!!", 2014, 24, "8.7", "ja", setOf("anime","volley","sport","lycee","comedie"), "Susumu Mitsunaka", emptyList(), "Un duo explosif redonne vie au club de volley de Karasuno dans des matchs d'une intensité folle."),
+        CloudVaultEntry("tt2942228", "series", "Yowamushi Pedal", "Yowamushi Pedal", 2013, 24, "7.7", "ja", setOf("anime","velo","sport","lycee"), "Osamu Nabeshima", emptyList(), "Un lycéen otaku qui pédale 90 km par semaine rejoint le club de cyclisme sur route."),
+        CloudVaultEntry("tt4731072", "series", "Food Wars! Shokugeki no Soma", "Food Wars: Shokugeki no Soma", 2015, 24, "8.1", "ja", setOf("anime","cuisine","comedie","lycee"), "Yoshitomo Yonetani", emptyList(), "Un jeune prodige de la cuisine intègre l'académie gastronomique la plus exigeante du Japon."),
+        CloudVaultEntry("tt0382932", "movie", "Ratatouille", "Ratatouille", 2007, 111, "8.1", "en", setOf("cuisine","comedie","famille","feelgood"), "Brad Bird", emptyList(), "Rémy, un jeune rat doué d'un palais extraordinaire, rêve de devenir grand chef à Paris."),
+        CloudVaultEntry("tt14452776", "series", "The Bear", "The Bear", 2022, 32, "8.6", "en", setOf("cuisine","drame","famille"), "Christopher Storer", listOf("jeremy allen white"), "Un jeune chef étoilé revient à Chicago reprendre la sandwicherie familiale."),
+        CloudVaultEntry("tt2883512", "movie", "Chef", "Chef", 2014, 114, "7.3", "en", setOf("cuisine","comedie","famille","feelgood"), "Jon Favreau", listOf("jon favreau","scarlett johansson"), "Un chef renommé plaque son restaurant pour lancer un food truck avec son fils."),
+        CloudVaultEntry("tt0107290", "movie", "Jurassic Park", "Jurassic Park", 1993, 127, "8.2", "en", setOf("dinosaure","aventure","scifi","action","classique"), "Steven Spielberg", listOf("sam neill","jeff goldblum"), "Un parc peuplé de véritables dinosaures clonés bascule dans la survie pure.")
     )
 
     private val cloudConceptRules: List<Triple<String, Regex, List<String>>> = listOf(
@@ -768,11 +805,28 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         Triple("famille", Regex("\\b(famill\\w*|parents?|pere|mere|frere\\w*|soeur\\w*|dynasti\\w*)\\b"), listOf("family","dynasty")),
         Triple("heritage", Regex("\\b(heritag\\w*|heritier\\w*|succession|testament)\\b"), listOf("inheritance","heir")),
         Triple("boxe", Regex("\\b(boxe\\w*|ring\\b|poids lourds|mma|ufc|arts? martiaux)\\b"), listOf("boxing","boxer")),
+        Triple("voiture", Regex("\\b(voiture\\w*|bagnole\\w*|automobil\\w*|course\\w*\\s*(?:de\\s*voiture\\w*|auto\\w*|automobil\\w*)|drift\\w*|rallye\\w*|formule\\s*1|\\bf1\\b|pilote\\w*\\s*(?:de\\s*course|auto)|circuit\\w*\\s*auto|street\\s*racing|bolide\\w*|tuning|karting)\\b"), listOf("car racing","street racing","motorsport")),
+        Triple("moto", Regex("\\b(motos?|motard\\w*|motocycl\\w*|biker\\w*|superbike)\\b"), listOf("motorcycle","motorbike")),
+        Triple("foot", Regex("\\b(foot|football\\w*|soccer|ballon rond|buteur\\w*)\\b"), listOf("football","soccer")),
+        Triple("basket", Regex("\\b(basket\\w*|nba|dunk\\w*)\\b"), listOf("basketball")),
+        Triple("volley", Regex("\\b(volley\\w*)\\b"), listOf("volleyball")),
+        Triple("velo", Regex("\\b(velo\\w*|cyclism\\w*|cyclist\\w*|tour de france)\\b"), listOf("cycling","bicycle racing")),
+        Triple("tennis", Regex("\\b(tennis|raquette\\w*|roland garros|wimbledon)\\b"), listOf("tennis")),
+        Triple("cuisine", Regex("\\b(cuisin\\w*|chef\\w*\\s*(?:cuisinier|etoile)|gastronomi\\w*|restaurant\\w*|patisseri\\w*|food\\s*truck|recette\\w*)\\b"), listOf("cooking","chef","culinary")),
+        Triple("dinosaure", Regex("\\b(dinosaur\\w*|t[\\s-]?rex|jurass\\w*)\\b"), listOf("dinosaur","jurassic")),
+        Triple("vampire", Regex("\\b(vampir\\w*|dracula|nosferatu)\\b"), listOf("vampire","dracula")),
+        Triple("avion", Regex("\\b(avion\\w*|aviateur\\w*|aviation|detournement d.?avion|pilote d.?avion|aeroport)\\b"), listOf("airplane","aviation","flight")),
+        Triple("chien", Regex("\\b(chiens?|chiot\\w*|canin\\w*)\\b"), listOf("dog","puppy")),
+        Triple("echecs", Regex("\\b(echecs|joueur d.?echecs|echiquier)\\b"), listOf("chess")),
+        Triple("musique", Regex("\\b(musiqu\\w*|musicien\\w*|chanteur\\w*|chanteus\\w*|rock\\b|jazz\\b|piano|guitar\\w*|orchestr\\w*|concert\\w*)\\b"), listOf("music","musician")),
+        Triple("medecin", Regex("\\b(medecin\\w*|docteur\\w*|hopital|hopitaux|chirurgien\\w*|medical\\w*|urgences)\\b"), listOf("doctor","hospital","medical")),
+        Triple("avocat", Regex("\\b(avocat\\w*|tribunal|proces|juridique|procureur\\w*|juge\\w*)\\b"), listOf("lawyer","courtroom","attorney")),
+        Triple("pompier", Regex("\\b(pompier\\w*|sapeur\\w*|incendi\\w*)\\b"), listOf("firefighter","fire")),
         Triple("timetravel", Regex("\\b(voyag\\w* dans le temps|voyage temporel|boucle temporell\\w*|temporel\\w*|retour dans le passe)\\b"), listOf("time travel","time loop")),
-        Triple("voiture_temps", Regex("\\b(voiture\\w*|delorean|bagnole\\w*)\\b"), listOf("delorean","time travel car")),
+        Triple("voiture_temps", Regex("\\b(delorean)\\b"), listOf("delorean","time travel car")),
         Triple("jeux_survie", Regex("\\b(jeux? pour enfants?|jeux? d.?enfants?|jeux? de survie|jeu mortel|jeux? mortels?|un deux trois soleil|battle royale|squid game)\\b"), listOf("survival game","death game")),
         Triple("shonen_cosmique", Regex("\\b(rayons? laser\\w*|destruction de planete\\w*|detrui\\w* des? planete\\w*|cheveux jaunes?|cheveux dores?|super saiyan\\w*|kamehameha|transformation\\w* cheveux)\\b"), listOf("dragon ball","super saiyan","energy beam")),
-        Triple("anime", Regex("\\b(dessins? animes?|animes?|mangas?|ghibli|shonen|seinen|cartoon\\w*)\\b"), listOf("anime","japanese animation")),
+        Triple("anime", Regex("\\b(dessins? animes?|animes?|mangas?|ghibli|shonen|seinen|animation\\s*japonaise|serie\\s*d.?animation|film\\s*d.?animation|cartoon\\w*)\\b"), listOf("anime","japanese animation")),
         Triple("yakuza", Regex("\\b(yakuzas?|pegr\\w* japonais\\w*)\\b"), listOf("yakuza")),
         Triple("mafia", Regex("\\b(mafia\\w*|mafieux|gangster\\w*|parrain\\w*|camorra|pegr\\w*)\\b"), listOf("mafia","gangster")),
         Triple("superhero", Regex("\\b(super[\\s-]?heros?|superhero\\w*|marvel|dc comics|batman|spider[\\s-]?man|avengers)\\b"), listOf("superhero")),
@@ -783,26 +837,46 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         Triple("horreur", Regex("\\b(horreur|epouvant\\w*|flippant\\w*|terrifiant\\w*|fantome\\w*|demon\\w*)\\b"), listOf("horror"))
     )
 
+    // UNIQUEMENT de vrais SUJETS (JAMAIS les formats "anime" ou "kdrama" !)
     private val cloudSpecificConcepts = setOf(
-        "boxe","timetravel","voiture_temps","jeux_survie","shonen_cosmique","anime","pdg","famille",
+        "boxe","voiture","moto","foot","basket","volley","velo","tennis","cuisine","dinosaure",
+        "vampire","avion","chien","echecs","musique","medecin","avocat","pompier",
+        "timetravel","voiture_temps","jeux_survie","shonen_cosmique","pdg","famille",
         "heritage","yakuza","mafia","superhero","braquage","reve","espace","prison","horreur"
     )
 
     // Verrou thématique strict FR+EN vérifié UNIQUEMENT sur les VRAIES métadonnées (titre + synopsis réel TMDB/Cinemeta/Vault — JAMAIS la 'reason' du LLM)
     private val themeVerifyPatterns: Map<String, Regex> = mapOf(
-        "boxe" to Regex("\\b(boxe\\w*|boxing|boxer\\w*|prize\\s?fight\\w*|ring\\b|heavyweight|poids lourds|mma\\b|ufc\\b|cage fight\\w*|kickbox\\w*|rocky\\b|balboa|creed\\b|lamotta|raging bull|muhammad ali|tyson|k\\.o\\.)\\b"),
-        "timetravel" to Regex("\\b(time travel\\w*|voyag\\w* dans le temps|voyage temporel|time machine|time loop|boucle temporell\\w*|delorean|paradox\\w*|back to the future|retour vers le futur|terminator|sent back in time|renvoye dans le passe)\\b"),
+        "boxe" to Regex("\\b(boxe\\w*|boxing|boxer\\w*|prize\\s?fight\\w*|ring\\b|heavyweight|poids lourds|mma\\b|ufc\\b|cage fight\\w*|kickbox\\w*|rocky\\b|balboa|creed\\b|lamotta|raging bull|muhammad ali|tyson|k\\.o\\.|ippo|megalo box|ashita no joe)\\b"),
+        "voiture" to Regex("\\b(voiture\\w*|car\\b|cars\\b|racing|racer|race\\b|course\\w*|drift\\w*|street racing|rally\\w*|rallye|formula|formule|f1\\b|driver|pilote|motorsport|automobile|initial d|wangan|mf ghost|capeta|overtake|cyber formula|ex[\\s-]?driver|speed racer|redline|igpx|fast\\s*&?\\s*furious|ford v ferrari|le mans|rush\\b|gran turismo|taxi\\b|baby driver|drive\\b|kart\\w*|circuit|volant|bolide|supercar|gt86|ae86|mach 5|nascar)\\b"),
+        "moto" to Regex("\\b(moto\\w*|motorcycle|motorbike|biker|superbike|sons of anarchy|akira|bakuon)\\b"),
+        "foot" to Regex("\\b(foot\\w*|soccer|tsubasa|olive et tom|blue lock|ao ashi|aoashi|inazuma|ballon|buteur|striker|goalkeeper|ted lasso)\\b"),
+        "basket" to Regex("\\b(basket\\w*|nba|slam dunk|kuroko|dunk|hoops|space jam|coach carter)\\b"),
+        "volley" to Regex("\\b(volley\\w*|haikyu\\w*|karasuno)\\b"),
+        "velo" to Regex("\\b(velo\\w*|cycl\\w*|bicycle|bike|yowamushi pedal|tour de france)\\b"),
+        "tennis" to Regex("\\b(tennis|prince of tennis|challengers|king richard|wimbledon|roland garros|match point)\\b"),
+        "cuisine" to Regex("\\b(cuisin\\w*|cook\\w*|chef\\b|culinar\\w*|gastronom\\w*|restaurant\\w*|food wars|shokugeki|ratatouille|the bear|burnt|boiling point|patisser\\w*|food truck|kitchen|bistrot)\\b"),
+        "dinosaure" to Regex("\\b(dinosaur\\w*|jurassic|t[\\s-]?rex|raptor|prehistor\\w*)\\b"),
+        "vampire" to Regex("\\b(vampir\\w*|dracula|nosferatu|blade\\b|hellsing|castlevania|underworld|twilight|buffy)\\b"),
+        "avion" to Regex("\\b(avion\\w*|airplane|plane\\b|aircraft|aviation|flight|hijack|pilot\\w*|air force|top gun|sully|non-stop|flightplan|porco rosso)\\b"),
+        "chien" to Regex("\\b(chien\\w*|dog\\b|dogs\\b|puppy|canin\\w*|hachi|hatchi|marley|beethoven|lassie|belle et sebastien)\\b"),
+        "echecs" to Regex("\\b(echec\\w*|chess|queen.?s gambit|jeu de la dame|bobby fischer|grandmaster)\\b"),
+        "musique" to Regex("\\b(musiqu\\w*|music\\w*|singer|chanteur|chanteuse|band\\b|rock\\b|jazz\\b|piano|guitar|orchestr|concert|whiplash|bocchi|k-on|beck|nana|your lie in april)\\b"),
+        "medecin" to Regex("\\b(medecin\\w*|doctor|docteur|hospital|hopital|medical|surgeon|chirurg\\w*|grey.?s anatomy|dr house|good doctor|urgences|scrubs|black jack)\\b"),
+        "avocat" to Regex("\\b(avocat\\w*|lawyer|attorney|courtroom|trial|proces|tribunal|suits|better call saul|daredevil|ace attorney|lincoln lawyer|juridique)\\b"),
+        "pompier" to Regex("\\b(pompier\\w*|firefighter|fireman|firemen|backdraft|fire force|chicago fire|incendie)\\b"),
+        "timetravel" to Regex("\\b(time travel\\w*|voyag\\w* dans le temps|voyage temporel|time machine|time loop|boucle temporell\\w*|delorean|paradox\\w*|back to the future|retour vers le futur|terminator|steins;gate|erased|sent back in time|renvoye dans le passe)\\b"),
         "voiture_temps" to Regex("\\b(delorean|back to the future|retour vers le futur|voiture\\w*|car\\b|time machine)\\b"),
         "jeux_survie" to Regex("\\b(squid game|battle royale|hunger games|alice in borderland|liar game|pyramid game|the 8 show|night has come|survival game|death game|jeux? mortels?|jeux? de survie|jeux? d.?enfants?|children.?s games?)\\b"),
         "shonen_cosmique" to Regex("\\b(dragon ball|saiyan|goku|vegeta|saint seiya|zodiaque|yu yu hakusho|hunter x hunter|one punch man|naruto|bleach|sonic x|kamehameha|cosmos|ki\\b|nen\\b|shinigami|super pouvoir\\w*|energy beam|planete)\\b"),
-        "anime" to Regex("\\b(anime|animat\\w*|dessin anime|manga|shonen|seinen|ghibli|cartoon|dragon ball|naruto|bleach|one piece|hunter x hunter|cowboy bebop|satoshi kon)\\b"),
+        "anime" to Regex("\\b(anime|animat\\w*|dessin anime|manga|shonen|seinen|ghibli|cartoon|dragon ball|naruto|bleach|one piece|hunter x hunter|cowboy bebop|satoshi kon|initial d|wangan|mf ghost|capeta|overtake|cyber formula|ex[\\s-]?driver|speed racer|redline|igpx|slam dunk|kuroko|tsubasa|blue lock|aoashi|haikyu|ippo|megalo box|shokugeki|food wars|yowamushi)\\b"),
         "pdg" to Regex("\\b(pdg|ceo\\b|chaebol|milliardair\\w*|billionaire|conglomerat\\w*|tycoon|empire familial|patron\\w*|heritier\\w*|heir\\b|executive|corporation|entreprise|boss\\b|hotelier|riche\\w*|wealthy)\\b"),
         "famille" to Regex("\\b(famill\\w*|family|pere|mere|father|mother|frere\\w*|soeur\\w*|brother|sister|fils\\b|fille\\b|son\\b|daughter|dynasti\\w*|parents?|mariage|heritier\\w*|heir)\\b"),
         "heritage" to Regex("\\b(heritag\\w*|heritier\\w*|heir\\b|inheritance|succession|testament|dynasti\\w*|fortune)\\b"),
         "yakuza" to Regex("\\b(yakuza|gokudo|triade?\\w*|mafia japonaise|japanese mob|clan\\b|tokyo|osaka|shinjuku|okinawa|kitano|miike)\\b"),
         "mafia" to Regex("\\b(mafia|mafieux|mob\\b|mobster|gangster|cosa nostra|camorra|parrain|godfather|corleone|cartel|syndicat du crime|crime family|pegre|soprano|peaky blinders|scarface|affranchis|goodfellas|casino|donnie brasco)\\b"),
-        "superhero" to Regex("\\b(super[\\s-]?heros?|superhero|batman|joker|gotham|spider[\\s-]?man|marvel|dc comics|avengers|wolverine|logan|x-men|watchmen|daredevil|invincible|the boys|superman|iron man|justicier|vigilante|mutant|superpouvoir)\\b"),
-        "braquage" to Regex("\\b(heist|braquag\\w*|braqueur\\w*|bank rob\\w*|robbery|casse\\b|cambriolag\\w*|voleur\\w*|thief|thieves|ocean.?s|casa de papel|lupin|vault|coffre-fort)\\b"),
+        "superhero" to Regex("\\b(super[\\s-]?heros?|superhero|batman|joker|gotham|spider[\\s-]?man|marvel|dc comics|avengers|wolverine|logan|x-men|watchmen|daredevil|invincible|the boys|superman|iron man|justicier|vigilante|mutant|superpouvoir|one punch)\\b"),
+        "braquage" to Regex("\\b(heist|braquag\\w*|braqueur\\w*|bank rob\\w*|robbery|casse\\b|cambriolag\\w*|voleur\\w*|thief|thieves|ocean.?s|casa de papel|lupin|vault|coffre-fort|inception)\\b"),
         "reve" to Regex("\\b(dream\\w*|reve\\w*|subconscient|subconscious|inception|sommeil|sleep|nightmare|cauchemar|paprika)\\b"),
         "espace" to Regex("\\b(space\\b|espace|spatial\\w*|astronaut\\w*|spaceship|vaisseau|planete?\\w*|planet\\w*|galax\\w*|mars\\b|moon\\b|lune|interstellar|alien|nostromo|cosmos|orbit\\w*)\\b"),
         "prison" to Regex("\\b(prison\\w*|jail|inmate|detenu\\w*|penitentiar\\w*|alcatraz|shawshank|evasion|escape from|cellule|barreau\\w*|carceral)\\b"),
@@ -832,23 +906,37 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
 
     private fun passesStrictThemeGate(
         cand: CloudResolvedCandidate,
-        specificReq: List<String>,
+        subjectConcepts: List<String>,
+        wantsAnime: Boolean,
+        unmatchedClues: List<String>,
         actors: List<String>
     ): Boolean {
-        if (specificReq.isEmpty() && actors.isEmpty()) return true
         if (cand.fromVault) {
-            if (specificReq.isNotEmpty() && specificReq.none { it in cand.vaultThemes }) return false
+            if (wantsAnime && "anime" !in cand.vaultThemes) return false
+            if (subjectConcepts.isNotEmpty()) {
+                val req = if (subjectConcepts.size <= 2) subjectConcepts.size else 2
+                if (subjectConcepts.count { it in cand.vaultThemes } < req) return false
+            }
             return true
         }
         val blob = foldText(
             "${cand.alt.preview.name} ${cand.origTitle} ${cand.realOverview} ${cand.alt.preview.genres.joinToString(" ")}"
         )
         if (blob.length < 3) return false
-        if (specificReq.isNotEmpty()) {
-            val matchedAny = specificReq.any { tag ->
+        if (wantsAnime) {
+            val gLow = foldText(cand.alt.preview.genres.joinToString(" "))
+            val isAnim = gLow.contains("animat") || gLow.contains("anime") || themeVerifyPatterns["anime"]?.containsMatchIn(blob) == true
+            if (!isAnim) return false
+        }
+        if (subjectConcepts.isNotEmpty()) {
+            val req = if (subjectConcepts.size <= 2) subjectConcepts.size else 2
+            val matchedCount = subjectConcepts.count { tag ->
                 themeVerifyPatterns[tag]?.containsMatchIn(blob) == true
             }
-            if (!matchedAny) return false
+            if (matchedCount < req) return false
+        }
+        if (subjectConcepts.isEmpty() && actors.isEmpty() && unmatchedClues.isNotEmpty()) {
+            if (unmatchedClues.none { w -> w.length >= 3 && blob.contains(w) }) return false
         }
         return true
     }
@@ -1025,9 +1113,9 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         if (rawQ.isBlank()) return@coroutineScope null
         val qf = foldText(rawQ)
 
-        // 1) Analyse sémantique AVANT tout appel LLM (indispensable pour le Verrou Anti-Hors-Sujet !)
+        // 1) Analyse sémantique AVANT tout appel LLM : séparation stricte FORMAT vs SUJET !
         val wantsMovieW = Regex("\\b(film|films|long[- ]metrage)\\b").containsMatchIn(qf)
-        val wantsSeriesW = Regex("\\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen)\\b").containsMatchIn(qf)
+        val wantsSeriesW = Regex("\\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen|animation)\\b").containsMatchIn(qf)
         val mentionsKdrama = Regex("\\b(k[\\s-]?dramas?|drama\\w* coreen\\w*)\\b").containsMatchIn(qf)
         val hybridBoth = (wantsMovieW && mentionsKdrama) || (!wantsMovieW && !wantsSeriesW && !ctx.explicitType)
         val mediaType = when {
@@ -1037,7 +1125,13 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
             else -> ctx.type
         }
         val concepts = cloudConceptRules.filter { (_, pat, _) -> pat.containsMatchIn(qf) }.map { it.first }
-        val specificReq = concepts.filter { it in cloudSpecificConcepts }
+        val wantsAnime = "anime" in concepts || Regex("\\b(animation|anime|animes|manga|dessin anime)\\b").containsMatchIn(qf)
+        val subjectConcepts = concepts.filter { it in cloudSpecificConcepts }.toMutableList()
+        if ("voiture" in subjectConcepts && "timetravel" in subjectConcepts) {
+            subjectConcepts.remove("voiture")
+            if ("voiture_temps" !in subjectConcepts) subjectConcepts.add("voiture_temps")
+        }
+        val requiredSubjects = if (subjectConcepts.size <= 2) subjectConcepts.size else 2
         val originLang = when {
             Regex("\\b(k[\\s-]?dramas?|coreen\\w*|coree|chaebols?)\\b").containsMatchIn(qf) -> "ko"
             Regex("\\b(japonais\\w*|japon|animes?|mangas?|yakuzas?|samourais?|ghibli)\\b").containsMatchIn(qf) -> "ja"
@@ -1047,7 +1141,15 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         }
         val (minYr, maxYr, targetYr) = extractCloudYearWindow(qf)
         val actors = cloudEncyclopedicVault.flatMap { it.actors }.distinct().filter { it.length >= 5 && qf.contains(it) }.take(2)
-        val wantsAnime = "anime" in concepts
+        val formatIgnoreWords = setOf("animation","anime","animes","dessin","dessins","japonais","japonaise","japon","coreen","coreenne","coree","francais","francaise","americain","americaine","serie","series","film","films","drama","dramas","kdrama","manga","mangas","classique","classiques","recent","recente","niche","acteur","actrice","annees","annee","histoire","genre","style","truc","chose","quelque","cherche","voudrais","regarder","propose","trouve")
+        val unmatchedFr = ctx.freeKeywords.map { foldText(it) }.filter { w ->
+            w.length >= 4 && w !in formatIgnoreWords && actors.none { it.contains(w) } && cloudConceptRules.none { (_, pat, _) -> pat.containsMatchIn(w) }
+        }
+        val unmatchedEn = if (unmatchedFr.isNotEmpty()) {
+            val tr = cloudTranslate(unmatchedFr.joinToString(" "), "fr", "en")
+            Regex("[a-z]{3,}").findAll(foldText(tr)).map { it.value }.filter { it !in setOf("the","and","with","about","that","from","movie","film","series","show","story","anime","japanese") }.toList()
+        } else emptyList()
+        val unmatchedClues = (unmatchedFr + unmatchedEn).distinct()
 
         fun yearBonus(yr: Int, strongTheme: Boolean): Double {
             if (yr <= 0 || (targetYr == null && minYr == null)) return 0.0
@@ -1061,23 +1163,26 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
 
         val scored = mutableListOf<Pair<Double, CinephileAlternative>>()
 
-        // A) Coffre encyclopédique 100 % vérifié EN PREMIER (zéro hors-sujet, zéro hallucination)
+        // A) Coffre encyclopédique 100 % vérifié EN PREMIER — MATCH STRICT ET (ALL) sur les sujets + format !
         for (v in cloudEncyclopedicVault) {
             if (isExcl(v.id, v.type, v.name)) continue
             val actorHits = if (actors.isNotEmpty()) actors.count { a -> v.actors.any { it.contains(a) } || foldText(v.director).contains(a) } else 0
             if (actors.isNotEmpty() && actorHits < actors.size) continue
             val originOk = originLang.isEmpty() || v.lang == originLang
-            val allowAsia = originLang == "ko" && "jeux_survie" in specificReq && "jeux_survie" in v.themes
+            val allowAsia = originLang == "ko" && "jeux_survie" in subjectConcepts && "jeux_survie" in v.themes
             if (originLang in listOf("ko","ja","fr") && !originOk && !allowAsia) continue
             if (wantsAnime && "anime" !in v.themes) continue
             val ovAll = concepts.count { it in v.themes }
-            val ovSpec = specificReq.count { it in v.themes }
+            val ovSpec = subjectConcepts.count { it in v.themes }
+            val vBlob = foldText("${v.name} ${v.orig} ${v.pitch}")
+            val unmHits = unmatchedClues.count { w -> vBlob.contains(w) }
             if (actors.isEmpty()) {
-                if (specificReq.isNotEmpty() && ovSpec == 0) continue
-                if (specificReq.isEmpty() && ovAll == 0 && !(originLang.isNotEmpty() && originOk)) continue
+                if (subjectConcepts.isNotEmpty() && ovSpec < requiredSubjects) continue
+                if (subjectConcepts.isEmpty() && unmatchedFr.isNotEmpty() && unmHits == 0) continue
+                if (subjectConcepts.isEmpty() && unmatchedFr.isEmpty() && ovAll == 0 && !(originLang.isNotEmpty() && originOk)) continue
             }
-            var sc = 110.0 + actorHits * 190.0 + ovSpec * 105.0 + ovAll * 35.0 + yearBonus(v.year, ovSpec > 0)
-            if (specificReq.isNotEmpty() && ovSpec == specificReq.size) sc += 130.0
+            var sc = 110.0 + actorHits * 190.0 + ovSpec * 115.0 + ovAll * 35.0 + unmHits * 120.0 + yearBonus(v.year, ovSpec > 0 || unmHits > 0)
+            if (subjectConcepts.isNotEmpty() && ovSpec == subjectConcepts.size) sc += 140.0
             if (originLang.isNotEmpty() && originOk) sc += 65.0
             else if (originLang.isEmpty() && ("kdrama" in v.themes || v.lang in listOf("ko","zh")) && "jeux_survie" !in v.themes) sc -= 75.0
             if (!hybridBoth) sc += if (v.type == mediaType) 45.0 else -35.0
@@ -1093,10 +1198,10 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
             scored.add(sc to CinephileAlternative(meta, v.runtime, v.pitch))
         }
 
-        // B) LLM Cloud officiel PirateFlix -> STRICTEMENT FILTRÉ par passesStrictThemeGate sur ses VRAIES métadonnées !
+        // B) LLM Cloud officiel PirateFlix -> STRICTEMENT FILTRÉ par passesStrictThemeGate (ALL subjects + wantsAnime) !
         val strongVault = scored.count { it.first >= 230.0 }
         var llmInterp = ""
-        if (rawQ.length >= 6 && System.currentTimeMillis() >= pollinationsCooldownUntilMs && (strongVault < 8 || actors.isNotEmpty() || ctx.referenceTitle.isNotBlank())) {
+        if (rawQ.length >= 6 && System.currentTimeMillis() >= pollinationsCooldownUntilMs && (strongVault < 8 || actors.isNotEmpty() || ctx.referenceTitle.isNotBlank() || unmatchedFr.isNotEmpty())) {
             val llmRes = withContext(Dispatchers.IO) {
                 val body = JSONObject().apply {
                     put("model", "openai")
@@ -1127,8 +1232,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                 }.mapNotNull { it.await() }
                     .filter { !isExcl(it.alt.preview.id, it.alt.preview.type, it.alt.preview.name) }
                 for (cand in resolved) {
-                    // VERROU ABSOLU ANTI-HORS-SUJET : rejette tout titre LLM hors-sujet (ex: L'Exorciste pour la boxe) !
-                    if (!passesStrictThemeGate(cand, specificReq, actors)) continue
+                    if (!passesStrictThemeGate(cand, subjectConcepts, wantsAnime, unmatchedClues, actors)) continue
                     val yrI = Regex("\\d{4}").find(cand.alt.preview.releaseInfo.orEmpty())?.value?.toIntOrNull() ?: 0
                     var sc = 160.0 + maxOf(0.0, 80.0 - (cand.rank * 4.0)) + yearBonus(yrI, true)
                     if (!hybridBoth) sc += if (cand.alt.preview.type == mediaType) 40.0 else -35.0
@@ -1138,8 +1242,12 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         }
 
         // C) Complément Wikipédia FR Cloud si < 6 résultats forts -> aussi verrouillé par passesStrictThemeGate !
-        if (scored.count { it.first >= 200.0 } < 6 && ctx.freeKeywords.isNotEmpty()) {
-            val wikiItems = searchWikipediaFrImdb(ctx.freeKeywords.joinToString(" "), mediaType)
+        if (scored.count { it.first >= 200.0 } < 6 && (unmatchedFr.isNotEmpty() || subjectConcepts.isNotEmpty())) {
+            val wQuery = buildString {
+                if (wantsAnime) append("anime ")
+                append((unmatchedFr + subjectConcepts).take(4).joinToString(" "))
+            }.trim()
+            val wikiItems = if (wQuery.isNotBlank()) searchWikipediaFrImdb(wQuery, mediaType) else emptyList()
             for (w in wikiItems) {
                 if (isExcl(w.id, w.type, w.name)) continue
                 val descFr = if (!w.description.isNullOrBlank() && looksEnglishText(w.description)) cloudTranslate(w.description, "en", "fr").ifBlank { w.description } else w.description
@@ -1150,7 +1258,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                     realOverview = "${w.description.orEmpty()} ${descFr.orEmpty()}",
                     fromVault = false
                 )
-                if (!passesStrictThemeGate(cand, specificReq, actors)) continue
+                if (!passesStrictThemeGate(cand, subjectConcepts, wantsAnime, unmatchedClues, actors)) continue
                 scored.add(95.0 to cand.alt)
             }
         }

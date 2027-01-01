@@ -780,7 +780,44 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         CloudVaultEntry(id: "tt0137523", type: "movie", name: "Fight Club", orig: "Fight Club", year: 1999, runtime: 139, rating: "8.8", lang: "en", themes: ["thriller","twist","drame","classique"], director: "David Fincher", actors: ["brad pitt","edward norton"], pitch: "Un employé insomniaque fonde un club de combat clandestin avec un vendeur de savon."),
         CloudVaultEntry(id: "tt0133093", type: "movie", name: "Matrix", orig: "The Matrix", year: 1999, runtime: 136, rating: "8.7", lang: "en", themes: ["scifi","action","hacker","classique"], director: "Lana Wachowski", actors: ["keanu reeves"], pitch: "Un hacker découvre que le monde est une simulation informatique."),
         CloudVaultEntry(id: "tt0110912", type: "movie", name: "Pulp Fiction", orig: "Pulp Fiction", year: 1994, runtime: 154, rating: "8.9", lang: "en", themes: ["crime","mafia","boxe","comedie","classique"], director: "Quentin Tarantino", actors: ["john travolta","samuel l. jackson","bruce willis"], pitch: "Destins croisés de deux tueurs philosophes, d'un boxeur rebelle et d'un parrain."),
-        CloudVaultEntry(id: "tt0095016", type: "movie", name: "Piège de cristal", orig: "Die Hard", year: 1988, runtime: 132, rating: "8.2", lang: "en", themes: ["action","thriller","braquage","classique"], director: "John McTiernan", actors: ["bruce willis"], pitch: "Le soir de Noël, un flic new-yorkais affronte seul un commando dans un gratte-ciel.")
+        CloudVaultEntry(id: "tt0095016", type: "movie", name: "Piège de cristal", orig: "Die Hard", year: 1988, runtime: 132, rating: "8.2", lang: "en", themes: ["action","thriller","braquage","classique"], director: "John McTiernan", actors: ["bruce willis"], pitch: "Le soir de Noël, un flic new-yorkais affronte seul un commando dans un gratte-ciel."),
+        // Animés de voitures & courses automobiles (100 % vérifiés IMDb/Cinemeta)
+        CloudVaultEntry(id: "tt0385426", type: "series", name: "Initial D", orig: "Initial D: First Stage", year: 1998, runtime: 25, rating: "8.5", lang: "ja", themes: ["anime","voiture","sport","action","classique"], director: "Shin Misawa", actors: [], pitch: "Le roi absolu des animés de voitures : Takumi, jeune livreur de tofu, défie les pilotes de drift des cols japonais au volant de sa Toyota AE86."),
+        CloudVaultEntry(id: "tt3385730", type: "series", name: "Wangan Midnight", orig: "Wangan Midnight", year: 2007, runtime: 24, rating: "7.6", lang: "ja", themes: ["anime","voiture","sport","action"], director: "Tsuneo Tominaga", actors: [], pitch: "Courses nocturnes à plus de 300 km/h sur l'autoroute Wangan de Tokyo autour de la légendaire Nissan Fairlady Z « Devil Z »."),
+        CloudVaultEntry(id: "tt28299608", type: "series", name: "MF Ghost", orig: "MF Ghost", year: 2023, runtime: 24, rating: "7.4", lang: "ja", themes: ["anime","voiture","sport","action"], director: "Tomohito Naka", actors: [], pitch: "La suite spirituelle officielle d'Initial D : un prodige affronte des supercars sur les routes japonaises au volant d'une Toyota GT86."),
+        CloudVaultEntry(id: "tt3488064", type: "series", name: "Capeta", orig: "Capeta", year: 2005, runtime: 24, rating: "7.8", lang: "ja", themes: ["anime","voiture","sport","drame"], director: "Shin Misawa", actors: [], pitch: "De son premier kart assemblé de toutes pièces jusqu'aux circuits de monoplace, l'ascension passionnante d'un jeune pilote."),
+        CloudVaultEntry(id: "tt27679458", type: "series", name: "Overtake!", orig: "Overtake!", year: 2023, runtime: 24, rating: "7.3", lang: "ja", themes: ["anime","voiture","sport","drame"], director: "Ei Aoki", actors: [], pitch: "Un photographe retrouve la flamme en suivant un jeune pilote de Formule 4 sur les circuits japonais."),
+        CloudVaultEntry(id: "tt0462654", type: "series", name: "Future GPX Cyber Formula", orig: "Future GPX Cyber Formula", year: 1991, runtime: 24, rating: "7.4", lang: "ja", themes: ["anime","voiture","scifi","sport","action","classique"], director: "Mitsuo Fukuda", actors: [], pitch: "Courses futuristes à très haute vitesse où un jeune pilote fait équipe avec une voiture dotée d'une IA."),
+        CloudVaultEntry(id: "tt1000946", type: "series", name: "éX-Driver", orig: "eX-Driver", year: 2000, runtime: 25, rating: "6.7", lang: "ja", themes: ["anime","voiture","scifi","action"], director: "Jun Kawagoe", actors: [], pitch: "Dans un futur dominé par les voitures autonomes, une escouade pilote des sportives manuelles pour stopper les véhicules fous."),
+        CloudVaultEntry(id: "tt0061300", type: "series", name: "Speed Racer", orig: "Speed Racer", year: 1967, runtime: 24, rating: "7.2", lang: "ja", themes: ["anime","voiture","sport","action","aventure","classique"], director: "Tatsuo Yoshida", actors: [], pitch: "Le grand classique pionnier de l'animation japonaise automobile : Speed Racer et sa mythique Mach 5."),
+        CloudVaultEntry(id: "tt0487183", type: "series", name: "IGPX : Immortal Grand Prix", orig: "IGPX: Immortal Grand Prix", year: 2005, runtime: 24, rating: "7.1", lang: "ja", themes: ["anime","voiture","scifi","sport","action"], director: "Mitsuru Hongo", actors: [], pitch: "Courses futuristes à 500 km/h signées Production I.G mêlant stratégie d'équipe et adrénaline mécanique."),
+        CloudVaultEntry(id: "tt1483797", type: "movie", name: "Redline", orig: "Redline", year: 2009, runtime: 102, rating: "7.5", lang: "ja", themes: ["anime","voiture","scifi","action","sport"], director: "Takeshi Koike", actors: [], pitch: "Sept ans d'animation dessinée à la main pour la course automobile intergalactique la plus folle jamais réalisée."),
+        // Films de voitures & course automobile
+        CloudVaultEntry(id: "tt1950186", type: "movie", name: "Le Mans 66", orig: "Ford v Ferrari", year: 2019, runtime: 152, rating: "8.1", lang: "en", themes: ["voiture","sport","drame","histoire","action"], director: "James Mangold", actors: ["matt damon","christian bale"], pitch: "Carroll Shelby et Ken Miles construisent une voiture capable de détrôner Ferrari aux 24 Heures du Mans 1966."),
+        CloudVaultEntry(id: "tt1979320", type: "movie", name: "Rush", orig: "Rush", year: 2013, runtime: 123, rating: "8.1", lang: "en", themes: ["voiture","sport","drame","histoire","action"], director: "Ron Howard", actors: ["chris hemsworth","daniel bruhl"], pitch: "La rivalité légendaire en Formule 1 entre James Hunt et Niki Lauda lors de la saison 1976."),
+        CloudVaultEntry(id: "tt0232500", type: "movie", name: "Fast & Furious", orig: "The Fast and the Furious", year: 2001, runtime: 106, rating: "6.8", lang: "en", themes: ["voiture","action","crime","braquage"], director: "Rob Cohen", actors: ["vin diesel","paul walker"], pitch: "Un policier infiltre le milieu des courses de rue nocturnes de Los Angeles."),
+        CloudVaultEntry(id: "tt0463985", type: "movie", name: "Fast & Furious : Tokyo Drift", orig: "The Fast and the Furious: Tokyo Drift", year: 2006, runtime: 104, rating: "6.1", lang: "en", themes: ["voiture","action","sport"], director: "Justin Lin", actors: ["lucas black","sung kang"], pitch: "Un jeune pilote américain découvre l'univers spectaculaire du drift clandestin à Tokyo."),
+        CloudVaultEntry(id: "tt0780504", type: "movie", name: "Drive", orig: "Drive", year: 2011, runtime: 100, rating: "7.8", lang: "en", themes: ["voiture","crime","thriller","action","braquage"], director: "Nicolas Winding Refn", actors: ["ryan gosling","carey mulligan"], pitch: "Cascadeur le jour, chauffeur de braquage la nuit : un thriller néon électrisant."),
+        CloudVaultEntry(id: "tt3890160", type: "movie", name: "Baby Driver", orig: "Baby Driver", year: 2017, runtime: 113, rating: "7.5", lang: "en", themes: ["voiture","braquage","action","musique","crime"], director: "Edgar Wright", actors: ["ansel elgort","jamie foxx"], pitch: "Un jeune pilote de braquage synchronise chaque course-poursuite sur sa playlist."),
+        CloudVaultEntry(id: "tt4495098", type: "movie", name: "Gran Turismo", orig: "Gran Turismo", year: 2023, runtime: 134, rating: "7.1", lang: "en", themes: ["voiture","sport","action","drame","histoire"], director: "Neill Blomkamp", actors: ["david harbour","orlando bloom"], pitch: "L'histoire vraie d'un joueur de Gran Turismo devenu pilote de course professionnel."),
+        CloudVaultEntry(id: "tt0152930", type: "movie", name: "Taxi", orig: "Taxi", year: 1998, runtime: 89, rating: "7.0", lang: "fr", themes: ["voiture","comedie","action","classique"], director: "Gérard Pirès", actors: ["samy naceri","frederic diefenthal"], pitch: "Un chauffeur de taxi marseillais fou du volant aide un jeune inspecteur à traquer un gang de braqueurs."),
+        CloudVaultEntry(id: "tt0317219", type: "movie", name: "Cars : Quatre Roues", orig: "Cars", year: 2006, runtime: 117, rating: "7.2", lang: "en", themes: ["voiture","comedie","famille","sport","aventure"], director: "John Lasseter", actors: [], pitch: "Flash McQueen, bolide de course, se perd sur la Route 66 et redécouvre l'esprit de la course."),
+        // Animés de sport & cuisine & classiques thématiques
+        CloudVaultEntry(id: "tt0481256", type: "series", name: "Hajime no Ippo", orig: "Fighting Spirit", year: 2000, runtime: 24, rating: "8.8", lang: "ja", themes: ["anime","boxe","sport","action","comedie"], director: "Satoshi Nishimura", actors: [], pitch: "L'animé de boxe culte : Ippo, lycéen timide, découvre la puissance de ses poings sur le ring."),
+        CloudVaultEntry(id: "tt7965802", type: "series", name: "Megalo Box", orig: "Megalo Box", year: 2018, runtime: 24, rating: "7.9", lang: "ja", themes: ["anime","boxe","sport","scifi","action"], director: "You Moriyama", actors: [], pitch: "Un boxeur des bas-fonds défie l'élite de la boxe cybernétique sans exosquelette."),
+        CloudVaultEntry(id: "tt1690397", type: "series", name: "Ashita no Joe", orig: "Tomorrow's Joe", year: 1970, runtime: 25, rating: "8.7", lang: "ja", themes: ["anime","boxe","sport","drame","classique"], director: "Osamu Dezaki", actors: [], pitch: "Le monument historique de l'animé de boxe des années 70 : le destin brûlant de Joe Yabuki."),
+        CloudVaultEntry(id: "tt0965547", type: "series", name: "Slam Dunk", orig: "Slam Dunk", year: 1993, runtime: 24, rating: "8.7", lang: "ja", themes: ["anime","basket","sport","comedie","lycee","classique"], director: "Nobutaka Nishizawa", actors: [], pitch: "Le chef-d'œuvre absolu de l'animé de basket au lycée."),
+        CloudVaultEntry(id: "tt2348803", type: "series", name: "Kuroko's Basket", orig: "Kuroko's Basketball", year: 2012, runtime: 24, rating: "8.2", lang: "ja", themes: ["anime","basket","sport","action","lycee"], director: "Shunsuke Tada", actors: [], pitch: "Le sixième homme fantôme de la Génération Miracle défie les meilleurs basketteurs du Japon."),
+        CloudVaultEntry(id: "tt0294023", type: "series", name: "Captain Tsubasa (Olive et Tom)", orig: "Captain Tsubasa", year: 1983, runtime: 24, rating: "8.0", lang: "ja", themes: ["anime","foot","sport","classique"], director: "Isamu Imakake", actors: [], pitch: "L'animé de football le plus culte de l'histoire autour d'Olivier Atton."),
+        CloudVaultEntry(id: "tt15222080", type: "series", name: "Blue Lock", orig: "Blue Lock", year: 2022, runtime: 24, rating: "8.2", lang: "ja", themes: ["anime","foot","sport","action","jeux_survie"], director: "Tetsuaki Watanabe", actors: [], pitch: "Trois cents jeunes attaquants enfermés dans un centre d'élite s'affrontent pour devenir le meilleur buteur."),
+        CloudVaultEntry(id: "tt15792808", type: "series", name: "Ao Ashi", orig: "Aoashi", year: 2022, runtime: 24, rating: "8.2", lang: "ja", themes: ["anime","foot","sport","drame"], director: "Akira Sato", actors: [], pitch: "Un jeune footballeur instinctif intègre un grand centre de formation de Tokyo."),
+        CloudVaultEntry(id: "tt3398540", type: "series", name: "Haikyu!!", orig: "Haikyuu!!", year: 2014, runtime: 24, rating: "8.7", lang: "ja", themes: ["anime","volley","sport","lycee","comedie"], director: "Susumu Mitsunaka", actors: [], pitch: "Un duo explosif redonne vie au club de volley de Karasuno dans des matchs d'une intensité folle."),
+        CloudVaultEntry(id: "tt2942228", type: "series", name: "Yowamushi Pedal", orig: "Yowamushi Pedal", year: 2013, runtime: 24, rating: "7.7", lang: "ja", themes: ["anime","velo","sport","lycee"], director: "Osamu Nabeshima", actors: [], pitch: "Un lycéen otaku qui pédale 90 km par semaine rejoint le club de cyclisme sur route."),
+        CloudVaultEntry(id: "tt4731072", type: "series", name: "Food Wars! Shokugeki no Soma", orig: "Food Wars: Shokugeki no Soma", year: 2015, runtime: 24, rating: "8.1", lang: "ja", themes: ["anime","cuisine","comedie","lycee"], director: "Yoshitomo Yonetani", actors: [], pitch: "Un jeune prodige de la cuisine intègre l'académie gastronomique la plus exigeante du Japon."),
+        CloudVaultEntry(id: "tt0382932", type: "movie", name: "Ratatouille", orig: "Ratatouille", year: 2007, runtime: 111, rating: "8.1", lang: "en", themes: ["cuisine","comedie","famille","feelgood"], director: "Brad Bird", actors: [], pitch: "Rémy, un jeune rat doué d'un palais extraordinaire, rêve de devenir grand chef à Paris."),
+        CloudVaultEntry(id: "tt14452776", type: "series", name: "The Bear", orig: "The Bear", year: 2022, runtime: 32, rating: "8.6", lang: "en", themes: ["cuisine","drame","famille"], director: "Christopher Storer", actors: ["jeremy allen white"], pitch: "Un jeune chef étoilé revient à Chicago reprendre la sandwicherie familiale."),
+        CloudVaultEntry(id: "tt2883512", type: "movie", name: "Chef", orig: "Chef", year: 2014, runtime: 114, rating: "7.3", lang: "en", themes: ["cuisine","comedie","famille","feelgood"], director: "Jon Favreau", actors: ["jon favreau","scarlett johansson"], pitch: "Un chef renommé plaque son restaurant pour lancer un food truck avec son fils."),
+        CloudVaultEntry(id: "tt0107290", type: "movie", name: "Jurassic Park", orig: "Jurassic Park", year: 1993, runtime: 127, rating: "8.2", lang: "en", themes: ["dinosaure","aventure","scifi","action","classique"], director: "Steven Spielberg", actors: ["sam neill","jeff goldblum"], pitch: "Un parc peuplé de véritables dinosaures clonés bascule dans la survie pure.")
     ]
 
     private static let cloudConceptRules: [(String, String)] = [
@@ -789,11 +826,28 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         ("famille", #"\b(famill\w*|parents?|pere|mere|frere\w*|soeur\w*|dynasti\w*)\b"#),
         ("heritage", #"\b(heritag\w*|heritier\w*|succession|testament)\b"#),
         ("boxe", #"\b(boxe\w*|ring\b|poids lourds|mma|ufc|arts? martiaux)\b"#),
+        ("voiture", #"\b(voiture\w*|bagnole\w*|automobil\w*|course\w*\s*(?:de\s*voiture\w*|auto\w*|automobil\w*)|drift\w*|rallye\w*|formule\s*1|\bf1\b|pilote\w*\s*(?:de\s*course|auto)|circuit\w*\s*auto|street\s*racing|bolide\w*|tuning|karting)\b"#),
+        ("moto", #"\b(motos?|motard\w*|motocycl\w*|biker\w*|superbike)\b"#),
+        ("foot", #"\b(foot|football\w*|soccer|ballon rond|buteur\w*)\b"#),
+        ("basket", #"\b(basket\w*|nba|dunk\w*)\b"#),
+        ("volley", #"\b(volley\w*)\b"#),
+        ("velo", #"\b(velo\w*|cyclism\w*|cyclist\w*|tour de france)\b"#),
+        ("tennis", #"\b(tennis|raquette\w*|roland garros|wimbledon)\b"#),
+        ("cuisine", #"\b(cuisin\w*|chef\w*\s*(?:cuisinier|etoile)|gastronomi\w*|restaurant\w*|patisseri\w*|food\s*truck|recette\w*)\b"#),
+        ("dinosaure", #"\b(dinosaur\w*|t[\s-]?rex|jurass\w*)\b"#),
+        ("vampire", #"\b(vampir\w*|dracula|nosferatu)\b"#),
+        ("avion", #"\b(avion\w*|aviateur\w*|aviation|detournement d.?avion|pilote d.?avion|aeroport)\b"#),
+        ("chien", #"\b(chiens?|chiot\w*|canin\w*)\b"#),
+        ("echecs", #"\b(echecs|joueur d.?echecs|echiquier)\b"#),
+        ("musique", #"\b(musiqu\w*|musicien\w*|chanteur\w*|chanteus\w*|rock\b|jazz\b|piano|guitar\w*|orchestr\w*|concert\w*)\b"#),
+        ("medecin", #"\b(medecin\w*|docteur\w*|hopital|hopitaux|chirurgien\w*|medical\w*|urgences)\b"#),
+        ("avocat", #"\b(avocat\w*|tribunal|proces|juridique|procureur\w*|juge\w*)\b"#),
+        ("pompier", #"\b(pompier\w*|sapeur\w*|incendi\w*)\b"#),
         ("timetravel", #"\b(voyag\w* dans le temps|voyage temporel|boucle temporell\w*|temporel\w*|retour dans le passe)\b"#),
-        ("voiture_temps", #"\b(voiture\w*|delorean|bagnole\w*)\b"#),
+        ("voiture_temps", #"\b(delorean)\b"#),
         ("jeux_survie", #"\b(jeux? pour enfants?|jeux? d.?enfants?|jeux? de survie|jeu mortel|jeux? mortels?|un deux trois soleil|battle royale|squid game)\b"#),
         ("shonen_cosmique", #"\b(rayons? laser\w*|destruction de planete\w*|detrui\w* des? planete\w*|cheveux jaunes?|cheveux dores?|super saiyan\w*|kamehameha|transformation\w* cheveux)\b"#),
-        ("anime", #"\b(dessins? animes?|animes?|mangas?|ghibli|shonen|seinen|cartoon\w*)\b"#),
+        ("anime", #"\b(dessins? animes?|animes?|mangas?|ghibli|shonen|seinen|animation\s*japonaise|serie\s*d.?animation|film\s*d.?animation|cartoon\w*)\b"#),
         ("yakuza", #"\b(yakuzas?|pegr\w* japonais\w*)\b"#),
         ("mafia", #"\b(mafia\w*|mafieux|gangster\w*|parrain\w*|camorra|pegr\w*)\b"#),
         ("superhero", #"\b(super[\s-]?heros?|superhero\w*|marvel|dc comics|batman|spider[\s-]?man|avengers)\b"#),
@@ -804,26 +858,46 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         ("horreur", #"\b(horreur|epouvant\w*|flippant\w*|terrifiant\w*|fantome\w*|demon\w*)\b"#)
     ]
 
+    // UNIQUEMENT de vrais SUJETS (JAMAIS les formats "anime" ou "kdrama" !)
     private static let cloudSpecificConcepts: Set<String> = [
-        "boxe","timetravel","voiture_temps","jeux_survie","shonen_cosmique","anime","pdg","famille",
+        "boxe","voiture","moto","foot","basket","volley","velo","tennis","cuisine","dinosaure",
+        "vampire","avion","chien","echecs","musique","medecin","avocat","pompier",
+        "timetravel","voiture_temps","jeux_survie","shonen_cosmique","pdg","famille",
         "heritage","yakuza","mafia","superhero","braquage","reve","espace","prison","horreur"
     ]
 
     // Verrou thématique strict FR+EN vérifié UNIQUEMENT sur les VRAIES métadonnées (titre + synopsis réel — JAMAIS la 'reason' du LLM)
     private static let themeVerifyPatterns: [String: String] = [
-        "boxe": #"\b(boxe\w*|boxing|boxer\w*|prize\s?fight\w*|ring\b|heavyweight|poids lourds|mma\b|ufc\b|cage fight\w*|kickbox\w*|rocky\b|balboa|creed\b|lamotta|raging bull|muhammad ali|tyson|k\.o\.)\b"#,
-        "timetravel": #"\b(time travel\w*|voyag\w* dans le temps|voyage temporel|time machine|time loop|boucle temporell\w*|delorean|paradox\w*|back to the future|retour vers le futur|terminator|sent back in time|renvoye dans le passe)\b"#,
+        "boxe": #"\b(boxe\w*|boxing|boxer\w*|prize\s?fight\w*|ring\b|heavyweight|poids lourds|mma\b|ufc\b|cage fight\w*|kickbox\w*|rocky\b|balboa|creed\b|lamotta|raging bull|muhammad ali|tyson|k\.o\.|ippo|megalo box|ashita no joe)\b"#,
+        "voiture": #"\b(voiture\w*|car\b|cars\b|racing|racer|race\b|course\w*|drift\w*|street racing|rally\w*|rallye|formula|formule|f1\b|driver|pilote|motorsport|automobile|initial d|wangan|mf ghost|capeta|overtake|cyber formula|ex[\s-]?driver|speed racer|redline|igpx|fast\s*&?\s*furious|ford v ferrari|le mans|rush\b|gran turismo|taxi\b|baby driver|drive\b|kart\w*|circuit|volant|bolide|supercar|gt86|ae86|mach 5|nascar)\b"#,
+        "moto": #"\b(moto\w*|motorcycle|motorbike|biker|superbike|sons of anarchy|akira|bakuon)\b"#,
+        "foot": #"\b(foot\w*|soccer|tsubasa|olive et tom|blue lock|ao ashi|aoashi|inazuma|ballon|buteur|striker|goalkeeper|ted lasso)\b"#,
+        "basket": #"\b(basket\w*|nba|slam dunk|kuroko|dunk|hoops|space jam|coach carter)\b"#,
+        "volley": #"\b(volley\w*|haikyu\w*|karasuno)\b"#,
+        "velo": #"\b(velo\w*|cycl\w*|bicycle|bike|yowamushi pedal|tour de france)\b"#,
+        "tennis": #"\b(tennis|prince of tennis|challengers|king richard|wimbledon|roland garros|match point)\b"#,
+        "cuisine": #"\b(cuisin\w*|cook\w*|chef\b|culinar\w*|gastronom\w*|restaurant\w*|food wars|shokugeki|ratatouille|the bear|burnt|boiling point|patisser\w*|food truck|kitchen|bistrot)\b"#,
+        "dinosaure": #"\b(dinosaur\w*|jurassic|t[\s-]?rex|raptor|prehistor\w*)\b"#,
+        "vampire": #"\b(vampir\w*|dracula|nosferatu|blade\b|hellsing|castlevania|underworld|twilight|buffy)\b"#,
+        "avion": #"\b(avion\w*|airplane|plane\b|aircraft|aviation|flight|hijack|pilot\w*|air force|top gun|sully|non-stop|flightplan|porco rosso)\b"#,
+        "chien": #"\b(chien\w*|dog\b|dogs\b|puppy|canin\w*|hachi|hatchi|marley|beethoven|lassie|belle et sebastien)\b"#,
+        "echecs": #"\b(echec\w*|chess|queen.?s gambit|jeu de la dame|bobby fischer|grandmaster)\b"#,
+        "musique": #"\b(musiqu\w*|music\w*|singer|chanteur|chanteuse|band\b|rock\b|jazz\b|piano|guitar|orchestr|concert|whiplash|bocchi|k-on|beck|nana|your lie in april)\b"#,
+        "medecin": #"\b(medecin\w*|doctor|docteur|hospital|hopital|medical|surgeon|chirurg\w*|grey.?s anatomy|dr house|good doctor|urgences|scrubs|black jack)\b"#,
+        "avocat": #"\b(avocat\w*|lawyer|attorney|courtroom|trial|proces|tribunal|suits|better call saul|daredevil|ace attorney|lincoln lawyer|juridique)\b"#,
+        "pompier": #"\b(pompier\w*|firefighter|fireman|firemen|backdraft|fire force|chicago fire|incendie)\b"#,
+        "timetravel": #"\b(time travel\w*|voyag\w* dans le temps|voyage temporel|time machine|time loop|boucle temporell\w*|delorean|paradox\w*|back to the future|retour vers le futur|terminator|steins;gate|erased|sent back in time|renvoye dans le passe)\b"#,
         "voiture_temps": #"\b(delorean|back to the future|retour vers le futur|voiture\w*|car\b|time machine)\b"#,
         "jeux_survie": #"\b(squid game|battle royale|hunger games|alice in borderland|liar game|pyramid game|the 8 show|night has come|survival game|death game|jeux? mortels?|jeux? de survie|jeux? d.?enfants?|children.?s games?)\b"#,
         "shonen_cosmique": #"\b(dragon ball|saiyan|goku|vegeta|saint seiya|zodiaque|yu yu hakusho|hunter x hunter|one punch man|naruto|bleach|sonic x|kamehameha|cosmos|ki\b|nen\b|shinigami|super pouvoir\w*|energy beam|planete)\b"#,
-        "anime": #"\b(anime|animat\w*|dessin anime|manga|shonen|seinen|ghibli|cartoon|dragon ball|naruto|bleach|one piece|hunter x hunter|cowboy bebop|satoshi kon)\b"#,
+        "anime": #"\b(anime|animat\w*|dessin anime|manga|shonen|seinen|ghibli|cartoon|dragon ball|naruto|bleach|one piece|hunter x hunter|cowboy bebop|satoshi kon|initial d|wangan|mf ghost|capeta|overtake|cyber formula|ex[\s-]?driver|speed racer|redline|igpx|slam dunk|kuroko|tsubasa|blue lock|aoashi|haikyu|ippo|megalo box|shokugeki|food wars|yowamushi)\b"#,
         "pdg": #"\b(pdg|ceo\b|chaebol|milliardair\w*|billionaire|conglomerat\w*|tycoon|empire familial|patron\w*|heritier\w*|heir\b|executive|corporation|entreprise|boss\b|hotelier|riche\w*|wealthy)\b"#,
         "famille": #"\b(famill\w*|family|pere|mere|father|mother|frere\w*|soeur\w*|brother|sister|fils\b|fille\b|son\b|daughter|dynasti\w*|parents?|mariage|heritier\w*|heir)\b"#,
         "heritage": #"\b(heritag\w*|heritier\w*|heir\b|inheritance|succession|testament|dynasti\w*|fortune)\b"#,
         "yakuza": #"\b(yakuza|gokudo|triade?\w*|mafia japonaise|japanese mob|clan\b|tokyo|osaka|shinjuku|okinawa|kitano|miike)\b"#,
         "mafia": #"\b(mafia|mafieux|mob\b|mobster|gangster|cosa nostra|camorra|parrain|godfather|corleone|cartel|syndicat du crime|crime family|pegre|soprano|peaky blinders|scarface|affranchis|goodfellas|casino|donnie brasco)\b"#,
-        "superhero": #"\b(super[\s-]?heros?|superhero|batman|joker|gotham|spider[\s-]?man|marvel|dc comics|avengers|wolverine|logan|x-men|watchmen|daredevil|invincible|the boys|superman|iron man|justicier|vigilante|mutant|superpouvoir)\b"#,
-        "braquage": #"\b(heist|braquag\w*|braqueur\w*|bank rob\w*|robbery|casse\b|cambriolag\w*|voleur\w*|thief|thieves|ocean.?s|casa de papel|lupin|vault|coffre-fort)\b"#,
+        "superhero": #"\b(super[\s-]?heros?|superhero|batman|joker|gotham|spider[\s-]?man|marvel|dc comics|avengers|wolverine|logan|x-men|watchmen|daredevil|invincible|the boys|superman|iron man|justicier|vigilante|mutant|superpouvoir|one punch)\b"#,
+        "braquage": #"\b(heist|braquag\w*|braqueur\w*|bank rob\w*|robbery|casse\b|cambriolag\w*|voleur\w*|thief|thieves|ocean.?s|casa de papel|lupin|vault|coffre-fort|inception)\b"#,
         "reve": #"\b(dream\w*|reve\w*|subconscient|subconscious|inception|sommeil|sleep|nightmare|cauchemar|paprika)\b"#,
         "espace": #"\b(space\b|espace|spatial\w*|astronaut\w*|spaceship|vaisseau|planete?\w*|planet\w*|galax\w*|mars\b|moon\b|lune|interstellar|alien|nostromo|cosmos|orbit\w*)\b"#,
         "prison": #"\b(prison\w*|jail|inmate|detenu\w*|penitentiar\w*|alcatraz|shawshank|evasion|escape from|cellule|barreau\w*|carceral)\b"#,
@@ -853,30 +927,41 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         return false
     }
 
-    private static func passesStrictThemeGate(_ cand: CloudResolvedCandidate, specificReq: [String], actors: [String]) -> Bool {
-        if specificReq.isEmpty && actors.isEmpty { return true }
+    private static func passesStrictThemeGate(_ cand: CloudResolvedCandidate, subjectConcepts: [String], wantsAnime: Bool, unmatchedClues: [String], actors: [String]) -> Bool {
         if cand.fromVault {
-            if !specificReq.isEmpty {
-                var ok = false
-                for tag in specificReq {
-                    if cand.vaultThemes.contains(tag) { ok = true; break }
-                }
-                if !ok { return false }
+            if wantsAnime && !cand.vaultThemes.contains("anime") { return false }
+            if !subjectConcepts.isEmpty {
+                let req = subjectConcepts.count <= 2 ? subjectConcepts.count : 2
+                var hits = 0
+                for tag in subjectConcepts where cand.vaultThemes.contains(tag) { hits += 1 }
+                if hits < req { return false }
             }
             return true
         }
         let gStr = (cand.alt.preview.genres ?? []).joined(separator: " ")
         let blob = fold("\(cand.alt.preview.name) \(cand.origTitle) \(cand.realOverview) \(gStr)")
         guard blob.count >= 3 else { return false }
-        if !specificReq.isEmpty {
-            var matched = false
-            for tag in specificReq {
+        if wantsAnime {
+            let gLow = fold(gStr)
+            let isAnim = gLow.contains("animat") || gLow.contains("anime") || (themeVerifyPatterns["anime"].map { blob.range(of: $0, options: .regularExpression) != nil } ?? false)
+            if !isAnim { return false }
+        }
+        if !subjectConcepts.isEmpty {
+            let req = subjectConcepts.count <= 2 ? subjectConcepts.count : 2
+            var matched = 0
+            for tag in subjectConcepts {
                 if let pat = themeVerifyPatterns[tag], blob.range(of: pat, options: .regularExpression) != nil {
-                    matched = true
-                    break
+                    matched += 1
                 }
             }
-            if !matched { return false }
+            if matched < req { return false }
+        }
+        if subjectConcepts.isEmpty && actors.isEmpty && !unmatchedClues.isEmpty {
+            var anyClue = false
+            for w in unmatchedClues where w.count >= 3 {
+                if blob.contains(w) { anyClue = true; break }
+            }
+            if !anyClue { return false }
         }
         return true
     }
@@ -1014,9 +1099,9 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         guard !rawQ.isEmpty else { return nil }
         let qf = fold(rawQ)
 
-        // 1) Analyse sémantique AVANT tout appel LLM (indispensable pour le Verrou Anti-Hors-Sujet !)
+        // 1) Analyse sémantique AVANT tout appel LLM : séparation stricte FORMAT vs SUJET !
         let wantsMovieW = qf.range(of: #"\b(film|films|long[- ]metrage)\b"#, options: .regularExpression) != nil
-        let wantsSeriesW = qf.range(of: #"\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen)\b"#, options: .regularExpression) != nil
+        let wantsSeriesW = qf.range(of: #"\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen|animation)\b"#, options: .regularExpression) != nil
         let mentionsKdrama = qf.range(of: #"\b(k[\s-]?dramas?|drama\w* coreen\w*)\b"#, options: .regularExpression) != nil
         let hybridBoth = (wantsMovieW && mentionsKdrama) || (!wantsMovieW && !wantsSeriesW && !ctx.explicitType)
         let mediaType: String = {
@@ -1031,7 +1116,16 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                 concepts.append(tag)
             }
         }
-        let specificReq = concepts.filter { cloudSpecificConcepts.contains($0) }
+        let wantsAnime = concepts.contains("anime") || qf.range(of: #"\b(animation|anime|animes|manga|dessin anime)\b"#, options: .regularExpression) != nil
+        var subjectConcepts: [String] = []
+        for c in concepts where cloudSpecificConcepts.contains(c) {
+            subjectConcepts.append(c)
+        }
+        if subjectConcepts.contains("voiture") && subjectConcepts.contains("timetravel") {
+            subjectConcepts.removeAll { $0 == "voiture" }
+            if !subjectConcepts.contains("voiture_temps") { subjectConcepts.append("voiture_temps") }
+        }
+        let requiredSubjects = subjectConcepts.count <= 2 ? subjectConcepts.count : 2
         let originLang: String = {
             if qf.range(of: #"\b(k[\s-]?dramas?|coreen\w*|coree|chaebols?)\b"#, options: .regularExpression) != nil { return "ko" }
             if qf.range(of: #"\b(japonais\w*|japon|animes?|mangas?|yakuzas?|samourais?|ghibli)\b"#, options: .regularExpression) != nil { return "ja" }
@@ -1047,7 +1141,20 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
             }
         }
         let actors = Array(actorSet.prefix(2))
-        let wantsAnime = concepts.contains("anime")
+        let formatIgnoreWords: Set<String> = ["animation","anime","animes","dessin","dessins","japonais","japonaise","japon","coreen","coreenne","coree","francais","francaise","americain","americaine","serie","series","film","films","drama","dramas","kdrama","manga","mangas","classique","classiques","recent","recente","niche","acteur","actrice","annees","annee","histoire","genre","style","truc","chose","quelque","cherche","voudrais","regarder","propose","trouve"]
+        var unmatchedFr: [String] = []
+        for rawKw in ctx.freeKeywords {
+            let w = fold(rawKw)
+            if w.count < 4 || formatIgnoreWords.contains(w) { continue }
+            var inActor = false
+            for a in actors where a.contains(w) { inActor = true; break }
+            if inActor { continue }
+            var inConcept = false
+            for (_, pat) in cloudConceptRules {
+                if w.range(of: pat, options: .regularExpression) != nil { inConcept = true; break }
+            }
+            if !inConcept { unmatchedFr.append(w) }
+        }
 
         func yearBonus(_ yr: Int, strongTheme: Bool) -> Double {
             guard yr > 0, (targetYr != nil || minYr != nil) else { return 0 }
@@ -1061,7 +1168,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
 
         var scored: [(Double, CinephileAlternative)] = []
 
-        // A) Coffre encyclopédique 100 % vérifié EN PREMIER (zéro hors-sujet, zéro hallucination)
+        // A) Coffre encyclopédique 100 % vérifié EN PREMIER — MATCH STRICT ET (ALL) sur les sujets + format !
         for v in cloudEncyclopedicVault {
             if isExcl(v.id, v.type, v.name) { continue }
             var actorHits = 0
@@ -1072,19 +1179,23 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
             }
             if !actors.isEmpty && actorHits < actors.count { continue }
             let originOk = originLang.isEmpty || v.lang == originLang
-            let allowAsia = originLang == "ko" && specificReq.contains("jeux_survie") && v.themes.contains("jeux_survie")
+            let allowAsia = originLang == "ko" && subjectConcepts.contains("jeux_survie") && v.themes.contains("jeux_survie")
             if ["ko","ja","fr"].contains(originLang) && !originOk && !allowAsia { continue }
             if wantsAnime && !v.themes.contains("anime") { continue }
             var ovAll = 0
             for c in concepts where v.themes.contains(c) { ovAll += 1 }
             var ovSpec = 0
-            for c in specificReq where v.themes.contains(c) { ovSpec += 1 }
+            for c in subjectConcepts where v.themes.contains(c) { ovSpec += 1 }
+            let vBlob = fold("\(v.name) \(v.orig) \(v.pitch)")
+            var unmHits = 0
+            for w in unmatchedFr where vBlob.contains(w) { unmHits += 1 }
             if actors.isEmpty {
-                if !specificReq.isEmpty && ovSpec == 0 { continue }
-                if specificReq.isEmpty && ovAll == 0 && !( !originLang.isEmpty && originOk ) { continue }
+                if !subjectConcepts.isEmpty && ovSpec < requiredSubjects { continue }
+                if subjectConcepts.isEmpty && !unmatchedFr.isEmpty && unmHits == 0 { continue }
+                if subjectConcepts.isEmpty && unmatchedFr.isEmpty && ovAll == 0 && !( !originLang.isEmpty && originOk ) { continue }
             }
-            var sc = 110.0 + Double(actorHits) * 190.0 + Double(ovSpec) * 105.0 + Double(ovAll) * 35.0 + yearBonus(v.year, strongTheme: ovSpec > 0)
-            if !specificReq.isEmpty && ovSpec == specificReq.count { sc += 130.0 }
+            var sc = 110.0 + Double(actorHits) * 190.0 + Double(ovSpec) * 115.0 + Double(ovAll) * 35.0 + Double(unmHits) * 120.0 + yearBonus(v.year, strongTheme: ovSpec > 0 || unmHits > 0)
+            if !subjectConcepts.isEmpty && ovSpec == subjectConcepts.count { sc += 140.0 }
             if !originLang.isEmpty && originOk { sc += 65.0 }
             else if originLang.isEmpty && (v.themes.contains("kdrama") || v.lang == "ko" || v.lang == "zh") && !v.themes.contains("jeux_survie") { sc -= 75.0 }
             if !hybridBoth { sc += (v.type == mediaType ? 45.0 : -35.0) }
@@ -1099,11 +1210,11 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
             scored.append((sc, CinephileAlternative(preview: meta, runtimeMinutes: v.runtime, pitch: v.pitch)))
         }
 
-        // B) LLM Cloud officiel PirateFlix -> STRICTEMENT FILTRÉ par passesStrictThemeGate sur ses VRAIES métadonnées !
+        // B) LLM Cloud officiel PirateFlix -> STRICTEMENT FILTRÉ par passesStrictThemeGate (ALL subjects + wantsAnime) !
         var strongVault = 0
         for s in scored where s.0 >= 230.0 { strongVault += 1 }
         var llmInterp = ""
-        if rawQ.count >= 6 && Date() >= pollinationsCooldownUntil && (strongVault < 8 || !actors.isEmpty || !ctx.referenceTitle.isEmpty),
+        if rawQ.count >= 6 && Date() >= pollinationsCooldownUntil && (strongVault < 8 || !actors.isEmpty || !ctx.referenceTitle.isEmpty || !unmatchedFr.isEmpty),
            let llmUrl = URL(string: "https://text.pollinations.ai/openai") {
             let bodyObj: [String: Any] = [
                 "model": "openai",
@@ -1119,7 +1230,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                 req.httpMethod = "POST"
                 req.timeoutInterval = 7.0
                 req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-                req.setValue("PirateFlix-Apple/6.9", forHTTPHeaderField: "User-Agent")
+                req.setValue("PirateFlix-Apple/7.0", forHTTPHeaderField: "User-Agent")
                 req.httpBody = bodyData
                 if let (data, resp) = try? await URLSession.shared.data(for: req),
                    let http = resp as? HTTPURLResponse {
@@ -1140,8 +1251,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                             for (idx, o) in arr.prefix(16).enumerated() {
                                 if let cand = await resolveCloudLlmItem(o, apiKey: apiKey, rank: idx + 1),
                                    !isExcl(cand.alt.preview.id, cand.alt.preview.type, cand.alt.preview.name) {
-                                    // VERROU ABSOLU ANTI-HORS-SUJET : rejette tout titre LLM hors-sujet !
-                                    if !passesStrictThemeGate(cand, specificReq: specificReq, actors: actors) { continue }
+                                    if !passesStrictThemeGate(cand, subjectConcepts: subjectConcepts, wantsAnime: wantsAnime, unmatchedClues: unmatchedFr, actors: actors) { continue }
                                     let yrI = Int(firstMatch(#"\d{4}"#, in: cand.alt.preview.releaseInfo ?? "")?.first ?? "") ?? 0
                                     var sc = 160.0 + max(0.0, 80.0 - Double(cand.rank * 4)) + yearBonus(yrI, strongTheme: true)
                                     if !hybridBoth { sc += (cand.alt.preview.type == mediaType ? 40.0 : -35.0) }
@@ -1157,8 +1267,10 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         // C) Complément Wikipédia FR Cloud -> aussi verrouillé par passesStrictThemeGate !
         var strongAfterLlm = 0
         for s in scored where s.0 >= 200.0 { strongAfterLlm += 1 }
-        if strongAfterLlm < 6 && !ctx.freeKeywords.isEmpty {
-            let wikiItems = await searchWikipediaFrImdb(ctx.freeKeywords.joined(separator: " "), wantType: mediaType)
+        if strongAfterLlm < 6 && (!unmatchedFr.isEmpty || !subjectConcepts.isEmpty) {
+            let parts = (wantsAnime ? ["anime"] : []) + Array((unmatchedFr + subjectConcepts).prefix(4))
+            let wQuery = parts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            let wikiItems = wQuery.isEmpty ? [] : await searchWikipediaFrImdb(wQuery, wantType: mediaType)
             for w in wikiItems where !isExcl(w.id, w.type, w.name) {
                 let cand = CloudResolvedCandidate(
                     alt: CinephileAlternative(preview: w, runtimeMinutes: 0, pitch: buildPitch(preview: w, runtime: 0, ctx: ctx)),
@@ -1168,7 +1280,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                     vaultThemes: [],
                     rank: 20
                 )
-                if !passesStrictThemeGate(cand, specificReq: specificReq, actors: actors) { continue }
+                if !passesStrictThemeGate(cand, subjectConcepts: subjectConcepts, wantsAnime: wantsAnime, unmatchedClues: unmatchedFr, actors: actors) { continue }
                 scored.append((95.0, cand.alt))
             }
         }

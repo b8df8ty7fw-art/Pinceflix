@@ -1,8 +1,8 @@
 {
-  "version": "6.9.0",
-  "build": 194,
+  "version": "7.0.0",
+  "build": 195,
   "releaseDate": "2027-01-01",
-  "notes": "v6.9.0 — CinéChat IA 100 % verrouillé anti-hors-sujet sur toutes les plateformes (vérification stricte sur les vraies métadonnées, zéro hallucination, zéro hors-sujet même en cliquant sur Autre) + Bandes-annonces corrigées (zéro Erreur 153) avec choix VF / VOSTFR et sous-titres FR intégrés partout.",
+  "notes": "v7.0.0 — CinéChat IA nouvelle génération : séparation stricte Format (Animé, Film, Série, K-Drama) vs Sujet avec verrou ET obligatoire (impossible qu'un animé générique comme Hunter x Hunter sorte pour « animé de voiture » -> Initial D, Wangan Midnight, MF Ghost, Capeta, Overtake!, Redline…), +34 œuvres cultes vérifiées, résolution Wikipédia/Cinemeta universelle et correction complète de la mise en page des boutons CinéChat sur mobile.",
   "webUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",
