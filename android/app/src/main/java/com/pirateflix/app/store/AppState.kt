@@ -1492,27 +1492,46 @@ class AppState(application: Application) : AndroidViewModel(application) {
         val fam = mediaFamily(seed.type)
         val seedBase = canonicalBaseId(seed.id)
         val seedNorm = normalizeTitle(seed.name)
-        val seedTokens = seed.name.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }.toSet()
-        val seedGenres = StremioClient.translateGenres(seed.genres).map { it.lowercase() }.toSet()
+        val stopWords = setOf(
+            "the","and","for","with","from","that","this","new","old","big","bad","good","one","two","last","first",
+            "dark","king","queen","man","men","woman","girl","boy","day","night","world","life","love","dead","death",
+            "war","game","house","home","city","time","story","les","des","une","pour","dans","avec","sans","sur","roi","reine"
+        )
+        val seedTokens = seed.name.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 4 && it !in stopWords }.toSet()
+        val seedGenresEn = seed.genres.map { StremioClient.toCinemetaEnglishGenre(it) }.filter(String::isNotBlank).toSet()
+        val seedAnim = "Animation" in seedGenresEn
+        val seedKorean = seed.originalLanguage.equals("ko", ignoreCase = true) ||
+            seed.genres.any { it.contains("k-drama", ignoreCase = true) || it.contains("kdrama", ignoreCase = true) }
         val kidsOnly = activeProfileIsKidsMode
         val seen = mutableSetOf(seed.uniqueKey)
         val scored = mutableListOf<Pair<MetaPreview, Double>>()
         for (m in homeRows.flatMap { it.items }) {
             if (mediaFamily(m.type) != fam) continue
             if (m.poster.isNullOrBlank() && m.background.isNullOrBlank()) continue
+            if (StremioClient.isPoisonedAddonTitle(m.name)) continue
             if (canonicalBaseId(m.id) == seedBase) continue
             val mNorm = normalizeTitle(m.name)
             if (seedNorm.isNotBlank() && mNorm == seedNorm) continue
             if (isDisliked(m) || (kidsOnly && !StremioClient.isAllowedInKidsMode(m))) continue
             if (!seen.add(m.uniqueKey)) continue
-            var sc = 0.0
-            val mTokens = m.name.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 3 }.toSet()
+            val mGenresEn = m.genres.map { StremioClient.toCinemetaEnglishGenre(it) }.filter(String::isNotBlank).toSet()
+            val mAnim = "Animation" in mGenresEn
+            if (seedAnim != mAnim) continue
+            val mKorean = m.originalLanguage.equals("ko", ignoreCase = true) ||
+                m.genres.any { it.contains("k-drama", ignoreCase = true) || it.contains("kdrama", ignoreCase = true) }
+            val mTokens = m.name.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 4 && it !in stopWords }.toSet()
             val commonWords = seedTokens.intersect(mTokens).size
-            if (commonWords > 0) sc += commonWords * 14.0
-            val mGenres = StremioClient.translateGenres(m.genres).map { it.lowercase() }.toSet()
-            sc += seedGenres.intersect(mGenres).size * 4.5
-            m.imdbRating?.toDoubleOrNull()?.let { sc += (it - 5.5) * 0.6 }
-            if (sc > 0.5) scored.add(m to sc)
+            val ovGenres = seedGenresEn.intersect(mGenresEn)
+            val specOv = ovGenres.count { it != "Drama" }
+            if (seedKorean && !mKorean && specOv < 2) continue
+            val qualifies = commonWords > 0
+                || (seedKorean && mKorean && ovGenres.isNotEmpty())
+                || (seedGenresEn.size >= 2 && ovGenres.size >= 2)
+                || (seedGenresEn.size == 1 && specOv >= 1)
+            if (!qualifies) continue
+            var sc = commonWords * 22.0 + specOv * 11.0 + ovGenres.size * 6.0 + (if (seedKorean && mKorean) 20.0 else 0.0)
+            m.imdbRating?.toDoubleOrNull()?.let { sc += it * 0.1 }
+            scored.add(m to sc)
         }
         return scored.sortedByDescending { it.second }.map { it.first }.take(16)
     }

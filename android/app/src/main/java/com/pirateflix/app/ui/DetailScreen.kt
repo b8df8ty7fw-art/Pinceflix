@@ -277,7 +277,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
         launch {
             val seedPreview = enriched.toPreview()
             val tmdbRecs = StremioClient.fetchRecommendations(seedPreview, appState.effectiveTmdbApiKey, enriched.streamId)
-            val fallbackRecs = appState.relatedRecommendationsFromCatalog(seedPreview)
+            val fallbackRecs = if (tmdbRecs.size < 10) appState.relatedRecommendationsFromCatalog(seedPreview) else emptyList()
             val kidsOnly = appState.activeProfileIsKidsMode
             val seenKeys = mutableSetOf(preview.uniqueKey, seedPreview.uniqueKey)
             similarRecs = (tmdbRecs + fallbackRecs).filter { m ->

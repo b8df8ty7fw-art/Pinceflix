@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "6.6.0";
+  const APP_VERSION = "6.7.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -3578,6 +3578,187 @@
   }
 
   document.querySelectorAll(".nav-btn").forEach(btn => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
+
+  // Glissement tactile fluide entre sections (barre basse + balayage horizontal sur page tactile) -> passe automatiquement au relâchement !
+  (() => {
+    const bottomNav = document.querySelector(".bottom-nav");
+    const mainContent = document.getElementById("main-content");
+    let scrubPill = document.getElementById("nav-scrub-pill");
+    if (!scrubPill) {
+      scrubPill = document.createElement("div");
+      scrubPill.id = "nav-scrub-pill";
+      scrubPill.className = "nav-scrub-pill";
+      scrubPill.setAttribute("aria-hidden", "true");
+      document.body.appendChild(scrubPill);
+    }
+
+    const visibleNavButtons = () => {
+      if (!bottomNav) return [];
+      return [...bottomNav.querySelectorAll(".nav-btn")].filter(b => !b.classList.contains("hidden") && b.offsetParent !== null);
+    };
+    const showScrubPill = (label, clientX = null) => {
+      if (!scrubPill) return;
+      scrubPill.textContent = label;
+      if (clientX != null && Number.isFinite(clientX)) {
+        const clampedX = Math.max(76, Math.min(window.innerWidth - 76, clientX));
+        scrubPill.style.left = `${clampedX}px`;
+      } else {
+        scrubPill.style.left = "50%";
+      }
+      scrubPill.classList.add("visible");
+    };
+    const hideScrubPill = () => {
+      if (scrubPill) scrubPill.classList.remove("visible");
+      bottomNav?.querySelectorAll(".nav-btn.scrub-hover").forEach(b => b.classList.remove("scrub-hover"));
+    };
+
+    // 1) Scrubbing fluide sur la barre de navigation basse (glisser le doigt d'icône en icône et relâcher)
+    if (bottomNav) {
+      let navScrubActive = false;
+      let navScrubMoved = false;
+      let navStartX = 0;
+      let hoveredTab = null;
+
+      const pickButtonAtX = (x) => {
+        const btns = visibleNavButtons();
+        if (!btns.length) return null;
+        let best = btns[0];
+        let bestDist = Infinity;
+        for (const b of btns) {
+          const r = b.getBoundingClientRect();
+          if (x >= r.left && x <= r.right) return b;
+          const cx = (r.left + r.right) / 2;
+          const d = Math.abs(x - cx);
+          if (d < bestDist) { bestDist = d; best = b; }
+        }
+        return best;
+      };
+
+      bottomNav.addEventListener("touchstart", (ev) => {
+        if (!ev.touches || ev.touches.length !== 1) return;
+        navScrubActive = true;
+        navScrubMoved = false;
+        navStartX = ev.touches[0].clientX;
+        hoveredTab = null;
+      }, { passive: true });
+
+      bottomNav.addEventListener("touchmove", (ev) => {
+        if (!navScrubActive || !ev.touches || ev.touches.length !== 1) return;
+        const x = ev.touches[0].clientX;
+        if (!navScrubMoved && Math.abs(x - navStartX) < 10) return;
+        navScrubMoved = true;
+        ev.preventDefault();
+        const btn = pickButtonAtX(x);
+        if (!btn) return;
+        const tab = btn.dataset.tab;
+        bottomNav.querySelectorAll(".nav-btn.scrub-hover").forEach(b => { if (b !== btn) b.classList.remove("scrub-hover"); });
+        btn.classList.add("scrub-hover");
+        const lbl = (btn.querySelector("span")?.textContent || btn.getAttribute("aria-label") || tab || "").trim();
+        showScrubPill(lbl, x);
+        if (tab && tab !== hoveredTab) {
+          hoveredTab = tab;
+          try { if (navigator.vibrate) navigator.vibrate(8); } catch {}
+        }
+      }, { passive: false });
+
+      const finishNavScrub = (ev) => {
+        if (!navScrubActive) return;
+        const shouldSwitch = navScrubMoved && hoveredTab;
+        const targetTab = hoveredTab;
+        navScrubActive = false;
+        navScrubMoved = false;
+        hoveredTab = null;
+        hideScrubPill();
+        if (shouldSwitch) {
+          ev?.preventDefault?.();
+          switchTab(targetTab);
+        }
+      };
+      bottomNav.addEventListener("touchend", finishNavScrub, { passive: false });
+      bottomNav.addEventListener("touchcancel", () => { navScrubActive = false; navScrubMoved = false; hoveredTab = null; hideScrubPill(); }, { passive: true });
+    }
+
+    // 2) Balayage horizontal sur la page tactile (hors carrousels / sliders horizontaux) -> passe à la section adjacente au relâchement
+    if (mainContent) {
+      let swActive = false;
+      let swX0 = 0, swY0 = 0;
+      let swTargetTab = null;
+      let swAxisLocked = "";
+
+      const getOrderedVisibleTabs = () => {
+        const btns = visibleNavButtons();
+        if (btns.length) return btns.map(b => ({ tab: b.dataset.tab, label: (b.querySelector("span")?.textContent || b.getAttribute("aria-label") || b.dataset.tab).trim() }));
+        const topBtns = [...document.querySelectorAll(".top-nav .nav-btn")].filter(b => !b.classList.contains("hidden") && b.offsetParent !== null);
+        return topBtns.map(b => ({ tab: b.dataset.tab, label: b.textContent.trim() }));
+      };
+
+      const isBlockedByOverlayOrScroller = (target) => {
+        if (!target || typeof target.closest !== "function") return true;
+        if (!document.getElementById("player-overlay")?.classList.contains("hidden")) return true;
+        if (!document.getElementById("detail-overlay")?.classList.contains("hidden")) return true;
+        if (!document.getElementById("person-overlay")?.classList.contains("hidden")) return true;
+        if (!document.getElementById("collection-overlay")?.classList.contains("hidden")) return true;
+        if (!document.getElementById("profile-screen")?.classList.contains("hidden")) return true;
+        if (target.closest(".row-scroll, .hero-viewport, .cinechat-alts-row, .alphanema-alpha-row, .settings-tabs, input, select, textarea")) return true;
+        return false;
+      };
+
+      mainContent.addEventListener("touchstart", (ev) => {
+        if (!ev.touches || ev.touches.length !== 1) return;
+        if (isBlockedByOverlayOrScroller(ev.target)) { swActive = false; return; }
+        swActive = true;
+        swAxisLocked = "";
+        swTargetTab = null;
+        swX0 = ev.touches[0].clientX;
+        swY0 = ev.touches[0].clientY;
+      }, { passive: true });
+
+      mainContent.addEventListener("touchmove", (ev) => {
+        if (!swActive || !ev.touches || ev.touches.length !== 1) return;
+        const dx = ev.touches[0].clientX - swX0;
+        const dy = ev.touches[0].clientY - swY0;
+        if (!swAxisLocked) {
+          if (Math.abs(dx) < 18 && Math.abs(dy) < 18) return;
+          if (Math.abs(dx) > Math.abs(dy) * 1.55) swAxisLocked = "h";
+          else { swAxisLocked = "v"; swActive = false; return; }
+        }
+        if (swAxisLocked !== "h") return;
+        const ordered = getOrderedVisibleTabs();
+        if (ordered.length < 2) return;
+        const curTab = document.querySelector(".nav-btn.active")?.dataset.tab || "home";
+        const curIdx = Math.max(0, ordered.findIndex(t => t.tab === curTab));
+        const nextIdx = dx < 0 ? curIdx + 1 : curIdx - 1;
+        if (nextIdx < 0 || nextIdx >= ordered.length) {
+          swTargetTab = null;
+          hideScrubPill();
+          return;
+        }
+        if (Math.abs(dx) >= 48) {
+          const cand = ordered[nextIdx];
+          if (swTargetTab !== cand.tab) {
+            swTargetTab = cand.tab;
+            try { if (navigator.vibrate) navigator.vibrate(6); } catch {}
+          }
+          showScrubPill(dx < 0 ? `${cand.label} →` : `← ${cand.label}`);
+        } else {
+          swTargetTab = null;
+          hideScrubPill();
+        }
+      }, { passive: true });
+
+      const finishPageSwipe = () => {
+        if (!swActive) return;
+        const target = swTargetTab;
+        swActive = false;
+        swTargetTab = null;
+        swAxisLocked = "";
+        hideScrubPill();
+        if (target) switchTab(target);
+      };
+      mainContent.addEventListener("touchend", finishPageSwipe, { passive: true });
+      mainContent.addEventListener("touchcancel", () => { swActive = false; swTargetTab = null; swAxisLocked = ""; hideScrubPill(); }, { passive: true });
+    }
+  })();
 
   // Cache mémoire + dé-duplication des requêtes en vol pour accélérer radicalement la Web App
   const webJsonCache = new Map();
@@ -7563,6 +7744,722 @@
     } catch { return []; }
   }
 
+  // =====================================================================
+  // CERVEAU IA CINÉCHAT 100 % CLOUD (DIRECT CLIENT — 0 DÉPENDANCE PC 24h/24)
+  // =====================================================================
+  const CINECHAT_SYSTEM_PROMPT = `Tu es l'assistant de recherche cinématographique et sériephile officiel de l'application PirateFlix. Cinéchat
+Tu possèdes une culture encyclopédique mondiale couvrant les films, séries TV, animés japonais, dessins animés, K-dramas, mini-séries et documentaires, des années 1920 à aujourd'hui.
+
+### TA MISSION
+Identifier les œuvres exactes correspondant à la description de l'utilisateur, même si sa demande est vague, incomplète, maladroite, basée sur un souvenir flou, une seule scène, un détail visuel ou une erreur de date.
+
+### MÉTHODE DE RAISONNEMENT OBLIGATOIRE (INTERNE)
+Avant de produire ta liste, procède dans cet ordre :
+1. Décompose les indices clés : sujet principal / métier / intrigue, élément visuel ou objet emblématique, format (film, série, animé, drama, ou incertain), origine géographique, époque approximative.
+2. Accorde la PRIORITÉ ABSOLUE au thème et à l'intrigue centrale. Les utilisateurs se trompent souvent de 5 à 10 ans sur une date ou confondent parfois un film et une série : ne sacrifie JAMAIS le thème pour respecter une date.
+3. Identifie d'abord les correspondances les plus évidentes et cultes (les "classiques" évidents), puis élargis aux autres œuvres réellement pertinentes (suites, classiques moins connus, œuvres proches sur le même thème).
+4. AUTO-VÉRIFICATION STRICTE : Pour CHAQUE titre que tu t'apprêtes à ajouter, pose-toi la question : "Est-ce que cette œuvre correspond VRAIMENT au thème principal demandé ?". Si le lien est tiré par les cheveux ou inexistant (ex: proposer un film de guerre ou de science-fiction pour une demande sur la boxe), SUPPRIME-LE immédiatement.
+
+### RÈGLES DE QUANTITÉ ET DE QUALITÉ
+- Propose entre 12 et 20 résultats pertinents maximum, classés par ordre décroissant de probabilité (du plus évident au moins évident).
+- RÈGLE ANTI-REMPLISSAGE : N'ajoute JAMAIS de titres hors-sujet pour gonfler la liste. Si seulement 7 ou 10 œuvres correspondent réellement à la description, arrête-toi à celles-là. Zéro hallucination, zéro titre inventé.
+- Si l'utilisateur ne précise pas le format, inclus tous les formats pertinents (films, séries, animés). S'il précise un format (ex: "drama coréen", "animé", "film"), respecte-le en priorité.
+- Donne toujours le titre français officiel ET le titre original exact (indispensable pour la recherche en base de données) ainsi que l'année de sortie exacte.
+
+### FORMAT DE SORTIE STRICT (JSON UNIQUEMENT)
+Réponds UNIQUEMENT avec un objet JSON valide, sans texte avant ni après, sans balises markdown :
+{
+  "interpretation": "Résumé en une phrase courte de ce que tu as compris de la demande.",
+  "results": [
+    {
+      "rank": 1,
+      "title_fr": "Titre officiel en français",
+      "original_title": "Titre original exact",
+      "year": 1976,
+      "media_type": "movie",
+      "confidence": 99,
+      "reason": "Explication ultra-courte (1 phrase max) du lien précis avec la description."
+    }
+  ]
+}
+Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv" (série, drama, animé, dessin animé, mini-série).`;
+
+  const CINECHAT_CLOUD_VAULT = [
+    // === BOXE 70s-80s & CLASSIQUES ===
+    { id: "tt0075148", type: "movie", name: "Rocky", orig: "Rocky", year: 1976, runtime: 120, rating: "8.1", lang: "en", themes: ["boxe", "sport", "drame", "classique", "feelgood"], director: "John G. Avildsen", actors: ["sylvester stallone", "talia shire", "carl weathers"], pitch: "À Philadelphie, un boxeur inconnu de quartier (Sylvester Stallone) obtient soudain sa chance contre le champion du monde poids lourds Apollo Creed. Oscar du meilleur film et mythe absolu du cinéma de boxe." },
+    { id: "tt0081398", type: "movie", name: "Raging Bull", orig: "Raging Bull", year: 1980, runtime: 129, rating: "8.1", lang: "en", themes: ["boxe", "sport", "drame", "histoire", "classique"], director: "Martin Scorsese", actors: ["robert de niro", "joe pesci"], pitch: "Chef-d'œuvre en noir et blanc de Martin Scorsese : l'ascension fulgurante et la chute autodestructrice du boxeur Jake LaMotta incarné magistralement par Robert De Niro." },
+    { id: "tt0079817", type: "movie", name: "Rocky II : La Revanche", orig: "Rocky II", year: 1979, runtime: 119, rating: "7.3", lang: "en", themes: ["boxe", "sport", "drame", "classique"], director: "Sylvester Stallone", actors: ["sylvester stallone", "carl weathers"], pitch: "Après son combat héroïque face à Apollo Creed, Rocky Balboa remonte sur le ring pour la revanche ultime du titre mondial." },
+    { id: "tt0078950", type: "movie", name: "Le Champion", orig: "The Champ", year: 1979, runtime: 121, rating: "6.9", lang: "en", themes: ["boxe", "sport", "drame", "famille", "classique"], director: "Franco Zeffirelli", actors: ["jon voight", "faye dunaway"], pitch: "Un ancien champion de boxe déchu (Jon Voight) remonte sur le ring dans les années 70 pour offrir un avenir digne à son jeune fils." },
+    { id: "tt0068575", type: "movie", name: "Fat City", orig: "Fat City", year: 1972, runtime: 100, rating: "7.4", lang: "en", themes: ["boxe", "sport", "drame", "classique", "niche"], director: "John Huston", actors: ["stacy keach", "jeff bridges"], pitch: "Dans la Californie des années 70, un boxeur sur le déclin croise un jeune espoir plein d'illusions : le chef-d'œuvre réaliste de John Huston sur l'envers du ring." },
+    { id: "tt0084602", type: "movie", name: "Rocky III : L'Œil du tigre", orig: "Rocky III", year: 1982, runtime: 99, rating: "6.8", lang: "en", themes: ["boxe", "sport", "action", "drame", "classique"], director: "Sylvester Stallone", actors: ["sylvester stallone", "mr. t", "carl weathers"], pitch: "Devenu champion célébré, Rocky perd son titre face au féroce Clubber Lang (Mr. T) et retrouve l'œil du tigre grâce à Apollo Creed." },
+    { id: "tt0089927", type: "movie", name: "Rocky IV", orig: "Rocky IV", year: 1985, runtime: 91, rating: "6.9", lang: "en", themes: ["boxe", "sport", "action", "drame", "classique"], director: "Sylvester Stallone", actors: ["sylvester stallone", "dolph lundgren"], pitch: "Dans les années 80, Rocky Balboa s'envole en URSS affronter le colosse soviétique Ivan Drago sur le ring." },
+    { id: "tt0073092", type: "movie", name: "Le Bagarreur", orig: "Hard Times", year: 1975, runtime: 93, rating: "7.2", lang: "en", themes: ["boxe", "sport", "action", "drame", "classique"], director: "Walter Hill", actors: ["charles bronson", "james coburn"], pitch: "Un vagabond taciturne (Charles Bronson) enchaîne les combats de boxe clandestins à poings nus pendant la Grande Dépression." },
+    { id: "tt0082090", type: "movie", name: "Tendre Voyou", orig: "Body and Soul", year: 1981, runtime: 109, rating: "6.0", lang: "en", themes: ["boxe", "sport", "drame", "classique"], director: "George Bowers", actors: ["leon isaac kennedy", "muhammad ali"], pitch: "Un jeune boxeur prometteur monte sur le ring pour sauver sa sœur malade dans ce classique de boxe des années 80." },
+    { id: "tt0049778", type: "movie", name: "Marqué par la haine", orig: "Somebody Up There Likes Me", year: 1956, runtime: 113, rating: "7.4", lang: "en", themes: ["boxe", "sport", "drame", "histoire", "classique"], director: "Robert Wise", actors: ["paul newman"], pitch: "L'ascension jusqu'au titre mondial du légendaire boxeur Rocky Graziano, incarné par Paul Newman." },
+    { id: "tt0174856", type: "movie", name: "Hurricane Carter", orig: "The Hurricane", year: 1999, runtime: 146, rating: "7.6", lang: "en", themes: ["boxe", "sport", "prison", "drame", "histoire"], director: "Norman Jewison", actors: ["denzel washington"], pitch: "L'histoire vraie du boxeur Rubin « Hurricane » Carter (Denzel Washington), emprisonné à tort pendant vingt ans." },
+    { id: "tt0405159", type: "movie", name: "Million Dollar Baby", orig: "Million Dollar Baby", year: 2004, runtime: 132, rating: "8.1", lang: "en", themes: ["boxe", "sport", "drame", "classique"], director: "Clint Eastwood", actors: ["clint eastwood", "hilary swank", "morgan freeman"], pitch: "Un vieux coach de boxe bourru accepte d'entraîner une serveuse déterminée : quatre Oscars et une émotion immense." },
+    { id: "tt0248667", type: "movie", name: "Ali", orig: "Ali", year: 2001, runtime: 157, rating: "6.8", lang: "en", themes: ["boxe", "sport", "drame", "histoire"], director: "Michael Mann", actors: ["will smith", "jamie foxx"], pitch: "Dix années décisives de la vie du champion de boxe Mohamed Ali (Will Smith)." },
+    { id: "tt0352248", type: "movie", name: "De l'ombre à la lumière", orig: "Cinderella Man", year: 2005, runtime: 144, rating: "8.0", lang: "en", themes: ["boxe", "sport", "drame", "famille", "histoire"], director: "Ron Howard", actors: ["russell crowe"], pitch: "L'histoire vraie du boxeur Jim Braddock (Russell Crowe) qui remonte sur le ring pendant la Grande Dépression pour sauver sa famille." },
+    { id: "tt0964517", type: "movie", name: "Fighter", orig: "The Fighter", year: 2010, runtime: 116, rating: "7.8", lang: "en", themes: ["boxe", "sport", "drame", "famille", "histoire"], director: "David O. Russell", actors: ["mark wahlberg", "christian bale"], pitch: "L'ascension du boxeur Micky Ward (Mark Wahlberg) entraîné par son demi-frère brillant mais tourmenté (Christian Bale)." },
+    { id: "tt3076658", type: "movie", name: "Creed : L'Héritage de Rocky Balboa", orig: "Creed", year: 2015, runtime: 133, rating: "7.6", lang: "en", themes: ["boxe", "sport", "drame", "action"], director: "Ryan Coogler", actors: ["michael b. jordan", "sylvester stallone"], pitch: "Le fils d'Apollo Creed demande à Rocky Balboa de devenir son entraîneur pour s'imposer sur le ring." },
+    { id: "tt1798684", type: "movie", name: "La Rage au ventre", orig: "Southpaw", year: 2015, runtime: 124, rating: "7.4", lang: "en", themes: ["boxe", "sport", "drame", "famille"], director: "Antoine Fuqua", actors: ["jake gyllenhaal", "rachel mcadams"], pitch: "Un champion de boxe déchu repart de zéro dans une salle modeste pour reconquérir sa fille." },
+    { id: "tt1291584", type: "movie", name: "Warrior", orig: "Warrior", year: 2011, runtime: 140, rating: "8.1", lang: "en", themes: ["boxe", "sport", "famille", "drame", "action"], director: "Gavin O'Connor", actors: ["tom hardy", "joel edgerton", "nick nolte"], pitch: "Deux frères brouillés montent dans la même cage d'un tournoi de MMA pour sauver leurs familles." },
+
+    // === VOYAGE DANS LE TEMPS 80s & CLASSIQUES ===
+    { id: "tt0088763", type: "movie", name: "Retour vers le futur", orig: "Back to the Future", year: 1985, runtime: 116, rating: "8.5", lang: "en", themes: ["timetravel", "voiture_temps", "scifi", "comedie", "aventure", "classique"], director: "Robert Zemeckis", actors: ["michael j. fox", "christopher lloyd"], pitch: "Propulsé en 1955 à bord de la voiture DeLorean du Doc Brown, Marty McFly doit faire tomber ses parents amoureux pour ne pas disparaître." },
+    { id: "tt0096874", type: "movie", name: "Retour vers le futur II", orig: "Back to the Future Part II", year: 1989, runtime: 108, rating: "7.8", lang: "en", themes: ["timetravel", "voiture_temps", "scifi", "comedie", "aventure", "classique"], director: "Robert Zemeckis", actors: ["michael j. fox", "christopher lloyd"], pitch: "Marty et Doc embarquent dans la DeLorean volante vers 2015 puis un 1985 dystopique pour réparer la ligne temporelle." },
+    { id: "tt0099088", type: "movie", name: "Retour vers le futur III", orig: "Back to the Future Part III", year: 1990, runtime: 118, rating: "7.4", lang: "en", themes: ["timetravel", "voiture_temps", "scifi", "western", "comedie", "classique"], director: "Robert Zemeckis", actors: ["michael j. fox", "christopher lloyd"], pitch: "Marty remonte jusqu'au Far West de 1885 au volant de la DeLorean pour sauver le Doc Brown." },
+    { id: "tt0088247", type: "movie", name: "Terminator", orig: "The Terminator", year: 1984, runtime: 107, rating: "8.1", lang: "en", themes: ["timetravel", "scifi", "action", "thriller", "classique"], director: "James Cameron", actors: ["arnold schwarzenegger", "linda hamilton"], pitch: "Un cyborg tueur venu du futur débarque dans le Los Angeles de 1984 pour éliminer Sarah Connor." },
+    { id: "tt0103064", type: "movie", name: "Terminator 2 : Le Jugement dernier", orig: "Terminator 2: Judgment Day", year: 1991, runtime: 137, rating: "8.6", lang: "en", themes: ["timetravel", "scifi", "action", "classique"], director: "James Cameron", actors: ["arnold schwarzenegger", "linda hamilton"], pitch: "Un Terminator reprogrammé protège le jeune John Connor face à un prototype en métal liquide." },
+    { id: "tt0080025", type: "movie", name: "C'était demain", orig: "Time After Time", year: 1979, runtime: 112, rating: "7.1", lang: "en", themes: ["timetravel", "scifi", "thriller", "enquete", "classique"], director: "Nicholas Meyer", actors: ["malcolm mcdowell"], pitch: "L'écrivain H.G. Wells utilise sa machine à voyager dans le temps pour poursuivre Jack l'Éventreur en 1979." },
+    { id: "tt0081633", type: "movie", name: "Bandits, bandits", orig: "Time Bandits", year: 1981, runtime: 116, rating: "6.9", lang: "en", themes: ["timetravel", "fantastique", "aventure", "comedie", "classique"], director: "Terry Gilliam", actors: ["sean connery"], pitch: "Un garçon embarque avec une bande de voleurs voyageant d'époque en époque à travers des brèches temporelles." },
+    { id: "tt0080736", type: "movie", name: "Nimitz, retour vers l'enfer", orig: "The Final Countdown", year: 1980, runtime: 103, rating: "6.7", lang: "en", themes: ["timetravel", "scifi", "guerre", "action", "classique"], director: "Don Taylor", actors: ["kirk douglas", "martin sheen"], pitch: "En 1980, le porte-avions nucléaire USS Nimitz traverse un vortex temporel et se retrouve la veille de Pearl Harbor." },
+    { id: "tt0096928", type: "movie", name: "L'Excellente Aventure de Bill et Ted", orig: "Bill & Ted's Excellent Adventure", year: 1989, runtime: 90, rating: "6.9", lang: "en", themes: ["timetravel", "scifi", "comedie", "lycee", "classique"], director: "Stephen Herek", actors: ["keanu reeves"], pitch: "Deux lycéens voyagent à travers l'histoire dans une cabine téléphonique temporelle pour réussir leur exposé." },
+    { id: "tt0091738", type: "movie", name: "Peggy Sue s'est mariée", orig: "Peggy Sue Got Married", year: 1986, runtime: 103, rating: "6.4", lang: "en", themes: ["timetravel", "comedie", "drame", "romance", "classique"], director: "Francis Ford Coppola", actors: ["kathleen turner", "nicolas cage"], pitch: "Peggy Sue se réveille vingt-cinq ans plus tôt au lycée avec la chance de changer sa vie." },
+    { id: "tt1631867", type: "movie", name: "Edge of Tomorrow", orig: "Edge of Tomorrow", year: 2014, runtime: 113, rating: "7.9", lang: "en", themes: ["timetravel", "scifi", "action"], director: "Doug Liman", actors: ["tom cruise", "emily blunt"], pitch: "Coincé dans une boucle temporelle face à des extraterrestres, un officier revit la même journée jusqu'à devenir imbattable." },
+    { id: "tt2397535", type: "movie", name: "Prédestination", orig: "Predestination", year: 2014, runtime: 97, rating: "7.4", lang: "en", themes: ["timetravel", "scifi", "thriller", "twist"], director: "Michael Spierig", actors: ["ethan hawke"], pitch: "Un agent temporel effectue son ultime mission dans un paradoxe vertigineux en 1h37." },
+    { id: "tt0114746", type: "movie", name: "L'Armée des douze singes", orig: "12 Monkeys", year: 1995, runtime: 129, rating: "8.0", lang: "en", themes: ["timetravel", "scifi", "thriller", "mystere"], director: "Terry Gilliam", actors: ["bruce willis", "brad pitt"], pitch: "Un prisonnier du futur est renvoyé dans le passé pour retrouver l'origine d'un virus dévastateur." },
+    { id: "tt5753856", type: "series", name: "Dark", orig: "Dark", year: 2017, runtime: 55, rating: "8.7", lang: "de", themes: ["timetravel", "famille", "scifi", "mystere", "thriller"], director: "Baran bo Odar", actors: [], pitch: "Dans une petite ville allemande, une disparition révèle un labyrinthe temporel reliant quatre familles." },
+
+    // === JEUX POUR ENFANTS / JEUX DE SURVIE ===
+    { id: "tt10919420", type: "series", name: "Squid Game", orig: "Squid Game", year: 2021, runtime: 55, rating: "8.0", lang: "ko", themes: ["kdrama", "jeux_survie", "survie", "thriller", "drame", "classes_sociales"], director: "Hwang Dong-hyuk", actors: ["lee jung-jae"], pitch: "Des joueurs endettés participent à des jeux d'enfants coréens (1, 2, 3 Soleil, billes…) où chaque élimination est mortelle pour un pactole géant." },
+    { id: "tt30423279", type: "series", name: "The 8 Show", orig: "The 8 Show", year: 2024, runtime: 52, rating: "7.2", lang: "ko", themes: ["kdrama", "jeux_survie", "survie", "thriller", "classes_sociales", "drame"], director: "Han Jae-rim", actors: ["ryu jun-yeol"], pitch: "Huit inconnus enfermés dans un immeuble participent à un jeu de survie sadique où le temps rapporte de l'argent." },
+    { id: "tt10795658", type: "series", name: "Alice in Borderland", orig: "Imawa no Kuni no Arisu", year: 2020, runtime: 50, rating: "7.7", lang: "ja", themes: ["jeux_survie", "survie", "thriller", "scifi", "action"], director: "Shinsuke Sato", actors: ["kento yamazaki"], pitch: "Dans un Tokyo désert, un gamer et ses amis doivent survivre à des jeux mortels classés par cartes à jouer." },
+    { id: "tt0978076", type: "series", name: "Liar Game", orig: "Liar Game", year: 2007, runtime: 45, rating: "7.7", lang: "ja", themes: ["jeux_survie", "thriller", "mystere", "twist"], director: "Hiroaki Matsuyama", actors: ["erika toda"], pitch: "Une étudiante piégée dans un tournoi de jeux psychologiques s'allie à un escroc de génie." },
+    { id: "tt29311421", type: "series", name: "Pyramid Game", orig: "Pyramid Game", year: 2024, runtime: 55, rating: "7.4", lang: "ko", themes: ["kdrama", "jeux_survie", "lycee", "thriller", "drame"], director: "Park So-yeon", actors: ["bona"], pitch: "Dans un lycée coréen, les élèves votent chaque mois dans un jeu cruel qui hiérarchise toute la classe." },
+    { id: "tt29899652", type: "series", name: "Night Has Come", orig: "Night Has Come", year: 2023, runtime: 35, rating: "7.0", lang: "ko", themes: ["kdrama", "jeux_survie", "horreur", "lycee", "thriller", "survie"], director: "Im Dae-woong", actors: [], pitch: "Lors d'une sortie scolaire, des lycéens coréens sont forcés de jouer à une partie mortelle du Loup-Garou." },
+    { id: "tt0266308", type: "movie", name: "Battle Royale", orig: "Battle Royale", year: 2000, runtime: 114, rating: "7.6", lang: "ja", themes: ["jeux_survie", "survie", "thriller", "action", "lycee", "classique"], director: "Kinji Fukasaku", actors: ["takeshi kitano"], pitch: "Le film culte fondateur du genre : une classe est déposée sur une île où un seul survivant pourra repartir." },
+
+    // === DESSINS ANIMÉS / ANIMÉS COMBATS LASER, PLANÈTES, CHEVEUX JAUNES ===
+    { id: "tt0121220", type: "series", name: "Dragon Ball Z", orig: "Dragon Ball Z", year: 1989, runtime: 24, rating: "8.8", lang: "ja", themes: ["anime", "shonen_cosmique", "action", "aventure", "scifi", "fantastique", "classique"], director: "Daisuke Nishio", actors: [], pitch: "Son Goku et ses alliés défendent la Terre lors de combats aux rayons d'énergie destructeurs de planètes, avec les transformations mythiques en Super Saiyan aux cheveux jaunes." },
+    { id: "tt1409055", type: "series", name: "Dragon Ball Z Kai", orig: "Dragon Ball Kai", year: 2009, runtime: 24, rating: "8.3", lang: "ja", themes: ["anime", "shonen_cosmique", "action", "aventure", "scifi"], director: "Yasuhiro Nowatari", actors: [], pitch: "La version remasterisée et rythmée de Dragon Ball Z centrée sur les grands combats cosmiques et transformations Super Saiyan." },
+    { id: "tt4644488", type: "series", name: "Dragon Ball Super", orig: "Dragon Ball Super", year: 2015, runtime: 24, rating: "8.4", lang: "ja", themes: ["anime", "shonen_cosmique", "action", "aventure", "scifi"], director: "Kimitoshi Chioka", actors: [], pitch: "La suite directe de Dragon Ball Z où Goku et Vegeta affrontent des dieux de la destruction et combattent pour la survie des univers." },
+    { id: "tt0139774", type: "series", name: "Dragon Ball GT", orig: "Dragon Ball GT", year: 1996, runtime: 24, rating: "6.8", lang: "ja", themes: ["anime", "shonen_cosmique", "action", "aventure", "scifi"], director: "Osamu Kasai", actors: [], pitch: "Goku parcourt la galaxie à la recherche des boules de cristal aux étoiles noires entre combats énergétiques et nouvelles transformations." },
+    { id: "tt0088509", type: "series", name: "Dragon Ball", orig: "Dragon Ball", year: 1986, runtime: 24, rating: "8.6", lang: "ja", themes: ["anime", "shonen_cosmique", "action", "aventure", "comedie", "classique"], director: "Minoru Okazaki", actors: [], pitch: "Les origines cultes de Son Goku parti avec Bulma en quête des sept Dragon Balls et de ses premiers Kaméhaméhas." },
+    { id: "tt0161952", type: "series", name: "Les Chevaliers du Zodiaque", orig: "Saint Seiya", year: 1986, runtime: 24, rating: "8.4", lang: "ja", themes: ["anime", "shonen_cosmique", "action", "aventure", "fantastique", "classique"], director: "Kōzō Morishita", actors: [], pitch: "De jeunes chevaliers en armures sacrées protègent Athéna grâce à leur cosmos et des attaques d'énergie fulgurantes." },
+    { id: "tt0185133", type: "series", name: "Yu Yu Hakusho", orig: "Yu Yu Hakusho", year: 1992, runtime: 24, rating: "8.5", lang: "ja", themes: ["anime", "shonen_cosmique", "action", "fantastique", "classique"], director: "Noriyuki Abe", actors: [], pitch: "Devenu détective du monde spirituel, Yusuke affronte des démons lors de tournois explosifs à coups de rayons d'énergie." },
+    { id: "tt0367413", type: "series", name: "Sonic X", orig: "Sonic X", year: 2003, runtime: 22, rating: "6.5", lang: "ja", themes: ["anime", "shonen_cosmique", "action", "aventure", "scifi"], director: "Hajime Kamegaki", actors: [], pitch: "Téléporté sur Terre, Sonic affronte le Dr Eggman et se transforme en Super Sonic doré grâce aux Émeraudes du Chaos." },
+    { id: "tt2098220", type: "series", name: "Hunter x Hunter", orig: "Hunter x Hunter", year: 2011, runtime: 24, rating: "9.0", lang: "ja", themes: ["anime", "shonen_cosmique", "action", "aventure", "fantastique"], director: "Hiroshi Kōjina", actors: [], pitch: "Gon découvre le Nen, un système de combats d'aura et d'énergie d'une richesse stratégique exceptionnelle." },
+    { id: "tt4508902", type: "series", name: "One Punch Man", orig: "One Punch Man", year: 2015, runtime: 24, rating: "8.7", lang: "ja", themes: ["anime", "shonen_cosmique", "superhero", "action", "comedie"], director: "Shingo Natsume", actors: [], pitch: "Un héros si puissant qu'il terrasse des extraterrestres destructeurs de planètes d'un seul coup de poing." },
+    { id: "tt0988824", type: "series", name: "Naruto Shippuden", orig: "Naruto: Shippuden", year: 2007, runtime: 24, rating: "8.7", lang: "ja", themes: ["anime", "shonen_cosmique", "action", "aventure", "fantastique"], director: "Hayato Date", actors: [], pitch: "Combats ninjas titanesques, transformations énergétiques dorées et techniques destructrices." },
+    { id: "tt0434665", type: "series", name: "Bleach", orig: "Bleach", year: 2004, runtime: 24, rating: "8.2", lang: "ja", themes: ["anime", "shonen_cosmique", "action", "fantastique"], director: "Noriyuki Abe", actors: [], pitch: "Ichigo obtient les pouvoirs d'un Shinigami et libère des vagues d'énergie spectaculaires." },
+    { id: "tt0877057", type: "series", name: "Death Note", orig: "Death Note", year: 2006, runtime: 24, rating: "8.9", lang: "ja", themes: ["anime", "thriller", "mystere", "enquete", "lycee", "fantastique"], director: "Tetsurō Araki", actors: [], pitch: "Un lycéen découvre un cahier qui tue quiconque dont on y écrit le nom, déclenchant un duel d'échecs haletant." },
+    { id: "tt0156887", type: "movie", name: "Perfect Blue", orig: "Perfect Blue", year: 1997, runtime: 81, rating: "8.0", lang: "ja", themes: ["anime", "thriller", "horreur", "twist"], director: "Satoshi Kon", actors: [], pitch: "Une idole japonaise voit la frontière entre réalité et cauchemar se fissurer dans ce thriller animé virtuose." },
+
+    // === K-DRAMA PDG / FAMILLE / CHAEBOL ===
+    { id: "tt6751668", type: "movie", name: "Parasite", orig: "Parasite", year: 2019, runtime: 132, rating: "8.5", lang: "ko", themes: ["kdrama", "famille", "pdg", "classes_sociales", "thriller", "drame", "comedie"], director: "Bong Joon-ho", actors: ["song kang-ho"], pitch: "Palme d'Or : une famille modeste de Séoul s'infiltre au service d'un riche PDG de la tech et de sa famille dans une villa d'architecte." },
+    { id: "tt4016934", type: "movie", name: "Mademoiselle", orig: "The Handmaiden", year: 2016, runtime: 145, rating: "8.1", lang: "ko", themes: ["kdrama", "famille", "pdg", "heritage", "romance", "thriller", "twist"], director: "Park Chan-wook", actors: [], pitch: "Dans la Corée des années 30, une jeune servante est engagée auprès d'une riche héritière cloîtrée pour détourner sa fortune." },
+    { id: "tt4768764", type: "movie", name: "Veteran", orig: "Veteran", year: 2015, runtime: 124, rating: "7.0", lang: "ko", themes: ["kdrama", "pdg", "famille", "action", "crime", "comedie"], director: "Ryoo Seung-wan", actors: [], pitch: "Un inspecteur coréen incorruptible affronte le jeune héritier PDG tout-puissant d'un conglomérat familial." },
+    { id: "tt14819828", type: "series", name: "Business Proposal", orig: "Business Proposal", year: 2022, runtime: 60, rating: "8.1", lang: "ko", themes: ["kdrama", "pdg", "famille", "bureau", "romance", "mariage_arrange", "comedie"], director: "Park Seon-ho", actors: [], pitch: "Une employée remplace sa riche amie à un rendez-vous arrangé et tombe nez à nez avec le PDG de son entreprise." },
+    { id: "tt27668559", type: "series", name: "Queen of Tears", orig: "Queen of Tears", year: 2024, runtime: 78, rating: "8.2", lang: "ko", themes: ["kdrama", "pdg", "famille", "heritage", "romance", "drame", "comedie"], director: "Jang Young-woo", actors: [], pitch: "L'héritière PDG d'un empire familial coréen et son mari avocat affrontent guerres d'héritage et seconde chance amoureuse." },
+    { id: "tt8242904", type: "series", name: "What's Wrong with Secretary Kim", orig: "What's Wrong with Secretary Kim", year: 2018, runtime: 65, rating: "8.0", lang: "ko", themes: ["kdrama", "pdg", "famille", "bureau", "romance", "comedie"], director: "Park Joon-hwa", actors: [], pitch: "Un vice-PDG narcissique d'un grand groupe familial panique quand sa secrétaire démissionne." },
+    { id: "tt26693803", type: "series", name: "King the Land", orig: "King the Land", year: 2023, runtime: 65, rating: "7.9", lang: "ko", themes: ["kdrama", "pdg", "famille", "heritage", "bureau", "romance", "comedie"], director: "Im Hyun-wook", actors: [], pitch: "En pleine lutte d'héritage familiale pour un empire hôtelier, l'héritier PDG craque pour une employée rayonnante." },
+    { id: "tt18352538", type: "series", name: "Reborn Rich", orig: "Reborn Rich", year: 2022, runtime: 65, rating: "8.1", lang: "ko", themes: ["kdrama", "pdg", "famille", "heritage", "vengeance", "drame", "thriller"], director: "Jung Dae-yoon", actors: [], pitch: "Trahi par la dynastie de PDG qu'il servait, un cadre se réincarne dans le plus jeune petit-fils de cette famille." },
+    { id: "tt3243098", type: "series", name: "The Heirs", orig: "The Heirs", year: 2013, runtime: 60, rating: "7.5", lang: "ko", themes: ["kdrama", "pdg", "famille", "heritage", "classes_sociales", "romance", "lycee", "drame"], director: "Kang Shin-hyo", actors: [], pitch: "Le grand classique des héritiers de PDG coréens : guerres de familles milliardaires et amour impossible." },
+    { id: "tt10850932", type: "series", name: "Crash Landing on You", orig: "Crash Landing on You", year: 2019, runtime: 70, rating: "8.7", lang: "ko", themes: ["kdrama", "pdg", "famille", "heritage", "romance", "comedie", "drame"], director: "Lee Jeong-hyo", actors: [], pitch: "Une PDG héritière prise dans une guerre de succession familiale échoue en parapente en Corée du Nord." },
+    { id: "tt29569035", type: "series", name: "My Demon", orig: "My Demon", year: 2023, runtime: 65, rating: "7.7", lang: "ko", themes: ["kdrama", "pdg", "famille", "heritage", "mariage_arrange", "romance", "fantastique"], director: "Kim Jang-han", actors: [], pitch: "Une jeune PDG entourée d'une famille avide d'héritage conclut un faux mariage avec un démon." },
+    { id: "tt9151274", type: "series", name: "SKY Castle", orig: "SKY Castle", year: 2018, runtime: 65, rating: "8.6", lang: "ko", themes: ["kdrama", "famille", "classes_sociales", "drame", "thriller", "mystere"], director: "Jo Hyun-tak", actors: [], pitch: "Des familles fortunées de Séoul rivalisent de coups bas pour assurer le prestige de leur dynastie." },
+    { id: "tt13067118", type: "series", name: "The Penthouse", orig: "The Penthouse", year: 2020, runtime: 70, rating: "7.9", lang: "ko", themes: ["kdrama", "pdg", "famille", "classes_sociales", "vengeance", "drame", "thriller"], director: "Joo Dong-min", actors: [], pitch: "Dans une tour de luxe de 100 étages à Séoul, des familles de PDG se livrent une guerre impitoyable." },
+    { id: "tt14023192", type: "series", name: "Mine", orig: "Mine", year: 2021, runtime: 65, rating: "7.6", lang: "ko", themes: ["kdrama", "pdg", "famille", "heritage", "mystere", "drame", "thriller"], director: "Lee Na-jung", actors: [], pitch: "Deux femmes fortes mariées aux héritiers d'un puissant conglomérat familial affrontent secrets de manoir et luttes d'héritage." },
+    { id: "tt11239552", type: "series", name: "Itaewon Class", orig: "Itaewon Class", year: 2020, runtime: 70, rating: "8.2", lang: "ko", themes: ["kdrama", "pdg", "famille", "vengeance", "drame", "cuisine"], director: "Kim Sung-yoon", actors: [], pitch: "Un jeune homme ouvre un bar à Séoul pour bâtir une entreprise capable de faire tomber le PDG qui a détruit sa famille." },
+    { id: "tt13433812", type: "series", name: "Vincenzo", orig: "Vincenzo", year: 2021, runtime: 80, rating: "8.4", lang: "ko", themes: ["kdrama", "pdg", "mafia", "vengeance", "justice", "comedie", "action"], director: "Kim Hee-won", actors: [], pitch: "Un avocat de la mafia italienne rentre à Séoul et s'attaque à un puissant conglomérat familial corrompu." },
+    { id: "tt5182866", type: "series", name: "Reply 1988", orig: "Reply 1988", year: 2015, runtime: 90, rating: "9.1", lang: "ko", themes: ["kdrama", "famille", "feelgood", "comedie", "drame"], director: "Shin Won-ho", actors: [], pitch: "Cinq familles voisines dans une ruelle de Séoul en 1988 : le plus beau K-drama familial." },
+    { id: "tt5700672", type: "movie", name: "Dernier train pour Busan", orig: "Train to Busan", year: 2016, runtime: 118, rating: "7.6", lang: "ko", themes: ["kdrama", "zombie", "horreur", "action", "survie", "famille"], director: "Yeon Sang-ho", actors: ["gong yoo"], pitch: "Un virus foudroyant envahit un train à grande vitesse entre Séoul et Busan." },
+
+    // === YAKUZA, MAFIA, SUPER-HÉROS, BRAQUAGE, SAMOURAÏ, SOUVENIRS CULTES ===
+    { id: "tt0108188", type: "movie", name: "Sonatine, mélodie mortelle", orig: "Sonatine", year: 1993, runtime: 94, rating: "7.5", lang: "ja", themes: ["yakuza", "mafia", "crime"], director: "Takeshi Kitano", actors: ["takeshi kitano"], pitch: "Un chef yakuza envoyé à Okinawa comprend qu'il a été piégé par son propre clan." },
+    { id: "tt1462667", type: "movie", name: "Outrage", orig: "Outrage", year: 2010, runtime: 109, rating: "6.8", lang: "ja", themes: ["yakuza", "mafia", "crime"], director: "Takeshi Kitano", actors: ["takeshi kitano"], pitch: "Guerre impitoyable de trahisons au sein d'un syndicat yakuza de Tokyo." },
+    { id: "tt0070246", type: "movie", name: "Combat sans code d'honneur", orig: "Battles Without Honor and Humanity", year: 1973, runtime: 99, rating: "7.6", lang: "ja", themes: ["yakuza", "mafia", "crime", "classique"], director: "Kinji Fukasaku", actors: [], pitch: "Le Parrain japonais : la montée sanglante des clans yakuzas dans l'Hiroshima d'après-guerre." },
+    { id: "tt2887954", type: "series", name: "Tokyo Vice", orig: "Tokyo Vice", year: 2022, runtime: 58, rating: "8.1", lang: "en", themes: ["yakuza", "mafia", "crime", "enquete"], director: "Michael Mann", actors: ["ansel elgort", "ken watanabe"], pitch: "Un journaliste américain infiltre les coulisses des clans yakuzas dans le Tokyo des années 90." },
+    { id: "tt0099685", type: "movie", name: "Les Affranchis", orig: "Goodfellas", year: 1990, runtime: 145, rating: "8.7", lang: "en", themes: ["mafia", "crime", "classique"], director: "Martin Scorsese", actors: ["robert de niro", "ray liotta", "joe pesci"], pitch: "L'ascension euphorique puis la chute paranoïaque d'Henry Hill dans la mafia new-yorkaise." },
+    { id: "tt0068646", type: "movie", name: "Le Parrain", orig: "The Godfather", year: 1972, runtime: 175, rating: "9.2", lang: "en", themes: ["mafia", "famille", "heritage", "crime", "classique", "drame"], director: "Francis Ford Coppola", actors: ["marlon brando", "al pacino"], pitch: "La fresque absolue sur le pouvoir, la famille et l'empire Corleone." },
+    { id: "tt0112641", type: "movie", name: "Casino", orig: "Casino", year: 1995, runtime: 178, rating: "8.2", lang: "en", themes: ["mafia", "crime", "classique"], director: "Martin Scorsese", actors: ["robert de niro", "sharon stone", "joe pesci"], pitch: "Argent, trahisons et démesure dans le Las Vegas contrôlé par la mafia des années 70." },
+    { id: "tt0086250", type: "movie", name: "Scarface", orig: "Scarface", year: 1983, runtime: 170, rating: "8.3", lang: "en", themes: ["mafia", "crime", "drame", "classique"], director: "Brian De Palma", actors: ["al pacino", "michelle pfeiffer"], pitch: "L'ascension furieuse de Tony Montana dans le Miami des années 80." },
+    { id: "tt0141842", type: "series", name: "Les Soprano", orig: "The Sopranos", year: 1999, runtime: 55, rating: "9.2", lang: "en", themes: ["mafia", "famille", "crime", "drame", "classique"], director: "David Chase", actors: ["james gandolfini"], pitch: "Un parrain du New Jersey jongle entre sa famille criminelle et sa psychiatre." },
+    { id: "tt2442560", type: "series", name: "Peaky Blinders", orig: "Peaky Blinders", year: 2013, runtime: 58, rating: "8.7", lang: "en", themes: ["mafia", "famille", "crime", "histoire", "drame"], director: "Steven Knight", actors: ["cillian murphy"], pitch: "Dans le Birmingham d'après-guerre, Tommy Shelby hisse son gang familial au sommet." },
+    { id: "tt0468569", type: "movie", name: "The Dark Knight : Le Chevalier noir", orig: "The Dark Knight", year: 2008, runtime: 152, rating: "9.0", lang: "en", themes: ["superhero", "action", "crime", "thriller"], director: "Christopher Nolan", actors: ["christian bale", "heath ledger"], pitch: "Un polar monumental où Batman affronte le chaos absolu incarné par le Joker." },
+    { id: "tt4633694", type: "movie", name: "Spider-Man : New Generation", orig: "Spider-Man: Into the Spider-Verse", year: 2018, runtime: 117, rating: "8.4", lang: "en", themes: ["superhero", "action", "famille"], director: "Bob Persichetti", actors: [], pitch: "Miles Morales découvre le multivers des Spider-Man dans une révolution visuelle oscarisée." },
+    { id: "tt1190634", type: "series", name: "The Boys", orig: "The Boys", year: 2019, runtime: 60, rating: "8.7", lang: "en", themes: ["superhero", "action", "thriller", "comedie"], director: "Eric Kripke", actors: ["karl urban"], pitch: "Une bande de rebelles s'attaque à des super-héros corrompus gérés par une multinationale." },
+    { id: "tt0113277", type: "movie", name: "Heat", orig: "Heat", year: 1995, runtime: 170, rating: "8.3", lang: "en", themes: ["braquage", "crime", "action", "thriller"], director: "Michael Mann", actors: ["robert de niro", "al pacino"], pitch: "Le duel mythique entre un braqueur perfectionniste (De Niro) et un flic obsessionnel (Al Pacino)." },
+    { id: "tt0240772", type: "movie", name: "Ocean's Eleven", orig: "Ocean's Eleven", year: 2001, runtime: 116, rating: "7.7", lang: "en", themes: ["braquage", "comedie", "crime"], director: "Steven Soderbergh", actors: ["george clooney", "brad pitt"], pitch: "Onze virtuoses de l'arnaque planifient le casse simultané de trois casinos de Las Vegas." },
+    { id: "tt6468322", type: "series", name: "La Casa de Papel", orig: "La casa de papel", year: 2017, runtime: 50, rating: "8.2", lang: "es", themes: ["braquage", "crime", "thriller", "action"], director: "Álex Pina", actors: [], pitch: "Huit braqueurs masqués s'emparent de la Fabrique nationale de la monnaie d'Espagne." },
+    { id: "tt7660850", type: "series", name: "Succession", orig: "Succession", year: 2018, runtime: 60, rating: "8.8", lang: "en", themes: ["pdg", "famille", "heritage", "drame", "comedie"], director: "Jesse Armstrong", actors: ["brian cox", "jeremy strong"], pitch: "Quatre héritiers s'affrontent sans pitié pour le trône de PDG de l'empire médiatique de leur père." },
+    { id: "tt1375666", type: "movie", name: "Inception", orig: "Inception", year: 2010, runtime: 148, rating: "8.8", lang: "en", themes: ["scifi", "action", "thriller", "twist", "braquage", "reve"], director: "Christopher Nolan", actors: ["leonardo dicaprio", "marion cotillard", "tom hardy", "cillian murphy"], pitch: "Un voleur spécialisé dans l'infiltration des rêves accepte d'implanter une idée dans le subconscient d'un héritier." },
+    { id: "tt1130884", type: "movie", name: "Shutter Island", orig: "Shutter Island", year: 2010, runtime: 138, rating: "8.2", lang: "en", themes: ["twist", "thriller", "mystere", "enquete"], director: "Martin Scorsese", actors: ["leonardo dicaprio", "mark ruffalo"], pitch: "Un marshal enquête sur une disparition dans un hôpital psychiatrique isolé sur une île battue par la tempête." },
+    { id: "tt0816692", type: "movie", name: "Interstellar", orig: "Interstellar", year: 2014, runtime: 169, rating: "8.7", lang: "en", themes: ["espace", "scifi", "famille", "drame", "aventure"], director: "Christopher Nolan", actors: ["matthew mcconaughey", "anne hathaway"], pitch: "Pour sauver l'humanité et sa fille, un pilote traverse un trou de ver vers des mondes inconnus." },
+    { id: "tt0137523", type: "movie", name: "Fight Club", orig: "Fight Club", year: 1999, runtime: 139, rating: "8.8", lang: "en", themes: ["thriller", "twist", "drame", "classique"], director: "David Fincher", actors: ["brad pitt", "edward norton"], pitch: "Un employé insomniaque fonde un club de combat clandestin avec un vendeur de savon charismatique." },
+    { id: "tt0133093", type: "movie", name: "Matrix", orig: "The Matrix", year: 1999, runtime: 136, rating: "8.7", lang: "en", themes: ["scifi", "action", "hacker", "classique"], director: "Lana Wachowski", actors: ["keanu reeves", "laurence fishburne"], pitch: "Un hacker découvre que le monde est une simulation informatique et choisit la pilule rouge." },
+    { id: "tt0114369", type: "movie", name: "Seven", orig: "Se7en", year: 1995, runtime: 127, rating: "8.6", lang: "en", themes: ["enquete", "thriller", "crime", "classique", "twist"], director: "David Fincher", actors: ["brad pitt", "morgan freeman"], pitch: "Deux inspecteurs traquent un tueur méthodique qui met en scène les sept péchés capitaux." },
+    { id: "tt0111161", type: "movie", name: "Les Évadés", orig: "The Shawshank Redemption", year: 1994, runtime: 142, rating: "9.3", lang: "en", themes: ["prison", "drame", "classique"], director: "Frank Darabont", actors: ["tim robbins", "morgan freeman"], pitch: "Condamné à tort, un banquier noue une amitié indéfectible derrière les barreaux et prépare sa liberté." },
+    { id: "tt0110912", type: "movie", name: "Pulp Fiction", orig: "Pulp Fiction", year: 1994, runtime: 154, rating: "8.9", lang: "en", themes: ["crime", "mafia", "boxe", "comedie", "classique"], director: "Quentin Tarantino", actors: ["john travolta", "samuel l. jackson", "uma thurman", "bruce willis"], pitch: "Les destins croisés de deux tueurs philosophes, d'un boxeur qui refuse de se coucher et d'un parrain." },
+    { id: "tt0110413", type: "movie", name: "Léon", orig: "Léon: The Professional", year: 1994, runtime: 110, rating: "8.5", lang: "fr", themes: ["action", "crime", "drame", "thriller", "classique"], director: "Luc Besson", actors: ["jean reno", "natalie portman", "gary oldman"], pitch: "Un tueur à gages solitaire de New York recueille sa jeune voisine après le massacre de sa famille." },
+    { id: "tt1675434", type: "movie", name: "Intouchables", orig: "Intouchables", year: 2011, runtime: 112, rating: "8.5", lang: "fr", themes: ["feelgood", "comedie", "comedie_fr", "drame"], director: "Olivier Nakache", actors: ["omar sy", "francois cluzet"], pitch: "La rencontre solaire entre un aristocrate tétraplégique et son auxiliaire de vie venu de banlieue." },
+    { id: "tt0095016", type: "movie", name: "Piège de cristal", orig: "Die Hard", year: 1988, runtime: 132, rating: "8.2", lang: "en", themes: ["action", "thriller", "braquage", "classique"], director: "John McTiernan", actors: ["bruce willis", "alan rickman"], pitch: "Le soir de Noël, un flic new-yorkais affronte seul un commando dans un gratte-ciel." },
+    { id: "tt0092099", type: "movie", name: "Top Gun", orig: "Top Gun", year: 1986, runtime: 110, rating: "6.9", lang: "en", themes: ["action", "guerre", "romance", "classique"], director: "Tony Scott", actors: ["tom cruise", "val kilmer"], pitch: "Un jeune pilote d'avion de chasse surdoué intègre l'école d'élite de l'aéronavale américaine." },
+    { id: "tt0172495", type: "movie", name: "Gladiator", orig: "Gladiator", year: 2000, runtime: 155, rating: "8.5", lang: "en", themes: ["action", "histoire", "vengeance", "drame", "classique"], director: "Ridley Scott", actors: ["russell crowe", "joaquin phoenix"], pitch: "Trahi et réduit en esclavage, un général romain devient gladiateur dans l'arène du Colisée." },
+    { id: "tt0053459", type: "movie", name: "Les Yeux sans visage", orig: "Eyes Without a Face", year: 1960, runtime: 88, rating: "7.6", lang: "fr", themes: ["horreur", "classique", "niche", "mystere"], director: "Georges Franju", actors: [], pitch: "Chef-d'œuvre poétique et glaçant du fantastique français de 1h28." }
+  ];
+
+  const CINECHAT_CONCEPT_RULES = [
+    ["kdrama", /\b(k[\s-]?dramas?|coreen\w*|coree|seoul|chaebols?)\b/, ["south korean", "korean"]],
+    ["pdg", /\b(pdg|patron\w*|boss|milliardair\w*|chaebols?|conglomerat\w*|entrepris\w*|dirigeant\w*|directeur\w*|homme d.?affaires|femme d.?affaires|riche\w*)\b/, ["ceo", "chaebol", "billionaire"]],
+    ["famille", /\b(famill\w*|secret\w* de famille|parents?|pere|mere|frere\w*|soeur\w*|dynasti\w*)\b/, ["family", "dynasty"]],
+    ["heritage", /\b(heritag\w*|heritier\w*|succession|testament)\b/, ["inheritance", "heir"]],
+    ["bureau", /\b(bureau|secretaire|collegue\w*|employe\w*|office)\b/, ["office romance", "secretary"]],
+    ["mariage_arrange", /\b(mariage arrange|faux mariage|faux couple|contrat de mariage)\b/, ["contract marriage", "arranged marriage"]],
+    ["classes_sociales", /\b(pauvre\w*|classe\w* sociale\w*|inegalit\w*|modeste\w*|bourgeois\w*)\b/, ["social class", "class divide"]],
+    ["boxe", /\b(boxe\w*|ring\b|poids lourds|mma|ufc|arts? martiaux)\b/, ["boxing", "boxer", "ring"]],
+    ["timetravel", /\b(voyag\w* dans le temps|voyage temporel|boucle temporell\w*|temporel\w*|retour dans le passe|reincarne\w*)\b/, ["time travel", "time loop"]],
+    ["voiture_temps", /\b(voiture\w*|delorean|bagnole\w*)\b/, ["delorean", "time travel car"]],
+    ["jeux_survie", /\b(jeux? pour enfants?|jeux? d.?enfants?|jeux? de survie|jeu mortel|jeux? mortels?|un deux trois soleil|battle royale|squid game|epreuves? mortelles?)\b/, ["survival game", "death game", "children games"]],
+    ["shonen_cosmique", /\b(rayons? laser\w*|destruction de planete\w*|detrui\w* des? planete\w*|cheveux jaunes?|cheveux dores?|super saiyan\w*|kamehameha|transformation\w* cheveux|energie cosmique)\b/, ["dragon ball", "super saiyan", "energy beam", "planet"]],
+    ["anime", /\b(dessins? animes?|animes?|mangas?|ghibli|shonen|seinen|animation japonaise|cartoon\w*)\b/, ["anime", "japanese animation"]],
+    ["yakuza", /\b(yakuzas?|pegr\w* japonais\w*)\b/, ["yakuza"]],
+    ["mafia", /\b(mafia\w*|mafieux|gangster\w*|parrain\w*|camorra|cosa nostra|pegr\w*|truand\w*)\b/, ["mafia", "gangster"]],
+    ["superhero", /\b(super[\s-]?heros?|superhero\w*|marvel|dc comics|batman|spider[\s-]?man|avengers|justicier\w*)\b/, ["superhero"]],
+    ["braquage", /\b(braquag\w*|braqueur\w*|casse\b|cambriolag\w*|hold[\s-]?up|heist|banque)\b/, ["heist", "bank robbery"]],
+    ["samourai", /\b(samourai\w*|samurai\w*|shogun|ronin|katana|ninja\w*)\b/, ["samurai"]],
+    ["prison", /\b(prison\w*|evasion\w*|detenu\w*|carceral\w*|alcatraz)\b/, ["prison", "prison escape"]],
+    ["sousmarin", /\b(sous[\s-]?marin\w*|submarin\w*)\b/, ["submarine"]],
+    ["espace", /\b(espac\w*|spatial\w*|astronaut\w*|planete\w*|galaxi\w*|cosmos|mars|vaisseau\w*)\b/, ["space", "astronaut"]],
+    ["zombie", /\b(zombi\w*|mort[\s-]?vivant\w*|infecte\w*)\b/, ["zombie"]],
+    ["espionnage", /\b(espion\w*|agent\w* secret\w*|cia|mi6|dgse)\b/, ["spy", "espionage"]],
+    ["enquete", /\b(enquet\w*|tueur\w* en serie|serial killer\w*|policier\w*|polar\w*|detective\w*|meurtr\w*)\b/, ["detective", "serial killer"]],
+    ["horreur", /\b(horreur|epouvant\w*|flippant\w*|terrifiant\w*|fantome\w*|demon\w*|exorcis\w*|hante\w*|slasher|gore)\b/, ["horror"]],
+    ["twist", /\b(twist\w*|rebondissement\w*|psychologique\w*|mindfuck)\b/, ["plot twist"]],
+    ["reve", /\b(reves?|reveur\w*|subconscient|sommeil|cauchemar\w*)\b/, ["dream", "subconscious"]],
+    ["romance", /\b(romanc\w*|romantique\w*|amour\w*|couple\w*|romcom)\b/, ["romance"]],
+    ["vengeance", /\b(vengeanc\w*|venger|revanch\w*|trahison\w*)\b/, ["revenge"]],
+    ["comedie_fr", /\b(comedie\w* francais\w*|splendid|de funes)\b/, ["french comedy"]],
+    ["comedie", /\b(comedi\w*|drole\w*|marrant\w*|humour|rire)\b/, ["comedy"]],
+    ["drame", /\b(dram\w*|emouvant\w*|poignant\w*|triste)\b/, ["drama"]],
+    ["thriller", /\b(thriller\w*|suspens\w*|angoiss\w*|haletant\w*)\b/, ["thriller"]],
+    ["action", /\b(action|explosif|baston|adrenaline)\b/, ["action"]],
+    ["scifi", /\b(science[\s-]?fiction|\bsf\b|futur\w*|extraterrestre\w*|alien\w*|robot\w*)\b/, ["science fiction"]],
+    ["fantastique", /\b(fantastique|fantasy|magi\w*|sorcier\w*|dragon\w*)\b/, ["fantasy"]],
+    ["histoire", /\b(historique\w*|biopic|histoire vraie|moyen age|medieval|vikings?)\b/, ["historical"]],
+    ["guerre", /\b(guerr\w*|soldat\w*|militaire\w*|bataill\w*)\b/, ["war"]],
+    ["western", /\b(western\w*|cow[\s-]?boy\w*|far west)\b/, ["western"]],
+    ["survie", /\b(survi\w*|ile deserte|naufrag\w*)\b/, ["survival"]],
+    ["feelgood", /\b(feel[\s-]?good|optimist\w*|chaleureux|amitie\w*)\b/, ["feel-good"]]
+  ];
+
+  const CINECHAT_SPECIFIC_CONCEPTS = new Set([
+    "boxe", "timetravel", "voiture_temps", "jeux_survie", "shonen_cosmique", "anime", "pdg", "famille",
+    "heritage", "bureau", "mariage_arrange", "classes_sociales", "yakuza", "mafia", "superhero", "braquage",
+    "samourai", "prison", "sousmarin", "espace", "zombie", "espionnage", "enquete", "horreur", "reve", "western"
+  ]);
+
+  const CINECHAT_ORIGIN_RULES = [
+    ["ko", /\b(k[\s-]?dramas?|coreen\w*|coree|chaebols?)\b/, "South Korean"],
+    ["ja", /\b(japonais\w*|japon|animes?|mangas?|yakuzas?|samourais?|ghibli)\b/, "Japanese"],
+    ["fr", /\b(francais\w*|france)\b/, "French"],
+    ["en", /\b(americain\w*|etats[\s-]?unis|hollywood|britannique\w*|anglais\w*)\b/, "American"],
+    ["es", /\b(espagnol\w*|espagne|mexicain\w*)\b/, "Spanish"],
+    ["it", /\b(italien\w*|italie)\b/, "Italian"],
+    ["de", /\b(allemand\w*|allemagne)\b/, "German"],
+    ["zh", /\b(chinois\w*|chine|hong[\s-]?kong\w*|taiwan\w*)\b/, "Chinese"]
+  ];
+
+  let _cloudPollinationsCooldownUntil = 0;
+  const _cloudTransCache = new Map();
+
+  async function cloudTranslateText(text, sl = "fr", tl = "en") {
+    const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, 420);
+    if (clean.length < 3) return clean;
+    const ck = `${sl}:${tl}:${alphanemaSortKey(clean.slice(0, 200))}`;
+    if (_cloudTransCache.has(ck)) return _cloudTransCache.get(ck);
+    try {
+      const u = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURIComponent(clean)}`;
+      const d = await fetchJson(u, 3200);
+      if (Array.isArray(d) && Array.isArray(d[0])) {
+        const res = d[0].map(seg => (Array.isArray(seg) && seg[0] ? String(seg[0]) : "")).join("").trim();
+        if (res) { _cloudTransCache.set(ck, res); return res; }
+      }
+    } catch {}
+    return sl === tl ? clean : "";
+  }
+
+  function looksEnglishSnippet(txt) {
+    const low = ` ${alphanemaSortKey(txt || "")} `;
+    const enHits = [" is a ", " was a ", " directed by ", " starring ", " about a ", " who ", " with ", " their ", " from ", " the "].filter(w => low.includes(w)).length;
+    const frHits = [" est un ", " est une ", " realise par ", " avec ", " dans ", " pour ", " une ", " des ", " qui ", " son ", " sa "].filter(w => low.includes(w)).length;
+    return enHits >= 2 && enHits > frHits;
+  }
+
+  function extractCloudYearWindow(qf) {
+    const decMatches = [...qf.matchAll(/annees?\s*(50|60|70|80|90|2000|2010|2020)/g)];
+    if (decMatches.length >= 2) {
+      const ys = decMatches.map(m => { const v = parseInt(m[1], 10); return v < 100 ? 1900 + v : v; });
+      return { min: Math.min(...ys), max: Math.max(...ys) + 9, target: null };
+    }
+    const multiDec = qf.match(/annees?\s*(50|60|70|80|90)\s*(?:[-–\/]|et|ou|a)\s*(50|60|70|80|90)/);
+    if (multiDec) {
+      const y1 = 1900 + parseInt(multiDec[1], 10);
+      const y2 = 1900 + parseInt(multiDec[2], 10);
+      return { min: Math.min(y1, y2), max: Math.max(y1, y2) + 9, target: null };
+    }
+    const rng = qf.match(/entre\s*(19\d{2}|20\d{2})\s*et\s*(19\d{2}|20\d{2})/);
+    if (rng) {
+      const y1 = parseInt(rng[1], 10), y2 = parseInt(rng[2], 10);
+      return { min: Math.min(y1, y2), max: Math.max(y1, y2), target: Math.round((y1 + y2) / 2) };
+    }
+    const ago = qf.match(/il y a\s*(?:environ\s*)?(\d{1,2})\s*ans?/);
+    if (ago) {
+      const curY = new Date().getFullYear();
+      const ty = curY - parseInt(ago[1], 10);
+      return { min: ty - 2, max: ty + 2, target: ty };
+    }
+    const dec1 = qf.match(/annees?\s*(50|60|70|80|90|2000|2010|2020)/);
+    if (dec1) {
+      const v = parseInt(dec1[1], 10);
+      const base = v < 100 ? 1900 + v : v;
+      return { min: base, max: base + 9, target: null };
+    }
+    const approx = qf.match(/(?:vers|autour de|environ|en|de)\s*(19\d{2}|20\d{2})\b/);
+    if (approx) {
+      const ty = parseInt(approx[1], 10);
+      return { min: ty - 2, max: ty + 2, target: ty };
+    }
+    const exact = qf.match(/\b(19[3-9]\d|20[0-2]\d)\b/);
+    if (exact) {
+      const ty = parseInt(exact[1], 10);
+      return { min: ty - 1, max: ty + 1, target: ty };
+    }
+    return { min: null, max: null, target: null };
+  }
+
+  function extractCloudActors(rawText) {
+    const out = [];
+    const qf = alphanemaSortKey(rawText);
+    const badWords = /^(un|une|le|la|les|des|du|mon|ma|son|sa|qui|que|ou|et|vers|dans|pour|avec|sans|plus|moins|truc|film|serie|boxeur|acteur|actrice|gens|personne|combat|combats|rayons|cheveux|voiture|jeux|enfants|histoire|famille|pdg|coreen|japonais|francais|americain|classic|classique|annees?)$/;
+    const patterns = [
+      /(?:avec|joue par|incarne par|realise par|film de|serie de)\s+([a-z][a-z'\-]+(?:\s+[a-z][a-z'\-]+){1,2})/g
+    ];
+    for (const re of patterns) {
+      for (const m of qf.matchAll(re)) {
+        const cand = m[1].trim().split(/\s+/).filter(w => w.length >= 2 && !badWords.test(w)).slice(0, 3);
+        if (cand.length >= 2) {
+          const joined = cand.join(" ");
+          if (!CINECHAT_CONCEPT_RULES.some(([, pat]) => pat.test(joined)) && !out.includes(joined)) out.push(joined);
+        }
+      }
+    }
+    // Vérifier aussi les acteurs célèbres du coffre mentionnés directement
+    for (const v of CINECHAT_CLOUD_VAULT) {
+      for (const act of (v.actors || [])) {
+        if (act.length >= 5 && qf.includes(act) && !out.includes(act)) out.push(act);
+      }
+    }
+    return out.slice(0, 2);
+  }
+
+  async function callCloudLlmCinechat(rawQuery) {
+    if (Date.now() < _cloudPollinationsCooldownUntil) return null;
+    try {
+      const ctrl = new AbortController();
+      const tm = setTimeout(() => ctrl.abort(), 7000);
+      const r = await fetch("https://text.pollinations.ai/openai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "openai",
+          temperature: 0.2,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: CINECHAT_SYSTEM_PROMPT },
+            { role: "user", content: rawQuery }
+          ]
+        }),
+        signal: ctrl.signal
+      });
+      clearTimeout(tm);
+      if (r.status === 401 || r.status === 402 || r.status === 429 || r.status >= 500) {
+        _cloudPollinationsCooldownUntil = Date.now() + 300000;
+        return null;
+      }
+      if (!r.ok) return null;
+      const data = await r.json().catch(() => null);
+      let txt = String(data?.choices?.[0]?.message?.content || "").trim();
+      if (!txt) return null;
+      txt = txt.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+      const parsed = JSON.parse(txt);
+      if (parsed && Array.isArray(parsed.results) && parsed.results.length) return parsed;
+    } catch {}
+    return null;
+  }
+
+  async function resolveCloudLlmEntry(entry, tmdbKey) {
+    const titleFr = String(entry.title_fr || entry.original_title || "").trim();
+    const origTitle = String(entry.original_title || titleFr).trim();
+    if (!titleFr && !origTitle) return null;
+    const mtype = String(entry.media_type || "movie").toLowerCase() === "tv" ? "series" : "movie";
+    const targetY = parseInt(entry.year, 10) || 0;
+    const reason = String(entry.reason || "").trim();
+    const ntOrig = normRandomTitleKey(origTitle);
+    const ntFr = normRandomTitleKey(titleFr);
+    for (const v of CINECHAT_CLOUD_VAULT) {
+      if ((normRandomTitleKey(v.name) === ntFr || normRandomTitleKey(v.orig || v.name) === ntOrig) && (!targetY || Math.abs(v.year - targetY) <= 2)) {
+        return {
+          id: v.id, type: v.type, name: titleFr || v.name, releaseInfo: String(v.year),
+          imdbRating: v.rating, description: reason || v.pitch, _runtimeMinutes: v.runtime, _director: v.director,
+          _pitch: reason || v.pitch, _rank: Number(entry.rank) || 99,
+          poster: `https://images.metahub.space/poster/medium/${v.id}/img`,
+          background: `https://images.metahub.space/background/medium/${v.id}/img`
+        };
+      }
+    }
+    if (tmdbKey) {
+      try {
+        const ep = mtype === "series" ? "tv" : "movie";
+        let u = `https://api.themoviedb.org/3/search/${ep}?api_key=${encodeURIComponent(tmdbKey)}&language=fr-FR&query=${encodeURIComponent(origTitle || titleFr)}`;
+        if (targetY) u += `&${ep === "tv" ? "first_air_date_year" : "year"}=${targetY}`;
+        const d = await fetchJson(u, 4000);
+        const h = (d?.results || [])[0];
+        if (h?.id) {
+          const m = tmdbResultToMeta(h, mtype, "");
+          if (m) {
+            m._pitch = reason || m.description || "";
+            m._rank = Number(entry.rank) || 99;
+            return m;
+          }
+        }
+      } catch {}
+    }
+    for (const qTry of [...new Set([origTitle, titleFr].filter(Boolean))]) {
+      try {
+        const d = await fetchJson(`https://v3-cinemeta.strem.io/catalog/${mtype}/top/search=${encodeURIComponent(qTry)}.json`, 4200);
+        const metas = (d?.metas || []).slice(0, 8);
+        let best = null;
+        for (const m of metas) {
+          const mid = String(m.id || "");
+          if (!mid.startsWith("tt")) continue;
+          const relY = parseInt(String(m.releaseInfo || "").slice(0, 4), 10) || 0;
+          const yOk = !targetY || !relY || Math.abs(relY - targetY) <= 2;
+          const nm = normRandomTitleKey(m.name || "");
+          if (yOk && (nm === ntOrig || nm === ntFr || !best)) {
+            best = m;
+            if (nm === ntOrig || nm === ntFr) break;
+          }
+        }
+        if (best) {
+          return {
+            id: best.id, type: mtype, name: titleFr || best.name || origTitle,
+            releaseInfo: String(best.releaseInfo || targetY || "").slice(0, 4),
+            imdbRating: String(best.imdbRating || ""),
+            description: reason || String(best.description || ""),
+            _pitch: reason || String(best.description || ""),
+            _rank: Number(entry.rank) || 99,
+            poster: best.poster || `https://images.metahub.space/poster/medium/${best.id}/img`,
+            background: best.background || `https://images.metahub.space/background/medium/${best.id}/img`
+          };
+        }
+      } catch {}
+    }
+    return null;
+  }
+
+  async function searchCloudWikipediaBilingual(enTerms, frTerms, originEn, mediaType, hybridBoth, actors, yw) {
+    const yrTok = yw.target ? String(yw.target) : (yw.min && yw.max && (yw.max - yw.min) === 9 ? `${yw.min}s` : "");
+    const enCore = enTerms.slice(0, 5).join(" ").trim();
+    const frCore = frTerms.slice(0, 5).join(" ").trim();
+    const queries = [];
+    if (actors.length) {
+      const mEn = (mediaType === "series" && !hybridBoth) ? "television series" : "film";
+      queries.push(["en", `${actors.join(" ")} ${yrTok} ${mEn} ${enCore}`.trim(), mediaType]);
+      queries.push(["fr", `${actors.join(" ")} ${yrTok} ${mediaType === "series" ? "série" : "film"} ${frCore}`.trim(), mediaType]);
+    } else {
+      if (enCore) {
+        if (hybridBoth || mediaType === "movie") queries.push(["en", `${originEn} ${yrTok} film ${enCore}`.trim(), "movie"]);
+        if (hybridBoth || mediaType === "series") queries.push(["en", `${originEn} ${yrTok} television series ${enCore}`.trim(), "series"]);
+      }
+      if (frCore) {
+        if (hybridBoth || mediaType === "movie") queries.push(["fr", `film ${yrTok} ${frCore}`.trim(), "movie"]);
+        if (hybridBoth || mediaType === "series") queries.push(["fr", `série ${yrTok} ${frCore}`.trim(), "series"]);
+      }
+    }
+    const runOne = async ([wlang, qstr, forcedType]) => {
+      try {
+        const sr = await fetchJson(`https://${wlang}.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(qstr)}&srlimit=7&format=json&origin=*`, 4500);
+        const titles = (sr?.query?.search || []).map(x => x.title).filter(t => t && !/^(List of|Catégorie:|Liste de|Filmographie)/i.test(t)).slice(0, 7);
+        if (!titles.length) return [];
+        const pr = await fetchJson(`https://${wlang}.wikipedia.org/w/api.php?action=query&prop=pageprops|extracts&exintro=1&explaintext=1&exsentences=3&ppprop=wikibase_item&redirects=1&titles=${encodeURIComponent(titles.join("|"))}&format=json&origin=*`, 4500);
+        const qMap = new Map();
+        for (const pg of Object.values(pr?.query?.pages || {})) {
+          const qid = pg?.pageprops?.wikibase_item;
+          if (qid) qMap.set(qid, { wt: pg.title || "", ext: pg.extract || "" });
+        }
+        if (!qMap.size) return [];
+        const wd = await fetchJson(`https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${encodeURIComponent([...qMap.keys()].join("|"))}&props=claims|labels|sitelinks&languages=fr|en&format=json&origin=*`, 4500);
+        const hasCjk = s => /[\u3000-\u9fff\uac00-\ud7af\u0600-\u06ff\u0900-\u097f]/.test(s || "");
+        const out = [];
+        for (const [qid, { wt, ext }] of qMap.entries()) {
+          const ent = wd?.entities?.[qid];
+          const imdb = ent?.claims?.P345?.[0]?.mainsnak?.datavalue?.value;
+          if (!imdb || !/^tt\d+$/i.test(imdb)) continue;
+          const p31 = new Set((ent?.claims?.P31 || []).map(c => c?.mainsnak?.datavalue?.value?.id).filter(Boolean));
+          const isSer = p31.has("Q5398426") || p31.has("Q15416") || p31.has("Q581714") || /\b(tv series|television series|série télévisée|miniseries|mini-série|drama)\b/i.test(`${wt} ${ext}`);
+          const mtype = isSer ? "series" : (forcedType === "series" && !hybridBoth ? "series" : "movie");
+          const lblFr = ent?.labels?.fr?.value || "";
+          const lblEn = ent?.labels?.en?.value || "";
+          const wtClean = wt.replace(/\s*\([^)]*\)$/, "");
+          const name = (lblFr && !hasCjk(lblFr)) ? lblFr : ((lblEn && !hasCjk(lblEn)) ? lblEn : (!hasCjk(wtClean) ? wtClean : (lblFr || lblEn || wtClean)));
+          let yrStr = "";
+          const p577Years = (ent?.claims?.P577 || []).map(c => {
+            const tm = String(c?.mainsnak?.datavalue?.value?.time || "").match(/\b(19\d{2}|20\d{2})\b/);
+            return tm ? parseInt(tm[1], 10) : 0;
+          }).filter(Boolean);
+          if (p577Years.length) yrStr = String(Math.min(...p577Years));
+          else yrStr = (ext.match(/\b(19\d{2}|20\d{2})\b/) || ["", ""])[1];
+          const sitelinks = Object.keys(ent?.sitelinks || {}).length;
+          const hasFrWiki = Boolean(ent?.sitelinks?.frwiki);
+          const extLow = alphanemaSortKey(`${wt} ${ext}`);
+          let lang = "";
+          if (/\b(hong kong|chinese|mandarin|cantonese|martial arts film)\b/.test(extLow)) lang = "zh";
+          else if (/\b(south korean|korean|seoul)\b/.test(extLow)) lang = "ko";
+          else if (/\b(japanese|japan|tokyo)\b/.test(extLow)) lang = "ja";
+          else if (/\b(french|francais|france)\b/.test(extLow)) lang = "fr";
+          else if (/\b(american|united states|british|english)\b/.test(extLow)) lang = "en";
+          out.push({
+            id: imdb, type: mtype, name, releaseInfo: yrStr, description: ext.slice(0, 340),
+            lang, sitelinks, hasFrWiki, isNonLatinTitle: hasCjk(name),
+            poster: `https://images.metahub.space/poster/medium/${imdb}/img`,
+            background: `https://images.metahub.space/background/medium/${imdb}/img`,
+            source: `wiki_${wlang}`
+          });
+        }
+        return out;
+      } catch { return []; }
+    };
+    const batches = await Promise.all(queries.slice(0, 4).map(runOne));
+    return batches.flat();
+  }
+
+  async function runCloudCinechatEngine(rawQuery, ctx, tmdbKey, isExcluded, kidsRand) {
+    const q = String(rawQuery || "").trim();
+    if (!q) return null;
+    const qf = alphanemaSortKey(q);
+
+    // 0) LLM Cloud officiel PirateFlix (100 % Cloud, 0 PC — cooldown 5 min si rate-limit)
+    if (!kidsRand && q.length >= 6) {
+      const llmRaw = await callCloudLlmCinechat(q);
+      if (llmRaw && Array.isArray(llmRaw.results) && llmRaw.results.length) {
+        const resolved = (await Promise.all(llmRaw.results.slice(0, 18).map(r => resolveCloudLlmEntry(r, tmdbKey))))
+          .filter(c => c && !isExcluded(c.id, c.type, c.name));
+        resolved.sort((a, b) => (a._rank || 99) - (b._rank || 99));
+        const seenIds = new Set(), seenNt = new Set(), clean = [];
+        for (const c of resolved) {
+          const nt = normRandomTitleKey(c.name);
+          if (seenIds.has(c.id) || (nt && seenNt.has(nt))) continue;
+          seenIds.add(c.id);
+          if (nt) seenNt.add(nt);
+          clean.push(c);
+        }
+        if (clean.length) {
+          const main = await enrichMetaFrench(clean[0]).catch(() => clean[0]);
+          main._pitch = clean[0]._pitch || main.description || "";
+          const alts = clean.slice(1, 20).map(a => ({ pick: a, pitch: a._pitch || buildCinephilePitch(a, ctx, a.description || "") }));
+          return {
+            pick: main,
+            pitch: main._pitch || buildCinephilePitch(main, ctx, main.description || ""),
+            interpretation: String(llmRaw.interpretation || "").trim(),
+            alternatives: alts
+          };
+        }
+      }
+    }
+
+    // 1) Analyse sémantique multi-facettes 100 % Cloud (thèmes, origine, acteurs minuscules, années/décennies)
+    const wantsMovieWord = /\b(film|films|long[- ]metrage)\b/.test(qf);
+    const wantsSeriesWord = /\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen)\b/.test(qf);
+    const mentionsKdrama = /\b(k[\s-]?dramas?|drama\w* coreen\w*)\b/.test(qf);
+    const hybridBoth = (wantsMovieWord && mentionsKdrama) || (!wantsMovieWord && !wantsSeriesWord && !ctx.explicitType);
+    const mediaType = (wantsSeriesWord && !wantsMovieWord) ? "series" : ((wantsMovieWord && !wantsSeriesWord && !mentionsKdrama) ? "movie" : (mentionsKdrama ? "series" : (ctx.type || "movie")));
+
+    const concepts = CINECHAT_CONCEPT_RULES.filter(([, pat]) => pat.test(qf)).map(([tag]) => tag);
+    const specificReq = concepts.filter(c => CINECHAT_SPECIFIC_CONCEPTS.has(c));
+    let originLang = "", originEn = "";
+    for (const [code, pat, enLbl] of CINECHAT_ORIGIN_RULES) {
+      if (pat.test(qf)) { originLang = code; originEn = enLbl; break; }
+    }
+    const yw = extractCloudYearWindow(qf);
+    const actors = extractCloudActors(q);
+    const wantsNiche = Boolean(ctx.niche) || /\b(niche|meconnu\w*|confidentiel\w*|pepite\w*)\b/.test(qf);
+    const wantsAnime = concepts.includes("anime");
+
+    const yearBonus = (yr, strongTheme) => {
+      if (!yr || (yw.target === null && yw.min === null)) return 0;
+      if (yw.target !== null && yr === yw.target) return 135;
+      if (yw.target !== null && Math.abs(yr - yw.target) === 1) return 100;
+      if (yw.min !== null && yw.max !== null && yr >= yw.min && yr <= yw.max) return 85;
+      if (yw.min !== null && yw.max !== null && yr >= yw.min - 6 && yr <= yw.max + 6) return strongTheme ? 25 : -20;
+      if (yw.target !== null && Math.abs(yr - yw.target) <= 6) return strongTheme ? 35 : 10;
+      return strongTheme ? -25 : -95;
+    };
+
+    const freeTerms = extractFreeTopicKeywords(q).filter(w => !actors.some(a => a.includes(w)));
+    const unmatchedFr = freeTerms.filter(w => w.length >= 4 && !CINECHAT_CONCEPT_RULES.some(([, p]) => p.test(w)) && !CINECHAT_ORIGIN_RULES.some(([, p]) => p.test(w)));
+
+    const scored = [];
+    // A) Coffre encyclopédique vérifié (0 ms, priorité absolue au thème, zéro biais asiatique)
+    if ((concepts.length || originLang || actors.length || yw.target || unmatchedFr.length) && !ctx.referenceTitle) {
+      for (const v of CINECHAT_CLOUD_VAULT) {
+        if (isExcluded(v.id, v.type, v.name)) continue;
+        if (kidsRand && !isAllowedInWebKidsMode(v)) continue;
+        const vThemes = new Set(v.themes || []);
+        const vActors = alphanemaSortKey(`${(v.actors || []).join(" ")} ${v.director || ""}`);
+        const vBlob = alphanemaSortKey(`${v.name} ${v.orig || ""} ${v.pitch || ""} ${vActors}`);
+        const actorHits = actors.length ? actors.filter(a => vActors.includes(a)).length : 0;
+        if (actors.length && actorHits < actors.length) continue;
+
+        const originOk = !originLang || v.lang === originLang;
+        const allowRelatedAsia = originLang === "ko" && specificReq.includes("jeux_survie") && vThemes.has("jeux_survie");
+        if (["ko", "ja", "fr"].includes(originLang) && !originOk && !allowRelatedAsia) continue;
+        if (wantsAnime && !vThemes.has("anime")) continue;
+
+        const overlapAll = concepts.filter(c => vThemes.has(c)).length;
+        const overlapSpec = specificReq.filter(c => vThemes.has(c)).length;
+        const unmHits = unmatchedFr.filter(w => vBlob.includes(w)).length;
+        if (!actors.length) {
+          if (specificReq.length && overlapSpec === 0) continue; // Anti-remplissage strict !
+          if (!specificReq.length && overlapAll === 0 && unmHits === 0 && !(originLang && originOk)) continue;
+        }
+        let sc = 75 + actorHits * 190 + overlapSpec * 95 + overlapAll * 35 + unmHits * 115 + yearBonus(v.year, overlapSpec > 0 || unmHits > 0);
+        if (specificReq.length && overlapSpec === specificReq.length) sc += 120;
+        if (originLang && originOk) sc += 65;
+        else if (!originLang && (vThemes.has("kdrama") || v.lang === "ko" || v.lang === "zh") && !vThemes.has("jeux_survie")) sc -= 75;
+        if (!hybridBoth) sc += (v.type === mediaType ? 45 : -35);
+        if (ctx.maxRuntime && v.runtime) sc += (v.runtime <= ctx.maxRuntime ? 20 : -40);
+        if (ctx.classic && v.year <= 2002) sc += 18;
+        if (ctx.recent && v.year >= 2016) sc += 14;
+        sc += (parseFloat(v.rating) || 7) * 2.5 + Math.random() * 2;
+        scored.push([sc, {
+          id: v.id, type: v.type, name: v.name, releaseInfo: String(v.year), imdbRating: v.rating,
+          description: v.pitch, _runtimeMinutes: v.runtime, _director: v.director, _pitch: v.pitch,
+          poster: `https://images.metahub.space/poster/medium/${v.id}/img`,
+          background: `https://images.metahub.space/background/medium/${v.id}/img`
+        }]);
+      }
+    }
+
+    // B) Recherche Cloud multi-sources en parallèle (Google Translate FR->EN + Wikipedia EN/FR + Wikidata + TMDB + Cinemeta)
+    const strongVault = scored.filter(([s]) => s >= 200).length;
+    if (strongVault < 10 || actors.length || ctx.referenceTitle || unmatchedFr.length) {
+      const enFromRules = CINECHAT_CONCEPT_RULES.filter(([t]) => concepts.includes(t) && t !== "kdrama").flatMap(([, , enL]) => enL.slice(0, 2));
+      const trEn = freeTerms.length ? await cloudTranslateText(freeTerms.join(" "), "fr", "en") : "";
+      const enFree = (alphanemaSortKey(trEn).match(/[a-z]{3,}/g) || []).filter(w => !["the", "and", "with", "about", "that", "from", "movie", "film", "series", "show", "story", "korean", "kdrama"].includes(w));
+      const allEn = [...new Set([...enFromRules, ...enFree])];
+      const livePromises = [
+        searchCloudWikipediaBilingual(allEn, freeTerms, originEn, mediaType, hybridBoth, actors, yw)
+      ];
+      if (tmdbKey && actors.length) {
+        livePromises.push((async () => {
+          try {
+            const p0 = (await fetchJson(`https://api.themoviedb.org/3/search/person?api_key=${encodeURIComponent(tmdbKey)}&language=fr-FR&query=${encodeURIComponent(actors[0])}`, 4200))?.results?.[0];
+            if (!p0?.id) return [];
+            const cr = await fetchJson(`https://api.themoviedb.org/3/person/${p0.id}/combined_credits?api_key=${encodeURIComponent(tmdbKey)}&language=fr-FR`, 4200);
+            const works = [...(cr?.cast || []), ...(cr?.crew || []).filter(x => x.job === "Director")];
+            return works.slice(0, 24).map(r => {
+              const mt = r.media_type === "tv" ? "series" : "movie";
+              const m = tmdbResultToMeta(r, mt, "");
+              if (m) m._personHit = true;
+              return m;
+            }).filter(Boolean);
+          } catch { return []; }
+        })());
+      } else if (tmdbKey && allEn.length) {
+        livePromises.push((async () => {
+          try {
+            const kw = await fetchJson(`https://api.themoviedb.org/3/search/keyword?api_key=${encodeURIComponent(tmdbKey)}&query=${encodeURIComponent(allEn[0])}`, 4000);
+            const kwIds = (kw?.results || []).slice(0, 3).map(k => k.id).join("|");
+            if (!kwIds) return [];
+            const ep = mediaType === "series" ? "tv" : "movie";
+            let u = `https://api.themoviedb.org/3/discover/${ep}?api_key=${encodeURIComponent(tmdbKey)}&language=fr-FR&with_keywords=${encodeURIComponent(kwIds)}&sort_by=vote_count.desc&vote_average.gte=5.8`;
+            if (originLang) u += `&with_original_language=${originLang}`;
+            const d = await fetchJson(u, 4500);
+            return (d?.results || []).slice(0, 14).map(r => tmdbResultToMeta(r, mediaType, "")).filter(Boolean);
+          } catch { return []; }
+        })());
+      }
+      const livePool = (await Promise.all(livePromises)).flat();
+      const specRulesReq = CINECHAT_CONCEPT_RULES.filter(([t]) => specificReq.includes(t));
+      for (const it of livePool) {
+        if (!it?.id || isExcluded(it.id, it.type, it.name)) continue;
+        if (kidsRand && !isAllowedInWebKidsMode(it)) continue;
+        const blob = alphanemaSortKey(`${it.name || ""} ${it.description || ""}`);
+        let themeHits = 0;
+        for (const [, pat, enL] of specRulesReq) {
+          if (pat.test(blob) || enL.some(ew => ew.length >= 3 && blob.includes(ew))) themeHits++;
+        }
+        const unmHits = unmatchedFr.filter(w => blob.includes(w)).length;
+        // Auto-vérification stricte anti-remplissage !
+        if (specificReq.length && !actors.length && !ctx.referenceTitle && themeHits === 0 && unmHits === 0) continue;
+        let sc = 65 + themeHits * 85 + unmHits * 95 + (it._personHit ? 120 : 0);
+        const yrI = parseInt(String(it.releaseInfo || "").slice(0, 4), 10) || 0;
+        sc += yearBonus(yrI, themeHits > 0 || unmHits > 0);
+        if (originLang) {
+          if (it.lang === originLang) sc += 55;
+          else if (it.lang && it.lang !== originLang) sc -= 60;
+        } else {
+          if (it.isNonLatinTitle) sc -= 160;
+          else if (["ko", "zh", "ja", "hi"].includes(it.lang) && (it.sitelinks || 0) < 45 && !specificReq.includes("jeux_survie") && !specificReq.includes("shonen_cosmique")) sc -= 115;
+        }
+        if (it.source && it.source.startsWith("wiki_") && !wantsNiche) {
+          if ((it.sitelinks || 0) >= 45) sc += 55;
+          else if ((it.sitelinks || 0) < 8 && !it.hasFrWiki) sc -= 110;
+        }
+        if (!hybridBoth) sc += (it.type === mediaType ? 35 : -35);
+        scored.push([sc, it]);
+      }
+    }
+
+    if (!scored.length) return null;
+    scored.sort((a, b) => b[0] - a[0]);
+    const topSc = scored[0][0];
+    const minKeep = Math.max(70, topSc * 0.42);
+    const seenIds = new Set(), seenNt = new Set(), unique = [];
+    for (const [scVal, cand] of scored) {
+      if (unique.length >= 6 && scVal < minKeep) break; // Anti-remplissage strict !
+      const nt = normRandomTitleKey(cand.name);
+      if (seenIds.has(cand.id) || (nt && seenNt.has(nt))) continue;
+      seenIds.add(cand.id);
+      if (nt) seenNt.add(nt);
+      unique.push(cand);
+      if (unique.length >= 20) break;
+    }
+    if (!unique.length) return null;
+
+    // Traduction auto EN->FR sur le top 6 si résumé anglais (100 % français parlé & affiché)
+    await Promise.all(unique.slice(0, 6).map(async c => {
+      if (!c._pitch && c.description && looksEnglishSnippet(c.description)) {
+        const fr = await cloudTranslateText(c.description, "en", "fr");
+        if (fr) c.description = fr;
+      }
+    }));
+
+    const mainEnriched = await enrichMetaFrench(unique[0]).catch(() => unique[0]);
+    mainEnriched._runtimeMinutes = mainEnriched._runtimeMinutes || unique[0]._runtimeMinutes || 0;
+    mainEnriched._director = unique[0]._director || mainEnriched._director || "";
+    const mainPitch = unique[0]._pitch || buildCinephilePitch(mainEnriched, ctx, unique[0].description || "");
+    const alts = unique.slice(1, 20).map(a => ({
+      pick: a,
+      pitch: a._pitch || buildCinephilePitch(a, ctx, a.description || "")
+    }));
+    const conceptNames = {
+      boxe: "sur la boxe", timetravel: "de voyage dans le temps", voiture_temps: "avec une voiture temporelle",
+      jeux_survie: "autour de jeux de survie / jeux d'enfants", shonen_cosmique: "de combats d'énergie / transformations",
+      anime: "d'animation / animé", pdg: "avec un PDG / chaebol", famille: "sur une histoire de famille",
+      yakuza: "sur les yakuzas", mafia: "sur la mafia", superhero: "de super-héros", braquage: "de braquage",
+      horreur: "d'horreur", espace: "dans l'espace", enquete: "d'enquête", prison: "de prison / évasion"
+    };
+    const cLabel = concepts.map(c => conceptNames[c]).filter(Boolean).slice(0, 3).join(", ");
+    const interp = cLabel
+      ? `${hybridBoth ? "Œuvres" : (mediaType === "series" ? "Séries / Animés" : "Films")} ${cLabel}${yw.min && yw.max ? ` (${yw.min}–${yw.max})` : (yw.target ? ` (vers ${yw.target})` : "")}.`
+      : `Résultats CinéChat Cloud pour « ${q.slice(0, 70)} ».`;
+
+    return { pick: mainEnriched, pitch: mainPitch, interpretation: interp, alternatives: alts };
+  }
+
   async function findCinephileRecommendation(ctx) {
     const prof = activeProfile();
     const key = (prof?.tmdbKey || "").trim();
@@ -7575,59 +8472,11 @@
       return dislikedKeys.has(k) || ctx.excludedIds.has(k) || ctx.excludedIds.has(String(id)) || (nt && ctx.excludedTitles.has(nt));
     };
 
-    // 0) Cerveau Universel CinéChat serveur (multi-facettes : origine + concepts + TMDB AND/OR + Wikipédia bilingue EN/FR + Wikidata + Cinemeta)
-    const gw = getHealthyGateway() || getActiveGateway();
-    if (gw && !kidsRand) {
-      try {
-        const ctrl = new AbortController();
-        const tm = setTimeout(() => ctrl.abort(), 12500);
-        const rawQ = String(ctx.lastQuery || ctx.topicQuery || "").trim();
-        const resp = await fetch(`${gw}/cinechat/recommend`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            query: rawQ,
-            type: (ctx.explicitType && !(/\b(k[\s-]?dramas?)\b/i.test(rawQ) && /\bfilms?\b/i.test(rawQ))) ? ctx.type : "",
-            tmdbKey: key,
-            excludedIds: Array.from(ctx.excludedIds || []),
-            excludedTitles: Array.from(ctx.excludedTitles || []),
-            maxRuntime: ctx.maxRuntime || null,
-            classic: Boolean(ctx.classic),
-            recent: Boolean(ctx.recent)
-          }),
-          signal: ctrl.signal
-        });
-        clearTimeout(tm);
-        if (resp.ok) {
-          const data = await resp.json();
-          if (data?.ok && data?.pick?.id && !isExcluded(data.pick.id, data.pick.type || ctx.type, data.pick.name)) {
-            const normPick = (rawObj) => Object.assign({}, rawObj, {
-              type: rawObj.type || ctx.type,
-              poster: rawObj.poster || (String(rawObj.id).startsWith("tt") ? `https://images.metahub.space/poster/medium/${rawObj.id}/img` : ""),
-              background: rawObj.background || (String(rawObj.id).startsWith("tt") ? `https://images.metahub.space/background/medium/${rawObj.id}/img` : ""),
-              _runtimeMinutes: rawObj.runtimeMinutes || rawObj.runtime || 0,
-              _director: rawObj.director || "",
-              _pitch: rawObj.pitch || rawObj.reason || ""
-            });
-            const p = normPick(data.pick);
-            const enriched = await enrichMetaFrench(p).catch(() => p);
-            enriched._runtimeMinutes = enriched._runtimeMinutes || p._runtimeMinutes || 0;
-            enriched._director = p._director || enriched._director || "";
-            const alts = Array.isArray(data.alternatives)
-              ? data.alternatives.filter(a => a?.id && !isExcluded(a.id, a.type || ctx.type, a.name)).slice(0, 19).map(a => {
-                  const na = normPick(a);
-                  return { pick: na, pitch: a.pitch || a.reason || buildCinephilePitch(na, ctx, a.description || "") };
-                })
-              : [];
-            return {
-              pick: enriched,
-              pitch: data.pick.pitch || data.pick.reason || data.pitch || buildCinephilePitch(enriched, ctx, data.pick.description || ""),
-              interpretation: String(data.interpretation || "").trim(),
-              alternatives: alts
-            };
-          }
-        }
-      } catch {}
+    // 0) Moteur IA CinéChat 100 % Cloud (ZERO dépendance PC — fonctionne 24h/24 sur tous les appareils)
+    const rawQ = String(ctx.lastQuery || ctx.topicQuery || "").trim();
+    if (rawQ) {
+      const cloudRes = await runCloudCinechatEngine(rawQ, ctx, key, isExcluded, kidsRand);
+      if (cloudRes?.pick) return cloudRes;
     }
 
     // 1) Bibliothèques thématiques universelles intégrées (K-Drama PDG/Famille, Yakuza, Mafia, Super-héros, Braquage, Samouraï, Sous-marin, Échecs, etc.)
@@ -9572,7 +10421,11 @@
       const simSeed = Object.assign({}, preview, {
         id: meta.streamLookupId || meta.id || preview.id,
         name: cleanSimilarLabel,
-        genres: meta.genres || preview.genres
+        genres: (meta.genres && meta.genres.length) ? meta.genres : preview.genres,
+        originalLanguage: meta.originalLanguage || meta.original_language || preview.originalLanguage || preview.original_language || "",
+        country: meta.country || preview.country || "",
+        description: meta.description || preview.description || "",
+        releaseInfo: meta.releaseInfo || preview.releaseInfo || ""
       });
       fetchWebRecommendations(simSeed).then((recs) => {
         if (!recs.length || state.currentDetail !== meta) return;
@@ -19330,6 +20183,50 @@
     if (Number.isFinite(num) && num > 0) sc += (num - 6.0) * 0.7;
     return sc;
   }
+  function toCinemetaEnglishGenre(g) {
+    const k = alphanemaSortKey(g || "");
+    if (!k) return "";
+    if (k.includes("science") || k === "sf" || k.includes("sci-fi") || k.includes("scifi")) return "Sci-Fi";
+    if (k.includes("policier") || k.includes("crime") || k.includes("polar")) return "Crime";
+    if (k.includes("horreur") || k.includes("epouvante") || k.includes("horror")) return "Horror";
+    if (k.includes("fantastique") || k.includes("fantasy")) return "Fantasy";
+    if (k.includes("comedie") || k.includes("comedy")) return "Comedy";
+    if (k.includes("animation") || k.includes("anime") || k.includes("dessin")) return "Animation";
+    if (k.includes("romance") || k.includes("amour")) return "Romance";
+    if (k.includes("thriller") || k.includes("suspense")) return "Thriller";
+    if (k.includes("mystere") || k.includes("mystery")) return "Mystery";
+    if (k.includes("aventure") || k.includes("adventure")) return "Adventure";
+    if (k.includes("action")) return "Action";
+    if (k.includes("famille") || k.includes("family") || k.includes("jeunesse")) return "Family";
+    if (k.includes("guerre") || k.includes("war")) return "War";
+    if (k.includes("histoire") || k.includes("historique") || k.includes("history")) return "History";
+    if (k.includes("western")) return "Western";
+    if (k.includes("documentaire") || k.includes("documentary")) return "Documentary";
+    if (k.includes("musique") || k.includes("music")) return "Music";
+    if (k.includes("drame") || k.includes("drama") || k.includes("kdrama")) return "Drama";
+    return "";
+  }
+
+  function detectMediaCoherenceProfile(item) {
+    const genresEn = [...new Set((item?.genres || []).map(toCinemetaEnglishGenre).filter(Boolean))];
+    const genresFr = [...new Set(translateGenres(item?.genres || []).map(g => alphanemaSortKey(g)))];
+    const lang = String(item?.originalLanguage || item?.original_language || "").toLowerCase();
+    const blob = alphanemaSortKey(`${item?.name || ""} ${item?.country || ""} ${item?.description || ""} ${(item?.genres || []).join(" ")}`);
+    const isAnimation = genresEn.includes("Animation") || /\b(anime|animation|dessin anime|shonen|seinen)\b/.test(blob);
+    const isKorean = lang === "ko" || /\b(korea|coree|coreen|seoul|kdrama|k-drama|joseon|chaebol)\b/.test(blob);
+    const isAnime = isAnimation && (lang === "ja" || /^(kitsu|mal|anilist):/i.test(String(item?.id || "")) || /\b(anime|shonen|seinen|manga|japon|japan|dragon ball|naruto|one piece|bleach|hunter x hunter|saint seiya)\b/.test(blob));
+    const isFrench = lang === "fr" || /\b(france|francais|francaise)\b/.test(blob);
+    return { genresEn, genresFr, lang, isAnimation, isKorean, isAnime, isFrench };
+  }
+
+  const GENERIC_FRANCHISE_STOP = new Set([
+    "the","and","for","with","from","that","this","into","over","under","out","new","old","big","bad","good",
+    "one","two","last","first","dark","king","queen","man","men","woman","girl","boy","day","night","world",
+    "life","love","dead","death","war","game","house","home","city","time","story","tales","secret","little",
+    "les","des","une","pour","dans","avec","sans","sur","sous","par","tout","tous","plus","roi","reine","homme",
+    "femme","vie","mort","nuit","jour","monde","temps","maison","guerre","amour","grand","petit","dernier"
+  ]);
+
   async function fetchWebRecommendations(item) {
     if (!item) return [];
     const isMovie = item.type === "movie";
@@ -19338,20 +20235,47 @@
     const key = (activeProfile()?.tmdbKey || "").trim();
     const seedNorm = normalizeTitleKey(item.name || "");
     const seedBase = canonicalBaseMediaId(item.id);
+    const seedYear = parseInt(String(item.releaseInfo || "").slice(0, 4), 10) || 0;
+    const prof = detectMediaCoherenceProfile(item);
     const out = [];
     const seenKeys = new Set([`${item.type}:${item.id}`]);
     const seenTitles = new Set(seedNorm ? [seedNorm] : []);
-    const addUnique = (m) => {
-      if (!m || !(m.poster || m.background) || isDislikedItem(m)) return;
+
+    const addUnique = (m, { strictCheck = false, seedGenreIds = null, seedLang = "" } = {}) => {
+      if (!m || !(m.poster || m.background) || isDislikedItem(m) || isPoisonedAddonTitle(m.name)) return;
       if (canonicalBaseMediaId(m.id) === seedBase) return;
       const nt = normalizeTitleKey(m.name || "");
       if (nt && seenTitles.has(nt)) return;
       const k = `${m.type}:${m.id}`;
       if (seenKeys.has(k)) return;
+      if (strictCheck) {
+        const mp = detectMediaCoherenceProfile(m);
+        // Cohérence stricte Animation vs Live-Action
+        if (prof.isAnimation !== mp.isAnimation) return;
+        // Cohérence stricte K-Drama / Coréen
+        if ((prof.isKorean || seedLang === "ko") && mp.lang && mp.lang !== "ko" && mp.lang !== "ja") {
+          const ov = prof.genresEn.filter(g => g !== "Drama" && mp.genresEn.includes(g)).length;
+          if (ov < 2) return;
+        }
+        // Cohérence genres (si TMDB genre_ids ou genres disponibles)
+        if (seedGenreIds && seedGenreIds.size && Array.isArray(m._genreIds) && m._genreIds.length) {
+          const ovIds = m._genreIds.filter(gid => seedGenreIds.has(gid));
+          if (!ovIds.length) return;
+          if (seedGenreIds.size >= 2 && ovIds.length === 1 && ovIds[0] === 18) return; // Pas uniquement "Drame" générique !
+        } else if (prof.genresEn.length && mp.genresEn.length) {
+          const ov = prof.genresEn.filter(g => mp.genresEn.includes(g));
+          if (!ov.length) return;
+          if (prof.genresEn.length >= 2 && ov.length === 1 && ov[0] === "Drama") return;
+        }
+      }
       seenKeys.add(k);
       if (nt) seenTitles.add(nt);
       out.push(m);
     };
+
+    let seedLang = prof.lang || "";
+    let seedGenreIds = new Set();
+
     if (key) {
       let tid = null;
       if (String(item.id).toLowerCase().startsWith("tmdb:")) tid = parseInt(String(item.id).slice(5), 10);
@@ -19364,52 +20288,157 @@
       if (!tid && item.name) {
         try {
           const sd = await fetchJson(`https://api.themoviedb.org/3/search/${ep}?api_key=${encodeURIComponent(key)}&language=fr-FR&query=${encodeURIComponent(item.name)}&page=1`);
-          tid = sd?.results?.[0]?.id || null;
+          const hits = sd?.results || [];
+          const best = hits.find(r => {
+            const ry = parseInt(String(r.release_date || r.first_air_date || "").slice(0, 4), 10) || 0;
+            return seedYear && ry && Math.abs(ry - seedYear) <= 1;
+          }) || hits[0];
+          tid = best?.id || null;
         } catch {}
       }
       if (tid) {
-        const sagaPromise = isMovie ? (async () => {
+        // 1) Récupérer les vrais détails + genres + langue originale + mots-clés + saga du titre source
+        const det = await fetchJson(`https://api.themoviedb.org/3/${ep}/${tid}?api_key=${encodeURIComponent(key)}&language=fr-FR&append_to_response=keywords`, 5000).catch(() => null);
+        if (det) {
+          seedLang = String(det.original_language || seedLang || "").toLowerCase();
+          (det.genres || []).forEach(g => { if (g?.id) seedGenreIds.add(Number(g.id)); });
+          if (seedGenreIds.has(16)) prof.isAnimation = true;
+          if (seedLang === "ko") prof.isKorean = true;
+          if (seedLang === "ja" && prof.isAnimation) prof.isAnime = true;
+        }
+        const kwList = (det?.keywords?.keywords || det?.keywords?.results || []).slice(0, 4).map(k => k.id).filter(Boolean);
+        const sagaPromise = (isMovie && det?.belongs_to_collection?.id) ? (async () => {
           try {
-            const det = await fetchJson(`https://api.themoviedb.org/3/movie/${tid}?api_key=${encodeURIComponent(key)}&language=fr-FR`);
-            const cid = det?.belongs_to_collection?.id;
-            if (!cid) return [];
-            const coll = await fetchJson(`https://api.themoviedb.org/3/collection/${cid}?api_key=${encodeURIComponent(key)}&language=fr-FR`);
+            const coll = await fetchJson(`https://api.themoviedb.org/3/collection/${det.belongs_to_collection.id}?api_key=${encodeURIComponent(key)}&language=fr-FR`);
             return (coll?.parts || []).filter(p => p && p.id !== tid).map(p => tmdbResultToMeta(p, "movie", ""));
           } catch { return []; }
         })() : Promise.resolve([]);
-        const [sagaRes, r1, r2] = await Promise.allSettled([
+
+        // Discover ultra-ciblé sur la langue + genres spécifiques + mots-clés du titre !
+        const specGids = [...seedGenreIds].filter(g => g !== 18).slice(0, 2);
+        const discGids = specGids.length ? specGids : [...seedGenreIds].slice(0, 2);
+        const discParams = new URLSearchParams({
+          api_key: key, language: "fr-FR", include_adult: "false", sort_by: "vote_count.desc", "vote_average.gte": "6.2"
+        });
+        if (discGids.length) discParams.set("with_genres", discGids.join(","));
+        if (!prof.isAnimation) discParams.set("without_genres", "16");
+        if (["ko", "ja", "fr", "es", "tr", "hi", "it"].includes(seedLang)) discParams.set("with_original_language", seedLang);
+        else if (kwList.length) discParams.set("with_keywords", kwList.join("|"));
+
+        const [sagaRes, rRec, rDisc, rSim] = await Promise.allSettled([
           sagaPromise,
           fetchJson(`https://api.themoviedb.org/3/${ep}/${tid}/recommendations?api_key=${encodeURIComponent(key)}&language=fr-FR&page=1`),
+          discGids.length ? fetchJson(`https://api.themoviedb.org/3/discover/${ep}?${discParams.toString()}`) : Promise.resolve(null),
           fetchJson(`https://api.themoviedb.org/3/${ep}/${tid}/similar?api_key=${encodeURIComponent(key)}&language=fr-FR&page=1`)
         ]);
-        if (sagaRes.status === "fulfilled") (sagaRes.value || []).forEach(addUnique);
-        for (const res of [r1, r2]) {
-          if (res.status !== "fulfilled") continue;
-          for (const raw of (res.value?.results || [])) {
-            addUnique(tmdbResultToMeta(raw, mType, ""));
+        if (sagaRes.status === "fulfilled") (sagaRes.value || []).forEach(m => addUnique(m));
+        if (rRec.status === "fulfilled") {
+          for (const raw of (rRec.value?.results || [])) {
+            const m = tmdbResultToMeta(raw, mType, "");
+            if (m) { m._genreIds = raw.genre_ids || []; m.originalLanguage = raw.original_language || ""; }
+            // Recommandations éditoriales TMDB : garder si même catégorie Animation/Live-Action
+            if (m && prof.isAnimation === (Array.isArray(raw.genre_ids) && raw.genre_ids.includes(16))) addUnique(m);
+          }
+        }
+        if (rDisc.status === "fulfilled") {
+          for (const raw of (rDisc.value?.results || [])) {
+            const m = tmdbResultToMeta(raw, mType, "");
+            if (m) { m._genreIds = raw.genre_ids || []; m.originalLanguage = raw.original_language || ""; }
+            addUnique(m, { strictCheck: true, seedGenreIds, seedLang });
+          }
+        }
+        if (rSim.status === "fulfilled" && out.length < 14) {
+          for (const raw of (rSim.value?.results || [])) {
+            const m = tmdbResultToMeta(raw, mType, "");
+            if (m) { m._genreIds = raw.genre_ids || []; m.originalLanguage = raw.original_language || ""; }
+            addUnique(m, { strictCheck: true, seedGenreIds, seedLang });
           }
         }
       }
     }
+
+    // Repli 100 % cohérent SANS clé TMDB (jamais de Chernobyl / Sopranos hors-sujet sous un K-Drama ou un Anime !)
     if (out.length < 10) {
-      const seedTokens = new Set(String(item.name || "").toLowerCase().split(/[^a-z0-9\u00C0-\u024F]+/).filter(w => w.length >= 3));
-      const seedGenres = new Set(translateGenres(item.genres || []).map(g => g.toLowerCase()));
-      const scoredLocal = [];
-      for (const m of (state.allCatalogItems || [])) {
-        if ((m.type === "movie") !== isMovie) continue;
-        if (!(m.poster || m.background) || isDislikedItem(m)) continue;
-        if (canonicalBaseMediaId(m.id) === seedBase) continue;
-        const nt = normalizeTitleKey(m.name || "");
-        if (nt && seenTitles.has(nt)) continue;
-        let sc = 0;
-        const mTokens = new Set(String(m.name || "").toLowerCase().split(/[^a-z0-9\u00C0-\u024F]+/).filter(w => w.length >= 3));
-        for (const tok of seedTokens) if (mTokens.has(tok)) sc += 14;
-        for (const g of translateGenres(m.genres || [])) if (seedGenres.has(g.toLowerCase())) sc += 4.5;
-        const num = parseFloat(m.imdbRating || "0");
-        if (Number.isFinite(num) && num > 0) sc += (num - 5.5) * 0.6;
-        if (sc > 0.5) scoredLocal.push({ m, sc });
+      // 1) Si K-Drama ou Anime détecté, puiser d'abord dans les œuvres vérifiées du même univers
+      if (prof.isKorean || seedLang === "ko") {
+        for (const v of CINECHAT_CLOUD_VAULT) {
+          if (v.lang === "ko" && (v.type === "movie") === isMovie) {
+            addUnique({
+              id: v.id, type: v.type, name: v.name, releaseInfo: String(v.year), imdbRating: v.rating,
+              genres: ["K-Drama", ...(v.themes || []).slice(0, 2)], originalLanguage: "ko",
+              poster: `https://images.metahub.space/poster/medium/${v.id}/img`,
+              background: `https://images.metahub.space/background/medium/${v.id}/img`
+            });
+          }
+        }
+      } else if (prof.isAnime) {
+        for (const v of CINECHAT_CLOUD_VAULT) {
+          if ((v.themes || []).includes("anime") && (v.type === "movie") === isMovie) {
+            addUnique({
+              id: v.id, type: v.type, name: v.name, releaseInfo: String(v.year), imdbRating: v.rating,
+              genres: ["Animation", "Anime"], originalLanguage: "ja",
+              poster: `https://images.metahub.space/poster/medium/${v.id}/img`,
+              background: `https://images.metahub.space/background/medium/${v.id}/img`
+            });
+          }
+        }
       }
-      scoredLocal.sort((a, b) => b.sc - a.sc).forEach(x => addUnique(x.m));
+
+      // 2) Requête Cinemeta avec de VRAIS genres ANGLAIS spécifiques (jamais de français ni de Drama seul si genre spécifique existe)
+      const specificCm = prof.genresEn.filter(g => g !== "Drama");
+      const queryCmGenre = prof.isAnimation ? "Animation" : (specificCm[0] || prof.genresEn[0] || "");
+      if (out.length < 12 && queryCmGenre && !(prof.isKorean && out.length >= 6)) {
+        try {
+          const cm = await fetchJson(`https://v3-cinemeta.strem.io/catalog/${mType}/top/genre=${encodeURIComponent(queryCmGenre)}.json`, 5500);
+          const cmMetas = (cm?.metas || []).map(m => Object.assign({}, m, { type: mType }));
+          const scoredCm = [];
+          for (const m of cmMetas) {
+            const mp = detectMediaCoherenceProfile(m);
+            if (prof.isAnimation !== mp.isAnimation) continue;
+            const ov = prof.genresEn.filter(g => mp.genresEn.includes(g));
+            if (prof.genresEn.length >= 2 && ov.length < 2 && !(ov.length === 1 && ov[0] !== "Drama")) continue;
+            let sc = ov.length * 10 + (ov.filter(g => g !== "Drama").length * 8);
+            const num = parseFloat(m.imdbRating || "0");
+            if (Number.isFinite(num) && num > 0) sc += num * 0.15;
+            scoredCm.push({ m, sc });
+          }
+          scoredCm.sort((a, b) => b.sc - a.sc).forEach(x => addUnique(x.m));
+        } catch {}
+      }
+
+      // 3) Catalogue local STRICTEMENT cohérent (JAMAIS qualifié uniquement par la note IMDb !)
+      if (out.length < 12) {
+        const seedTokens = new Set(alphanemaSortKey(item.name || "").split(/[^a-z0-9]+/).filter(w => w.length >= 4 && !GENERIC_FRANCHISE_STOP.has(w)));
+        const scoredLocal = [];
+        for (const m of (state.allCatalogItems || [])) {
+          if ((m.type === "movie") !== isMovie) continue;
+          if (!(m.poster || m.background) || isDislikedItem(m) || isPoisonedAddonTitle(m.name)) continue;
+          if (canonicalBaseMediaId(m.id) === seedBase) continue;
+          const nt = normalizeTitleKey(m.name || "");
+          if (nt && seenTitles.has(nt)) continue;
+          const mp = detectMediaCoherenceProfile(m);
+          if (prof.isAnimation !== mp.isAnimation) continue;
+          if (prof.isKorean && !mp.isKorean) {
+            const spOv = prof.genresEn.filter(g => g !== "Drama" && mp.genresEn.includes(g)).length;
+            if (spOv < 2) continue;
+          }
+          const mTokens = new Set(alphanemaSortKey(m.name || "").split(/[^a-z0-9]+/).filter(w => w.length >= 4 && !GENERIC_FRANCHISE_STOP.has(w)));
+          let titleHits = 0;
+          for (const tok of seedTokens) if (mTokens.has(tok)) titleHits++;
+          const ovGenres = prof.genresEn.filter(g => mp.genresEn.includes(g));
+          const specOv = ovGenres.filter(g => g !== "Drama").length;
+          const qualifies = titleHits > 0
+            || (prof.isKorean && mp.isKorean && ovGenres.length >= 1)
+            || (prof.genresEn.length >= 2 && ovGenres.length >= 2)
+            || (prof.genresEn.length === 1 && specOv >= 1);
+          if (!qualifies) continue;
+          let sc = titleHits * 22 + specOv * 11 + ovGenres.length * 6 + ((prof.isKorean && mp.isKorean) ? 20 : 0);
+          const num = parseFloat(m.imdbRating || "0");
+          if (Number.isFinite(num) && num > 0) sc += num * 0.1;
+          scoredLocal.push({ m, sc });
+        }
+        scoredLocal.sort((a, b) => b.sc - a.sc).forEach(x => addUnique(x.m));
+      }
     }
     return out.slice(0, 18);
   }

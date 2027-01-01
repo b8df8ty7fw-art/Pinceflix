@@ -1475,7 +1475,7 @@ struct DetailView: View {
             )
             let tmdbRecs = await StremioClient.shared.fetchRecommendations(for: seedPreview, apiKey: creditsApiKey, canonicalId: creditsCanon)
             await MainActor.run {
-                let fallbackRecs = appState.relatedRecommendationsFromCatalog(for: seedPreview)
+                let fallbackRecs = tmdbRecs.count < 10 ? appState.relatedRecommendationsFromCatalog(for: seedPreview) : []
                 let kidsOnly = appState.activeProfileIsKidsMode
                 var seenKeys = Set<String>([preview.uniqueKey, seedPreview.uniqueKey])
                 self.similarRecommendations = Array((tmdbRecs + fallbackRecs).filter { m in

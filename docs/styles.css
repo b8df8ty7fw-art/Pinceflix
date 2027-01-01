@@ -483,6 +483,39 @@ button, a.btn-secondary {
   align-items: center;
   justify-content: space-between;
   gap: 3px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bottom-nav .nav-btn.scrub-hover {
+  background: rgba(var(--accent-rgb), 0.42);
+  border-color: rgba(255,255,255,0.72);
+  color: #ffffff;
+  transform: scale(1.07);
+}
+.nav-scrub-pill {
+  position: fixed;
+  bottom: calc(64px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%) scale(0.95);
+  z-index: 95;
+  pointer-events: none;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(10, 18, 28, 0.96);
+  border: 1.5px solid rgba(var(--accent-rgb), 0.85);
+  color: #ffffff;
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+.nav-scrub-pill.visible {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
 }
 html[data-theme="pirateflix"] .bottom-nav {
   background: rgba(6, 11, 17, 0.98);

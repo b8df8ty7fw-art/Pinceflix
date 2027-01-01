@@ -529,8 +529,9 @@ export default {
       return Response.json({
         ok: true,
         service: "pirateflix-cf-edge",
-        version: "5.4.0",
+        version: "6.7.0",
         cloud: true,
+        cinechat: true,
         neuralTts: true,
         audioDescFinder: true,
         streamProbe: true,
@@ -538,6 +539,40 @@ export default {
         trailerEngine: true,
         unlimitedBandwidth: true
       }, { headers: CORS });
+    }
+
+    if (request.method === "POST" && url.pathname === "/cinechat/recommend") {
+      const payload = await request.json().catch(() => ({}));
+      const query = String(payload.query || "").trim();
+      if (!query) return Response.json({ ok: false, error: "missing_query" }, { status: 400, headers: CORS });
+      try {
+        const llmResp = await fetch("https://text.pollinations.ai/openai", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: "openai",
+            temperature: 0.2,
+            response_format: { type: "json_object" },
+            messages: [
+              {
+                role: "system",
+                content: "Tu es CinéChat, l'assistant cinéphile officiel de PirateFlix. Identifie 12 à 20 œuvres exactes correspondant au thème demandé (priorité absolue au thème sur la date, zéro hors-sujet, zéro hallucination). Réponds UNIQUEMENT en JSON valide : {\"interpretation\":\"...\",\"results\":[{\"rank\":1,\"title_fr\":\"...\",\"original_title\":\"...\",\"year\":1976,\"media_type\":\"movie\",\"confidence\":99,\"reason\":\"...\"}]}"
+              },
+              { role: "user", content: query }
+            ]
+          })
+        });
+        if (llmResp.ok) {
+          const data = await llmResp.json().catch(() => null);
+          let txt = String(data?.choices?.[0]?.message?.content || "").trim();
+          txt = txt.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+          const parsed = JSON.parse(txt);
+          if (parsed && Array.isArray(parsed.results) && parsed.results.length) {
+            return Response.json({ ok: true, cloud: true, interpretation: parsed.interpretation || "", results: parsed.results.slice(0, 20) }, { headers: CORS });
+          }
+        }
+      } catch {}
+      return Response.json({ ok: false, fallbackClientCloud: true }, { status: 200, headers: CORS });
     }
 
     if (url.pathname === "/trailer/resolve") {

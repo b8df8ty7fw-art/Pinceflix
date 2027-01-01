@@ -1471,27 +1471,46 @@ final class AppState: ObservableObject {
         let fam = Self.mediaFamily(seed.type)
         let seedBase = Self.canonicalBaseId(seed.id)
         let seedNorm = Self.normalizeTitleKey(seed.name)
-        let seedTokens = Set(seed.name.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count >= 3 })
-        let seedGenres = Set((StremioClient.translateGenres(seed.genres) ?? seed.genres ?? []).map { $0.lowercased() })
+        let stopWords: Set<String> = [
+            "the","and","for","with","from","that","this","new","old","big","bad","good","one","two","last","first",
+            "dark","king","queen","man","men","woman","girl","boy","day","night","world","life","love","dead","death",
+            "war","game","house","home","city","time","story","les","des","une","pour","dans","avec","sans","sur","roi","reine"
+        ]
+        let seedTokens = Set(seed.name.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count >= 4 && !stopWords.contains($0) })
+        let seedGenresEn = Set((seed.genres ?? []).map(StremioClient.toCinemetaEnglishGenre).filter { !$0.isEmpty })
+        let seedAnim = seedGenresEn.contains("Animation")
+        let seedKorean = (seed.genres ?? []).contains(where: { $0.localizedCaseInsensitiveContains("k-drama") || $0.localizedCaseInsensitiveContains("kdrama") }) ||
+            (seed.description ?? "").localizedCaseInsensitiveContains("séoul") || (seed.description ?? "").localizedCaseInsensitiveContains("corée")
         let kidsOnly = activeProfileIsKidsMode
         var seen = Set<String>([seed.uniqueKey])
         var scored: [(MetaPreview, Double)] = []
         for m in homeRows.flatMap(\.items) {
             guard Self.mediaFamily(m.type) == fam else { continue }
             guard m.poster != nil || m.background != nil else { continue }
+            guard !StremioClient.isPoisonedAddonTitle(m.name) else { continue }
             guard Self.canonicalBaseId(m.id) != seedBase else { continue }
             let mNorm = Self.normalizeTitleKey(m.name)
             if !seedNorm.isEmpty && mNorm == seedNorm { continue }
             if isDisliked(m) || (kidsOnly && !StremioClient.isAllowedInKidsMode(m)) { continue }
             guard seen.insert(m.uniqueKey).inserted else { continue }
-            var sc = 0.0
-            let mTokens = Set(m.name.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count >= 3 })
+            let mGenresEn = Set((m.genres ?? []).map(StremioClient.toCinemetaEnglishGenre).filter { !$0.isEmpty })
+            let mAnim = mGenresEn.contains("Animation")
+            if seedAnim != mAnim { continue }
+            let mKorean = (m.genres ?? []).contains(where: { $0.localizedCaseInsensitiveContains("k-drama") || $0.localizedCaseInsensitiveContains("kdrama") }) ||
+                (m.description ?? "").localizedCaseInsensitiveContains("séoul") || (m.description ?? "").localizedCaseInsensitiveContains("corée")
+            let mTokens = Set(m.name.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count >= 4 && !stopWords.contains($0) })
             let commonWords = seedTokens.intersection(mTokens).count
-            if commonWords > 0 { sc += Double(commonWords) * 14.0 }
-            let mGenres = Set((StremioClient.translateGenres(m.genres) ?? m.genres ?? []).map { $0.lowercased() })
-            sc += Double(seedGenres.intersection(mGenres).count) * 4.5
-            if let rStr = m.imdbRating, let r = Double(rStr), r > 0 { sc += (r - 5.5) * 0.6 }
-            if sc > 0.5 { scored.append((m, sc)) }
+            let ovGenres = seedGenresEn.intersection(mGenresEn)
+            let specOv = ovGenres.filter { $0 != "Drama" }.count
+            if seedKorean && !mKorean && specOv < 2 { continue }
+            let qualifies = commonWords > 0
+                || (seedKorean && mKorean && !ovGenres.isEmpty)
+                || (seedGenresEn.count >= 2 && ovGenres.count >= 2)
+                || (seedGenresEn.count == 1 && specOv >= 1)
+            if !qualifies { continue }
+            var sc = Double(commonWords) * 22.0 + Double(specOv) * 11.0 + Double(ovGenres.count) * 6.0 + (seedKorean && mKorean ? 20.0 : 0.0)
+            if let rStr = m.imdbRating, let r = Double(rStr), r > 0 { sc += r * 0.1 }
+            scored.append((m, sc))
         }
         return Array(scored.sorted { $0.1 > $1.1 }.map(\.0).prefix(16))
     }

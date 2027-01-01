@@ -50,6 +50,14 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -771,7 +779,15 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
             }
         }
     } else {
-        // Téléphone / Tablette Android : barre haute + barre basse 1 seule ligne (portrait & paysage)
+        // Téléphone / Tablette Android : barre haute + barre basse tactile avec glissement du doigt (scrubbing) & bascule automatique au relâchement !
+        val haptic = LocalHapticFeedback.current
+        val density = LocalDensity.current
+        var scrubHoveredIdx by remember(tvProfile) { mutableStateOf<Int?>(null) }
+        var scrubPointerX by remember { mutableFloatStateOf(0f) }
+        var bottomBarWidthPx by remember { mutableFloatStateOf(1f) }
+        var pageSwipeTarget by remember(tvProfile) { mutableStateOf<Triple<Int, String, ImageVector>?>(null) }
+        var pageSwipeDirLeft by remember { mutableStateOf(false) }
+
         Scaffold(
             containerColor = AppBrandTheme.bg,
             topBar = {
@@ -806,9 +822,51 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .padding(horizontal = 6.dp, vertical = 7.dp)
+                            .onSizeChanged { bottomBarWidthPx = it.width.coerceAtLeast(1).toFloat() }
+                            .pointerInput(tabs) {
+                                val touchSlop = viewConfiguration.touchSlop
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val startX = down.position.x
+                                    var isScrubbing = false
+                                    var lastTabId: Int? = null
+                                    while (true) {
+                                        val ev = awaitPointerEvent()
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!ch.pressed) {
+                                            if (isScrubbing && lastTabId != null) {
+                                                appState.recordUserActivity()
+                                                if (lastTabId == 0 && appState.selectedTab == 0) appState.homeScrollToTopNonce++
+                                                appState.selectedTab = lastTabId!!
+                                                ch.consume()
+                                            }
+                                            scrubHoveredIdx = null
+                                            break
+                                        }
+                                        val curX = ch.position.x
+                                        if (!isScrubbing && kotlin.math.abs(curX - startX) >= touchSlop * 0.7f) {
+                                            isScrubbing = true
+                                        }
+                                        if (isScrubbing) {
+                                            ch.consume()
+                                            val frac = (curX / bottomBarWidthPx).coerceIn(0f, 0.9999f)
+                                            val tabPos = (frac * tabs.size).toInt().coerceIn(0, tabs.lastIndex)
+                                            val tabId = tabs[tabPos].first
+                                            scrubPointerX = curX
+                                            if (tabId != lastTabId) {
+                                                lastTabId = tabId
+                                                scrubHoveredIdx = tabId
+                                                runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                            }
+                                        }
+                                    }
+                                    scrubHoveredIdx = null
+                                }
+                            }
                     ) {
                         tabs.forEach { (idx, title, icon) ->
-                            val selected = appState.selectedTab == idx
+                            val isScrubTarget = scrubHoveredIdx == idx
+                            val selected = if (scrubHoveredIdx != null) isScrubTarget else (appState.selectedTab == idx)
                             val shortTitle = if (idx == 4) AppBrandTheme.brandName else title
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -819,13 +877,19 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                                     .semantics(mergeDescendants = true) {
                                         contentDescription = shortTitle
                                         role = Role.Tab
-                                        this.selected = selected
+                                        this.selected = appState.selectedTab == idx
                                     }
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(if (selected) AppBrandTheme.accent.copy(alpha = 0.28f) else Color.Transparent)
+                                    .background(
+                                        when {
+                                            isScrubTarget -> AppBrandTheme.accent.copy(alpha = 0.45f)
+                                            selected -> AppBrandTheme.accent.copy(alpha = 0.28f)
+                                            else -> Color.Transparent
+                                        }
+                                    )
                                     .border(
-                                        width = if (selected) 1.dp else 0.dp,
-                                        color = if (selected) AppBrandTheme.accentBright.copy(alpha = 0.6f) else Color.Transparent,
+                                        width = if (isScrubTarget) 1.5.dp else if (selected) 1.dp else 0.dp,
+                                        color = if (isScrubTarget) Color.White.copy(alpha = 0.85f) else if (selected) AppBrandTheme.accentBright.copy(alpha = 0.6f) else Color.Transparent,
                                         shape = RoundedCornerShape(999.dp)
                                     )
                                     .clickable {
@@ -859,7 +923,63 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                 }
             }
         ) { inner ->
-            Box(Modifier.fillMaxSize().padding(inner)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+                    .pointerInput(tabs, appState.selectedTab) {
+                        val thresholdPx = with(density) { 64.dp.toPx() }
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val startX = down.position.x
+                            val startY = down.position.y
+                            var lockedH = false
+                            var aborted = false
+                            var chosenTarget: Triple<Int, String, ImageVector>? = null
+                            while (true) {
+                                val ev = awaitPointerEvent(PointerEventPass.Final)
+                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!ch.pressed) {
+                                    if (chosenTarget != null && !aborted) {
+                                        appState.recordUserActivity()
+                                        appState.selectedTab = chosenTarget.first
+                                    }
+                                    pageSwipeTarget = null
+                                    break
+                                }
+                                // Si un carrousel horizontal (LazyRow) a déjà consommé le geste, on n'interfère JAMAIS !
+                                if (ch.isConsumed) {
+                                    aborted = true
+                                    pageSwipeTarget = null
+                                    continue
+                                }
+                                if (aborted) continue
+                                val dx = ch.position.x - startX
+                                val dy = ch.position.y - startY
+                                if (!lockedH) {
+                                    if (kotlin.math.abs(dx) < 22f && kotlin.math.abs(dy) < 22f) continue
+                                    if (kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.6f) lockedH = true
+                                    else { aborted = true; continue }
+                                }
+                                val curPos = tabs.indexOfFirst { it.first == appState.selectedTab }.coerceAtLeast(0)
+                                val nextPos = if (dx < 0f) curPos + 1 else curPos - 1
+                                if (nextPos in tabs.indices && kotlin.math.abs(dx) >= thresholdPx) {
+                                    val cand = tabs[nextPos]
+                                    if (chosenTarget?.first != cand.first) {
+                                        chosenTarget = cand
+                                        pageSwipeDirLeft = dx < 0f
+                                        pageSwipeTarget = cand
+                                        runCatching { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                    }
+                                } else {
+                                    chosenTarget = null
+                                    pageSwipeTarget = null
+                                }
+                            }
+                            pageSwipeTarget = null
+                        }
+                    }
+            ) {
                 if (tvProfile) {
                     when (appState.selectedTab) {
                         0 -> TvFreeboxHomeScreen(appState)
@@ -877,6 +997,28 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                         7 -> CineChatScreen(appState)
                         6 -> AlphanemaScreen(appState)
                         else -> SettingsScreen(appState)
+                    }
+                }
+                // Bulle flottante d'aperçu pendant le glissement tactile (barre basse ou balayage page)
+                val previewTab = scrubHoveredIdx?.let { id -> tabs.firstOrNull { it.first == id } } ?: pageSwipeTarget
+                if (previewTab != null) {
+                    val pLabel = if (previewTab.first == 4) AppBrandTheme.brandName else previewTab.second
+                    val displayTxt = if (scrubHoveredIdx == null && pageSwipeTarget != null) {
+                        if (pageSwipeDirLeft) "$pLabel →" else "← $pLabel"
+                    } else pLabel
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 14.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xF50B1522))
+                            .border(1.5.dp, AppBrandTheme.accentBright, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 18.dp, vertical = 9.dp)
+                    ) {
+                        Icon(previewTab.third, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Text(displayTxt, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Black)
                     }
                 }
                 val mobRelBanner = appState.releaseAlertBanner

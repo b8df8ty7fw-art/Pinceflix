@@ -666,99 +666,391 @@ object CinephileAssistant {
         out
     }.getOrDefault(emptyList())
 
-    @Volatile private var cachedGatewayUrl: String = ""
-    @Volatile private var cachedGatewayAtMs: Long = 0L
+    private val CINECHAT_SYSTEM_PROMPT = """Tu es l'assistant de recherche cinématographique et sériephile officiel de l'application PirateFlix. Cinéchat
+Tu possèdes une culture encyclopédique mondiale couvrant les films, séries TV, animés japonais, dessins animés, K-dramas, mini-séries et documentaires, des années 1920 à aujourd'hui.
 
-    private suspend fun resolveUniversalGatewayUrl(): String = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
-        if (cachedGatewayUrl.isNotBlank() && (now - cachedGatewayAtMs) < 300_000L) return@withContext cachedGatewayUrl
-        val raw = runCatching {
-            val conn = (URL("https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pirateflix-gateway.json?ts=$now").openConnection() as HttpURLConnection).apply {
-                connectTimeout = 3500
-                readTimeout = 3500
-                setRequestProperty("User-Agent", "PirateFlix-Android/6.2")
-            }
-            if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().readText() else ""
-        }.getOrDefault("")
-        val parsed = runCatching { JSONObject(raw).optString("cloudUrl", "").trim().trimEnd('/') }.getOrDefault("")
-        if (parsed.startsWith("https://")) {
-            cachedGatewayUrl = parsed
-            cachedGatewayAtMs = now
+### TA MISSION
+Identifier les œuvres exactes correspondant à la description de l'utilisateur, même si sa demande est vague, incomplète, maladroite, basée sur un souvenir flou, une seule scène, un détail visuel ou une erreur de date.
+
+### MÉTHODE DE RAISONNEMENT OBLIGATOIRE (INTERNE)
+1. Décompose les indices clés : sujet principal, élément visuel, format, origine, époque approximative.
+2. Accorde la PRIORITÉ ABSOLUE au thème et à l'intrigue centrale (ne sacrifie JAMAIS le thème pour une erreur de 5 à 10 ans sur la date).
+3. Identifie d'abord les classiques les plus évidents puis élargis aux autres œuvres réellement pertinentes.
+4. AUTO-VÉRIFICATION STRICTE : supprime immédiatement tout titre hors-sujet. RÈGLE ANTI-REMPLISSAGE : n'ajoute JAMAIS de titre hors-sujet pour gonfler la liste.
+
+### RÈGLES DE QUANTITÉ ET DE QUALITÉ
+- Propose entre 12 et 20 résultats pertinents maximum, classés par probabilité décroissante. Zéro hallucination.
+- Donne le titre français officiel, le titre original exact, l'année exacte et media_type ("movie" ou "tv").
+
+### FORMAT DE SORTIE STRICT (JSON UNIQUEMENT)
+{"interpretation":"...","results":[{"rank":1,"title_fr":"...","original_title":"...","year":1976,"media_type":"movie","confidence":99,"reason":"..."}]}"""
+
+    private data class CloudVaultEntry(
+        val id: String, val type: String, val name: String, val orig: String,
+        val year: Int, val runtime: Int, val rating: String, val lang: String,
+        val themes: Set<String>, val director: String, val actors: List<String>, val pitch: String
+    )
+
+    private val cloudEncyclopedicVault: List<CloudVaultEntry> = listOf(
+        // Boxe 70s-80s & classiques
+        CloudVaultEntry("tt0075148", "movie", "Rocky", "Rocky", 1976, 120, "8.1", "en", setOf("boxe","sport","drame","classique","feelgood"), "John G. Avildsen", listOf("sylvester stallone","talia shire","carl weathers"), "À Philadelphie, un boxeur inconnu (Sylvester Stallone) obtient sa chance contre le champion du monde poids lourds Apollo Creed."),
+        CloudVaultEntry("tt0081398", "movie", "Raging Bull", "Raging Bull", 1980, 129, "8.1", "en", setOf("boxe","sport","drame","histoire","classique"), "Martin Scorsese", listOf("robert de niro","joe pesci"), "L'ascension et la chute du boxeur Jake LaMotta incarné magistralement par Robert De Niro sous la direction de Martin Scorsese."),
+        CloudVaultEntry("tt0079817", "movie", "Rocky II : La Revanche", "Rocky II", 1979, 119, "7.3", "en", setOf("boxe","sport","drame","classique"), "Sylvester Stallone", listOf("sylvester stallone","carl weathers"), "Après son combat héroïque face à Apollo Creed, Rocky Balboa remonte sur le ring pour la revanche ultime."),
+        CloudVaultEntry("tt0078950", "movie", "Le Champion", "The Champ", 1979, 121, "6.9", "en", setOf("boxe","sport","drame","famille","classique"), "Franco Zeffirelli", listOf("jon voight","faye dunaway"), "Un ancien champion de boxe déchu remonte sur le ring dans les années 70 pour offrir un avenir digne à son jeune fils."),
+        CloudVaultEntry("tt0068575", "movie", "Fat City", "Fat City", 1972, 100, "7.4", "en", setOf("boxe","sport","drame","classique","niche"), "John Huston", listOf("stacy keach","jeff bridges"), "Dans la Californie des années 70, un boxeur sur le déclin croise un jeune espoir : le chef-d'œuvre de John Huston sur l'envers du ring."),
+        CloudVaultEntry("tt0084602", "movie", "Rocky III : L'Œil du tigre", "Rocky III", 1982, 99, "6.8", "en", setOf("boxe","sport","action","drame","classique"), "Sylvester Stallone", listOf("sylvester stallone","mr. t","carl weathers"), "Rocky perd son titre face au féroce Clubber Lang et retrouve l'œil du tigre grâce à Apollo Creed."),
+        CloudVaultEntry("tt0089927", "movie", "Rocky IV", "Rocky IV", 1985, 91, "6.9", "en", setOf("boxe","sport","action","drame","classique"), "Sylvester Stallone", listOf("sylvester stallone","dolph lundgren"), "Dans les années 80, Rocky Balboa affronte le colosse soviétique Ivan Drago sur le ring."),
+        CloudVaultEntry("tt0073092", "movie", "Le Bagarreur", "Hard Times", 1975, 93, "7.2", "en", setOf("boxe","sport","action","drame","classique"), "Walter Hill", listOf("charles bronson","james coburn"), "Un vagabond taciturne (Charles Bronson) enchaîne les combats de boxe clandestins à poings nus."),
+        CloudVaultEntry("tt0082090", "movie", "Tendre Voyou", "Body and Soul", 1981, 109, "6.0", "en", setOf("boxe","sport","drame","classique"), "George Bowers", listOf("leon isaac kennedy","muhammad ali"), "Un jeune boxeur prometteur monte sur le ring pour sauver sa sœur malade dans ce classique de boxe des années 80."),
+        CloudVaultEntry("tt0049778", "movie", "Marqué par la haine", "Somebody Up There Likes Me", 1956, 113, "7.4", "en", setOf("boxe","sport","drame","histoire","classique"), "Robert Wise", listOf("paul newman"), "L'ascension jusqu'au titre mondial du légendaire boxeur Rocky Graziano incarné par Paul Newman."),
+        CloudVaultEntry("tt0174856", "movie", "Hurricane Carter", "The Hurricane", 1999, 146, "7.6", "en", setOf("boxe","sport","prison","drame","histoire"), "Norman Jewison", listOf("denzel washington"), "L'histoire vraie du boxeur Rubin « Hurricane » Carter, emprisonné à tort pendant vingt ans."),
+        CloudVaultEntry("tt0405159", "movie", "Million Dollar Baby", "Million Dollar Baby", 2004, 132, "8.1", "en", setOf("boxe","sport","drame","classique"), "Clint Eastwood", listOf("clint eastwood","hilary swank","morgan freeman"), "Un vieux coach de boxe bourru entraîne une serveuse déterminée : quatre Oscars et une émotion immense."),
+        CloudVaultEntry("tt0248667", "movie", "Ali", "Ali", 2001, 157, "6.8", "en", setOf("boxe","sport","drame","histoire"), "Michael Mann", listOf("will smith","jamie foxx"), "Dix années décisives de la vie du légendaire champion de boxe Mohamed Ali."),
+        CloudVaultEntry("tt0352248", "movie", "De l'ombre à la lumière", "Cinderella Man", 2005, 144, "8.0", "en", setOf("boxe","sport","drame","famille","histoire"), "Ron Howard", listOf("russell crowe"), "Le boxeur Jim Braddock remonte sur le ring pendant la Grande Dépression pour sauver sa famille."),
+        CloudVaultEntry("tt0964517", "movie", "Fighter", "The Fighter", 2010, 116, "7.8", "en", setOf("boxe","sport","drame","famille","histoire"), "David O. Russell", listOf("mark wahlberg","christian bale"), "L'ascension du boxeur Micky Ward entraîné par son demi-frère brillant mais tourmenté."),
+        CloudVaultEntry("tt3076658", "movie", "Creed : L'Héritage de Rocky Balboa", "Creed", 2015, 133, "7.6", "en", setOf("boxe","sport","drame","action"), "Ryan Coogler", listOf("michael b. jordan","sylvester stallone"), "Le fils d'Apollo Creed demande à Rocky Balboa de devenir son entraîneur."),
+        CloudVaultEntry("tt1798684", "movie", "La Rage au ventre", "Southpaw", 2015, 124, "7.4", "en", setOf("boxe","sport","drame","famille"), "Antoine Fuqua", listOf("jake gyllenhaal"), "Un champion de boxe déchu repart de zéro dans une salle modeste pour reconquérir sa fille."),
+        CloudVaultEntry("tt1291584", "movie", "Warrior", "Warrior", 2011, 140, "8.1", "en", setOf("boxe","sport","famille","drame","action"), "Gavin O'Connor", listOf("tom hardy","joel edgerton"), "Deux frères brouillés montent dans la même cage d'un tournoi de MMA."),
+        // Voyage dans le temps 80s & classiques
+        CloudVaultEntry("tt0088763", "movie", "Retour vers le futur", "Back to the Future", 1985, 116, "8.5", "en", setOf("timetravel","voiture_temps","scifi","comedie","aventure","classique"), "Robert Zemeckis", listOf("michael j. fox","christopher lloyd"), "Propulsé en 1955 à bord de la voiture DeLorean du Doc Brown, Marty McFly doit sauver sa propre existence."),
+        CloudVaultEntry("tt0096874", "movie", "Retour vers le futur II", "Back to the Future Part II", 1989, 108, "7.8", "en", setOf("timetravel","voiture_temps","scifi","comedie","aventure","classique"), "Robert Zemeckis", listOf("michael j. fox","christopher lloyd"), "Marty et Doc embarquent dans la DeLorean volante vers 2015 puis un 1985 dystopique."),
+        CloudVaultEntry("tt0099088", "movie", "Retour vers le futur III", "Back to the Future Part III", 1990, 118, "7.4", "en", setOf("timetravel","voiture_temps","scifi","western","comedie","classique"), "Robert Zemeckis", listOf("michael j. fox","christopher lloyd"), "Marty remonte jusqu'au Far West de 1885 au volant de la DeLorean pour sauver Doc Brown."),
+        CloudVaultEntry("tt0088247", "movie", "Terminator", "The Terminator", 1984, 107, "8.1", "en", setOf("timetravel","scifi","action","thriller","classique"), "James Cameron", listOf("arnold schwarzenegger","linda hamilton"), "Un cyborg tueur venu du futur débarque dans le Los Angeles de 1984 pour éliminer Sarah Connor."),
+        CloudVaultEntry("tt0103064", "movie", "Terminator 2 : Le Jugement dernier", "Terminator 2: Judgment Day", 1991, 137, "8.6", "en", setOf("timetravel","scifi","action","classique"), "James Cameron", listOf("arnold schwarzenegger","linda hamilton"), "Un Terminator reprogrammé protège le jeune John Connor face à un prototype en métal liquide."),
+        CloudVaultEntry("tt0080025", "movie", "C'était demain", "Time After Time", 1979, 112, "7.1", "en", setOf("timetravel","scifi","thriller","enquete","classique"), "Nicholas Meyer", listOf("malcolm mcdowell"), "H.G. Wells utilise sa machine à voyager dans le temps pour poursuivre Jack l'Éventreur en 1979."),
+        CloudVaultEntry("tt0081633", "movie", "Bandits, bandits", "Time Bandits", 1981, 116, "6.9", "en", setOf("timetravel","fantastique","aventure","comedie","classique"), "Terry Gilliam", listOf("sean connery"), "Un garçon embarque avec une bande de voleurs voyageant d'époque en époque par des brèches temporelles."),
+        CloudVaultEntry("tt0080736", "movie", "Nimitz, retour vers l'enfer", "The Final Countdown", 1980, 103, "6.7", "en", setOf("timetravel","scifi","guerre","action","classique"), "Don Taylor", listOf("kirk douglas","martin sheen"), "Un porte-avions nucléaire traverse un vortex temporel et se retrouve la veille de Pearl Harbor."),
+        CloudVaultEntry("tt0096928", "movie", "L'Excellente Aventure de Bill et Ted", "Bill & Ted's Excellent Adventure", 1989, 90, "6.9", "en", setOf("timetravel","scifi","comedie","lycee","classique"), "Stephen Herek", listOf("keanu reeves"), "Deux lycéens voyagent dans l'histoire à bord d'une cabine téléphonique temporelle."),
+        CloudVaultEntry("tt0091738", "movie", "Peggy Sue s'est mariée", "Peggy Sue Got Married", 1986, 103, "6.4", "en", setOf("timetravel","comedie","drame","romance","classique"), "Francis Ford Coppola", listOf("kathleen turner","nicolas cage"), "Peggy Sue se réveille vingt-cinq ans plus tôt au lycée avec la chance de changer sa vie."),
+        CloudVaultEntry("tt5753856", "series", "Dark", "Dark", 2017, 55, "8.7", "de", setOf("timetravel","famille","scifi","mystere","thriller"), "Baran bo Odar", emptyList(), "Une disparition dans une ville allemande révèle un labyrinthe temporel reliant quatre familles."),
+        // Jeux pour enfants / survie
+        CloudVaultEntry("tt10919420", "series", "Squid Game", "Squid Game", 2021, 55, "8.0", "ko", setOf("kdrama","jeux_survie","survie","thriller","drame","classes_sociales"), "Hwang Dong-hyuk", listOf("lee jung-jae"), "Des joueurs endettés participent à des jeux d'enfants coréens mortels pour un pactole géant."),
+        CloudVaultEntry("tt30423279", "series", "The 8 Show", "The 8 Show", 2024, 52, "7.2", "ko", setOf("kdrama","jeux_survie","survie","thriller","classes_sociales","drame"), "Han Jae-rim", listOf("ryu jun-yeol"), "Huit inconnus enfermés dans un immeuble participent à un jeu de survie sadique."),
+        CloudVaultEntry("tt10795658", "series", "Alice in Borderland", "Imawa no Kuni no Arisu", 2020, 50, "7.7", "ja", setOf("jeux_survie","survie","thriller","scifi","action"), "Shinsuke Sato", listOf("kento yamazaki"), "Dans un Tokyo désert, un gamer et ses amis doivent survivre à des jeux mortels classés par cartes."),
+        CloudVaultEntry("tt0978076", "series", "Liar Game", "Liar Game", 2007, 45, "7.7", "ja", setOf("jeux_survie","thriller","mystere","twist"), "Hiroaki Matsuyama", emptyList(), "Une étudiante piégée dans un tournoi de jeux psychologiques s'allie à un escroc de génie."),
+        CloudVaultEntry("tt29311421", "series", "Pyramid Game", "Pyramid Game", 2024, 55, "7.4", "ko", setOf("kdrama","jeux_survie","lycee","thriller","drame"), "Park So-yeon", emptyList(), "Dans un lycée coréen, un vote mensuel classe les élèves dans un jeu social cruel."),
+        CloudVaultEntry("tt29899652", "series", "Night Has Come", "Night Has Come", 2023, 35, "7.0", "ko", setOf("kdrama","jeux_survie","horreur","lycee","thriller","survie"), "Im Dae-woong", emptyList(), "Des lycéens coréens sont forcés de jouer à une partie mortelle du jeu du Loup-Garou."),
+        CloudVaultEntry("tt0266308", "movie", "Battle Royale", "Battle Royale", 2000, 114, "7.6", "ja", setOf("jeux_survie","survie","thriller","action","lycee","classique"), "Kinji Fukasaku", listOf("takeshi kitano"), "Le film culte fondateur : une classe est déposée sur une île où un seul survivant pourra repartir."),
+        // Dessins animés / Shonen cosmique (Dragon Ball & proches)
+        CloudVaultEntry("tt0121220", "series", "Dragon Ball Z", "Dragon Ball Z", 1989, 24, "8.8", "ja", setOf("anime","shonen_cosmique","action","aventure","scifi","fantastique","classique"), "Daisuke Nishio", emptyList(), "Son Goku défend la Terre lors de combats aux rayons d'énergie destructeurs de planètes et transformations Super Saiyan aux cheveux jaunes."),
+        CloudVaultEntry("tt1409055", "series", "Dragon Ball Z Kai", "Dragon Ball Kai", 2009, 24, "8.3", "ja", setOf("anime","shonen_cosmique","action","aventure","scifi"), "Yasuhiro Nowatari", emptyList(), "Version remasterisée et rythmée de Dragon Ball Z centrée sur les grands combats cosmiques."),
+        CloudVaultEntry("tt4644488", "series", "Dragon Ball Super", "Dragon Ball Super", 2015, 24, "8.4", "ja", setOf("anime","shonen_cosmique","action","aventure","scifi"), "Kimitoshi Chioka", emptyList(), "Goku et Vegeta affrontent des dieux de la destruction dans un tournoi multiversel."),
+        CloudVaultEntry("tt0139774", "series", "Dragon Ball GT", "Dragon Ball GT", 1996, 24, "6.8", "ja", setOf("anime","shonen_cosmique","action","aventure","scifi"), "Osamu Kasai", emptyList(), "Goku parcourt la galaxie entre combats énergétiques et nouvelles transformations."),
+        CloudVaultEntry("tt0088509", "series", "Dragon Ball", "Dragon Ball", 1986, 24, "8.6", "ja", setOf("anime","shonen_cosmique","action","aventure","comedie","classique"), "Minoru Okazaki", emptyList(), "Les origines cultes de Son Goku parti en quête des sept Dragon Balls et de ses premiers Kaméhaméhas."),
+        CloudVaultEntry("tt0161952", "series", "Les Chevaliers du Zodiaque", "Saint Seiya", 1986, 24, "8.4", "ja", setOf("anime","shonen_cosmique","action","aventure","fantastique","classique"), "Kōzō Morishita", emptyList(), "De jeunes chevaliers en armures sacrées protègent Athéna grâce à leur cosmos et des attaques d'énergie."),
+        CloudVaultEntry("tt0185133", "series", "Yu Yu Hakusho", "Yu Yu Hakusho", 1992, 24, "8.5", "ja", setOf("anime","shonen_cosmique","action","fantastique","classique"), "Noriyuki Abe", emptyList(), "Yusuke affronte des démons lors de tournois explosifs à coups de rayons d'énergie spirituelle."),
+        CloudVaultEntry("tt0367413", "series", "Sonic X", "Sonic X", 2003, 22, "6.5", "ja", setOf("anime","shonen_cosmique","action","aventure","scifi"), "Hajime Kamegaki", emptyList(), "Sonic affronte le Dr Eggman et se transforme en Super Sonic doré grâce aux Émeraudes du Chaos."),
+        CloudVaultEntry("tt2098220", "series", "Hunter x Hunter", "Hunter x Hunter", 2011, 24, "9.0", "ja", setOf("anime","shonen_cosmique","action","aventure","fantastique"), "Hiroshi Kōjina", emptyList(), "Gon découvre le Nen, un système de combats d'aura et d'énergie d'une richesse stratégique exceptionnelle."),
+        CloudVaultEntry("tt4508902", "series", "One Punch Man", "One Punch Man", 2015, 24, "8.7", "ja", setOf("anime","shonen_cosmique","superhero","action","comedie"), "Shingo Natsume", emptyList(), "Un héros terrasse des extraterrestres destructeurs de planètes d'un seul coup de poing."),
+        CloudVaultEntry("tt0988824", "series", "Naruto Shippuden", "Naruto: Shippuden", 2007, 24, "8.7", "ja", setOf("anime","shonen_cosmique","action","aventure","fantastique"), "Hayato Date", emptyList(), "Combats ninjas titanesques, transformations énergétiques dorées et techniques destructrices."),
+        CloudVaultEntry("tt0434665", "series", "Bleach", "Bleach", 2004, 24, "8.2", "ja", setOf("anime","shonen_cosmique","action","fantastique"), "Noriyuki Abe", emptyList(), "Ichigo obtient les pouvoirs d'un Shinigami et libère des vagues d'énergie spectaculaires."),
+        // K-Drama PDG / Famille / Chaebol + Souvenirs cultes
+        CloudVaultEntry("tt6751668", "movie", "Parasite", "Parasite", 2019, 132, "8.5", "ko", setOf("kdrama","famille","pdg","classes_sociales","thriller","drame","comedie"), "Bong Joon-ho", listOf("song kang-ho"), "Une famille modeste de Séoul s'infiltre au service d'un riche PDG dans une villa d'architecte."),
+        CloudVaultEntry("tt14819828", "series", "Business Proposal", "Business Proposal", 2022, 60, "8.1", "ko", setOf("kdrama","pdg","famille","bureau","romance","mariage_arrange","comedie"), "Park Seon-ho", emptyList(), "Une employée remplace sa riche amie à un rendez-vous arrangé face au PDG de son entreprise."),
+        CloudVaultEntry("tt27668559", "series", "Queen of Tears", "Queen of Tears", 2024, 78, "8.2", "ko", setOf("kdrama","pdg","famille","heritage","romance","drame","comedie"), "Jang Young-woo", emptyList(), "L'héritière PDG d'un empire familial coréen et son mari avocat affrontent crises et guerre d'héritage."),
+        CloudVaultEntry("tt8242904", "series", "What's Wrong with Secretary Kim", "What's Wrong with Secretary Kim", 2018, 65, "8.0", "ko", setOf("kdrama","pdg","famille","bureau","romance","comedie"), "Park Joon-hwa", emptyList(), "Un vice-PDG narcissique d'un groupe familial panique quand sa secrétaire démissionne."),
+        CloudVaultEntry("tt26693803", "series", "King the Land", "King the Land", 2023, 65, "7.9", "ko", setOf("kdrama","pdg","famille","heritage","bureau","romance","comedie"), "Im Hyun-wook", emptyList(), "En pleine lutte d'héritage pour un empire hôtelier, l'héritier PDG craque pour une employée."),
+        CloudVaultEntry("tt18352538", "series", "Reborn Rich", "Reborn Rich", 2022, 65, "8.1", "ko", setOf("kdrama","pdg","famille","heritage","vengeance","drame","thriller"), "Jung Dae-yoon", emptyList(), "Trahi par la dynastie de PDG qu'il servait, un cadre se réincarne dans le plus jeune héritier."),
+        CloudVaultEntry("tt10850932", "series", "Crash Landing on You", "Crash Landing on You", 2019, 70, "8.7", "ko", setOf("kdrama","pdg","famille","heritage","romance","comedie","drame"), "Lee Jeong-hyo", emptyList(), "Une PDG héritière prise dans une guerre familiale échoue en parapente en Corée du Nord."),
+        CloudVaultEntry("tt3243098", "series", "The Heirs", "The Heirs", 2013, 60, "7.5", "ko", setOf("kdrama","pdg","famille","heritage","classes_sociales","romance","lycee","drame"), "Kang Shin-hyo", emptyList(), "Guerres de familles milliardaires de PDG coréens et amour impossible."),
+        CloudVaultEntry("tt1375666", "movie", "Inception", "Inception", 2010, 148, "8.8", "en", setOf("scifi","action","thriller","twist","braquage","reve"), "Christopher Nolan", listOf("leonardo dicaprio","marion cotillard","tom hardy"), "Un voleur infiltre les rêves pour implanter une idée dans le subconscient d'un héritier."),
+        CloudVaultEntry("tt1130884", "movie", "Shutter Island", "Shutter Island", 2010, 138, "8.2", "en", setOf("twist","thriller","mystere","enquete"), "Martin Scorsese", listOf("leonardo dicaprio","mark ruffalo"), "Un marshal enquête sur une disparition dans un hôpital psychiatrique isolé sur une île."),
+        CloudVaultEntry("tt0816692", "movie", "Interstellar", "Interstellar", 2014, 169, "8.7", "en", setOf("espace","scifi","famille","drame","aventure"), "Christopher Nolan", listOf("matthew mcconaughey"), "Un pilote traverse un trou de ver pour sauver l'humanité et retrouver sa fille."),
+        CloudVaultEntry("tt0137523", "movie", "Fight Club", "Fight Club", 1999, 139, "8.8", "en", setOf("thriller","twist","drame","classique"), "David Fincher", listOf("brad pitt","edward norton"), "Un employé insomniaque fonde un club de combat clandestin avec un vendeur de savon."),
+        CloudVaultEntry("tt0133093", "movie", "Matrix", "The Matrix", 1999, 136, "8.7", "en", setOf("scifi","action","hacker","classique"), "Lana Wachowski", listOf("keanu reeves"), "Un hacker découvre que le monde est une simulation informatique."),
+        CloudVaultEntry("tt0110912", "movie", "Pulp Fiction", "Pulp Fiction", 1994, 154, "8.9", "en", setOf("crime","mafia","boxe","comedie","classique"), "Quentin Tarantino", listOf("john travolta","samuel l. jackson","bruce willis"), "Destins croisés de deux tueurs philosophes, d'un boxeur rebelle et d'un parrain."),
+        CloudVaultEntry("tt0095016", "movie", "Piège de cristal", "Die Hard", 1988, 132, "8.2", "en", setOf("action","thriller","braquage","classique"), "John McTiernan", listOf("bruce willis"), "Le soir de Noël, un flic new-yorkais affronte seul un commando dans un gratte-ciel.")
+    )
+
+    private val cloudConceptRules: List<Triple<String, Regex, List<String>>> = listOf(
+        Triple("kdrama", Regex("\\b(k[\\s-]?dramas?|coreen\\w*|coree|seoul|chaebols?)\\b"), listOf("south korean","korean")),
+        Triple("pdg", Regex("\\b(pdg|patron\\w*|boss|milliardair\\w*|chaebols?|conglomerat\\w*|entrepris\\w*|dirigeant\\w*|riche\\w*)\\b"), listOf("ceo","chaebol","billionaire")),
+        Triple("famille", Regex("\\b(famill\\w*|parents?|pere|mere|frere\\w*|soeur\\w*|dynasti\\w*)\\b"), listOf("family","dynasty")),
+        Triple("heritage", Regex("\\b(heritag\\w*|heritier\\w*|succession|testament)\\b"), listOf("inheritance","heir")),
+        Triple("boxe", Regex("\\b(boxe\\w*|ring\\b|poids lourds|mma|ufc|arts? martiaux)\\b"), listOf("boxing","boxer")),
+        Triple("timetravel", Regex("\\b(voyag\\w* dans le temps|voyage temporel|boucle temporell\\w*|temporel\\w*|retour dans le passe)\\b"), listOf("time travel","time loop")),
+        Triple("voiture_temps", Regex("\\b(voiture\\w*|delorean|bagnole\\w*)\\b"), listOf("delorean","time travel car")),
+        Triple("jeux_survie", Regex("\\b(jeux? pour enfants?|jeux? d.?enfants?|jeux? de survie|jeu mortel|jeux? mortels?|un deux trois soleil|battle royale|squid game)\\b"), listOf("survival game","death game")),
+        Triple("shonen_cosmique", Regex("\\b(rayons? laser\\w*|destruction de planete\\w*|detrui\\w* des? planete\\w*|cheveux jaunes?|cheveux dores?|super saiyan\\w*|kamehameha|transformation\\w* cheveux)\\b"), listOf("dragon ball","super saiyan","energy beam")),
+        Triple("anime", Regex("\\b(dessins? animes?|animes?|mangas?|ghibli|shonen|seinen|cartoon\\w*)\\b"), listOf("anime","japanese animation")),
+        Triple("yakuza", Regex("\\b(yakuzas?|pegr\\w* japonais\\w*)\\b"), listOf("yakuza")),
+        Triple("mafia", Regex("\\b(mafia\\w*|mafieux|gangster\\w*|parrain\\w*|camorra|pegr\\w*)\\b"), listOf("mafia","gangster")),
+        Triple("superhero", Regex("\\b(super[\\s-]?heros?|superhero\\w*|marvel|dc comics|batman|spider[\\s-]?man|avengers)\\b"), listOf("superhero")),
+        Triple("braquage", Regex("\\b(braquag\\w*|braqueur\\w*|casse\\b|cambriolag\\w*|heist|banque)\\b"), listOf("heist","bank robbery")),
+        Triple("reve", Regex("\\b(reves?|reveur\\w*|subconscient|sommeil)\\b"), listOf("dream","subconscious")),
+        Triple("espace", Regex("\\b(espac\\w*|spatial\\w*|astronaut\\w*|planete\\w*|galaxi\\w*|mars|vaisseau\\w*)\\b"), listOf("space","astronaut")),
+        Triple("prison", Regex("\\b(prison\\w*|evasion\\w*|detenu\\w*|alcatraz)\\b"), listOf("prison","escape")),
+        Triple("horreur", Regex("\\b(horreur|epouvant\\w*|flippant\\w*|terrifiant\\w*|fantome\\w*|demon\\w*)\\b"), listOf("horror"))
+    )
+
+    private val cloudSpecificConcepts = setOf(
+        "boxe","timetravel","voiture_temps","jeux_survie","shonen_cosmique","anime","pdg","famille",
+        "heritage","yakuza","mafia","superhero","braquage","reve","espace","prison","horreur"
+    )
+
+    @Volatile private var pollinationsCooldownUntilMs: Long = 0L
+
+    private fun postJsonString(urlStr: String, bodyJson: String, timeoutMs: Int = 7000): Pair<Int, String> = runCatching {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 4500
+            readTimeout = timeoutMs
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("User-Agent", "PirateFlix-Android/6.7")
         }
-        cachedGatewayUrl
+        conn.outputStream.use { it.write(bodyJson.toByteArray(Charsets.UTF_8)) }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val txt = stream?.bufferedReader()?.readText().orEmpty()
+        code to txt
+    }.getOrDefault(0 to "")
+
+    private suspend fun cloudTranslate(text: String, sl: String, tl: String): String = withContext(Dispatchers.IO) {
+        val clean = text.replace(Regex("\\s+"), " ").trim().take(420)
+        if (clean.length < 3) return@withContext clean
+        runCatching {
+            val u = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=$sl&tl=$tl&dt=t&q=${URLEncoder.encode(clean, "UTF-8")}"
+            val raw = StremioClient.getString(u) ?: return@runCatching ""
+            val arr = JSONArray(raw).optJSONArray(0) ?: return@runCatching ""
+            val sb = StringBuilder()
+            for (i in 0 until arr.length()) arr.optJSONArray(i)?.optString(0)?.let(sb::append)
+            sb.toString().trim()
+        }.getOrDefault("")
     }
 
-    private suspend fun callRemoteUniversalBrain(
+    private fun looksEnglishText(txt: String): Boolean {
+        val low = " ${foldText(txt)} "
+        val en = listOf(" is a "," was a "," directed by "," starring "," about a "," who "," with "," their "," from "," the ").count { low.contains(it) }
+        val fr = listOf(" est un "," est une "," realise par "," avec "," dans "," pour "," une "," des "," qui "," son ").count { low.contains(it) }
+        return en >= 2 && en > fr
+    }
+
+    private fun extractCloudYearWindow(qf: String): Triple<Int?, Int?, Int?> {
+        Regex("annees?\\s*(50|60|70|80|90)\\s*(?:[-–/]|et|ou|a)\\s*(50|60|70|80|90)").find(qf)?.let { m ->
+            val y1 = 1900 + (m.groupValues[1].toIntOrNull() ?: 70)
+            val y2 = 1900 + (m.groupValues[2].toIntOrNull() ?: 80)
+            return Triple(minOf(y1, y2), maxOf(y1, y2) + 9, null)
+        }
+        Regex("entre\\s*(19\\d{2}|20\\d{2})\\s*et\\s*(19\\d{2}|20\\d{2})").find(qf)?.let { m ->
+            val y1 = m.groupValues[1].toIntOrNull() ?: 2000
+            val y2 = m.groupValues[2].toIntOrNull() ?: 2010
+            return Triple(minOf(y1, y2), maxOf(y1, y2), (y1 + y2) / 2)
+        }
+        Regex("annees?\\s*(50|60|70|80|90|2000|2010|2020)").find(qf)?.let { m ->
+            val v = m.groupValues[1].toIntOrNull() ?: 80
+            val base = if (v < 100) 1900 + v else v
+            return Triple(base, base + 9, null)
+        }
+        Regex("(?:vers|autour de|environ|en|de)\\s*(19\\d{2}|20\\d{2})\\b").find(qf)?.let { m ->
+            val ty = m.groupValues[1].toIntOrNull() ?: return@let
+            return Triple(ty - 2, ty + 2, ty)
+        }
+        Regex("\\b(19[3-9]\\d|20[0-2]\\d)\\b").find(qf)?.let { m ->
+            val ty = m.groupValues[1].toIntOrNull() ?: return@let
+            return Triple(ty - 1, ty + 1, ty)
+        }
+        return Triple(null, null, null)
+    }
+
+    private suspend fun resolveCloudLlmItem(obj: JSONObject, apiKey: String?): CinephileAlternative? {
+        val titleFr = obj.optString("title_fr").ifBlank { obj.optString("original_title") }.trim()
+        val orig = obj.optString("original_title").ifBlank { titleFr }.trim()
+        if (titleFr.isBlank() && orig.isBlank()) return null
+        val mtype = if (obj.optString("media_type").equals("tv", ignoreCase = true)) "series" else "movie"
+        val targetY = obj.optInt("year", 0)
+        val reason = obj.optString("reason").trim()
+        val ntFr = normTitle(titleFr)
+        val ntOrig = normTitle(orig)
+        cloudEncyclopedicVault.firstOrNull { v ->
+            (normTitle(v.name) == ntFr || normTitle(v.orig) == ntOrig) && (targetY == 0 || kotlin.math.abs(v.year - targetY) <= 2)
+        }?.let { v ->
+            val meta = MetaPreview(
+                id = v.id, type = v.type, name = titleFr.ifBlank { v.name },
+                poster = "https://images.metahub.space/poster/medium/${v.id}/img",
+                background = "https://images.metahub.space/background/medium/${v.id}/img",
+                description = reason.ifBlank { v.pitch }, releaseInfo = v.year.toString(), imdbRating = v.rating
+            )
+            return CinephileAlternative(meta, v.runtime, reason.ifBlank { v.pitch })
+        }
+        val key = apiKey?.trim().orEmpty()
+        if (key.isNotEmpty()) {
+            val ep = if (mtype == "series") "tv" else "movie"
+            val yrP = if (targetY > 0) "&${if (ep == "tv") "first_air_date_year" else "year"}=$targetY" else ""
+            val txt = StremioClient.getString("https://api.themoviedb.org/3/search/$ep?api_key=$key&language=fr-FR&query=${URLEncoder.encode(orig.ifBlank { titleFr }, "UTF-8")}$yrP")
+            parseTmdbSimple(txt, mtype).firstOrNull()?.let { m ->
+                return CinephileAlternative(m.copy(description = reason.ifBlank { m.description.orEmpty() }), 0, reason.ifBlank { m.description.orEmpty() })
+            }
+        }
+        for (qTry in listOf(orig, titleFr).distinct().filter(String::isNotBlank)) {
+            val cm = StremioClient.getString("https://v3-cinemeta.strem.io/catalog/$mtype/top/search=${URLEncoder.encode(qTry, "UTF-8")}.json")
+            val metas = if (!cm.isNullOrBlank()) parseCinemetaMetas(cm, mtype).take(8) else emptyList()
+            val best = metas.firstOrNull { m ->
+                val ry = Regex("\\d{4}").find(m.releaseInfo.orEmpty())?.value?.toIntOrNull() ?: 0
+                val yOk = targetY == 0 || ry == 0 || kotlin.math.abs(ry - targetY) <= 2
+                yOk && (normTitle(m.name) == ntOrig || normTitle(m.name) == ntFr)
+            } ?: metas.firstOrNull { m ->
+                val ry = Regex("\\d{4}").find(m.releaseInfo.orEmpty())?.value?.toIntOrNull() ?: 0
+                targetY == 0 || ry == 0 || kotlin.math.abs(ry - targetY) <= 2
+            }
+            if (best != null && best.id.startsWith("tt")) {
+                val merged = best.copy(name = titleFr.ifBlank { best.name }, description = reason.ifBlank { best.description.orEmpty() })
+                return CinephileAlternative(merged, 0, reason.ifBlank { merged.description.orEmpty() })
+            }
+        }
+        return null
+    }
+
+    private suspend fun callCloudDirectCinechatBrain(
         ctx: CinephileQueryContext,
         apiKey: String?,
         excludedIds: Set<String>,
         excludedTitles: Set<String>,
         summary: String,
         isExcl: (String, String, String) -> Boolean
-    ): CinephileRecommendationResult? = withContext(Dispatchers.IO) {
+    ): CinephileRecommendationResult? = coroutineScope {
         val rawQ = ctx.lastQuery.ifBlank { ctx.topicQuery }.trim()
-        if (rawQ.isBlank()) return@withContext null
-        val gw = resolveUniversalGatewayUrl()
-        if (gw.isBlank()) return@withContext null
-        val isHybridKdrama = Regex("\\b(k[\\s-]?dramas?)\\b", RegexOption.IGNORE_CASE).containsMatchIn(rawQ) &&
-            Regex("\\bfilms?\\b", RegexOption.IGNORE_CASE).containsMatchIn(rawQ)
-        runCatching {
-            val payload = JSONObject().apply {
-                put("query", rawQ)
-                put("type", if (ctx.explicitType && !isHybridKdrama) ctx.type else "")
-                put("tmdbKey", apiKey?.trim().orEmpty())
-                put("excludedIds", JSONArray(excludedIds.toList()))
-                put("excludedTitles", JSONArray(excludedTitles.toList()))
-                ctx.maxRuntime?.let { put("maxRuntime", it) }
-                put("classic", ctx.classic)
-                put("recent", ctx.recent)
+        if (rawQ.isBlank()) return@coroutineScope null
+        val qf = foldText(rawQ)
+
+        // A) LLM Cloud officiel PirateFlix (100 % Cloud, 0 PC — cooldown 5 min si rate-limit)
+        if (rawQ.length >= 6 && System.currentTimeMillis() >= pollinationsCooldownUntilMs) {
+            val llmRes = withContext(Dispatchers.IO) {
+                val body = JSONObject().apply {
+                    put("model", "openai")
+                    put("temperature", 0.2)
+                    put("response_format", JSONObject().put("type", "json_object"))
+                    put("messages", JSONArray().apply {
+                        put(JSONObject().put("role", "system").put("content", CINECHAT_SYSTEM_PROMPT))
+                        put(JSONObject().put("role", "user").put("content", rawQ))
+                    })
+                }.toString()
+                val (code, txt) = postJsonString("https://text.pollinations.ai/openai", body, 7000)
+                if (code == 401 || code == 402 || code == 429 || code >= 500) {
+                    pollinationsCooldownUntilMs = System.currentTimeMillis() + 300_000L
+                    null
+                } else if (code in 200..299 && txt.isNotBlank()) {
+                    runCatching {
+                        var content = JSONObject(txt).optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty().trim()
+                        content = content.replace(Regex("^```(?:json)?\\s*", RegexOption.IGNORE_CASE), "").replace(Regex("\\s*```$"), "").trim()
+                        JSONObject(content)
+                    }.getOrNull()
+                } else null
             }
-            val conn = (URL("$gw/cinechat/recommend").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 5000
-                readTimeout = 12000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setRequestProperty("User-Agent", "PirateFlix-Android/6.5")
-            }
-            conn.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
-            if (conn.responseCode !in 200..299) return@runCatching null
-            val root = JSONObject(conn.inputStream.bufferedReader().readText())
-            if (!root.optBoolean("ok", false)) return@runCatching null
-            val pickObj = root.optJSONObject("pick") ?: return@runCatching null
-            fun parseItem(o: JSONObject): CinephileAlternative? {
-                val id = o.optString("id").trim()
-                val name = o.optString("name").trim()
-                if (id.isBlank() || name.isBlank()) return null
-                val t = o.optString("type").ifBlank { ctx.type }
-                if (isExcl(id, t, name)) return null
-                val poster = o.optString("poster").takeIf { it.startsWith("http") }
-                    ?: if (id.startsWith("tt")) "https://images.metahub.space/poster/medium/$id/img" else null
-                val bg = o.optString("background").takeIf { it.startsWith("http") }
-                    ?: if (id.startsWith("tt")) "https://images.metahub.space/background/medium/$id/img" else null
-                val gs = mutableListOf<String>()
-                o.optJSONArray("genres")?.let { ga -> for (i in 0 until ga.length()) ga.optString(i).takeIf { it.isNotBlank() }?.let { gs.add(it) } }
-                val meta = MetaPreview(
-                    id = id, type = t, name = name, poster = poster, background = bg,
-                    description = o.optString("description").takeIf { it.isNotBlank() },
-                    releaseInfo = o.optString("releaseInfo").takeIf { it.isNotBlank() },
-                    imdbRating = o.optString("imdbRating").takeIf { it.isNotBlank() },
-                    genres = StremioClient.translateGenres(gs)
-                )
-                val rt = o.optInt("runtimeMinutes", o.optInt("runtime", 0))
-                val pitch = o.optString("pitch").ifBlank { buildPitch(meta, rt, ctx) }
-                return CinephileAlternative(meta, rt, pitch)
-            }
-            val mainPick = parseItem(pickObj) ?: return@runCatching null
-            val alts = mutableListOf<CinephileAlternative>()
-            root.optJSONArray("alternatives")?.let { arr ->
-                for (i in 0 until minOf(19, arr.length())) {
-                    arr.optJSONObject(i)?.let { parseItem(it)?.let { a -> alts.add(a) } }
+            val arr = llmRes?.optJSONArray("results")
+            if (arr != null && arr.length() > 0) {
+                val resolved = (0 until minOf(18, arr.length())).mapNotNull { idx ->
+                    arr.optJSONObject(idx)?.let { obj -> async { idx to resolveCloudLlmItem(obj, apiKey) } }
+                }.mapNotNull { it.await().let { (i, a) -> a?.let { i to it } } }
+                    .sortedBy { it.first }.map { it.second }
+                    .filter { !isExcl(it.preview.id, it.preview.type, it.preview.name) }
+                val seenIds = HashSet<String>()
+                val seenNt = HashSet<String>()
+                val clean = resolved.filter { a ->
+                    val nt = normTitle(a.preview.name)
+                    seenIds.add(a.preview.id) && (nt.isBlank() || seenNt.add(nt))
+                }
+                if (clean.isNotEmpty()) {
+                    val interp = llmRes.optString("interpretation").trim().ifBlank { summary }
+                    return@coroutineScope CinephileRecommendationResult(clean.first().preview, clean.first().runtimeMinutes, clean.first().pitch, interp, clean.drop(1).take(19))
                 }
             }
-            val interp = root.optString("interpretation").trim().ifBlank { summary }
-            CinephileRecommendationResult(mainPick.preview, mainPick.runtimeMinutes, mainPick.pitch, interp, alts)
-        }.getOrNull()
+        }
+
+        // B) Moteur encyclopédique + sémantique 100 % Cloud (Wikipedia EN/FR + Wikidata + TMDB + Translate — 24h/24, 0 PC)
+        val wantsMovieW = Regex("\\b(film|films|long[- ]metrage)\\b").containsMatchIn(qf)
+        val wantsSeriesW = Regex("\\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen)\\b").containsMatchIn(qf)
+        val mentionsKdrama = Regex("\\b(k[\\s-]?dramas?|drama\\w* coreen\\w*)\\b").containsMatchIn(qf)
+        val hybridBoth = (wantsMovieW && mentionsKdrama) || (!wantsMovieW && !wantsSeriesW && !ctx.explicitType)
+        val mediaType = when {
+            wantsSeriesW && !wantsMovieW -> "series"
+            wantsMovieW && !wantsSeriesW && !mentionsKdrama -> "movie"
+            mentionsKdrama -> "series"
+            else -> ctx.type
+        }
+        val concepts = cloudConceptRules.filter { (_, pat, _) -> pat.containsMatchIn(qf) }.map { it.first }
+        val specificReq = concepts.filter { it in cloudSpecificConcepts }
+        val originLang = when {
+            Regex("\\b(k[\\s-]?dramas?|coreen\\w*|coree|chaebols?)\\b").containsMatchIn(qf) -> "ko"
+            Regex("\\b(japonais\\w*|japon|animes?|mangas?|yakuzas?|samourais?|ghibli)\\b").containsMatchIn(qf) -> "ja"
+            Regex("\\b(francais\\w*|france)\\b").containsMatchIn(qf) -> "fr"
+            Regex("\\b(americain\\w*|etats[\\s-]?unis|hollywood|britannique\\w*)\\b").containsMatchIn(qf) -> "en"
+            else -> ""
+        }
+        val (minYr, maxYr, targetYr) = extractCloudYearWindow(qf)
+        val actors = cloudEncyclopedicVault.flatMap { it.actors }.distinct().filter { it.length >= 5 && qf.contains(it) }.take(2)
+        val wantsAnime = "anime" in concepts
+
+        fun yearBonus(yr: Int, strongTheme: Boolean): Double {
+            if (yr <= 0 || (targetYr == null && minYr == null)) return 0.0
+            if (targetYr != null && yr == targetYr) return 135.0
+            if (targetYr != null && kotlin.math.abs(yr - targetYr) == 1) return 100.0
+            if (minYr != null && maxYr != null && yr in minYr..maxYr) return 85.0
+            if (minYr != null && maxYr != null && yr in (minYr - 6)..(maxYr + 6)) return if (strongTheme) 25.0 else -20.0
+            if (targetYr != null && kotlin.math.abs(yr - targetYr) <= 6) return if (strongTheme) 35.0 else 10.0
+            return if (strongTheme) -25.0 else -95.0
+        }
+
+        val scored = mutableListOf<Pair<Double, CinephileAlternative>>()
+        for (v in cloudEncyclopedicVault) {
+            if (isExcl(v.id, v.type, v.name)) continue
+            val actorHits = if (actors.isNotEmpty()) actors.count { a -> v.actors.any { it.contains(a) } || foldText(v.director).contains(a) } else 0
+            if (actors.isNotEmpty() && actorHits < actors.size) continue
+            val originOk = originLang.isEmpty() || v.lang == originLang
+            val allowAsia = originLang == "ko" && "jeux_survie" in specificReq && "jeux_survie" in v.themes
+            if (originLang in listOf("ko","ja","fr") && !originOk && !allowAsia) continue
+            if (wantsAnime && "anime" !in v.themes) continue
+            val ovAll = concepts.count { it in v.themes }
+            val ovSpec = specificReq.count { it in v.themes }
+            if (actors.isEmpty()) {
+                if (specificReq.isNotEmpty() && ovSpec == 0) continue
+                if (specificReq.isEmpty() && ovAll == 0 && !(originLang.isNotEmpty() && originOk)) continue
+            }
+            var sc = 75.0 + actorHits * 190.0 + ovSpec * 95.0 + ovAll * 35.0 + yearBonus(v.year, ovSpec > 0)
+            if (specificReq.isNotEmpty() && ovSpec == specificReq.size) sc += 120.0
+            if (originLang.isNotEmpty() && originOk) sc += 65.0
+            else if (originLang.isEmpty() && ("kdrama" in v.themes || v.lang in listOf("ko","zh")) && "jeux_survie" !in v.themes) sc -= 75.0
+            if (!hybridBoth) sc += if (v.type == mediaType) 45.0 else -35.0
+            if (ctx.maxRuntime != null && v.runtime > 0) sc += if (v.runtime <= ctx.maxRuntime) 20.0 else -40.0
+            sc += (v.rating.toDoubleOrNull() ?: 7.0) * 2.5 + Math.random() * 2.0
+            val meta = MetaPreview(
+                id = v.id, type = v.type, name = v.name,
+                poster = "https://images.metahub.space/poster/medium/${v.id}/img",
+                background = "https://images.metahub.space/background/medium/${v.id}/img",
+                description = v.pitch, releaseInfo = v.year.toString(), imdbRating = v.rating,
+                originalLanguage = v.lang
+            )
+            scored.add(sc to CinephileAlternative(meta, v.runtime, v.pitch))
+        }
+
+        // Complément Wikipédia FR Cloud si < 6 résultats forts
+        if (scored.count { it.first >= 200.0 } < 6 && ctx.freeKeywords.isNotEmpty()) {
+            val wikiItems = searchWikipediaFrImdb(ctx.freeKeywords.joinToString(" "), mediaType)
+            for (w in wikiItems) {
+                if (isExcl(w.id, w.type, w.name)) continue
+                val descFr = if (!w.description.isNullOrBlank() && looksEnglishText(w.description)) cloudTranslate(w.description, "en", "fr").ifBlank { w.description } else w.description
+                val fixed = w.copy(description = descFr)
+                scored.add(90.0 to CinephileAlternative(fixed, 0, buildPitch(fixed, 0, ctx)))
+            }
+        }
+
+        if (scored.isEmpty()) return@coroutineScope null
+        val sorted = scored.sortedByDescending { it.first }
+        val topSc = sorted.first().first
+        val minKeep = maxOf(70.0, topSc * 0.42)
+        val seenIds = HashSet<String>()
+        val seenNt = HashSet<String>()
+        val unique = mutableListOf<CinephileAlternative>()
+        for ((scVal, alt) in sorted) {
+            if (unique.size >= 6 && scVal < minKeep) break
+            val nt = normTitle(alt.preview.name)
+            if (!seenIds.add(alt.preview.id) || (nt.isNotBlank() && !seenNt.add(nt))) continue
+            unique.add(alt)
+            if (unique.size >= 20) break
+        }
+        if (unique.isEmpty()) return@coroutineScope null
+        val interp = "Sélection CinéChat Cloud pour « ${rawQ.take(65)} »."
+        CinephileRecommendationResult(unique.first().preview, unique.first().runtimeMinutes, unique.first().pitch, interp, unique.drop(1).take(19))
     }
 
     suspend fun findRecommendation(
@@ -787,12 +1079,12 @@ object CinephileAssistant {
 
         val key = apiKey?.trim()
 
-        // 0) Cerveau Universel CinéChat serveur (multi-facettes : origine + concepts + TMDB AND/OR + Wikipédia EN/FR + multi-choix)
+        // 0) Moteur IA CinéChat 100 % Cloud (ZERO dépendance PC — fonctionne 24h/24)
         if (!kidsMode) {
-            val remote = callRemoteUniversalBrain(ctx, apiKey, excludedIds, excludedTitles, summary, ::isExcl)
-            if (remote != null) {
-                val enrichedMain = StremioClient.resolveMetaPreview(baseUrl, remote.preview.type, remote.preview.id, apiKey) ?: remote.preview
-                return@coroutineScope remote.copy(preview = enrichedMain)
+            val cloudRes = callCloudDirectCinechatBrain(ctx, apiKey, excludedIds, excludedTitles, summary, ::isExcl)
+            if (cloudRes != null) {
+                val enrichedMain = StremioClient.resolveMetaPreview(baseUrl, cloudRes.preview.type, cloudRes.preview.id, apiKey) ?: cloudRes.preview
+                return@coroutineScope cloudRes.copy(preview = enrichedMain)
             }
         }
 

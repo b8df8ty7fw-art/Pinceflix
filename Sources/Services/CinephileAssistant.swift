@@ -680,32 +680,212 @@ enum CinephileAssistant {
         return out
     }
 
-    private static var cachedGatewayUrl: String = ""
-    private static var cachedGatewayAt: Date = .distantPast
+    private static let cinechatSystemPrompt = """
+Tu es l'assistant de recherche cinématographique et sériephile officiel de l'application PirateFlix. Cinéchat
+Tu possèdes une culture encyclopédique mondiale couvrant les films, séries TV, animés japonais, dessins animés, K-dramas, mini-séries et documentaires, des années 1920 à aujourd'hui.
 
-    private static func resolveUniversalGatewayUrl() async -> String {
-        if !cachedGatewayUrl.isEmpty && Date().timeIntervalSince(cachedGatewayAt) < 300 {
-            return cachedGatewayUrl
-        }
-        let ts = Int(Date().timeIntervalSince1970)
-        guard let url = URL(string: "https://gist.githubusercontent.com/b8df8ty7fw-art/e7a0f88b59d4d410e66be60768bfa6ba/raw/pirateflix-gateway.json?ts=\(ts)") else {
-            return cachedGatewayUrl
-        }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 3.5
-        req.setValue("PirateFlix-Apple/6.2", forHTTPHeaderField: "User-Agent")
-        if let (data, resp) = try? await URLSession.shared.data(for: req),
-           let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let cloud = (obj["cloudUrl"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-           cloud.hasPrefix("https://") {
-            cachedGatewayUrl = cloud.hasSuffix("/") ? String(cloud.dropLast()) : cloud
-            cachedGatewayAt = Date()
-        }
-        return cachedGatewayUrl
+### TA MISSION
+Identifier les œuvres exactes correspondant à la description de l'utilisateur, même si sa demande est vague, incomplète, maladroite, basée sur un souvenir flou, une seule scène, un détail visuel ou une erreur de date.
+
+### MÉTHODE DE RAISONNEMENT OBLIGATOIRE
+1. Décompose les indices clés : sujet principal, élément visuel, format, origine, époque approximative.
+2. Accorde la PRIORITÉ ABSOLUE au thème et à l'intrigue centrale (ne sacrifie JAMAIS le thème pour une erreur de 5 à 10 ans sur la date).
+3. Identifie d'abord les classiques évidents puis élargis aux autres œuvres réellement pertinentes.
+4. AUTO-VÉRIFICATION STRICTE : supprime immédiatement tout titre hors-sujet. RÈGLE ANTI-REMPLISSAGE : n'ajoute JAMAIS de titre hors-sujet pour gonfler la liste.
+
+### FORMAT DE SORTIE STRICT (JSON UNIQUEMENT)
+{"interpretation":"...","results":[{"rank":1,"title_fr":"...","original_title":"...","year":1976,"media_type":"movie","confidence":99,"reason":"..."}]}
+"""
+
+    private struct CloudVaultEntry {
+        let id: String
+        let type: String
+        let name: String
+        let orig: String
+        let year: Int
+        let runtime: Int
+        let rating: String
+        let lang: String
+        let themes: Set<String>
+        let director: String
+        let actors: [String]
+        let pitch: String
     }
 
-    private static func callRemoteUniversalBrain(
+    private static let cloudEncyclopedicVault: [CloudVaultEntry] = [
+        // Boxe 70s-80s & classiques
+        CloudVaultEntry(id: "tt0075148", type: "movie", name: "Rocky", orig: "Rocky", year: 1976, runtime: 120, rating: "8.1", lang: "en", themes: ["boxe","sport","drame","classique","feelgood"], director: "John G. Avildsen", actors: ["sylvester stallone","talia shire","carl weathers"], pitch: "À Philadelphie, un boxeur inconnu (Sylvester Stallone) obtient sa chance contre le champion du monde poids lourds Apollo Creed."),
+        CloudVaultEntry(id: "tt0081398", type: "movie", name: "Raging Bull", orig: "Raging Bull", year: 1980, runtime: 129, rating: "8.1", lang: "en", themes: ["boxe","sport","drame","histoire","classique"], director: "Martin Scorsese", actors: ["robert de niro","joe pesci"], pitch: "L'ascension et la chute du boxeur Jake LaMotta incarné magistralement par Robert De Niro sous la direction de Martin Scorsese."),
+        CloudVaultEntry(id: "tt0079817", type: "movie", name: "Rocky II : La Revanche", orig: "Rocky II", year: 1979, runtime: 119, rating: "7.3", lang: "en", themes: ["boxe","sport","drame","classique"], director: "Sylvester Stallone", actors: ["sylvester stallone","carl weathers"], pitch: "Après son combat héroïque face à Apollo Creed, Rocky Balboa remonte sur le ring pour la revanche ultime."),
+        CloudVaultEntry(id: "tt0078950", type: "movie", name: "Le Champion", orig: "The Champ", year: 1979, runtime: 121, rating: "6.9", lang: "en", themes: ["boxe","sport","drame","famille","classique"], director: "Franco Zeffirelli", actors: ["jon voight","faye dunaway"], pitch: "Un ancien champion de boxe déchu remonte sur le ring dans les années 70 pour offrir un avenir digne à son jeune fils."),
+        CloudVaultEntry(id: "tt0068575", type: "movie", name: "Fat City", orig: "Fat City", year: 1972, runtime: 100, rating: "7.4", lang: "en", themes: ["boxe","sport","drame","classique","niche"], director: "John Huston", actors: ["stacy keach","jeff bridges"], pitch: "Dans la Californie des années 70, un boxeur sur le déclin croise un jeune espoir : le chef-d'œuvre de John Huston sur l'envers du ring."),
+        CloudVaultEntry(id: "tt0084602", type: "movie", name: "Rocky III : L'Œil du tigre", orig: "Rocky III", year: 1982, runtime: 99, rating: "6.8", lang: "en", themes: ["boxe","sport","action","drame","classique"], director: "Sylvester Stallone", actors: ["sylvester stallone","mr. t","carl weathers"], pitch: "Rocky perd son titre face au féroce Clubber Lang et retrouve l'œil du tigre grâce à Apollo Creed."),
+        CloudVaultEntry(id: "tt0089927", type: "movie", name: "Rocky IV", orig: "Rocky IV", year: 1985, runtime: 91, rating: "6.9", lang: "en", themes: ["boxe","sport","action","drame","classique"], director: "Sylvester Stallone", actors: ["sylvester stallone","dolph lundgren"], pitch: "Dans les années 80, Rocky Balboa affronte le colosse soviétique Ivan Drago sur le ring."),
+        CloudVaultEntry(id: "tt0073092", type: "movie", name: "Le Bagarreur", orig: "Hard Times", year: 1975, runtime: 93, rating: "7.2", lang: "en", themes: ["boxe","sport","action","drame","classique"], director: "Walter Hill", actors: ["charles bronson","james coburn"], pitch: "Un vagabond taciturne (Charles Bronson) enchaîne les combats de boxe clandestins à poings nus."),
+        CloudVaultEntry(id: "tt0082090", type: "movie", name: "Tendre Voyou", orig: "Body and Soul", year: 1981, runtime: 109, rating: "6.0", lang: "en", themes: ["boxe","sport","drame","classique"], director: "George Bowers", actors: ["leon isaac kennedy","muhammad ali"], pitch: "Un jeune boxeur prometteur monte sur le ring pour sauver sa sœur malade dans ce classique de boxe des années 80."),
+        CloudVaultEntry(id: "tt0049778", type: "movie", name: "Marqué par la haine", orig: "Somebody Up There Likes Me", year: 1956, runtime: 113, rating: "7.4", lang: "en", themes: ["boxe","sport","drame","histoire","classique"], director: "Robert Wise", actors: ["paul newman"], pitch: "L'ascension jusqu'au titre mondial du légendaire boxeur Rocky Graziano incarné par Paul Newman."),
+        CloudVaultEntry(id: "tt0174856", type: "movie", name: "Hurricane Carter", orig: "The Hurricane", year: 1999, runtime: 146, rating: "7.6", lang: "en", themes: ["boxe","sport","prison","drame","histoire"], director: "Norman Jewison", actors: ["denzel washington"], pitch: "L'histoire vraie du boxeur Rubin « Hurricane » Carter, emprisonné à tort pendant vingt ans."),
+        CloudVaultEntry(id: "tt0405159", type: "movie", name: "Million Dollar Baby", orig: "Million Dollar Baby", year: 2004, runtime: 132, rating: "8.1", lang: "en", themes: ["boxe","sport","drame","classique"], director: "Clint Eastwood", actors: ["clint eastwood","hilary swank","morgan freeman"], pitch: "Un vieux coach de boxe bourru entraîne une serveuse déterminée : quatre Oscars et une émotion immense."),
+        CloudVaultEntry(id: "tt0248667", type: "movie", name: "Ali", orig: "Ali", year: 2001, runtime: 157, rating: "6.8", lang: "en", themes: ["boxe","sport","drame","histoire"], director: "Michael Mann", actors: ["will smith","jamie foxx"], pitch: "Dix années décisives de la vie du légendaire champion de boxe Mohamed Ali."),
+        CloudVaultEntry(id: "tt0352248", type: "movie", name: "De l'ombre à la lumière", orig: "Cinderella Man", year: 2005, runtime: 144, rating: "8.0", lang: "en", themes: ["boxe","sport","drame","famille","histoire"], director: "Ron Howard", actors: ["russell crowe"], pitch: "Le boxeur Jim Braddock remonte sur le ring pendant la Grande Dépression pour sauver sa famille."),
+        CloudVaultEntry(id: "tt0964517", type: "movie", name: "Fighter", orig: "The Fighter", year: 2010, runtime: 116, rating: "7.8", lang: "en", themes: ["boxe","sport","drame","famille","histoire"], director: "David O. Russell", actors: ["mark wahlberg","christian bale"], pitch: "L'ascension du boxeur Micky Ward entraîné par son demi-frère brillant mais tourmenté."),
+        CloudVaultEntry(id: "tt3076658", type: "movie", name: "Creed : L'Héritage de Rocky Balboa", orig: "Creed", year: 2015, runtime: 133, rating: "7.6", lang: "en", themes: ["boxe","sport","drame","action"], director: "Ryan Coogler", actors: ["michael b. jordan","sylvester stallone"], pitch: "Le fils d'Apollo Creed demande à Rocky Balboa de devenir son entraîneur."),
+        CloudVaultEntry(id: "tt1798684", type: "movie", name: "La Rage au ventre", orig: "Southpaw", year: 2015, runtime: 124, rating: "7.4", lang: "en", themes: ["boxe","sport","drame","famille"], director: "Antoine Fuqua", actors: ["jake gyllenhaal"], pitch: "Un champion de boxe déchu repart de zéro dans une salle modeste pour reconquérir sa fille."),
+        CloudVaultEntry(id: "tt1291584", type: "movie", name: "Warrior", orig: "Warrior", year: 2011, runtime: 140, rating: "8.1", lang: "en", themes: ["boxe","sport","famille","drame","action"], director: "Gavin O'Connor", actors: ["tom hardy","joel edgerton"], pitch: "Deux frères brouillés montent dans la même cage d'un tournoi de MMA."),
+        // Voyage dans le temps 80s & classiques
+        CloudVaultEntry(id: "tt0088763", type: "movie", name: "Retour vers le futur", orig: "Back to the Future", year: 1985, runtime: 116, rating: "8.5", lang: "en", themes: ["timetravel","voiture_temps","scifi","comedie","aventure","classique"], director: "Robert Zemeckis", actors: ["michael j. fox","christopher lloyd"], pitch: "Propulsé en 1955 à bord de la voiture DeLorean du Doc Brown, Marty McFly doit sauver sa propre existence."),
+        CloudVaultEntry(id: "tt0096874", type: "movie", name: "Retour vers le futur II", orig: "Back to the Future Part II", year: 1989, runtime: 108, rating: "7.8", lang: "en", themes: ["timetravel","voiture_temps","scifi","comedie","aventure","classique"], director: "Robert Zemeckis", actors: ["michael j. fox","christopher lloyd"], pitch: "Marty et Doc embarquent dans la DeLorean volante vers 2015 puis un 1985 dystopique."),
+        CloudVaultEntry(id: "tt0099088", type: "movie", name: "Retour vers le futur III", orig: "Back to the Future Part III", year: 1990, runtime: 118, rating: "7.4", lang: "en", themes: ["timetravel","voiture_temps","scifi","western","comedie","classique"], director: "Robert Zemeckis", actors: ["michael j. fox","christopher lloyd"], pitch: "Marty remonte jusqu'au Far West de 1885 au volant de la DeLorean pour sauver Doc Brown."),
+        CloudVaultEntry(id: "tt0088247", type: "movie", name: "Terminator", orig: "The Terminator", year: 1984, runtime: 107, rating: "8.1", lang: "en", themes: ["timetravel","scifi","action","thriller","classique"], director: "James Cameron", actors: ["arnold schwarzenegger","linda hamilton"], pitch: "Un cyborg tueur venu du futur débarque dans le Los Angeles de 1984 pour éliminer Sarah Connor."),
+        CloudVaultEntry(id: "tt0103064", type: "movie", name: "Terminator 2 : Le Jugement dernier", orig: "Terminator 2: Judgment Day", year: 1991, runtime: 137, rating: "8.6", lang: "en", themes: ["timetravel","scifi","action","classique"], director: "James Cameron", actors: ["arnold schwarzenegger","linda hamilton"], pitch: "Un Terminator reprogrammé protège le jeune John Connor face à un prototype en métal liquide."),
+        CloudVaultEntry(id: "tt0080025", type: "movie", name: "C'était demain", orig: "Time After Time", year: 1979, runtime: 112, rating: "7.1", lang: "en", themes: ["timetravel","scifi","thriller","enquete","classique"], director: "Nicholas Meyer", actors: ["malcolm mcdowell"], pitch: "H.G. Wells utilise sa machine à voyager dans le temps pour poursuivre Jack l'Éventreur en 1979."),
+        CloudVaultEntry(id: "tt0081633", type: "movie", name: "Bandits, bandits", orig: "Time Bandits", year: 1981, runtime: 116, rating: "6.9", lang: "en", themes: ["timetravel","fantastique","aventure","comedie","classique"], director: "Terry Gilliam", actors: ["sean connery"], pitch: "Un garçon embarque avec une bande de voleurs voyageant d'époque en époque par des brèches temporelles."),
+        CloudVaultEntry(id: "tt0080736", type: "movie", name: "Nimitz, retour vers l'enfer", orig: "The Final Countdown", year: 1980, runtime: 103, rating: "6.7", lang: "en", themes: ["timetravel","scifi","guerre","action","classique"], director: "Don Taylor", actors: ["kirk douglas","martin sheen"], pitch: "Un porte-avions nucléaire traverse un vortex temporel et se retrouve la veille de Pearl Harbor."),
+        CloudVaultEntry(id: "tt0096928", type: "movie", name: "L'Excellente Aventure de Bill et Ted", orig: "Bill & Ted's Excellent Adventure", year: 1989, runtime: 90, rating: "6.9", lang: "en", themes: ["timetravel","scifi","comedie","lycee","classique"], director: "Stephen Herek", actors: ["keanu reeves"], pitch: "Deux lycéens voyagent dans l'histoire à bord d'une cabine téléphonique temporelle."),
+        CloudVaultEntry(id: "tt0091738", type: "movie", name: "Peggy Sue s'est mariée", orig: "Peggy Sue Got Married", year: 1986, runtime: 103, rating: "6.4", lang: "en", themes: ["timetravel","comedie","drame","romance","classique"], director: "Francis Ford Coppola", actors: ["kathleen turner","nicolas cage"], pitch: "Peggy Sue se réveille vingt-cinq ans plus tôt au lycée avec la chance de changer sa vie."),
+        CloudVaultEntry(id: "tt5753856", type: "series", name: "Dark", orig: "Dark", year: 2017, runtime: 55, rating: "8.7", lang: "de", themes: ["timetravel","famille","scifi","mystere","thriller"], director: "Baran bo Odar", actors: [], pitch: "Une disparition dans une ville allemande révèle un labyrinthe temporel reliant quatre familles."),
+        // Jeux pour enfants / survie
+        CloudVaultEntry(id: "tt10919420", type: "series", name: "Squid Game", orig: "Squid Game", year: 2021, runtime: 55, rating: "8.0", lang: "ko", themes: ["kdrama","jeux_survie","survie","thriller","drame","classes_sociales"], director: "Hwang Dong-hyuk", actors: ["lee jung-jae"], pitch: "Des joueurs endettés participent à des jeux d'enfants coréens mortels pour un pactole géant."),
+        CloudVaultEntry(id: "tt30423279", type: "series", name: "The 8 Show", orig: "The 8 Show", year: 2024, runtime: 52, rating: "7.2", lang: "ko", themes: ["kdrama","jeux_survie","survie","thriller","classes_sociales","drame"], director: "Han Jae-rim", actors: ["ryu jun-yeol"], pitch: "Huit inconnus enfermés dans un immeuble participent à un jeu de survie sadique."),
+        CloudVaultEntry(id: "tt10795658", type: "series", name: "Alice in Borderland", orig: "Imawa no Kuni no Arisu", year: 2020, runtime: 50, rating: "7.7", lang: "ja", themes: ["jeux_survie","survie","thriller","scifi","action"], director: "Shinsuke Sato", actors: ["kento yamazaki"], pitch: "Dans un Tokyo désert, un gamer et ses amis doivent survivre à des jeux mortels classés par cartes."),
+        CloudVaultEntry(id: "tt0978076", type: "series", name: "Liar Game", orig: "Liar Game", year: 2007, runtime: 45, rating: "7.7", lang: "ja", themes: ["jeux_survie","thriller","mystere","twist"], director: "Hiroaki Matsuyama", actors: [], pitch: "Une étudiante piégée dans un tournoi de jeux psychologiques s'allie à un escroc de génie."),
+        CloudVaultEntry(id: "tt29311421", type: "series", name: "Pyramid Game", orig: "Pyramid Game", year: 2024, runtime: 55, rating: "7.4", lang: "ko", themes: ["kdrama","jeux_survie","lycee","thriller","drame"], director: "Park So-yeon", actors: [], pitch: "Dans un lycée coréen, un vote mensuel classe les élèves dans un jeu social cruel."),
+        CloudVaultEntry(id: "tt29899652", type: "series", name: "Night Has Come", orig: "Night Has Come", year: 2023, runtime: 35, rating: "7.0", lang: "ko", themes: ["kdrama","jeux_survie","horreur","lycee","thriller","survie"], director: "Im Dae-woong", actors: [], pitch: "Des lycéens coréens sont forcés de jouer à une partie mortelle du jeu du Loup-Garou."),
+        CloudVaultEntry(id: "tt0266308", type: "movie", name: "Battle Royale", orig: "Battle Royale", year: 2000, runtime: 114, rating: "7.6", lang: "ja", themes: ["jeux_survie","survie","thriller","action","lycee","classique"], director: "Kinji Fukasaku", actors: ["takeshi kitano"], pitch: "Le film culte fondateur : une classe est déposée sur une île où un seul survivant pourra repartir."),
+        // Dessins animés / Shonen cosmique (Dragon Ball & proches)
+        CloudVaultEntry(id: "tt0121220", type: "series", name: "Dragon Ball Z", orig: "Dragon Ball Z", year: 1989, runtime: 24, rating: "8.8", lang: "ja", themes: ["anime","shonen_cosmique","action","aventure","scifi","fantastique","classique"], director: "Daisuke Nishio", actors: [], pitch: "Son Goku défend la Terre lors de combats aux rayons d'énergie destructeurs de planètes et transformations Super Saiyan aux cheveux jaunes."),
+        CloudVaultEntry(id: "tt1409055", type: "series", name: "Dragon Ball Z Kai", orig: "Dragon Ball Kai", year: 2009, runtime: 24, rating: "8.3", lang: "ja", themes: ["anime","shonen_cosmique","action","aventure","scifi"], director: "Yasuhiro Nowatari", actors: [], pitch: "Version remasterisée et rythmée de Dragon Ball Z centrée sur les grands combats cosmiques."),
+        CloudVaultEntry(id: "tt4644488", type: "series", name: "Dragon Ball Super", orig: "Dragon Ball Super", year: 2015, runtime: 24, rating: "8.4", lang: "ja", themes: ["anime","shonen_cosmique","action","aventure","scifi"], director: "Kimitoshi Chioka", actors: [], pitch: "Goku et Vegeta affrontent des dieux de la destruction dans un tournoi multiversel."),
+        CloudVaultEntry(id: "tt0139774", type: "series", name: "Dragon Ball GT", orig: "Dragon Ball GT", year: 1996, runtime: 24, rating: "6.8", lang: "ja", themes: ["anime","shonen_cosmique","action","aventure","scifi"], director: "Osamu Kasai", actors: [], pitch: "Goku parcourt la galaxie entre combats énergétiques et nouvelles transformations."),
+        CloudVaultEntry(id: "tt0088509", type: "series", name: "Dragon Ball", orig: "Dragon Ball", year: 1986, runtime: 24, rating: "8.6", lang: "ja", themes: ["anime","shonen_cosmique","action","aventure","comedie","classique"], director: "Minoru Okazaki", actors: [], pitch: "Les origines cultes de Son Goku parti en quête des sept Dragon Balls et de ses premiers Kaméhaméhas."),
+        CloudVaultEntry(id: "tt0161952", type: "series", name: "Les Chevaliers du Zodiaque", orig: "Saint Seiya", year: 1986, runtime: 24, rating: "8.4", lang: "ja", themes: ["anime","shonen_cosmique","action","aventure","fantastique","classique"], director: "Kōzō Morishita", actors: [], pitch: "De jeunes chevaliers en armures sacrées protègent Athéna grâce à leur cosmos et des attaques d'énergie."),
+        CloudVaultEntry(id: "tt0185133", type: "series", name: "Yu Yu Hakusho", orig: "Yu Yu Hakusho", year: 1992, runtime: 24, rating: "8.5", lang: "ja", themes: ["anime","shonen_cosmique","action","fantastique","classique"], director: "Noriyuki Abe", actors: [], pitch: "Yusuke affronte des démons lors de tournois explosifs à coups de rayons d'énergie spirituelle."),
+        CloudVaultEntry(id: "tt0367413", type: "series", name: "Sonic X", orig: "Sonic X", year: 2003, runtime: 22, rating: "6.5", lang: "ja", themes: ["anime","shonen_cosmique","action","aventure","scifi"], director: "Hajime Kamegaki", actors: [], pitch: "Sonic affronte le Dr Eggman et se transforme en Super Sonic doré grâce aux Émeraudes du Chaos."),
+        CloudVaultEntry(id: "tt2098220", type: "series", name: "Hunter x Hunter", orig: "Hunter x Hunter", year: 2011, runtime: 24, rating: "9.0", lang: "ja", themes: ["anime","shonen_cosmique","action","aventure","fantastique"], director: "Hiroshi Kōjina", actors: [], pitch: "Gon découvre le Nen, un système de combats d'aura et d'énergie d'une richesse stratégique exceptionnelle."),
+        CloudVaultEntry(id: "tt4508902", type: "series", name: "One Punch Man", orig: "One Punch Man", year: 2015, runtime: 24, rating: "8.7", lang: "ja", themes: ["anime","shonen_cosmique","superhero","action","comedie"], director: "Shingo Natsume", actors: [], pitch: "Un héros terrasse des extraterrestres destructeurs de planètes d'un seul coup de poing."),
+        CloudVaultEntry(id: "tt0988824", type: "series", name: "Naruto Shippuden", orig: "Naruto: Shippuden", year: 2007, runtime: 24, rating: "8.7", lang: "ja", themes: ["anime","shonen_cosmique","action","aventure","fantastique"], director: "Hayato Date", actors: [], pitch: "Combats ninjas titanesques, transformations énergétiques dorées et techniques destructrices."),
+        CloudVaultEntry(id: "tt0434665", type: "series", name: "Bleach", orig: "Bleach", year: 2004, runtime: 24, rating: "8.2", lang: "ja", themes: ["anime","shonen_cosmique","action","fantastique"], director: "Noriyuki Abe", actors: [], pitch: "Ichigo obtient les pouvoirs d'un Shinigami et libère des vagues d'énergie spectaculaires."),
+        // K-Drama PDG / Famille + Souvenirs cultes
+        CloudVaultEntry(id: "tt6751668", type: "movie", name: "Parasite", orig: "Parasite", year: 2019, runtime: 132, rating: "8.5", lang: "ko", themes: ["kdrama","famille","pdg","classes_sociales","thriller","drame","comedie"], director: "Bong Joon-ho", actors: ["song kang-ho"], pitch: "Une famille modeste de Séoul s'infiltre au service d'un riche PDG dans une villa d'architecte."),
+        CloudVaultEntry(id: "tt14819828", type: "series", name: "Business Proposal", orig: "Business Proposal", year: 2022, runtime: 60, rating: "8.1", lang: "ko", themes: ["kdrama","pdg","famille","bureau","romance","mariage_arrange","comedie"], director: "Park Seon-ho", actors: [], pitch: "Une employée remplace sa riche amie à un rendez-vous arrangé face au PDG de son entreprise."),
+        CloudVaultEntry(id: "tt27668559", type: "series", name: "Queen of Tears", orig: "Queen of Tears", year: 2024, runtime: 78, rating: "8.2", lang: "ko", themes: ["kdrama","pdg","famille","heritage","romance","drame","comedie"], director: "Jang Young-woo", actors: [], pitch: "L'héritière PDG d'un empire familial coréen et son mari avocat affrontent crises et guerre d'héritage."),
+        CloudVaultEntry(id: "tt8242904", type: "series", name: "What's Wrong with Secretary Kim", orig: "What's Wrong with Secretary Kim", year: 2018, runtime: 65, rating: "8.0", lang: "ko", themes: ["kdrama","pdg","famille","bureau","romance","comedie"], director: "Park Joon-hwa", actors: [], pitch: "Un vice-PDG narcissique d'un groupe familial panique quand sa secrétaire démissionne."),
+        CloudVaultEntry(id: "tt26693803", type: "series", name: "King the Land", orig: "King the Land", year: 2023, runtime: 65, rating: "7.9", lang: "ko", themes: ["kdrama","pdg","famille","heritage","bureau","romance","comedie"], director: "Im Hyun-wook", actors: [], pitch: "En pleine lutte d'héritage pour un empire hôtelier, l'héritier PDG craque pour une employée."),
+        CloudVaultEntry(id: "tt18352538", type: "series", name: "Reborn Rich", orig: "Reborn Rich", year: 2022, runtime: 65, rating: "8.1", lang: "ko", themes: ["kdrama","pdg","famille","heritage","vengeance","drame","thriller"], director: "Jung Dae-yoon", actors: [], pitch: "Trahi par la dynastie de PDG qu'il servait, un cadre se réincarne dans le plus jeune héritier."),
+        CloudVaultEntry(id: "tt10850932", type: "series", name: "Crash Landing on You", orig: "Crash Landing on You", year: 2019, runtime: 70, rating: "8.7", lang: "ko", themes: ["kdrama","pdg","famille","heritage","romance","comedie","drame"], director: "Lee Jeong-hyo", actors: [], pitch: "Une PDG héritière prise dans une guerre familiale échoue en parapente en Corée du Nord."),
+        CloudVaultEntry(id: "tt3243098", type: "series", name: "The Heirs", orig: "The Heirs", year: 2013, runtime: 60, rating: "7.5", lang: "ko", themes: ["kdrama","pdg","famille","heritage","classes_sociales","romance","lycee","drame"], director: "Kang Shin-hyo", actors: [], pitch: "Guerres de familles milliardaires de PDG coréens et amour impossible."),
+        CloudVaultEntry(id: "tt1375666", type: "movie", name: "Inception", orig: "Inception", year: 2010, runtime: 148, rating: "8.8", lang: "en", themes: ["scifi","action","thriller","twist","braquage","reve"], director: "Christopher Nolan", actors: ["leonardo dicaprio","marion cotillard","tom hardy"], pitch: "Un voleur infiltre les rêves pour implanter une idée dans le subconscient d'un héritier."),
+        CloudVaultEntry(id: "tt1130884", type: "movie", name: "Shutter Island", orig: "Shutter Island", year: 2010, runtime: 138, rating: "8.2", lang: "en", themes: ["twist","thriller","mystere","enquete"], director: "Martin Scorsese", actors: ["leonardo dicaprio","mark ruffalo"], pitch: "Un marshal enquête sur une disparition dans un hôpital psychiatrique isolé sur une île."),
+        CloudVaultEntry(id: "tt0816692", type: "movie", name: "Interstellar", orig: "Interstellar", year: 2014, runtime: 169, rating: "8.7", lang: "en", themes: ["espace","scifi","famille","drame","aventure"], director: "Christopher Nolan", actors: ["matthew mcconaughey"], pitch: "Un pilote traverse un trou de ver pour sauver l'humanité et retrouver sa fille."),
+        CloudVaultEntry(id: "tt0137523", type: "movie", name: "Fight Club", orig: "Fight Club", year: 1999, runtime: 139, rating: "8.8", lang: "en", themes: ["thriller","twist","drame","classique"], director: "David Fincher", actors: ["brad pitt","edward norton"], pitch: "Un employé insomniaque fonde un club de combat clandestin avec un vendeur de savon."),
+        CloudVaultEntry(id: "tt0133093", type: "movie", name: "Matrix", orig: "The Matrix", year: 1999, runtime: 136, rating: "8.7", lang: "en", themes: ["scifi","action","hacker","classique"], director: "Lana Wachowski", actors: ["keanu reeves"], pitch: "Un hacker découvre que le monde est une simulation informatique."),
+        CloudVaultEntry(id: "tt0110912", type: "movie", name: "Pulp Fiction", orig: "Pulp Fiction", year: 1994, runtime: 154, rating: "8.9", lang: "en", themes: ["crime","mafia","boxe","comedie","classique"], director: "Quentin Tarantino", actors: ["john travolta","samuel l. jackson","bruce willis"], pitch: "Destins croisés de deux tueurs philosophes, d'un boxeur rebelle et d'un parrain."),
+        CloudVaultEntry(id: "tt0095016", type: "movie", name: "Piège de cristal", orig: "Die Hard", year: 1988, runtime: 132, rating: "8.2", lang: "en", themes: ["action","thriller","braquage","classique"], director: "John McTiernan", actors: ["bruce willis"], pitch: "Le soir de Noël, un flic new-yorkais affronte seul un commando dans un gratte-ciel.")
+    ]
+
+    private static let cloudConceptRules: [(String, String)] = [
+        ("kdrama", #"\b(k[\s-]?dramas?|coreen\w*|coree|seoul|chaebols?)\b"#),
+        ("pdg", #"\b(pdg|patron\w*|boss|milliardair\w*|chaebols?|conglomerat\w*|entrepris\w*|dirigeant\w*|riche\w*)\b"#),
+        ("famille", #"\b(famill\w*|parents?|pere|mere|frere\w*|soeur\w*|dynasti\w*)\b"#),
+        ("heritage", #"\b(heritag\w*|heritier\w*|succession|testament)\b"#),
+        ("boxe", #"\b(boxe\w*|ring\b|poids lourds|mma|ufc|arts? martiaux)\b"#),
+        ("timetravel", #"\b(voyag\w* dans le temps|voyage temporel|boucle temporell\w*|temporel\w*|retour dans le passe)\b"#),
+        ("voiture_temps", #"\b(voiture\w*|delorean|bagnole\w*)\b"#),
+        ("jeux_survie", #"\b(jeux? pour enfants?|jeux? d.?enfants?|jeux? de survie|jeu mortel|jeux? mortels?|un deux trois soleil|battle royale|squid game)\b"#),
+        ("shonen_cosmique", #"\b(rayons? laser\w*|destruction de planete\w*|detrui\w* des? planete\w*|cheveux jaunes?|cheveux dores?|super saiyan\w*|kamehameha|transformation\w* cheveux)\b"#),
+        ("anime", #"\b(dessins? animes?|animes?|mangas?|ghibli|shonen|seinen|cartoon\w*)\b"#),
+        ("yakuza", #"\b(yakuzas?|pegr\w* japonais\w*)\b"#),
+        ("mafia", #"\b(mafia\w*|mafieux|gangster\w*|parrain\w*|camorra|pegr\w*)\b"#),
+        ("superhero", #"\b(super[\s-]?heros?|superhero\w*|marvel|dc comics|batman|spider[\s-]?man|avengers)\b"#),
+        ("braquage", #"\b(braquag\w*|braqueur\w*|casse\b|cambriolag\w*|heist|banque)\b"#),
+        ("reve", #"\b(reves?|reveur\w*|subconscient|sommeil)\b"#),
+        ("espace", #"\b(espac\w*|spatial\w*|astronaut\w*|planete\w*|galaxi\w*|mars|vaisseau\w*)\b"#),
+        ("prison", #"\b(prison\w*|evasion\w*|detenu\w*|alcatraz)\b"#),
+        ("horreur", #"\b(horreur|epouvant\w*|flippant\w*|terrifiant\w*|fantome\w*|demon\w*)\b"#)
+    ]
+
+    private static let cloudSpecificConcepts: Set<String> = [
+        "boxe","timetravel","voiture_temps","jeux_survie","shonen_cosmique","anime","pdg","famille",
+        "heritage","yakuza","mafia","superhero","braquage","reve","espace","prison","horreur"
+    ]
+
+    private static var pollinationsCooldownUntil: Date = .distantPast
+
+    private static func extractCloudYearWindow(_ qf: String) -> (Int?, Int?, Int?) {
+        if let m = firstMatch(#"annees?\s*(50|60|70|80|90)\s*(?:[-–/]|et|ou|a)\s*(50|60|70|80|90)"#, in: qf),
+           let d1 = Int(m[1]), let d2 = Int(m[2]) {
+            return (min(1900 + d1, 1900 + d2), max(1900 + d1, 1900 + d2) + 9, nil)
+        }
+        if let m = firstMatch(#"entre\s*(19\d{2}|20\d{2})\s*et\s*(19\d{2}|20\d{2})"#, in: qf),
+           let y1 = Int(m[1]), let y2 = Int(m[2]) {
+            return (min(y1, y2), max(y1, y2), (y1 + y2) / 2)
+        }
+        if let m = firstMatch(#"annees?\s*(50|60|70|80|90|2000|2010|2020)"#, in: qf), let v = Int(m[1]) {
+            let base = v < 100 ? (1900 + v) : v
+            return (base, base + 9, nil)
+        }
+        if let m = firstMatch(#"(?:vers|autour de|environ|en|de)\s*(19\d{2}|20\d{2})\b"#, in: qf), let ty = Int(m[1]) {
+            return (ty - 2, ty + 2, ty)
+        }
+        if let m = firstMatch(#"\b(19[3-9]\d|20[0-2]\d)\b"#, in: qf), let ty = Int(m[1]) {
+            return (ty - 1, ty + 1, ty)
+        }
+        return (nil, nil, nil)
+    }
+
+    private static func resolveCloudLlmItem(_ o: [String: Any], apiKey: String?) async -> CinephileAlternative? {
+        let titleFr = ((o["title_fr"] as? String)?.isEmpty == false ? (o["title_fr"] as! String) : (o["original_title"] as? String ?? "")).trimmingCharacters(in: .whitespacesAndNewlines)
+        let orig = ((o["original_title"] as? String)?.isEmpty == false ? (o["original_title"] as! String) : titleFr).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !titleFr.isEmpty || !orig.isEmpty else { return nil }
+        let mtype = ((o["media_type"] as? String)?.lowercased() == "tv") ? "series" : "movie"
+        let targetY = (o["year"] as? Int) ?? 0
+        let reason = (o["reason"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let ntFr = normTitle(titleFr), ntOrig = normTitle(orig)
+
+        if let v = cloudEncyclopedicVault.first(where: { (normTitle($0.name) == ntFr || normTitle($0.orig) == ntOrig) && (targetY == 0 || abs($0.year - targetY) <= 2) }) {
+            let meta = MetaPreview(
+                id: v.id, type: v.type, name: titleFr.isEmpty ? v.name : titleFr,
+                poster: "https://images.metahub.space/poster/medium/\(v.id)/img",
+                background: "https://images.metahub.space/background/medium/\(v.id)/img",
+                description: reason.isEmpty ? v.pitch : reason, releaseInfo: String(v.year), imdbRating: v.rating, genres: nil
+            )
+            return CinephileAlternative(preview: meta, runtimeMinutes: v.runtime, pitch: reason.isEmpty ? v.pitch : reason)
+        }
+        let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !key.isEmpty, let qEnc = (orig.isEmpty ? titleFr : orig).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            let ep = (mtype == "series") ? "tv" : "movie"
+            let yrP = targetY > 0 ? "&\(ep == "tv" ? "first_air_date_year" : "year")=\(targetY)" : ""
+            if let first = parseTmdbSimple(await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/search/\(ep)?api_key=\(key)&language=fr-FR&query=\(qEnc)\(yrP)"), type: mtype).first {
+                let p = reason.isEmpty ? (first.description ?? "") : reason
+                return CinephileAlternative(preview: first, runtimeMinutes: 0, pitch: p)
+            }
+        }
+        for qTry in Array(Set([orig, titleFr].filter { !$0.isEmpty })) {
+            guard let enc = qTry.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { continue }
+            let metas = parseCinemeta(await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/catalog/\(mtype)/top/search=\(enc).json"), type: mtype).prefix(8)
+            let best = metas.first(where: { m in
+                let ry = Int(firstMatch(#"\d{4}"#, in: m.releaseInfo ?? "")?.first ?? "") ?? 0
+                let yOk = targetY == 0 || ry == 0 || abs(ry - targetY) <= 2
+                return yOk && (normTitle(m.name) == ntOrig || normTitle(m.name) == ntFr)
+            }) ?? metas.first(where: { m in
+                let ry = Int(firstMatch(#"\d{4}"#, in: m.releaseInfo ?? "")?.first ?? "") ?? 0
+                return targetY == 0 || ry == 0 || abs(ry - targetY) <= 2
+            })
+            if let best, best.id.hasPrefix("tt") {
+                let meta = MetaPreview(
+                    id: best.id, type: mtype, name: titleFr.isEmpty ? best.name : titleFr,
+                    poster: best.poster, background: best.background,
+                    description: reason.isEmpty ? best.description : reason,
+                    releaseInfo: best.releaseInfo ?? (targetY > 0 ? String(targetY) : nil),
+                    imdbRating: best.imdbRating, genres: best.genres
+                )
+                return CinephileAlternative(preview: meta, runtimeMinutes: 0, pitch: reason.isEmpty ? (best.description ?? "") : reason)
+            }
+        }
+        return nil
+    }
+
+    private static func callCloudDirectCinechatBrain(
         ctx: CinephileQueryContext,
         apiKey: String?,
         excludedIds: Set<String>,
@@ -715,68 +895,163 @@ enum CinephileAssistant {
     ) async -> CinephileRecommendationResult? {
         let rawQ = (ctx.lastQuery.isEmpty ? ctx.topicQuery : ctx.lastQuery).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !rawQ.isEmpty else { return nil }
-        let gw = await resolveUniversalGatewayUrl()
-        guard !gw.isEmpty, let url = URL(string: "\(gw)/cinechat/recommend") else { return nil }
+        let qf = fold(rawQ)
 
-        let qFold = fold(rawQ)
-        let isHybridKdrama = (qFold.contains("kdrama") || qFold.contains("k-drama") || qFold.contains("k drama")) && qFold.contains("film")
-        var body: [String: Any] = [
-            "query": rawQ,
-            "type": (ctx.explicitType && !isHybridKdrama) ? ctx.type : "",
-            "tmdbKey": apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-            "excludedIds": Array(excludedIds),
-            "excludedTitles": Array(excludedTitles),
-            "classic": ctx.classic,
-            "recent": ctx.recent
-        ]
-        if let mr = ctx.maxRuntime { body["maxRuntime"] = mr }
-        guard let bodyData = try? JSONSerialization.data(withJSONObject: body) else { return nil }
-
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 12.0
-        req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        req.setValue("PirateFlix-Apple/6.5", forHTTPHeaderField: "User-Agent")
-        req.httpBody = bodyData
-
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              (root["ok"] as? Bool) == true,
-              let pickObj = root["pick"] as? [String: Any] else { return nil }
-
-        func parseAlt(_ o: [String: Any]) -> CinephileAlternative? {
-            guard let id = (o["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty,
-                  let name = (o["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
-            let t = ((o["type"] as? String)?.isEmpty == false ? (o["type"] as! String) : ctx.type)
-            if isExcl(id, t, name) { return nil }
-            let poster = (o["poster"] as? String).flatMap { $0.hasPrefix("http") ? $0 : nil }
-                ?? (id.hasPrefix("tt") ? "https://images.metahub.space/poster/medium/\(id)/img" : nil)
-            let bg = (o["background"] as? String).flatMap { $0.hasPrefix("http") ? $0 : nil }
-                ?? (id.hasPrefix("tt") ? "https://images.metahub.space/background/medium/\(id)/img" : nil)
-            let genres = StremioClient.translateGenres(o["genres"] as? [String])
-            let meta = MetaPreview(
-                id: id, type: t, name: name, poster: poster, background: bg,
-                description: (o["description"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-                releaseInfo: (o["releaseInfo"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-                imdbRating: (o["imdbRating"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-                genres: genres
-            )
-            let rt = (o["runtimeMinutes"] as? Int) ?? (o["runtime"] as? Int) ?? 0
-            let pitch = ((o["pitch"] as? String)?.isEmpty == false ? (o["pitch"] as! String) : buildPitch(preview: meta, runtime: rt, ctx: ctx))
-            return CinephileAlternative(preview: meta, runtimeMinutes: rt, pitch: pitch)
+        // A) LLM Cloud officiel PirateFlix (100 % Cloud, 0 PC — cooldown 5 min si rate-limit)
+        if rawQ.count >= 6 && Date() >= pollinationsCooldownUntil, let llmUrl = URL(string: "https://text.pollinations.ai/openai") {
+            let bodyObj: [String: Any] = [
+                "model": "openai",
+                "temperature": 0.2,
+                "response_format": ["type": "json_object"],
+                "messages": [
+                    ["role": "system", "content": cinechatSystemPrompt],
+                    ["role": "user", "content": rawQ]
+                ]
+            ]
+            if let bodyData = try? JSONSerialization.data(withJSONObject: bodyObj) {
+                var req = URLRequest(url: llmUrl)
+                req.httpMethod = "POST"
+                req.timeoutInterval = 7.0
+                req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+                req.setValue("PirateFlix-Apple/6.7", forHTTPHeaderField: "User-Agent")
+                req.httpBody = bodyData
+                if let (data, resp) = try? await URLSession.shared.data(for: req),
+                   let http = resp as? HTTPURLResponse {
+                    if http.statusCode == 401 || http.statusCode == 402 || http.statusCode == 429 || http.statusCode >= 500 {
+                        pollinationsCooldownUntil = Date().addingTimeInterval(300)
+                    } else if (200...299).contains(http.statusCode),
+                              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                              let choices = root["choices"] as? [[String: Any]],
+                              let msg = choices.first?["message"] as? [String: Any],
+                              var content = msg["content"] as? String {
+                        content = content.trimmingCharacters(in: .whitespacesAndNewlines)
+                            .replacingOccurrences(of: #"^```(?:json)?\s*"#, with: "", options: .regularExpression)
+                            .replacingOccurrences(of: #"\s*```$"#, with: "", options: .regularExpression)
+                        if let cData = content.data(using: .utf8),
+                           let parsed = try? JSONSerialization.jsonObject(with: cData) as? [String: Any],
+                           let arr = parsed["results"] as? [[String: Any]], !arr.isEmpty {
+                            var resolved: [CinephileAlternative] = []
+                            for o in arr.prefix(16) {
+                                if let a = await resolveCloudLlmItem(o, apiKey: apiKey),
+                                   !isExcl(a.preview.id, a.preview.type, a.preview.name) {
+                                    resolved.append(a)
+                                }
+                            }
+                            var seenIds = Set<String>(), seenNt = Set<String>()
+                            let clean = resolved.filter { a in
+                                let nt = normTitle(a.preview.name)
+                                return seenIds.insert(a.preview.id).inserted && (nt.isEmpty || seenNt.insert(nt).inserted)
+                            }
+                            if let main = clean.first {
+                                let interp = (parsed["interpretation"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                                return CinephileRecommendationResult(
+                                    preview: main.preview,
+                                    runtimeMinutes: main.runtimeMinutes,
+                                    pitch: main.pitch,
+                                    criteriaSummary: (interp?.isEmpty == false ? interp! : summary),
+                                    alternatives: Array(clean.dropFirst().prefix(19))
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
-        guard let mainPick = parseAlt(pickObj) else { return nil }
-        let altsRaw = (root["alternatives"] as? [[String: Any]]) ?? []
-        let alts = Array(altsRaw.compactMap(parseAlt).prefix(19))
-        let interp = (root["interpretation"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        // B) Moteur encyclopédique + sémantique 100 % Cloud (24h/24, 0 PC)
+        let wantsMovieW = qf.range(of: #"\b(film|films|long[- ]metrage)\b"#, options: .regularExpression) != nil
+        let wantsSeriesW = qf.range(of: #"\b(serie|series|mini[- ]serie|episodes?|saisons?|dramas?|dessins? animes?|animes?|shonen)\b"#, options: .regularExpression) != nil
+        let mentionsKdrama = qf.range(of: #"\b(k[\s-]?dramas?|drama\w* coreen\w*)\b"#, options: .regularExpression) != nil
+        let hybridBoth = (wantsMovieW && mentionsKdrama) || (!wantsMovieW && !wantsSeriesW && !ctx.explicitType)
+        let mediaType: String = {
+            if wantsSeriesW && !wantsMovieW { return "series" }
+            if wantsMovieW && !wantsSeriesW && !mentionsKdrama { return "movie" }
+            if mentionsKdrama { return "series" }
+            return ctx.type
+        }()
+        let concepts = cloudConceptRules.compactMap { (tag, pat) in
+            qf.range(of: pat, options: .regularExpression) != nil ? tag : nil
+        }
+        let specificReq = concepts.filter { cloudSpecificConcepts.contains($0) }
+        let originLang: String = {
+            if qf.range(of: #"\b(k[\s-]?dramas?|coreen\w*|coree|chaebols?)\b"#, options: .regularExpression) != nil { return "ko" }
+            if qf.range(of: #"\b(japonais\w*|japon|animes?|mangas?|yakuzas?|samourais?|ghibli)\b"#, options: .regularExpression) != nil { return "ja" }
+            if qf.range(of: #"\b(francais\w*|france)\b"#, options: .regularExpression) != nil { return "fr" }
+            if qf.range(of: #"\b(americain\w*|etats[\s-]?unis|hollywood|britannique\w*)\b"#, options: .regularExpression) != nil { return "en" }
+            return ""
+        }()
+        let (minYr, maxYr, targetYr) = extractCloudYearWindow(qf)
+        let actors = Array(Set(cloudEncyclopedicVault.flatMap(\.actors))).filter { $0.count >= 5 && qf.contains($0) }.prefix(2)
+        let wantsAnime = concepts.contains("anime")
+
+        func yearBonus(_ yr: Int, strongTheme: Bool) -> Double {
+            guard yr > 0, (targetYr != nil || minYr != nil) else { return 0 }
+            if let ty = targetYr, yr == ty { return 135 }
+            if let ty = targetYr, abs(yr - ty) == 1 { return 100 }
+            if let lo = minYr, let hi = maxYr, yr >= lo && yr <= hi { return 85 }
+            if let lo = minYr, let hi = maxYr, yr >= lo - 6 && yr <= hi + 6 { return strongTheme ? 25 : -20 }
+            if let ty = targetYr, abs(yr - ty) <= 6 { return strongTheme ? 35 : 10 }
+            return strongTheme ? -25 : -95
+        }
+
+        var scored: [(Double, CinephileAlternative)] = []
+        for v in cloudEncyclopedicVault {
+            if isExcl(v.id, v.type, v.name) { continue }
+            let actorHits = actors.isEmpty ? 0 : actors.filter { a in v.actors.contains(where: { $0.contains(a) }) || fold(v.director).contains(a) }.count
+            if !actors.isEmpty && actorHits < actors.count { continue }
+            let originOk = originLang.isEmpty || v.lang == originLang
+            let allowAsia = originLang == "ko" && specificReq.contains("jeux_survie") && v.themes.contains("jeux_survie")
+            if ["ko","ja","fr"].contains(originLang) && !originOk && !allowAsia { continue }
+            if wantsAnime && !v.themes.contains("anime") { continue }
+            let ovAll = concepts.filter { v.themes.contains($0) }.count
+            let ovSpec = specificReq.filter { v.themes.contains($0) }.count
+            if actors.isEmpty {
+                if !specificReq.isEmpty && ovSpec == 0 { continue }
+                if specificReq.isEmpty && ovAll == 0 && !( !originLang.isEmpty && originOk ) { continue }
+            }
+            var sc = 75.0 + Double(actorHits) * 190.0 + Double(ovSpec) * 95.0 + Double(ovAll) * 35.0 + yearBonus(v.year, strongTheme: ovSpec > 0)
+            if !specificReq.isEmpty && ovSpec == specificReq.count { sc += 120.0 }
+            if !originLang.isEmpty && originOk { sc += 65.0 }
+            else if originLang.isEmpty && (v.themes.contains("kdrama") || v.lang == "ko" || v.lang == "zh") && !v.themes.contains("jeux_survie") { sc -= 75.0 }
+            if !hybridBoth { sc += (v.type == mediaType ? 45.0 : -35.0) }
+            if let mr = ctx.maxRuntime, v.runtime > 0 { sc += (v.runtime <= mr ? 20.0 : -40.0) }
+            sc += (Double(v.rating) ?? 7.0) * 2.5 + Double.random(in: 0...2)
+            let meta = MetaPreview(
+                id: v.id, type: v.type, name: v.name,
+                poster: "https://images.metahub.space/poster/medium/\(v.id)/img",
+                background: "https://images.metahub.space/background/medium/\(v.id)/img",
+                description: v.pitch, releaseInfo: String(v.year), imdbRating: v.rating, genres: nil
+            )
+            scored.append((sc, CinephileAlternative(preview: meta, runtimeMinutes: v.runtime, pitch: v.pitch)))
+        }
+
+        if scored.filter({ $0.0 >= 200 }).count < 6 && !ctx.freeKeywords.isEmpty {
+            let wikiItems = await searchWikipediaFrImdb(ctx.freeKeywords.joined(separator: " "), wantType: mediaType)
+            for w in wikiItems where !isExcl(w.id, w.type, w.name) {
+                scored.append((90.0, CinephileAlternative(preview: w, runtimeMinutes: 0, pitch: buildPitch(preview: w, runtime: 0, ctx: ctx))))
+            }
+        }
+
+        guard !scored.isEmpty else { return nil }
+        let sorted = scored.sorted { $0.0 > $1.0 }
+        let topSc = sorted[0].0
+        let minKeep = max(70.0, topSc * 0.42)
+        var seenIds = Set<String>(), seenNt = Set<String>()
+        var unique: [CinephileAlternative] = []
+        for (scVal, alt) in sorted {
+            if unique.count >= 6 && scVal < minKeep { break }
+            let nt = normTitle(alt.preview.name)
+            guard seenIds.insert(alt.preview.id).inserted && (nt.isEmpty || seenNt.insert(nt).inserted) else { continue }
+            unique.append(alt)
+            if unique.count >= 20 { break }
+        }
+        guard let main = unique.first else { return nil }
         return CinephileRecommendationResult(
-            preview: mainPick.preview,
-            runtimeMinutes: mainPick.runtimeMinutes,
-            pitch: mainPick.pitch,
-            criteriaSummary: (interp?.isEmpty == false ? interp! : summary),
-            alternatives: alts
+            preview: main.preview,
+            runtimeMinutes: main.runtimeMinutes,
+            pitch: main.pitch,
+            criteriaSummary: "Sélection CinéChat Cloud pour « \(String(rawQ.prefix(65))) ».",
+            alternatives: Array(unique.dropFirst().prefix(19))
         )
     }
 
@@ -804,16 +1079,16 @@ enum CinephileAssistant {
 
         let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
-        // 0) Cerveau Universel CinéChat serveur (multi-facettes : origine + concepts + TMDB AND/OR + Wikipédia EN/FR + multi-choix)
+        // 0) Moteur IA CinéChat 100 % Cloud (ZERO dépendance PC — fonctionne 24h/24)
         if !kidsMode,
-           let remote = await callRemoteUniversalBrain(ctx: ctx, apiKey: apiKey, excludedIds: excludedIds, excludedTitles: excludedTitles, summary: summary, isExcl: isExcl) {
-            let enrichedMain = await StremioClient.shared.enrichPreviewFrench(remote.preview, apiKey: apiKey)
+           let cloudRes = await callCloudDirectCinechatBrain(ctx: ctx, apiKey: apiKey, excludedIds: excludedIds, excludedTitles: excludedTitles, summary: summary, isExcl: isExcl) {
+            let enrichedMain = await StremioClient.shared.enrichPreviewFrench(cloudRes.preview, apiKey: apiKey)
             return CinephileRecommendationResult(
                 preview: enrichedMain,
-                runtimeMinutes: remote.runtimeMinutes,
-                pitch: remote.pitch,
-                criteriaSummary: remote.criteriaSummary,
-                alternatives: remote.alternatives
+                runtimeMinutes: cloudRes.runtimeMinutes,
+                pitch: cloudRes.pitch,
+                criteriaSummary: cloudRes.criteriaSummary,
+                alternatives: cloudRes.alternatives
             )
         }
 

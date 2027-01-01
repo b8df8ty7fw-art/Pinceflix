@@ -1576,8 +1576,65 @@ final class StremioClient {
         return (resp.results ?? []).map { $0.toMetaPreview(type: type) }
     }
 
-    /// Recommandations intelligentes en français pour un film ou une série :
-    /// Saga/Collection TMDB (ex. Harry Potter) + `/recommendations` + `/similar` + repli recherche franchise & genres.
+    static func toCinemetaEnglishGenre(_ g: String) -> String {
+        let k = g.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR")).trimmingCharacters(in: .whitespacesAndNewlines)
+        if k.isEmpty { return "" }
+        if k.contains("science") || k == "sf" || k.contains("sci-fi") || k.contains("scifi") { return "Sci-Fi" }
+        if k.contains("policier") || k.contains("crime") || k.contains("polar") { return "Crime" }
+        if k.contains("horreur") || k.contains("epouvante") || k.contains("horror") { return "Horror" }
+        if k.contains("fantastique") || k.contains("fantasy") { return "Fantasy" }
+        if k.contains("comedie") || k.contains("comedy") { return "Comedy" }
+        if k.contains("animation") || k.contains("anime") || k.contains("dessin") { return "Animation" }
+        if k.contains("romance") || k.contains("amour") { return "Romance" }
+        if k.contains("thriller") || k.contains("suspense") { return "Thriller" }
+        if k.contains("mystere") || k.contains("mystery") { return "Mystery" }
+        if k.contains("aventure") || k.contains("adventure") { return "Adventure" }
+        if k.contains("action") { return "Action" }
+        if k.contains("famille") || k.contains("family") || k.contains("jeunesse") { return "Family" }
+        if k.contains("guerre") || k.contains("war") { return "War" }
+        if k.contains("histoire") || k.contains("historique") || k.contains("history") { return "History" }
+        if k.contains("western") { return "Western" }
+        if k.contains("documentaire") || k.contains("documentary") { return "Documentary" }
+        if k.contains("musique") || k.contains("music") { return "Music" }
+        if k.contains("drame") || k.contains("drama") || k.contains("kdrama") { return "Drama" }
+        return ""
+    }
+
+    private static func detectCoherenceFlags(_ item: MetaPreview) -> (isAnim: Bool, isKorean: Bool, genresEn: Set<String>) {
+        let genresEn = Set((item.genres ?? []).map(toCinemetaEnglishGenre).filter { !$0.isEmpty })
+        let blob = "\(item.name) \(item.description ?? "") \((item.genres ?? []).joined(separator: " "))"
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr_FR"))
+        let isAnim = genresEn.contains("Animation") || blob.range(of: #"\b(anime|animation|dessin anime|shonen|seinen)\b"#, options: .regularExpression) != nil
+        let isKor = blob.range(of: #"\b(korea|coree|coreen|seoul|kdrama|k-drama|joseon|chaebol)\b"#, options: .regularExpression) != nil
+        return (isAnim, isKor, genresEn)
+    }
+
+    private func parseTmdbListWithMeta(_ txt: String?, type: String) -> [(MetaPreview, Set<Int>, String)] {
+        guard let txt, let data = txt.data(using: .utf8),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let arr = root["results"] as? [[String: Any]] else { return [] }
+        return arr.compactMap { o in
+            guard let id = o["id"] as? Int, id > 0 else { return nil }
+            let name = ((type == "movie" ? o["title"] : o["name"]) as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return nil }
+            let gids = Set((o["genre_ids"] as? [Int]) ?? [])
+            let lang = (o["original_language"] as? String)?.lowercased() ?? ""
+            let poster = (o["poster_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w500\($0)" }
+            let bg = (o["backdrop_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w1280\($0)" }
+            let rel = (type == "movie" ? o["release_date"] : o["first_air_date"]) as? String ?? ""
+            let yr = rel.count >= 4 ? String(rel.prefix(4)) : nil
+            let vote = o["vote_average"] as? Double ?? 0
+            let preview = MetaPreview(
+                id: "tmdb:\(id)", type: type, name: name, poster: poster, background: bg,
+                description: (o["overview"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                releaseInfo: yr, imdbRating: vote > 0 ? String(format: "%.1f", vote) : nil, genres: nil
+            )
+            return (preview, gids, lang)
+        }
+    }
+
+    /// Recommandations 100 % cohérentes en français pour un film ou une série :
+    /// Saga/Collection TMDB + `/recommendations` + `/discover` (langue & genres exacts) + `/similar` filtré strictement + repli Cinemeta anglais cohérent (zéro trending hors-sujet !).
     func fetchRecommendations(for item: MetaPreview, apiKey: String?, canonicalId: String? = nil) async -> [MetaPreview] {
         let isMovie = (item.type == "movie")
         let endpoint = isMovie ? "movie" : "tv"
@@ -1590,13 +1647,42 @@ final class StremioClient {
         }
 
         let seedNorm = normTitle(item.name)
+        let seedYear = Int(String((item.releaseInfo ?? "").prefix(4))) ?? 0
+        let flags = Self.detectCoherenceFlags(item)
+        var seedIsAnim = flags.isAnim
+        var seedIsKorean = flags.isKorean
+        let seedGenresEn = flags.genresEn
+        var seedLang = ""
+        var seedGenreIds = Set<Int>()
         var seenKeys = Set<String>([item.uniqueKey])
         var seenTitles = Set<String>(seedNorm.isEmpty ? [] : [seedNorm])
-        func appendUnique(_ m: MetaPreview) {
+
+        func appendUnique(_ m: MetaPreview, strict: Bool = false, mGenreIds: Set<Int> = [], mLang: String = "") {
             guard m.poster != nil || m.background != nil else { return }
+            guard !Self.isPoisonedAddonTitle(m.name) else { return }
             let nt = normTitle(m.name)
-            if !nt.isEmpty && !seenTitles.insert(nt).inserted { return }
-            guard seenKeys.insert(m.uniqueKey).inserted else { return }
+            if !nt.isEmpty && seenTitles.contains(nt) { return }
+            guard !seenKeys.contains(m.uniqueKey) else { return }
+            if strict {
+                let mf = Self.detectCoherenceFlags(m)
+                let candAnim = mf.isAnim || mGenreIds.contains(16)
+                if seedIsAnim != candAnim { return }
+                if (seedIsKorean || seedLang == "ko") && !mf.isKorean && !mLang.isEmpty && mLang != "ko" && mLang != "ja" {
+                    let specOv = seedGenresEn.filter { $0 != "Drama" && mf.genresEn.contains($0) }.count
+                    if specOv < 2 { return }
+                }
+                if !seedGenreIds.isEmpty && !mGenreIds.isEmpty {
+                    let ov = mGenreIds.intersection(seedGenreIds)
+                    if ov.isEmpty { return }
+                    if seedGenreIds.count >= 2 && ov.count == 1 && ov.contains(18) { return }
+                } else if !seedGenresEn.isEmpty && !mf.genresEn.isEmpty {
+                    let ov = mf.genresEn.intersection(seedGenresEn)
+                    if ov.isEmpty { return }
+                    if seedGenresEn.count >= 2 && ov.count == 1 && ov.contains("Drama") { return }
+                }
+            }
+            if !nt.isEmpty { seenTitles.insert(nt) }
+            seenKeys.insert(m.uniqueKey)
             results.append(m)
         }
 
@@ -1615,21 +1701,46 @@ final class StremioClient {
                 }
             }
             if tmdbId == nil && !item.name.isEmpty,
-               let q = item.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-                let searchURL = "https://api.themoviedb.org/3/search/\(endpoint)?api_key=\(rawKey)&language=fr-FR&query=\(q)&page=1"
-                if let sResp: TMDBListResponse = try? await fetch(searchURL) {
-                    tmdbId = sResp.results?.first?.id
-                }
+               let q = item.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+               let sTxt = await fetchRawString("https://api.themoviedb.org/3/search/\(endpoint)?api_key=\(rawKey)&language=fr-FR&query=\(q)&page=1"),
+               let sData = sTxt.data(using: .utf8),
+               let sRoot = try? JSONSerialization.jsonObject(with: sData) as? [String: Any],
+               let sArr = sRoot["results"] as? [[String: Any]] {
+                let best = sArr.prefix(5).first(where: { o in
+                    let rel = (isMovie ? o["release_date"] : o["first_air_date"]) as? String ?? ""
+                    let ry = Int(String(rel.prefix(4))) ?? 0
+                    return seedYear > 0 && ry > 0 && abs(ry - seedYear) <= 1
+                }) ?? sArr.first
+                tmdbId = best?["id"] as? Int
             }
             if let tid = tmdbId {
+                var collId: Int? = nil
+                var kwIds: [Int] = []
+                if let detTxt = await fetchRawString("https://api.themoviedb.org/3/\(endpoint)/\(tid)?api_key=\(rawKey)&language=fr-FR&append_to_response=keywords"),
+                   let detData = detTxt.data(using: .utf8),
+                   let detObj = try? JSONSerialization.jsonObject(with: detData) as? [String: Any] {
+                    if let ol = (detObj["original_language"] as? String)?.lowercased(), !ol.isEmpty { seedLang = ol }
+                    if seedLang == "ko" { seedIsKorean = true }
+                    for g in (detObj["genres"] as? [[String: Any]]) ?? [] {
+                        if let gid = g["id"] as? Int, gid > 0 { seedGenreIds.insert(gid) }
+                    }
+                    if seedGenreIds.contains(16) { seedIsAnim = true }
+                    if let c = detObj["belongs_to_collection"] as? [String: Any], let cid = c["id"] as? Int, cid > 0 { collId = cid }
+                    if let kwObj = detObj["keywords"] as? [String: Any] {
+                        let kwArr = (kwObj["keywords"] as? [[String: Any]]) ?? (kwObj["results"] as? [[String: Any]]) ?? []
+                        kwIds = kwArr.prefix(4).compactMap { $0["id"] as? Int }
+                    }
+                }
+                let finalCollId = collId
+                let finalSeedIsAnim = seedIsAnim
+                let finalSeedLang = seedLang
+                let finalKwIds = kwIds
+                let specGids = seedGenreIds.filter { $0 != 18 }.prefix(2)
+                let discGids = specGids.isEmpty ? Array(seedGenreIds.prefix(2)) : Array(specGids)
+
                 async let sagaParts: [MetaPreview] = {
-                    guard isMovie else { return [] }
-                    guard let detTxt = await fetchRawString("https://api.themoviedb.org/3/movie/\(tid)?api_key=\(rawKey)&language=fr-FR"),
-                          let detData = detTxt.data(using: .utf8),
-                          let detObj = try? JSONSerialization.jsonObject(with: detData) as? [String: Any],
-                          let coll = detObj["belongs_to_collection"] as? [String: Any],
-                          let collId = coll["id"] as? Int, collId > 0,
-                          let collTxt = await fetchRawString("https://api.themoviedb.org/3/collection/\(collId)?api_key=\(rawKey)&language=fr-FR"),
+                    guard isMovie, let cid = finalCollId,
+                          let collTxt = await fetchRawString("https://api.themoviedb.org/3/collection/\(cid)?api_key=\(rawKey)&language=fr-FR"),
                           let collData = collTxt.data(using: .utf8),
                           let collObj = try? JSONSerialization.jsonObject(with: collData) as? [String: Any],
                           let parts = collObj["parts"] as? [[String: Any]] else { return [] }
@@ -1643,69 +1754,62 @@ final class StremioClient {
                         let rel = (p["release_date"] as? String).map { String($0.prefix(4)) }
                         let vote = p["vote_average"] as? Double ?? 0
                         out.append(MetaPreview(
-                            id: "tmdb:\(pid)",
-                            type: "movie",
-                            name: title,
-                            poster: poster,
-                            background: bg,
-                            description: p["overview"] as? String,
-                            releaseInfo: rel,
-                            imdbRating: vote > 0 ? String(format: "%.1f", vote) : nil,
-                            genres: item.genres
+                            id: "tmdb:\(pid)", type: "movie", name: title, poster: poster, background: bg,
+                            description: p["overview"] as? String, releaseInfo: rel,
+                            imdbRating: vote > 0 ? String(format: "%.1f", vote) : nil, genres: item.genres
                         ))
                     }
                     return out
                 }()
-                async let recResp: TMDBListResponse? = try? fetch("https://api.themoviedb.org/3/\(endpoint)/\(tid)/recommendations?api_key=\(rawKey)&language=fr-FR&page=1")
-                async let simResp: TMDBListResponse? = try? fetch("https://api.themoviedb.org/3/\(endpoint)/\(tid)/similar?api_key=\(rawKey)&language=fr-FR&page=1")
-                let sagaList: [MetaPreview] = await sagaParts
-                let recList: [MetaPreview] = (await recResp?.results ?? []).map { $0.toMetaPreview(type: mediaType) }
-                let simList: [MetaPreview] = (await simResp?.results ?? []).map { $0.toMetaPreview(type: mediaType) }
-                for preview in sagaList {
-                    appendUnique(preview)
+                async let recRaw: String? = fetchRawString("https://api.themoviedb.org/3/\(endpoint)/\(tid)/recommendations?api_key=\(rawKey)&language=fr-FR&page=1")
+                async let discRaw: String? = {
+                    guard !discGids.isEmpty else { return nil }
+                    var u = "https://api.themoviedb.org/3/discover/\(endpoint)?api_key=\(rawKey)&language=fr-FR&include_adult=false&sort_by=vote_count.desc&vote_average.gte=6.2&with_genres=\(discGids.map(String.init).joined(separator: ","))"
+                    if !finalSeedIsAnim { u += "&without_genres=16" }
+                    if ["ko","ja","fr","es","tr","hi","it"].contains(finalSeedLang) { u += "&with_original_language=\(finalSeedLang)" }
+                    else if !finalKwIds.isEmpty, let ke = finalKwIds.map(String.init).joined(separator: "|").addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) { u += "&with_keywords=\(ke)" }
+                    return await fetchRawString(u)
+                }()
+                async let simRaw: String? = fetchRawString("https://api.themoviedb.org/3/\(endpoint)/\(tid)/similar?api_key=\(rawKey)&language=fr-FR&page=1")
+
+                for preview in await sagaParts { appendUnique(preview); if results.count >= 18 { break } }
+                for (m, gids, lang) in parseTmdbListWithMeta(await recRaw, type: mediaType) {
+                    if seedIsAnim == gids.contains(16) { appendUnique(m, strict: false, mGenreIds: gids, mLang: lang) }
                     if results.count >= 18 { break }
                 }
-                if results.count < 18 {
-                    for preview in recList {
-                        appendUnique(preview)
-                        if results.count >= 18 { break }
-                    }
+                for (m, gids, lang) in parseTmdbListWithMeta(await discRaw, type: mediaType) {
+                    appendUnique(m, strict: true, mGenreIds: gids, mLang: lang)
+                    if results.count >= 18 { break }
                 }
-                if results.count < 18 {
-                    for preview in simList {
-                        appendUnique(preview)
+                if results.count < 14 {
+                    for (m, gids, lang) in parseTmdbListWithMeta(await simRaw, type: mediaType) {
+                        appendUnique(m, strict: true, mGenreIds: gids, mLang: lang)
                         if results.count >= 18 { break }
                     }
                 }
             }
         }
 
-        // Repli gratuit en français par franchise (mots-clés du titre) + genre si clé TMDB absente ou peu de résultats
-        if results.count < 8 {
-            let shortQuery = item.name.split(separator: " ").prefix(2).joined(separator: " ")
-            let encQuery = shortQuery.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
-            let firstGenre = item.genres?.first ?? "Action"
-            let encGenre = firstGenre.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "Action"
-            async let cinSearch: CatalogResponse? = (shortQuery.count >= 3 && !encQuery.isEmpty)
-                ? (try? fetch("https://v3-cinemeta.strem.io/catalog/\(mediaType)/top/search=\(encQuery).json"))
-                : nil
-            async let cinGenre: CatalogResponse? = try? fetch("https://v3-cinemeta.strem.io/catalog/\(mediaType)/top/genre=\(encGenre).json")
-            async let pubTrend: CatalogResponse? = try? fetch("\(Self.publicTmdbAddonBase)/catalog/\(mediaType)/tmdb.trending.json")
-            let sMetas: [MetaPreview] = await cinSearch?.metas ?? []
-            let gMetas: [MetaPreview] = await cinGenre?.metas ?? []
-            let pMetas: [MetaPreview] = await pubTrend?.metas ?? []
-            for m in sMetas {
-                appendUnique(m)
-                if results.count >= 18 { break }
+        // Repli 100 % cohérent SANS clé TMDB (JAMAIS de tmdb.trending.json hors-sujet, JAMAIS de genre français envoyé à Cinemeta !)
+        if results.count < 10 {
+            if seedIsKorean || seedLang == "ko" {
+                let kPool = await CinephileAssistant.fetchDeepRandomPool(type: mediaType, styleKey: "kdrama", apiKey: nil)
+                for m in kPool { appendUnique(m); if results.count >= 16 { break } }
             }
-            if results.count < 18 {
-                for m in gMetas {
-                    appendUnique(m)
-                    if results.count >= 18 { break }
-                }
-            }
-            if results.count < 18 {
-                for m in pMetas {
+            let specificCm = seedGenresEn.filter { $0 != "Drama" }
+            let queryGenre = seedIsAnim ? "Animation" : (specificCm.first ?? seedGenresEn.first ?? "")
+            if results.count < 12 && !queryGenre.isEmpty && !(seedIsKorean && results.count >= 6),
+               let encGenre = queryGenre.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+               let cinGenre: CatalogResponse = try? await fetch("https://v3-cinemeta.strem.io/catalog/\(mediaType)/top/genre=\(encGenre).json") {
+                let scored: [(MetaPreview, Double)] = (cinGenre.metas ?? []).compactMap { m in
+                    let mf = Self.detectCoherenceFlags(m)
+                    if seedIsAnim != mf.isAnim { return nil }
+                    let ov = seedGenresEn.intersection(mf.genresEn)
+                    if seedGenresEn.count >= 2 && ov.count < 2 && !(ov.count == 1 && !ov.contains("Drama")) { return nil }
+                    let sc = Double(ov.count) * 10.0 + Double(ov.filter { $0 != "Drama" }.count) * 8.0 + (Double(m.imdbRating ?? "") ?? 0) * 0.15
+                    return (m, sc)
+                }.sorted { $0.1 > $1.1 }
+                for (m, _) in scored {
                     appendUnique(m)
                     if results.count >= 18 { break }
                 }

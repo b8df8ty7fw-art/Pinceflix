@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "6.7.0",
+          "date": "2027-01-01",
+          "localizedDescription": "v6.7.0 : Glissement tactile du doigt d'une section à l'autre avec passage automatique au relâchement (Web, Android, iOS/iPadOS), CinéChat IA 100 % Cloud sans dépendance au PC, et suggestions « Parce que vous avez regardé » 100 % cohérentes sous chaque film et série.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "6.6.0",
           "date": "2027-01-01",
           "localizedDescription": "v6.6.0 : Suppression de la création de profils locaux sur toutes les plateformes (les profils synchronisés se créent sur Nuvio) et édition de profil simplifiée : Photo de profil, Nom et Classification d'âge (Tout contenu / Enfant -10 ans).",

@@ -470,6 +470,9 @@ struct PirateFlixApp: App {
     @StateObject private var appState = AppState()
     @State private var didRunInitialNuvioSync = false
     @State private var iosSelectedTab: Int = 0
+    @State private var iosScrubTabId: Int? = nil
+    @State private var iosBarWidth: CGFloat = 320
+    @State private var iosEdgeSwipeTab: (id: Int, title: String, isNext: Bool)? = nil
 
     init() {
         // Cache HTTP généreux (100 Mo RAM / 300 Mo disque) pour un chargement instantané des affiches 4K
@@ -509,33 +512,108 @@ struct PirateFlixApp: App {
                             (4, appState.brandName, "person.crop.circle")
                         ]
                         VStack(spacing: 0) {
-                            Group {
-                                if tvProfile {
-                                    switch iosSelectedTab {
-                                    case 1: TvFavoritesView()
-                                    case 2: TvSearchView()
-                                    case 4: SettingsView()
-                                    default: TvFreeboxHomeView()
+                            ZStack(alignment: .bottom) {
+                                GeometryReader { pageGeo in
+                                    Group {
+                                        if tvProfile {
+                                            switch iosSelectedTab {
+                                            case 1: TvFavoritesView()
+                                            case 2: TvSearchView()
+                                            case 4: SettingsView()
+                                            default: TvFreeboxHomeView()
+                                            }
+                                        } else {
+                                            switch iosSelectedTab {
+                                            case 1: FavoritesView()
+                                            case 5: CalendarView()
+                                            case 2: SearchView()
+                                            case 3: RandomPickerView()
+                                            case 7: CineChatView()
+                                            case 6: AlphanemaView()
+                                            case 4: SettingsView()
+                                            default: HomeView()
+                                            }
+                                        }
                                     }
-                                } else {
-                                    switch iosSelectedTab {
-                                    case 1: FavoritesView()
-                                    case 5: CalendarView()
-                                    case 2: SearchView()
-                                    case 3: RandomPickerView()
-                                    case 7: CineChatView()
-                                    case 6: AlphanemaView()
-                                    case 4: SettingsView()
-                                    default: HomeView()
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .simultaneousGesture(
+                                        DragGesture(minimumDistance: 24, coordinateSpace: .local)
+                                            .onChanged { val in
+                                                // Balayage bord-d'écran gauche/droite (zéro conflit avec les carrousels d'affiches !)
+                                                let sx = val.startLocation.x
+                                                let w = max(1, pageGeo.size.width)
+                                                guard sx < 44 || sx > (w - 44) else { return }
+                                                let dx = val.translation.width
+                                                let dy = val.translation.height
+                                                guard abs(dx) > abs(dy) * 1.5 else { return }
+                                                guard let curIdx = mobileTabs.firstIndex(where: { $0.id == iosSelectedTab }) else { return }
+                                                let nextIdx = dx < 0 ? (curIdx + 1) : (curIdx - 1)
+                                                if abs(dx) >= 56, mobileTabs.indices.contains(nextIdx) {
+                                                    let cand = mobileTabs[nextIdx]
+                                                    if iosEdgeSwipeTab?.id != cand.id {
+                                                        iosEdgeSwipeTab = (cand.id, cand.title, dx < 0)
+                                                        #if os(iOS)
+                                                        UISelectionFeedbackGenerator().selectionChanged()
+                                                        #endif
+                                                    }
+                                                } else {
+                                                    iosEdgeSwipeTab = nil
+                                                }
+                                            }
+                                            .onEnded { _ in
+                                                if let target = iosEdgeSwipeTab {
+                                                    appState.recordUserActivity()
+                                                    withAnimation(.easeInOut(duration: 0.18)) {
+                                                        iosSelectedTab = target.id
+                                                    }
+                                                }
+                                                iosEdgeSwipeTab = nil
+                                            }
+                                    )
+                                }
+
+                                // Bulle flottante pendant le glissement tactile sur la barre basse ou les bords d'écran
+                                if let scrubId = iosScrubTabId, let tab = mobileTabs.first(where: { $0.id == scrubId }) {
+                                    HStack(spacing: 8) {
+                                        if tab.icon == "cinechat_custom" {
+                                            CineChatPopcornMicIcon(size: 16)
+                                        } else {
+                                            Image(systemName: tab.icon)
+                                                .font(.system(size: 15, weight: .bold))
+                                        }
+                                        Text(tab.title)
+                                            .font(.subheadline.weight(.black))
                                     }
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, 9)
+                                    .background(Color(red: 0.04, green: 0.08, blue: 0.13).opacity(0.96))
+                                    .overlay(Capsule().stroke(AppBrandTheme.accentBright, lineWidth: 1.5))
+                                    .clipShape(Capsule())
+                                    .shadow(radius: 14)
+                                    .padding(.bottom, 14)
+                                    .allowsHitTesting(false)
+                                } else if let edgeT = iosEdgeSwipeTab {
+                                    Text(edgeT.isNext ? "\(edgeT.title) →" : "← \(edgeT.title)")
+                                        .font(.subheadline.weight(.black))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 18)
+                                        .padding(.vertical, 9)
+                                        .background(Color(red: 0.04, green: 0.08, blue: 0.13).opacity(0.96))
+                                        .overlay(Capsule().stroke(AppBrandTheme.accentBright, lineWidth: 1.5))
+                                        .clipShape(Capsule())
+                                        .shadow(radius: 14)
+                                        .padding(.bottom, 14)
+                                        .allowsHitTesting(false)
                                 }
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                            // Barre de navigation basse épurée : icônes seules + nom déployé UNIQUEMENT sur l'onglet sélectionné
+                            // Barre de navigation basse tactile avec glissement du doigt (scrubbing) + bascule automatique au relâchement !
                             HStack(spacing: 4) {
                                 ForEach(mobileTabs, id: \.id) { tab in
-                                    let isSelected = iosSelectedTab == tab.id
+                                    let isScrubbingThis = iosScrubTabId == tab.id
+                                    let isSelected = (iosScrubTabId != nil) ? isScrubbingThis : (iosSelectedTab == tab.id)
                                     Button {
                                         appState.recordUserActivity()
                                         withAnimation(.easeInOut(duration: 0.18)) {
@@ -563,21 +641,54 @@ struct PirateFlixApp: App {
                                         .padding(.vertical, 6)
                                         .background(
                                             Capsule(style: .continuous)
-                                                .fill(isSelected ? AppBrandTheme.accent.opacity(0.28) : Color.clear)
+                                                .fill(isScrubbingThis ? AppBrandTheme.accent.opacity(0.45) : (isSelected ? AppBrandTheme.accent.opacity(0.28) : Color.clear))
                                                 .overlay(
                                                     Capsule(style: .continuous)
-                                                        .stroke(isSelected ? AppBrandTheme.accentBright.opacity(0.60) : Color.clear, lineWidth: 1)
+                                                        .stroke(isScrubbingThis ? Color.white.opacity(0.85) : (isSelected ? AppBrandTheme.accentBright.opacity(0.60) : Color.clear), lineWidth: isScrubbingThis ? 1.5 : 1)
                                                 )
                                         )
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel(tab.title)
-                                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                                    .accessibilityAddTraits(iosSelectedTab == tab.id ? .isSelected : [])
                                 }
                             }
                             .padding(.horizontal, 6)
                             .padding(.top, 6)
                             .padding(.bottom, 4)
+                            .background(
+                                GeometryReader { g in
+                                    Color.clear
+                                        .onAppear { iosBarWidth = max(1, g.size.width) }
+                                        .onChange(of: g.size.width) { _, w in iosBarWidth = max(1, w) }
+                                }
+                            )
+                            .highPriorityGesture(
+                                DragGesture(minimumDistance: 8, coordinateSpace: .local)
+                                    .onChanged { val in
+                                        let w = max(1, iosBarWidth)
+                                        let frac = min(0.9999, max(0, val.location.x / w))
+                                        let idx = min(mobileTabs.count - 1, max(0, Int(frac * CGFloat(mobileTabs.count))))
+                                        let tabId = mobileTabs[idx].id
+                                        if iosScrubTabId != tabId {
+                                            withAnimation(.easeOut(duration: 0.12)) {
+                                                iosScrubTabId = tabId
+                                            }
+                                            #if os(iOS)
+                                            UISelectionFeedbackGenerator().selectionChanged()
+                                            #endif
+                                        }
+                                    }
+                                    .onEnded { _ in
+                                        if let target = iosScrubTabId {
+                                            appState.recordUserActivity()
+                                            withAnimation(.easeInOut(duration: 0.18)) {
+                                                iosSelectedTab = target
+                                            }
+                                        }
+                                        iosScrubTabId = nil
+                                    }
+                            )
                             .background(
                                 AppBrandTheme.bg.opacity(0.98)
                                     .overlay(alignment: .top) {
