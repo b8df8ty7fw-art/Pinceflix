@@ -1,8 +1,8 @@
 {
-  "version": "7.1.0",
-  "build": 196,
+  "version": "7.2.0",
+  "build": 197,
   "releaseDate": "2027-01-02",
-  "notes": "v7.1.0 — Lecteur de bandes-annonces 100 % unifié avec le lecteur films/séries (tap/clic pour masquer l'interface et profiter de l'image pure, auto-masquage, Play/Pause, -10s/+10s, double-tap, timeline, VF/VOSTFR) + aperçu vidéo réel à la seconde près lors du déplacement sur la barre de temps (comme YouTube) sur toutes les plateformes.",
+  "notes": "v7.2.0 — CinéChat IA refondu avec Pool Multi-LLM Frontière 100 % Cloud (8 modèles 24B–120B gratuits sans clé : Mistral Small 3.2, Llama 3.3 70B, GPT-OSS 120B, DeepSeek V4.1, Nemotron 30B, Gemma 4, Pollinations — zéro regex tueur de réponses, cache instantané sur « Autre ») + gestion persistante des flux en échec (renvoyés immédiatement en dernière position dès le 1er échec et masqués automatiquement après 2 échecs/HS + failover rapide 4,2–6,5 s) sur toutes les plateformes.",
   "webUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

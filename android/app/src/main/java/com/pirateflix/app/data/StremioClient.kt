@@ -535,7 +535,7 @@ object StremioClient {
         return scheme == "https" && host == "github.com" && path.startsWith("/b8df8ty7fw-art/PirateFlix/releases/", ignoreCase = true)
     }
 
-    // ==================== FIABILITÉ DES FLUX EN TEMPS RÉEL (MASQUAGE HS + RÉ-ACTIVATION AUTO) ====================
+    // ==================== FIABILITÉ DES FLUX EN TEMPS RÉEL (PERSISTANCE + MASQUAGE HS + RENVOI EN DERNIÈRE POSITION) ====================
     data class StreamHealthRecord(
         val alive: Boolean,
         val latencyMs: Long,
@@ -545,6 +545,56 @@ object StremioClient {
     )
 
     private val streamHealthCache = java.util.concurrent.ConcurrentHashMap<String, StreamHealthRecord>()
+    @Volatile private var healthPrefs: android.content.SharedPreferences? = null
+    private val hardDeadReasons = setOf("http_404", "http_410", "http_451", "empty_body", "invalid_m3u8", "blocked_url", "html_error", "error_page")
+
+    fun initHealthPersistence(context: android.content.Context) {
+        if (healthPrefs != null) return
+        val prefs = context.applicationContext.getSharedPreferences("pirateflix_stream_health_v2", android.content.Context.MODE_PRIVATE)
+        healthPrefs = prefs
+        runCatching {
+            val raw = prefs.getString("records", null) ?: return@runCatching
+            val obj = JSONObject(raw)
+            val cutoff = System.currentTimeMillis() - 86_400_000L
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val rec = obj.optJSONObject(k) ?: continue
+                val ts = rec.optLong("t", 0L)
+                if (ts < cutoff) continue
+                streamHealthCache[k] = StreamHealthRecord(
+                    alive = rec.optBoolean("a", false),
+                    latencyMs = rec.optLong("l", 500L),
+                    checkedAtMs = ts,
+                    failures = rec.optInt("f", 0).coerceIn(0, 8),
+                    reason = rec.optString("r", "")
+                )
+            }
+        }
+    }
+
+    private fun persistHealthStore() {
+        val prefs = healthPrefs ?: return
+        runCatching {
+            val cutoff = System.currentTimeMillis() - 86_400_000L
+            val out = JSONObject()
+            streamHealthCache.entries
+                .filter { !it.value.alive && it.value.checkedAtMs >= cutoff }
+                .sortedByDescending { it.value.checkedAtMs }
+                .take(300)
+                .forEach { (k, v) ->
+                    out.put(k, JSONObject().apply {
+                        put("a", v.alive)
+                        put("l", v.latencyMs)
+                        put("t", v.checkedAtMs)
+                        put("f", v.failures)
+                        put("r", v.reason)
+                    })
+                }
+            prefs.edit().putString("records", out.toString()).apply()
+        }
+    }
+
     private val streamProbeClient = OkHttpClient.Builder()
         .connectTimeout(2200, TimeUnit.MILLISECONDS)
         .readTimeout(2400, TimeUnit.MILLISECONDS)
@@ -558,7 +608,6 @@ object StremioClient {
             val uri = java.net.URI(u)
             val host = uri.host?.lowercase() ?: return u
             val path = uri.rawPath ?: ""
-            // Garde la query pour les liens IPTV à identifiant (?id=... / ?channel=...), mais normalise l'hôte
             val q = uri.rawQuery?.takeIf { it.length <= 160 }
             if (q != null) "$host$path?$q" else "$host$path"
         } catch (_: Exception) {
@@ -566,42 +615,74 @@ object StremioClient {
         }
     }
 
-    private fun cooldownMsForFailures(failures: Int): Long = when {
-        failures <= 1 -> 180_000L   // 3 min : re-teste vite pour ré-afficher dès que le flux revient
-        failures == 2 -> 420_000L   // 7 min
-        else -> 900_000L            // 15 min max avant ré-essai automatique
+    private fun healthFingerprintForStream(stream: StremioStream?): String? {
+        if (stream == null) return null
+        val raw = (stream.filename?.takeIf { it.trim().length >= 6 }
+            ?: stream.description?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.length >= 6 }
+            ?: stream.title?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.length >= 6 })
+            ?: return null
+        return "fp:" + raw.lowercase().replace(Regex("\\s+"), " ").take(140)
     }
 
-    fun reportStreamSuccess(rawUrl: String?, latencyMs: Long = 120L) {
-        val k = healthKeyForUrl(rawUrl) ?: return
-        streamHealthCache[k] = StreamHealthRecord(
+    private fun cooldownMsForFailures(failures: Int, reason: String = ""): Long = when {
+        reason in hardDeadReasons || failures >= 2 -> 86_400_000L // 24 h (masqué si d'autres flux sains existent)
+        else -> 21_600_000L                                       // 6 h (renvoyé en toute dernière position dès le 1er échec !)
+    }
+
+    private fun getHealthRecord(rawUrl: String?, stream: StremioStream? = null): StreamHealthRecord? {
+        val r1 = healthKeyForUrl(rawUrl ?: stream?.url)?.let { streamHealthCache[it] }
+        val r2 = healthFingerprintForStream(stream)?.let { streamHealthCache[it] }
+        if (r1 != null && !r1.alive && r2 != null && !r2.alive) return if (r1.failures >= r2.failures) r1 else r2
+        if (r1 != null && !r1.alive) return r1
+        if (r2 != null && !r2.alive) return r2
+        return r1 ?: r2
+    }
+
+    fun reportStreamSuccess(rawUrl: String?, latencyMs: Long = 120L, stream: StremioStream? = null) {
+        val rec = StreamHealthRecord(
             alive = true,
             latencyMs = latencyMs.coerceAtLeast(1L),
             checkedAtMs = System.currentTimeMillis(),
             failures = 0,
             reason = "runtime_ok"
         )
+        healthKeyForUrl(rawUrl ?: stream?.url)?.let { streamHealthCache[it] = rec }
+        healthFingerprintForStream(stream)?.let { streamHealthCache[it] = rec }
+        persistHealthStore()
     }
 
-    fun reportStreamFailure(rawUrl: String?, reason: String = "runtime_error") {
-        val k = healthKeyForUrl(rawUrl) ?: return
-        val prev = streamHealthCache[k]
-        val fails = ((prev?.failures ?: 0) + 1).coerceAtMost(6)
-        streamHealthCache[k] = StreamHealthRecord(
+    fun reportStreamFailure(rawUrl: String?, reason: String = "runtime_error", stream: StremioStream? = null) {
+        val uk = healthKeyForUrl(rawUrl ?: stream?.url)
+        val fk = healthFingerprintForStream(stream)
+        if (uk == null && fk == null) return
+        val prev = getHealthRecord(rawUrl, stream)
+        val fails = ((prev?.failures ?: 0) + 1).coerceAtMost(8)
+        val rec = StreamHealthRecord(
             alive = false,
             latencyMs = 9999L,
             checkedAtMs = System.currentTimeMillis(),
             failures = fails,
             reason = reason
         )
+        if (uk != null) streamHealthCache[uk] = rec
+        if (fk != null) streamHealthCache[fk] = rec
+        persistHealthStore()
     }
 
-    fun isStreamCurrentlyQuarantined(rawUrl: String?): Boolean {
-        val k = healthKeyForUrl(rawUrl) ?: return false
-        val rec = streamHealthCache[k] ?: return false
+    fun getStreamFailureTier(stream: StremioStream): Int {
+        // 0 = sain, 1 = échec récent (renvoyé en dernière position), 2 = HS / échecs répétés (masqué si d'autres flux sains existent)
+        val rec = getHealthRecord(stream.url, stream) ?: return 0
+        if (rec.alive) return 0
+        val elapsed = System.currentTimeMillis() - rec.checkedAtMs
+        if (elapsed >= cooldownMsForFailures(rec.failures, rec.reason)) return 0
+        return if (rec.failures >= 2 || rec.reason in hardDeadReasons) 2 else 1
+    }
+
+    fun isStreamCurrentlyQuarantined(rawUrl: String?, stream: StremioStream? = null): Boolean {
+        val rec = getHealthRecord(rawUrl, stream) ?: return false
         if (rec.alive) return false
         val elapsed = System.currentTimeMillis() - rec.checkedAtMs
-        return elapsed < cooldownMsForFailures(rec.failures)
+        return elapsed < cooldownMsForFailures(rec.failures, rec.reason) && (rec.failures >= 2 || rec.reason in hardDeadReasons)
     }
 
     suspend fun probeStreamHealth(rawUrl: String, isLiveTv: Boolean): StreamHealthRecord = withContext(Dispatchers.IO) {
@@ -707,9 +788,23 @@ object StremioClient {
         val safeOnly = streams.filter { isSafeDirectStream(null, it.url, it.name, it.title, it.description, allowHttpLiveTv = isLiveTv) }
         if (safeOnly.isEmpty()) return@coroutineScope emptyList()
 
-        // Sépare les flux encore sous quarantaine active (masqués jusqu'à expiration du cooldown pour ré-essai)
-        val notQuarantined = safeOnly.filterNot { isStreamCurrentlyQuarantined(it.url) }
-        val pool = if (notQuarantined.isNotEmpty()) notQuarantined else safeOnly
+        // Partition stricte : Sains d'abord, Échec récent (1×) renvoyés en DERNIÈRE position, HS/échecs répétés (2×+) MASQUÉS !
+        val healthyPool = mutableListOf<StremioStream>()
+        val demotedPool = mutableListOf<StremioStream>()
+        val hiddenPool = mutableListOf<StremioStream>()
+        for (st in safeOnly) {
+            when (getStreamFailureTier(st)) {
+                0 -> healthyPool.add(st)
+                1 -> demotedPool.add(st)
+                else -> hiddenPool.add(st)
+            }
+        }
+        val pool = when {
+            healthyPool.isNotEmpty() -> healthyPool
+            demotedPool.isNotEmpty() -> demotedPool
+            else -> hiddenPool
+        }
+        val tailDemoted = if (healthyPool.isNotEmpty()) demotedPool else emptyList()
 
         val toProbe = pool.take(maxProbe)
         val remainder = if (pool.size > maxProbe) pool.drop(maxProbe) else emptyList()
@@ -724,8 +819,7 @@ object StremioClient {
         }
 
         if (probeResults == null) {
-            // Timeout global rare -> conserve les flux non-quarantinés
-            return@coroutineScope pool
+            return@coroutineScope pool + tailDemoted
         }
 
         val aliveProbed = probeResults
@@ -734,19 +828,15 @@ object StremioClient {
             .map { it.first }
 
         if (aliveProbed.isNotEmpty()) {
-            // Les flux vérifiés vivants & rapides passent devant, les flux HS sont masqués, le reste non sondé suit
-            return@coroutineScope aliveProbed + remainder
+            return@coroutineScope aliveProbed + remainder + tailDemoted
         }
 
-        // Filet de sécurité : si les `maxProbe` premiers étaient HS mais qu'il existe d'autres flux non sondés, on expose les suivants
-        if (remainder.isNotEmpty()) return@coroutineScope remainder
+        if (remainder.isNotEmpty()) return@coroutineScope remainder + tailDemoted
 
-        // Ultime filet anti-liste vide en cas de coupure réseau temporaire : exclut les 404/410/HTML prouvés morts si possible
         val softFallback = probeResults.filter {
-            val r = it.second.reason
-            r != "http_404" && r != "http_410" && r != "html_error" && r != "error_page" && r != "invalid_m3u8" && r != "blocked_url"
+            it.second.reason !in hardDeadReasons
         }.map { it.first }
-        softFallback.ifEmpty { pool }
+        (softFallback + tailDemoted).ifEmpty { safeOnly }
     }
 
     /**
@@ -2458,8 +2548,8 @@ object StremioClient {
     ): List<StremioStream> {
         if (streams.isEmpty()) return streams
 
-        // Étape 0 : écarte les flux actuellement en quarantaine HS (sauf si 100 % sont en quarantaine)
-        val nonQuarantined = streams.filterNot { isStreamCurrentlyQuarantined(it.url) }.ifEmpty { streams }
+        // Étape 0 : écarte les flux HS / en échecs répétés (masqués tant qu'il existe au moins 1 flux sain/non masqué)
+        val nonQuarantined = streams.filterNot { isStreamCurrentlyQuarantined(it.url, it) }.ifEmpty { streams }
 
         // Étape 1 : filtrage STRICT par contenu (titre/année/suite/sample) ET par épisode (séries)
         val annotatedAll = nonQuarantined.mapIndexed { idx, st ->
@@ -2498,10 +2588,12 @@ object StremioClient {
         val compatible = analyzed.filter { it.third.second.incompatibleReason == null }
         val working = if (hideIncompatibleQuality && shouldFilter && compatible.isNotEmpty()) compatible else analyzed
 
-        // Étape 3 : tri final (correspondance exacte épisode EN PRIORITÉ ABSOLUE -> compatibilité écran -> langue préférée -> score épisode -> ordre d'origine)
+        // Étape 3 : tri final (flux sains AVANT flux en échec récent -> correspondance épisode -> compatibilité écran -> langue préférée)
         return working
             .sortedWith(
-                compareByDescending<Triple<StremioStream, Int, Triple<Int, StreamQualityAnalysis, Boolean>>> {
+                compareBy<Triple<StremioStream, Int, Triple<Int, StreamQualityAnalysis, Boolean>>> {
+                    getStreamFailureTier(it.first)
+                }.thenByDescending {
                     when {
                         it.third.first >= 100 -> 2
                         it.third.first >= 0 -> 1
@@ -2562,9 +2654,10 @@ object StremioClient {
         }
 
         val scoredVf = streams.indices.mapNotNull { idx ->
-            val b = streamBlob(streams[idx])
+            val st = streams[idx]
+            val b = streamBlob(st)
             if (!isVfAudio(b)) return@mapNotNull null
-            var sc = 0
+            var sc = -getStreamFailureTier(st) * 1500
             if (b.contains("vff") || b.contains("truefrench")) sc += 45
             if (isMulti(b)) sc += 40
             if (hasFrenchTag(b)) sc += 25
@@ -2573,9 +2666,10 @@ object StremioClient {
         }.sortedByDescending { it.second }
 
         val scoredVostfr = streams.indices.mapNotNull { idx ->
-            val b = streamBlob(streams[idx])
+            val st = streams[idx]
+            val b = streamBlob(st)
             if (!isValidVostfr(b)) return@mapNotNull null
-            var sc = 0
+            var sc = -getStreamFailureTier(st) * 1500
             if (orig != null && streamMatchesCountryTag(b, orig)) sc += 55
             if (isMulti(b)) sc += 45
             if (isExplicitVostfr(b)) sc += 40
@@ -2616,8 +2710,15 @@ object StremioClient {
         wantAudioDesc: Boolean = false
     ): Int? {
         if (streams.size <= 1) return null
-        val remaining = streams.indices.filter { it !in excludedIndices }
-        if (remaining.isEmpty()) return null
+        val remainingAll = streams.indices.filter { it !in excludedIndices }
+        if (remainingAll.isEmpty()) return null
+        val healthyRem = remainingAll.filter { getStreamFailureTier(streams[it]) == 0 }
+        val nonHiddenRem = remainingAll.filter { getStreamFailureTier(streams[it]) < 2 }
+        val remaining = when {
+            healthyRem.isNotEmpty() -> healthyRem
+            nonHiddenRem.isNotEmpty() -> nonHiddenRem
+            else -> remainingAll
+        }
         if (wantAudioDesc) {
             val adRe = Regex("(?i)(?:\\b(?:ad|audiodescription|audio[\\s._-]*description|descriptive|dvs|malvoyant)\\b|\\[\\s*ad\\s*\\])")
             val adHit = remaining.firstOrNull { idx ->

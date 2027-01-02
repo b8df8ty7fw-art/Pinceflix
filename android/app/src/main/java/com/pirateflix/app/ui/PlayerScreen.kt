@@ -890,8 +890,8 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                     try {
                         val conn = (URL("https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev/hls/find-ad").openConnection() as HttpURLConnection).apply {
                             requestMethod = "POST"
-                            connectTimeout = 5000
-                            readTimeout = 14000
+                            connectTimeout = 4500
+                            readTimeout = 8000
                             doOutput = true
                             setRequestProperty("Content-Type", "application/json")
                         }
@@ -1063,7 +1063,8 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     }
 
     fun switchToNextCompatibleSource(reason: String) {
-        StremioClient.reportStreamFailure(activeStreams.getOrNull(currentIdx)?.url, reason)
+        val curStream = activeStreams.getOrNull(currentIdx)
+        StremioClient.reportStreamFailure(curStream?.url, reason, curStream)
         if (activeStreams.size <= 1) return
         if (!failedSourceIndices.contains(currentIdx)) failedSourceIndices.add(currentIdx)
         val maxTries = activeStreams.size.coerceAtMost(10)
@@ -1221,7 +1222,8 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 isBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     hasRenderedFirstFrameForSource = true
-                    StremioClient.reportStreamSuccess(activeStreams.getOrNull(currentIdx)?.url)
+                    val okStream = activeStreams.getOrNull(currentIdx)
+                    StremioClient.reportStreamSuccess(okStream?.url, 120L, okStream)
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     if (isLoadingNextEpisode || System.currentTimeMillis() < nextEpTransitionGuardUntilMs) return
@@ -1442,13 +1444,13 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     val isCurrentShortEpisode = !isLiveTv && nextEpisode != null && currentDurSec > 15.0 && currentDurSec < 600.0
     val shouldAutoAdvanceNext = appState.autoPlayNextEpisode || (appState.autoPlayShortEpisodes && isCurrentShortEpisode)
 
-    // Chien de garde délai de démarrage : si un flux n'arrive pas à se lancer au bout de 8,5 s,
+    // Chien de garde délai de démarrage rapide : si un flux n'affiche aucune image / n'avance pas au bout de 6,5 s,
     // passe automatiquement au flux suivant en respectant VF / VOSTFR / AD et la position de reprise !
     LaunchedEffect(currentIdx, activeEpId, activeStreams.size) {
         if (isLiveTv || activeStreams.size <= 1) return@LaunchedEffect
         val startIdxSnap = currentIdx
-        delay(8500L)
-        if (currentIdx == startIdxSnap && !hasRenderedFirstFrameForSource && !exoPlayer.isPlaying && !showNextEpOverlay && !showEndSuggestions) {
+        delay(6500L)
+        if (currentIdx == startIdxSnap && (!hasRenderedFirstFrameForSource || (!exoPlayer.isPlaying && exoPlayer.currentPosition < 300L)) && !showNextEpOverlay && !showEndSuggestions) {
             switchToNextCompatibleSource("trop lent")
         }
     }

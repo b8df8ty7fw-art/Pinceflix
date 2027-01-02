@@ -12,8 +12,8 @@ android {
         applicationId = "com.pinceflix.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 196
-        versionName = "7.1.0"
+        versionCode = 197
+        versionName = "7.2.0"
         resourceConfigurations += listOf("fr")
     }
 

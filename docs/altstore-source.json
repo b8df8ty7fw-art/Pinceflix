@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "7.2.0",
+          "date": "2027-01-02",
+          "localizedDescription": "v7.2.0 : CinéChat IA propulsé par un Pool Multi-LLM Frontière 100 % Cloud (8 modèles 24B–120B gratuits : Mistral 3.2, Llama 3.3 70B, GPT-OSS 120B, DeepSeek V4.1, Nemotron 30B, Gemma 4, Pollinations) + flux en échec automatiquement renvoyés en dernière position ou masqués de façon persistante avec failover rapide.",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "7.1.0",
           "date": "2027-01-02",
           "localizedDescription": "v7.1.0 : Lecteur de bandes-annonces 100 % identique au lecteur films/séries (interface escamotable au tap pour voir l'image pure, Play/Pause, -10s/+10s, timeline, VF/VOSTFR) + aperçu vidéo réel à la seconde près en déplaçant le curseur de la barre de temps (comme YouTube) sur toutes les plateformes.",

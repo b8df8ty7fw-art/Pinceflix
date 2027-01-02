@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "7.1.0";
+  const APP_VERSION = "7.2.0";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -279,8 +279,48 @@
     } catch { return false; }
   }
 
-  // ==================== FIABILITÉ DES FLUX EN TEMPS RÉEL (MASQUAGE HS + RÉ-ACTIVATION AUTO) ====================
+  // ==================== FIABILITÉ DES FLUX EN TEMPS RÉEL (PERSISTANCE + MASQUAGE HS + RENVOI EN DERNIÈRE POSITION) ====================
+  const WEB_STREAM_HEALTH_STORAGE_KEY = "pirateflix_stream_health_v2";
   const webStreamHealthMap = new Map();
+  let _webHealthPersistTimer = null;
+
+  function loadPersistedWebStreamHealth() {
+    try {
+      const raw = localStorage.getItem(WEB_STREAM_HEALTH_STORAGE_KEY);
+      if (!raw) return;
+      const obj = JSON.parse(raw);
+      if (!obj || typeof obj !== "object") return;
+      const cutoff = Date.now() - 86400000; // 24h
+      for (const [k, rec] of Object.entries(obj)) {
+        if (!rec || typeof rec !== "object" || Number(rec.checkedAt || 0) < cutoff) continue;
+        webStreamHealthMap.set(k, {
+          alive: Boolean(rec.alive),
+          latencyMs: Number(rec.latencyMs || 500),
+          checkedAt: Number(rec.checkedAt || 0),
+          failures: Math.min(8, Math.max(0, Number(rec.failures || 0))),
+          reason: String(rec.reason || "")
+        });
+      }
+    } catch {}
+  }
+  function schedulePersistWebStreamHealth() {
+    if (_webHealthPersistTimer) return;
+    _webHealthPersistTimer = setTimeout(() => {
+      _webHealthPersistTimer = null;
+      try {
+        const cutoff = Date.now() - 86400000;
+        const entries = [...webStreamHealthMap.entries()]
+          .filter(([, rec]) => rec && rec.checkedAt >= cutoff && (!rec.alive || rec.failures > 0))
+          .sort((a, b) => (b[1].checkedAt || 0) - (a[1].checkedAt || 0))
+          .slice(0, 350);
+        const out = {};
+        for (const [k, v] of entries) out[k] = v;
+        localStorage.setItem(WEB_STREAM_HEALTH_STORAGE_KEY, JSON.stringify(out));
+      } catch {}
+    }, 350);
+  }
+  loadPersistedWebStreamHealth();
+
   function webHealthKeyForUrl(rawUrl) {
     if (!rawUrl || typeof rawUrl !== "string") return "";
     const u = rawUrl.trim();
@@ -291,41 +331,80 @@
       return `${p.hostname.toLowerCase()}${p.pathname}${q}`;
     } catch { return u; }
   }
-  function webCooldownMsForFailures(fails) {
-    if (fails <= 1) return 180000;  // 3 min avant ré-essai auto
-    if (fails === 2) return 420000; // 7 min
-    return 900000;                  // 15 min max
+  function webHealthFingerprintForStream(st) {
+    if (!st || typeof st !== "object") return "";
+    const fn = String(st.behaviorHints?.filename || "").trim();
+    const firstLine = String(st.description || st.title || "").split(/\r?\n/)[0].trim();
+    const raw = (fn.length >= 6 ? fn : firstLine).toLowerCase().replace(/\s+/g, " ").slice(0, 140);
+    return raw.length >= 6 ? `fp:${raw}` : "";
   }
-  function reportWebStreamSuccess(rawUrl, latencyMs = 120) {
-    const k = webHealthKeyForUrl(rawUrl);
-    if (!k) return;
-    webStreamHealthMap.set(k, { alive: true, latencyMs: Math.max(1, Number(latencyMs) || 120), checkedAt: Date.now(), failures: 0, reason: "runtime_ok" });
+  const WEB_HARD_DEAD_REASONS = new Set(["http_404", "http_410", "http_451", "empty_body", "invalid_m3u8", "blocked_url", "video_unplayable"]);
+
+  function webCooldownMsForFailures(fails, reason = "") {
+    if (WEB_HARD_DEAD_REASONS.has(reason) || fails >= 2) return 86400000; // 24 h (masqué si d'autres flux sains existent)
+    return 21600000; // 6 h (renvoyé en toute dernière position dès le 1er échec !)
   }
-  function reportWebStreamFailure(rawUrl, reason = "runtime_error") {
-    const k = webHealthKeyForUrl(rawUrl);
-    if (!k) return;
-    const prev = webStreamHealthMap.get(k);
-    const fails = Math.min(6, (prev?.failures || 0) + 1);
-    webStreamHealthMap.set(k, { alive: false, latencyMs: 9999, checkedAt: Date.now(), failures: fails, reason: String(reason || "error") });
+  function getWebStreamHealthRecord(stOrUrl) {
+    const rawUrl = typeof stOrUrl === "string" ? stOrUrl : (stOrUrl?.url || "");
+    const uk = webHealthKeyForUrl(rawUrl);
+    const fk = typeof stOrUrl === "object" ? webHealthFingerprintForStream(stOrUrl) : "";
+    const r1 = uk ? webStreamHealthMap.get(uk) : null;
+    const r2 = fk ? webStreamHealthMap.get(fk) : null;
+    if (r1 && !r1.alive && r2 && !r2.alive) return (r1.failures >= r2.failures) ? r1 : r2;
+    if (r1 && !r1.alive) return r1;
+    if (r2 && !r2.alive) return r2;
+    return r1 || r2 || null;
   }
-  function isWebStreamQuarantined(rawUrl) {
-    const k = webHealthKeyForUrl(rawUrl);
-    if (!k) return false;
-    const rec = webStreamHealthMap.get(k);
-    if (!rec || rec.alive) return false;
-    return (Date.now() - rec.checkedAt) < webCooldownMsForFailures(rec.failures);
+  function reportWebStreamSuccess(rawUrl, latencyMs = 120, st = null) {
+    const rec = { alive: true, latencyMs: Math.max(1, Number(latencyMs) || 120), checkedAt: Date.now(), failures: 0, reason: "runtime_ok" };
+    const uk = webHealthKeyForUrl(rawUrl);
+    if (uk) webStreamHealthMap.set(uk, rec);
+    const fk = st ? webHealthFingerprintForStream(st) : "";
+    if (fk) webStreamHealthMap.set(fk, rec);
+    schedulePersistWebStreamHealth();
+  }
+  function reportWebStreamFailure(rawUrl, reason = "runtime_error", st = null) {
+    const uk = webHealthKeyForUrl(rawUrl);
+    const fk = st ? webHealthFingerprintForStream(st) : "";
+    if (!uk && !fk) return;
+    const prev = getWebStreamHealthRecord(st || rawUrl);
+    const fails = Math.min(8, (prev?.failures || 0) + 1);
+    const rec = { alive: false, latencyMs: 9999, checkedAt: Date.now(), failures: fails, reason: String(reason || "error") };
+    if (uk) webStreamHealthMap.set(uk, rec);
+    if (fk) webStreamHealthMap.set(fk, rec);
+    schedulePersistWebStreamHealth();
+  }
+  function getWebStreamFailureTier(stOrUrl) {
+    // 0 = sain, 1 = échec récent (renvoyé en dernière position), 2 = hors service / échecs répétés (masqué si d'autres flux sains existent)
+    const rec = getWebStreamHealthRecord(stOrUrl);
+    if (!rec || rec.alive) return 0;
+    const elapsed = Date.now() - rec.checkedAt;
+    if (elapsed >= webCooldownMsForFailures(rec.failures, rec.reason)) return 0;
+    if (rec.failures >= 2 || WEB_HARD_DEAD_REASONS.has(rec.reason)) return 2;
+    return 1;
+  }
+  function isWebStreamQuarantined(stOrUrl) {
+    return getWebStreamFailureTier(stOrUrl) >= 2;
   }
   const WEB_DEBRID_HOST_RE = /(?:alldebrid|real-debrid|torbox|premiumize|debrid-link|aiostreams|torrentio|comet|mediafusion|stremthru|jackettio|annatar|elfhosted)/i;
-  const WEB_HARD_DEAD_REASONS = new Set(["http_404", "http_410", "http_451", "empty_body", "invalid_m3u8", "blocked_url"]);
 
   async function filterHealthyStreamsRealtimeWeb(streams, isLiveTv = false, maxProbe = 8) {
     if (!Array.isArray(streams) || !streams.length) return [];
     const safeOnly = streams.filter(s => isSafeDirectStream(s, isLiveTv));
     if (!safeOnly.length) return [];
-    const notQuarantined = safeOnly.filter(s => !isWebStreamQuarantined(s.url));
-    const pool = notQuarantined.length ? notQuarantined : safeOnly;
-    const toProbe = pool.slice(0, maxProbe);
-    const remainder = pool.slice(maxProbe);
+    // Partition stricte : Sains d'abord, Échec récent (1×) renvoyés en DERNIÈRE position, HS/échecs répétés (2×+) MASQUÉS !
+    const healthyPool = [];
+    const demotedPool = [];
+    const hiddenPool = [];
+    for (const s of safeOnly) {
+      const tier = getWebStreamFailureTier(s);
+      if (tier === 0) healthyPool.push(s);
+      else if (tier === 1) demotedPool.push(s);
+      else hiddenPool.push(s);
+    }
+    const basePool = healthyPool.length ? healthyPool : (demotedPool.length ? demotedPool : hiddenPool);
+    const toProbe = basePool.slice(0, maxProbe);
+    const remainder = basePool.slice(maxProbe);
 
     // Identifie les URLs à sonder (les liens débrideurs AllDebrid/AIOStreams ne sont JAMAIS sondés par IP datacenter Cloudflare
     // car AllDebrid bloque les IP datacenter en 403/HTML alors que le flux est 100 % fonctionnel sur l'appareil de l'utilisateur !)
@@ -334,9 +413,8 @@
     const urlsToProbe = [];
     toProbe.forEach((st, idx) => {
       if (!isLiveTv && WEB_DEBRID_HOST_RE.test(st.url || "")) return;
-      const k = webHealthKeyForUrl(st.url);
-      const cached = k ? webStreamHealthMap.get(k) : null;
-      const ttl = cached ? (cached.alive ? 180000 : webCooldownMsForFailures(cached.failures)) : 0;
+      const cached = getWebStreamHealthRecord(st);
+      const ttl = cached ? (cached.alive ? 180000 : webCooldownMsForFailures(cached.failures, cached.reason)) : 0;
       if (!cached || (now - cached.checkedAt) >= ttl) {
         needProbeIndices.push(idx);
         urlsToProbe.push(st.url);
@@ -372,9 +450,9 @@
                 const reason = String(r.reason || `http_${r.status || 0}`);
                 const isHardDead = Boolean(r.hardDead) || WEB_HARD_DEAD_REASONS.has(reason) || (isLiveTv && Number(r.status) >= 500);
                 if (r.ok) {
-                  reportWebStreamSuccess(st.url, r.ms || 150);
+                  reportWebStreamSuccess(st.url, r.ms || 150, st);
                 } else if (isHardDead) {
-                  reportWebStreamFailure(st.url, reason);
+                  reportWebStreamFailure(st.url, reason, st);
                 }
               });
               break;
@@ -403,9 +481,9 @@
             const ms = Math.max(1, Math.round(performance.now() - t0));
             const ct = (r.headers.get("content-type") || "").toLowerCase();
             if ((r.ok || r.status === 206) && !ct.includes("text/html") && !ct.includes("application/json")) {
-              reportWebStreamSuccess(st.url, ms);
+              reportWebStreamSuccess(st.url, ms, st);
             } else if (r.status === 404 || r.status === 410 || r.status === 451) {
-              reportWebStreamFailure(st.url, `http_${r.status}`);
+              reportWebStreamFailure(st.url, `http_${r.status}`, st);
             }
           } catch {
             clearTimeout(timer);
@@ -415,22 +493,24 @@
     }
 
     const aliveProbed = [];
-    const softPool = [];
+    const newlyDemoted = [];
     toProbe.forEach((st, idx) => {
-      const rec = webStreamHealthMap.get(webHealthKeyForUrl(st.url));
-      if (!rec || rec.alive) {
+      const tier = getWebStreamFailureTier(st);
+      const rec = getWebStreamHealthRecord(st);
+      if (tier === 0) {
         aliveProbed.push({ st, idx, ms: rec?.latencyMs ?? 500 });
-      } else if (!WEB_HARD_DEAD_REASONS.has(rec.reason)) {
-        softPool.push(st);
+      } else if (tier === 1) {
+        newlyDemoted.push(st);
       }
     });
 
+    const tailDemoted = healthyPool.length ? [...newlyDemoted, ...demotedPool] : newlyDemoted;
     if (aliveProbed.length) {
       aliveProbed.sort((a, b) => a.ms - b.ms || a.idx - b.idx);
-      return [...aliveProbed.map(x => x.st), ...remainder];
+      return [...aliveProbed.map(x => x.st), ...remainder, ...tailDemoted];
     }
-    if (remainder.length) return remainder;
-    return softPool.length ? softPool : pool;
+    if (remainder.length) return [...remainder, ...tailDemoted];
+    return tailDemoted.length ? tailDemoted : safeOnly;
   }
 
   // ==================== VÉRIFICATION STRICTE TITRE / ANNÉE / SUITE / SAMPLE ====================
@@ -7566,12 +7646,15 @@
     const stop = new Set([
       "je","tu","il","elle","nous","vous","ils","veux","voudrais","cherche","aimerais","propose","conseille",
       "donne","trouve","moi","un","une","des","du","de","la","le","les","au","aux","en","et","ou","sur","dans",
-      "avec","sans","pour","par","qui","que","quoi","est","sont","soit","etre","film","films","serie","series",
+      "avec","sans","pour","par","qui","que","quoi","est","sont","soit","etre","avoir","film","films","serie","series",
       "bon","bonne","bons","super","bien","vrai","vraie","petit","grand","plus","moins","tres","trop","peu",
       "autre","encore","plutot","style","genre","theme","sujet","histoire","regarder","voir","ce","soir","maintenant",
-      "classique","classiques","recent","recents","vieux","ancien","niche","culte","court","long","heures","heure","minutes","min"
+      "classique","classiques","recent","recents","vieux","ancien","niche","culte","court","long","heures","heure","minutes","min",
+      "mec","gars","type","gens","personne","monde","lieu","chose","truc","fois","meme","comme","fait","faire","joue","jouer",
+      "parle","parler","passe","passer","veut","tout","tous","toutes","rien","quelque","sorte","beaucoup","toujours","jamais",
+      "alors","quand","apres","avant","entre","sous","chez","dont","celui","celle","ceux","vers","environ","autour","vient","sorti"
     ]);
-    return q.split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !stop.has(w) && !/^\d+$/.test(w)).slice(0, 4);
+    return q.split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !stop.has(w) && !/^\d+$/.test(w)).slice(0, 6);
   }
 
   function parseCinephileVoiceQuery(rawText, prevCtx) {
@@ -8111,38 +8194,110 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     return out.slice(0, 2);
   }
 
-  async function callCloudLlmCinechat(rawQuery) {
-    if (Date.now() < _cloudPollinationsCooldownUntil) return null;
-    try {
-      const ctrl = new AbortController();
-      const tm = setTimeout(() => ctrl.abort(), 7000);
-      const r = await fetch("https://text.pollinations.ai/openai", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: "openai",
-          temperature: 0.2,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: CINECHAT_SYSTEM_PROMPT },
-            { role: "user", content: rawQuery }
-          ]
-        }),
-        signal: ctrl.signal
-      });
-      clearTimeout(tm);
-      if (r.status === 401 || r.status === 402 || r.status === 429 || r.status >= 500) {
-        _cloudPollinationsCooldownUntil = Date.now() + 300000;
-        return null;
+  const CINECHAT_LLM_POOL = [
+    { id: "mistral32", url: "https://mistral-small-3-2-24b-instruct-2506.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1/chat/completions", model: "Mistral-Small-3.2-24B-Instruct-2506", cooldownUntil: 0 },
+    { id: "llama70b", url: "https://llama-3-3-70b-instruct.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1/chat/completions", model: "Meta-Llama-3_3-70B-Instruct", cooldownUntil: 0 },
+    { id: "gpt120b", url: "https://gpt-oss-120b.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1/chat/completions", model: "gpt-oss-120b", cooldownUntil: 0 },
+    { id: "deepseek", url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions", model: "DeepSeek-V4.1-Flash-1017", cooldownUntil: 0 },
+    { id: "nemotron30b", url: "https://nemotron3-omni-30b.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1/chat/completions", model: "nemotron3-omni-30b", cooldownUntil: 0 },
+    { id: "gpt20b", url: "https://gpt-oss-20b.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1/chat/completions", model: "gpt-oss-20b", cooldownUntil: 0 },
+    { id: "gemma4", url: "https://gemma-4-26b-a4b.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1/chat/completions", model: "gemma-4-26b-a4b", cooldownUntil: 0 },
+    { id: "pollinations", url: "https://text.pollinations.ai/openai", model: "openai", jsonMode: true, cooldownUntil: 0 }
+  ];
+  let _cinechatLlmRrIdx = 0;
+  const _cinechatLlmQueryCache = new Map(); // normalizedQuery -> { ts, parsed, providerId }
+
+  function extractJsonObjectFromLlmText(rawTxt) {
+    let txt = String(rawTxt || "").trim();
+    if (!txt) return null;
+    txt = txt.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    try { return JSON.parse(txt); } catch {}
+    const a = txt.indexOf("{");
+    const b = txt.lastIndexOf("}");
+    if (a >= 0 && b > a) {
+      try { return JSON.parse(txt.slice(a, b + 1)); } catch {}
+    }
+    return null;
+  }
+
+  async function callCloudLlmCinechat(rawQuery, excludeNames = []) {
+    const cleanQ = String(rawQuery || "").trim();
+    if (!cleanQ) return null;
+    const cacheKey = `${alphanemaSortKey(cleanQ)}|${excludeNames.slice(0, 6).join(",")}`;
+    const cached = _cinechatLlmQueryCache.get(cacheKey);
+    if (cached && (Date.now() - cached.ts) < 1200000) return cached.parsed;
+
+    const userPrompt = excludeNames.length
+      ? `${cleanQ}\n(Ne propose PAS ces titres déjà vus/proposés : ${excludeNames.slice(0, 12).join(", ")})`
+      : cleanQ;
+
+    const tryPoolOnce = async () => {
+      const n = CINECHAT_LLM_POOL.length;
+      for (let step = 0; step < n; step++) {
+        const idx = (_cinechatLlmRrIdx + step) % n;
+        const prov = CINECHAT_LLM_POOL[idx];
+        if (Date.now() < prov.cooldownUntil) continue;
+        try {
+          const ctrl = new AbortController();
+          const tm = setTimeout(() => ctrl.abort(), 15000);
+          const bodyObj = {
+            model: prov.model,
+            temperature: 0.15,
+            max_tokens: 1300,
+            messages: [
+              { role: "system", content: CINECHAT_SYSTEM_PROMPT },
+              { role: "user", content: userPrompt }
+            ]
+          };
+          if (prov.jsonMode) bodyObj.response_format = { type: "json_object" };
+          const r = await fetch(prov.url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(bodyObj),
+            signal: ctrl.signal
+          });
+          clearTimeout(tm);
+          if (r.status === 401 || r.status === 402 || r.status === 429 || r.status >= 500) {
+            const errTxt = await r.text().catch(() => "");
+            const retryM = errTxt.match(/retry\s+after\s+(\d+)s/i);
+            const waitMs = retryM ? (parseInt(retryM[1], 10) + 2) * 1000 : (r.status === 429 ? 65000 : 30000);
+            prov.cooldownUntil = Date.now() + waitMs;
+            continue;
+          }
+          if (!r.ok) {
+            prov.cooldownUntil = Date.now() + 25000;
+            continue;
+          }
+          const data = await r.json().catch(() => null);
+          const msg = data?.choices?.[0]?.message || {};
+          const parsed = extractJsonObjectFromLlmText(msg.content || msg.reasoning_content || "");
+          if (parsed && Array.isArray(parsed.results) && parsed.results.length) {
+            _cinechatLlmRrIdx = (idx + 1) % n;
+            _cinechatLlmQueryCache.set(cacheKey, { ts: Date.now(), parsed, providerId: prov.id });
+            if (_cinechatLlmQueryCache.size > 40) {
+              const firstK = _cinechatLlmQueryCache.keys().next().value;
+              if (firstK) _cinechatLlmQueryCache.delete(firstK);
+            }
+            return parsed;
+          }
+          prov.cooldownUntil = Date.now() + 20000;
+        } catch {
+          prov.cooldownUntil = Date.now() + 20000;
+        }
       }
-      if (!r.ok) return null;
-      const data = await r.json().catch(() => null);
-      let txt = String(data?.choices?.[0]?.message?.content || "").trim();
-      if (!txt) return null;
-      txt = txt.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-      const parsed = JSON.parse(txt);
-      if (parsed && Array.isArray(parsed.results) && parsed.results.length) return parsed;
-    } catch {}
+      return null;
+    };
+
+    const firstTry = await tryPoolOnce();
+    if (firstTry) return firstTry;
+    // Si tous les fournisseurs sont brièvement en cooldown (ex. 2e question rapide, délai <= 46 s), patienter puis réessayer 1× pour garder la qualité LLM !
+    const soonestWaitMs = Math.min(...CINECHAT_LLM_POOL.map(p => Math.max(0, p.cooldownUntil - Date.now())));
+    if (soonestWaitMs > 0 && soonestWaitMs <= 46000) {
+      const statusEl = document.getElementById("ai-status-line");
+      if (statusEl) statusEl.textContent = `CinéChat réfléchit à la meilleure sélection… (~${Math.ceil(soonestWaitMs / 1000)}s)`;
+      await new Promise(r => setTimeout(r, soonestWaitMs + 300));
+      return await tryPoolOnce();
+    }
     return null;
   }
 
@@ -8253,72 +8408,71 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
         };
       }
     }
+    const tryTypes = mtype === "series" ? ["series", "movie"] : ["movie", "series"];
     if (tmdbKey) {
-      try {
-        const ep = mtype === "series" ? "tv" : "movie";
-        let u = `https://api.themoviedb.org/3/search/${ep}?api_key=${encodeURIComponent(tmdbKey)}&language=fr-FR&query=${encodeURIComponent(origTitle || titleFr)}`;
-        if (targetY) u += `&${ep === "tv" ? "first_air_date_year" : "year"}=${targetY}`;
-        const d = await fetchJson(u, 4000);
-        const h = (d?.results || []).find(r => {
-          const rn = r.title || r.name || "";
-          const ro = r.original_title || r.original_name || "";
-          const ry = parseInt(String(r.release_date || r.first_air_date || "").slice(0, 4), 10) || 0;
-          const yOk = !targetY || !ry || Math.abs(ry - targetY) <= 2;
-          return yOk && (titlesStrictlyMatch(rn, origTitle, titleFr) || titlesStrictlyMatch(ro, origTitle, titleFr));
-        });
-        if (h?.id) {
-          const m = tmdbResultToMeta(h, mtype, "");
-          if (m) {
-            m._originalTitle = h.original_title || h.original_name || origTitle;
-            m._realDescription = String(h.overview || "");
-            m._pitch = reason || m.description || "";
-            m._rank = Number(entry.rank) || 99;
-            return m;
-          }
-        }
-      } catch {}
-    }
-    for (const qTry of [...new Set([origTitle, titleFr].filter(Boolean))]) {
-      try {
-        const d = await fetchJson(`https://v3-cinemeta.strem.io/catalog/${mtype}/top/search=${encodeURIComponent(qTry)}.json`, 4200);
-        const metas = (d?.metas || []).slice(0, 8);
-        let best = null;
-        for (const m of metas) {
-          const mid = String(m.id || "");
-          if (!mid.startsWith("tt")) continue;
-          const relY = parseInt(String(m.releaseInfo || "").slice(0, 4), 10) || 0;
-          const yOk = !targetY || !relY || Math.abs(relY - targetY) <= 2;
-          if (yOk && titlesStrictlyMatch(m.name || "", origTitle, titleFr)) {
-            best = m;
-            break;
-          }
-        }
-        if (best) {
-          // Récupérer le vrai synopsis Cinemeta/IMDb pour la vérification anti-hors-sujet !
-          let realDesc = String(best.description || "");
-          let realGenres = Array.isArray(best.genres) ? best.genres : [];
-          if (!realDesc) {
-            const fullMeta = await fetchJson(`https://v3-cinemeta.strem.io/meta/${mtype}/${encodeURIComponent(best.id)}.json`, 3000).catch(() => null);
-            if (fullMeta?.meta) {
-              realDesc = String(fullMeta.meta.description || "");
-              if (Array.isArray(fullMeta.meta.genres)) realGenres = fullMeta.meta.genres;
+      for (const tTry of tryTypes) {
+        try {
+          const ep = tTry === "series" ? "tv" : "movie";
+          for (const qTry of [...new Set([origTitle, titleFr].filter(Boolean))]) {
+            let u = `https://api.themoviedb.org/3/search/${ep}?api_key=${encodeURIComponent(tmdbKey)}&language=fr-FR&query=${encodeURIComponent(qTry)}`;
+            if (targetY) u += `&${ep === "tv" ? "first_air_date_year" : "year"}=${targetY}`;
+            const d = await fetchJson(u, 4500);
+            const h = (d?.results || []).find(r => {
+              const rn = r.title || r.name || "";
+              const ro = r.original_title || r.original_name || "";
+              const ry = parseInt(String(r.release_date || r.first_air_date || "").slice(0, 4), 10) || 0;
+              const yOk = !targetY || !ry || Math.abs(ry - targetY) <= 3;
+              return yOk && (titlesStrictlyMatch(rn, origTitle, titleFr) || titlesStrictlyMatch(ro, origTitle, titleFr));
+            });
+            if (h?.id) {
+              const m = tmdbResultToMeta(h, tTry, "");
+              if (m) {
+                m._originalTitle = h.original_title || h.original_name || origTitle;
+                m._realDescription = String(h.overview || "");
+                m._pitch = reason || m.description || "";
+                m._rank = Number(entry.rank) || 99;
+                m._fromFrontierLlm = true;
+                return m;
+              }
             }
           }
-          return {
-            id: best.id, type: mtype, name: titleFr || best.name || origTitle,
-            _originalTitle: best.name || origTitle,
-            releaseInfo: String(best.releaseInfo || targetY || "").slice(0, 4),
-            imdbRating: String(best.imdbRating || ""),
-            description: reason || realDesc,
-            _realDescription: realDesc,
-            genres: realGenres,
-            _pitch: reason || realDesc,
-            _rank: Number(entry.rank) || 99,
-            poster: best.poster || `https://images.metahub.space/poster/medium/${best.id}/img`,
-            background: best.background || `https://images.metahub.space/background/medium/${best.id}/img`
-          };
-        }
-      } catch {}
+        } catch {}
+      }
+    }
+    for (const tTry of tryTypes) {
+      for (const qTry of [...new Set([origTitle, titleFr].filter(Boolean))]) {
+        try {
+          const d = await fetchJson(`https://v3-cinemeta.strem.io/catalog/${tTry}/top/search=${encodeURIComponent(qTry)}.json`, 4500);
+          const metas = (d?.metas || []).slice(0, 10);
+          let best = null;
+          for (const m of metas) {
+            const mid = String(m.id || "");
+            if (!mid.startsWith("tt")) continue;
+            const relY = parseInt(String(m.releaseInfo || "").slice(0, 4), 10) || 0;
+            const yOk = !targetY || !relY || Math.abs(relY - targetY) <= 3;
+            if (yOk && titlesStrictlyMatch(m.name || "", origTitle, titleFr)) {
+              best = m;
+              break;
+            }
+          }
+          if (best) {
+            return {
+              id: best.id, type: tTry, name: titleFr || best.name || origTitle,
+              _originalTitle: best.name || origTitle,
+              releaseInfo: String(best.releaseInfo || targetY || "").slice(0, 4),
+              imdbRating: String(best.imdbRating || ""),
+              description: reason || String(best.description || ""),
+              _realDescription: String(best.description || ""),
+              genres: Array.isArray(best.genres) ? best.genres : [],
+              _pitch: reason || String(best.description || ""),
+              _rank: Number(entry.rank) || 99,
+              _fromFrontierLlm: true,
+              poster: best.poster || `https://images.metahub.space/poster/medium/${best.id}/img`,
+              background: best.background || `https://images.metahub.space/background/medium/${best.id}/img`
+            };
+          }
+        } catch {}
+      }
     }
     return null;
   }
@@ -8467,8 +8621,35 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     }
 
     const scored = [];
-    // A) Coffre encyclopédique 100 % vérifié — MATCH STRICT ET (ALL) sur les sujets + format !
-    if ((subjectConcepts.length || wantsAnime || originLang || actors.length || yw.target || unmatchedFr.length) && !ctx.referenceTitle) {
+    let llmInterpretation = "";
+    let llmHitCount = 0;
+
+    // A) PRIORITÉ ABSOLUE : POOL MULTI-LLM FRONTIÈRE (8 modèles 24B–120B gratuits, 100 % Cloud 24h/24) !
+    // Comprend TOUTES les demandes humaines, souvenirs flous, scènes précises, acteurs, durées et nuances — SANS JAMAIS détruire ses réponses par un regex naïf !
+    if (!kidsRand && q.length >= 4) {
+      const exclTitlesList = [...(ctx.excludedTitles || [])].slice(0, 12);
+      const llmRaw = await callCloudLlmCinechat(q, exclTitlesList);
+      if (llmRaw && Array.isArray(llmRaw.results) && llmRaw.results.length) {
+        llmInterpretation = String(llmRaw.interpretation || "").trim();
+        const resolved = (await Promise.all(llmRaw.results.slice(0, 14).map(r => resolveCloudLlmEntry(r, tmdbKey))))
+          .filter(c => c && !isExcluded(c.id, c.type, c.name));
+        for (const c of resolved) {
+          if (kidsRand && !isAllowedInWebKidsMode(c)) continue;
+          const rankPos = Number(c._rank) || 20;
+          let sc = 460 - Math.min(180, (rankPos - 1) * 14);
+          if (!hybridBoth) sc += (c.type === mediaType ? 45 : -25);
+          if (wantsAnime) {
+            const gLow = alphanemaSortKey(`${(c.genres || []).join(" ")} ${c._pitch || ""}`);
+            if (gLow.includes("anim") || gLow.includes("manga") || gLow.includes("shonen")) sc += 30;
+          }
+          scored.push([sc, c]);
+          llmHitCount += 1;
+        }
+      }
+    }
+
+    // B) Coffre encyclopédique vérifié (uniquement en complément ou si les 8 LLM Cloud sont tous indisponibles)
+    if (llmHitCount < 4 && (subjectConcepts.length || wantsAnime || originLang || actors.length || yw.target || unmatchedFr.length) && !ctx.referenceTitle) {
       for (const v of CINECHAT_CLOUD_VAULT) {
         if (isExcluded(v.id, v.type, v.name)) continue;
         if (kidsRand && !isAllowedInWebKidsMode(v)) continue;
@@ -8485,11 +8666,10 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
 
         const overlapAll = concepts.filter(c => vThemes.has(c)).length;
         const overlapSpec = subjectConcepts.filter(c => vThemes.has(c)).length;
-        const unmHits = [...unmatchedFr, ...unmatchedEn].filter(w => vBlob.includes(w)).length;
+        const vWords = new Set(vBlob.split(/[^a-z0-9]+/).filter(Boolean));
+        const unmHits = [...unmatchedFr, ...unmatchedEn].filter(w => w.length >= 4 && vWords.has(w)).length;
         if (!actors.length) {
-          // VERROU STRICT ET : chaque sujet demandé doit être satisfait (ex: anime + voiture -> DOIT avoir voiture, JAMAIS Hunter x Hunter !)
           if (subjectConcepts.length && overlapSpec < requiredSubjects) continue;
-          // Si sujet libre inconnu du coffre (ex: "animé de badminton"), NE PAS renvoyer tous les animés du coffre !
           if (!subjectConcepts.length && unmatchedFr.length && unmHits === 0) continue;
           if (!subjectConcepts.length && !unmatchedFr.length && overlapAll === 0 && !(originLang && originOk)) continue;
         }
@@ -8512,31 +8692,13 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       }
     }
 
-    // B) LLM Cloud officiel PirateFlix -> STRICTEMENT FILTRÉ par passesStrictThemeGate (ALL subjects + wantsAnime) sur ses VRAIES métadonnées !
-    const strongVault = scored.filter(([s]) => s >= 230).length;
-    let llmInterpretation = "";
-    if (!kidsRand && q.length >= 6 && (strongVault < 8 || actors.length || ctx.referenceTitle || unmatchedFr.length)) {
-      const llmRaw = await callCloudLlmCinechat(q);
-      if (llmRaw && Array.isArray(llmRaw.results) && llmRaw.results.length) {
-        llmInterpretation = String(llmRaw.interpretation || "").trim();
-        const resolved = (await Promise.all(llmRaw.results.slice(0, 16).map(r => resolveCloudLlmEntry(r, tmdbKey))))
-          .filter(c => c && !isExcluded(c.id, c.type, c.name));
-        for (const c of resolved) {
-          if (kidsRand && !isAllowedInWebKidsMode(c)) continue;
-          if (!passesStrictThemeGate(c, subjectConcepts, wantsAnime, unmatchedFr, unmatchedEn, actors)) continue;
-          const yrI = parseInt(String(c.releaseInfo || "").slice(0, 4), 10) || 0;
-          let sc = 160 + Math.max(0, 80 - ((c._rank || 20) * 4)) + yearBonus(yrI, true);
-          if (!hybridBoth) sc += (c.type === mediaType ? 40 : -35);
-          scored.push([sc, c]);
-        }
-      }
-    }
-
-    // C) Recherche Cloud multi-sources en parallèle (Google Translate FR->EN + Wikipedia EN/FR + Wikidata/Cinemeta + TMDB) — verrouillée par passesStrictThemeGate !
-    const strongAfterLlm = scored.filter(([s]) => s >= 200).length;
-    if (strongAfterLlm < 8 || actors.length || ctx.referenceTitle || unmatchedFr.length) {
+    // C) Secours multi-sources Cloud (traduction complète FR->EN + Wikipedia EN/FR Plot + TMDB) uniquement si < 4 résultats
+    if (llmHitCount === 0 && scored.length < 4) {
+      const fullEnQuery = await cloudTranslateText(q, "fr", "en");
+      const stopEn = new Set(["the","and","with","about","that","from","this","movie","film","series","show","story","where","want","watch","find","looking","some","something","someone","guy","man","woman","who","into","like","very","good","best","please","remember","name","title"]);
+      const fullEnTerms = (alphanemaSortKey(fullEnQuery).match(/[a-z0-9]{3,}/g) || []).filter(w => !stopEn.has(w)).slice(0, 8);
       const enFromRules = CINECHAT_CONCEPT_RULES.filter(([t]) => subjectConcepts.includes(t) && t !== "kdrama" && t !== "anime").flatMap(([, , enL]) => enL.slice(0, 2));
-      const allEn = [...new Set([...enFromRules, ...unmatchedEn])];
+      const allEn = [...new Set([...fullEnTerms, ...enFromRules, ...unmatchedEn])];
       const livePromises = [
         searchCloudWikipediaBilingual(allEn, freeTerms, originEn, mediaType, hybridBoth, actors, yw, wantsAnime)
       ];
@@ -11632,6 +11794,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
           else if (hasRemux) badgeHtml = `<span class="badge-pill badge-remux">Direct / Turbo</span>`;
           if (lastUsed) badgeHtml += ` <span class="badge-pill badge-last-used">✓ Dernière utilisée</span>`;
           if (q.incompatibleReason) badgeHtml += ` <span class="badge-pill badge-incompat">⚠️ ${escapeHtml(q.incompatibleReason)}</span>`;
+          if (getWebStreamFailureTier(st) >= 1) badgeHtml += ` <span class="badge-pill badge-incompat">⚠️ Échec récent</span>`;
           if (lastUsed) b.style.borderColor = "rgba(74, 222, 128, 0.65)";
 
           b.innerHTML = `<strong>#${idx + 1} • ${escapeHtml(nm)}${badgeHtml}</strong>${desc ? `<small>${escapeHtml(desc)}</small>` : ""}`;
@@ -12490,11 +12653,20 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
 
   function renderPlayerSourcesDrawer() {
     sourcesDrawerList.innerHTML = "";
-    state.activeStreams.forEach((st, idx) => {
+    const entries = state.activeStreams.map((st, idx) => ({
+      st,
+      idx,
+      tier: failedWebStreamIndices.has(idx) ? Math.max(1, getWebStreamFailureTier(st)) : getWebStreamFailureTier(st)
+    }));
+    const healthyOrDemoted = entries.filter(e => e.tier < 2 || e.idx === state.activeStreamIdx);
+    const visible = (healthyOrDemoted.length ? healthyOrDemoted : entries)
+      .sort((a, b) => (a.tier - b.tier) || (a.idx - b.idx));
+    visible.forEach(({ st, idx, tier }) => {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "stream-card";
       if (idx === state.activeStreamIdx) b.style.border = "2px solid #e50914";
+      else if (tier >= 1) b.style.opacity = "0.62";
       const nm = (st.name || `Source ${idx + 1}`).replace(/\n/g, " ");
       const desc = (st.description || st.title || "").trim();
       const q = analyzeStreamQualityWeb(st);
@@ -12502,6 +12674,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       let tags = "";
       if (lastUsed) tags += ` <span class="badge-pill badge-last-used">✓ Dernière utilisée</span>`;
       if (q.incompatibleReason) tags += ` <span class="badge-pill badge-incompat">⚠️ ${escapeHtml(q.incompatibleReason)}</span>`;
+      if (tier >= 1) tags += ` <span class="badge-pill badge-incompat">⚠️ Échec récent</span>`;
       b.innerHTML = `<strong>${idx + 1}. ${escapeHtml(nm)}${tags}</strong>${desc ? `<small>${escapeHtml(desc.slice(0, 120))}</small>` : ""}`;
       b.addEventListener("click", () => {
         sourcesDrawer.classList.add("hidden");
@@ -12967,7 +13140,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     if (!Array.isArray(rawStreams) || !rawStreams.length) return [];
     const safeStreams = rawStreams.filter(s => isSafeDirectStream(s, false));
     if (!safeStreams.length) return [];
-    const nonQuarantined = safeStreams.filter(s => !isWebStreamQuarantined(s.url));
+    const nonQuarantined = safeStreams.filter(s => !isWebStreamQuarantined(s));
     const workingInput = nonQuarantined.length ? nonQuarantined : safeStreams;
     const wantMode = titlePrefLang === "vostfr" ? "vostfr" : "vf";
     const adaptOn = state.settings.adaptToScreen !== false;
@@ -12978,6 +13151,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       const epScore = (contentScore <= -1500 || rawEpScore <= -1500) ? Math.min(contentScore, rawEpScore) : (contentScore + rawEpScore);
       const speedScore = scoreWebStreamSpeed(st, titlePrefLang);
       const q = analyzeStreamQualityWeb(st);
+      const failTier = getWebStreamFailureTier(st);
       const b = `${st?.name || ""} ${st?.title || ""} ${st?.description || ""} ${st?.behaviorHints?.filename || ""}`.toLowerCase();
       const isMulti = b.includes("multi") || b.includes("dual");
       const isFrTag = b.includes("truefrench") || b.includes("french") || b.includes("français") || b.includes("🇫🇷") || /\b(vff|vfq|vfi|vf|fre|fra|fr)\b/.test(b);
@@ -12986,7 +13160,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
         ? (isMulti || isVostfrTag || !isFrTag)
         : (isMulti || isFrTag);
       const isCompatible = !q.incompatibleReason;
-      return { st, origIdx, epScore, speedScore, matchesPrefLang, isCompatible };
+      return { st, origIdx, epScore, speedScore, matchesPrefLang, isCompatible, failTier };
     });
     const hasVerifiedMatch = annotated.some(x => x.epScore >= 100);
     const hasCleanMatch = annotated.some(x => x.epScore >= 0);
@@ -13006,6 +13180,8 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       if (compatPool.length > 0) pool = compatPool;
     }
     pool.sort((a, b) => {
+      // 0) Flux en échec récent TOUJOURS renvoyés en TOUTE DERNIÈRE POSITION !
+      if (a.failTier !== b.failTier) return a.failTier - b.failTier;
       // 1) Correspondance stricte épisode
       const epBucketA = a.epScore >= 100 ? 2 : (a.epScore >= 0 ? 1 : 0);
       const epBucketB = b.epScore >= 100 ? 2 : (b.epScore >= 0 ? 1 : 0);
@@ -13073,7 +13249,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       const isHeavy4k = /\b(2160p|4k|uhd|remux|bdremux)\b/i.test(b);
       const audioDirectOk = !isBrowserUnsupportedAudio && ((canDolby && isDirectCont) || !isDolbyAc3);
       // Priorité majeure aux sources 100 % Direct-Play CDN (0 % serveur, lancement < 0,6s, 100 % son garanti !)
-      let webDirectBonus = Math.max(0, 24 - idx * 2);
+      let webDirectBonus = Math.max(0, 24 - idx * 2) - getWebStreamFailureTier(st) * 1500;
       if (isAppleSafariBrowser() && isDirectCont) {
         // Sur Safari iPhone/iPad/Mac sans passerelle MKV, prioriser MASSIVEMENT les flux MP4/M4V/M3U8 lisibles nativement !
         webDirectBonus += 420;
@@ -13138,8 +13314,12 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       if (!failedSet.has(i)) remainingIndices.push(i);
     }
     if (!remainingIndices.length) return -1;
+    // Prioriser systématiquement les flux sains (tier 0) avant les flux ayant déjà échoué (tier 1/2)
+    const healthyIndices = remainingIndices.filter(i => getWebStreamFailureTier(list[i]) === 0);
+    const activePoolIndices = healthyIndices.length ? healthyIndices : remainingIndices.filter(i => getWebStreamFailureTier(list[i]) < 2);
+    const workingIndices = activePoolIndices.length ? activePoolIndices : remainingIndices;
     if (wantAd) {
-      const adRanked = remainingIndices
+      const adRanked = workingIndices
         .map(i => ({ i, sc: scoreAdCandidateStream(list[i]) }))
         .filter(x => x.sc > 0)
         .sort((a, b) => b.sc - a.sc);
@@ -13155,10 +13335,10 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     const preferDirectSafari = isAppleSafariBrowser() && !getHealthyGateway();
     const candidateIndices = preferDirectSafari
       ? (() => {
-          const direct = remainingIndices.filter(i => /\.(mp4|m4v|m3u8)(\?|$)/i.test(list[i]?.url || "") || /\bmp4\b/i.test(`${list[i]?.name || ""} ${list[i]?.title || ""} ${list[i]?.description || ""}`));
-          return direct.length ? direct : remainingIndices;
+          const direct = workingIndices.filter(i => /\.(mp4|m4v|m3u8)(\?|$)/i.test(list[i]?.url || "") || /\bmp4\b/i.test(`${list[i]?.name || ""} ${list[i]?.title || ""} ${list[i]?.description || ""}`));
+          return direct.length ? direct : workingIndices;
         })()
-      : remainingIndices;
+      : workingIndices;
     const mapped = candidateIndices.map(i => list[i]);
     const sel = selectWebStreamForLanguage(mapped, state.currentSubtitles || [], desiredMode === "ad" ? "vf" : (desiredMode || "vf"), orig);
     if (sel.matchedRequested && candidateIndices[sel.streamIndex] != null) {
@@ -15425,6 +15605,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       attachHlsOrDirect(streamUrl, /\.m3u8(\?|$)/i.test(streamUrl), myGen);
       videoEl.addEventListener("playing", () => {
         if (myGen === activePlayGeneration && playbackEngineMode === "direct") {
+          reportWebStreamSuccess(streamUrl, 120, st);
           scheduleDirectAvHealthCheck(myGen, streamUrl, opts);
           // Synchro Audio/Vidéo automatique native : si le flux est déjà synchro (< 90 ms) -> aucune action ;
           // si un décalage conteneur est détecté (ex. Kaamelott S01E05), bascule transparente vers le moteur auto-synchro !
@@ -15482,7 +15663,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
             tryNextSourceOrFallback(noVideo ? "vidéo non décodée" : "délai dépassé");
           }
         }
-      }, 4800);
+      }, 4200);
       return;
     }
 
@@ -15513,7 +15694,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25) || videoEl.error || (videoEl.currentTime >= 0.4 && noVideo)) {
         tryNextSourceOrFallback(noVideo ? "vidéo non décodée" : "délai dépassé", true);
       }
-    }, 6500);
+    }, 5200);
   }
 
   async function playStreamViaHlsGateway(safeIdx, opts = {}, myGen = activePlayGeneration) {
@@ -15548,7 +15729,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
       activeHlsAbort = ctrl;
       const startFetchTimeout = setTimeout(() => {
         try { ctrl.abort(); } catch {}
-      }, 22000);
+      }, 10500);
       let httpStatus = 0;
       let errMsg = "";
       try {
@@ -15724,7 +15905,7 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
           if ((videoEl.readyState < 2 && videoEl.currentTime < 0.25) || videoEl.error || (videoEl.currentTime >= 0.4 && noVideo)) {
             tryNextSourceOrFallback(noVideo ? "vidéo non décodée" : "délai dépassé");
           }
-        }, 14000);
+        }, 7800);
       } catch (err) {
         clearTimeout(startFetchTimeout);
         // Si /hls/start a dépassé le délai sans être annulé par une nouvelle action (myGen inchangé) -> réveil Render si à froid, sinon bascule auto !
@@ -15776,9 +15957,10 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     );
     // Ne JAMAIS mettre en quarantaine un flux parfaitement fonctionnel juste parce que Safari ne décode pas le conteneur MKV sans passerelle !
     if (!skipQuarantine && !isSafariMkvLimit && curSt?.url) {
-      reportWebStreamFailure(curSt.url, reason || "playback_error");
+      reportWebStreamFailure(curSt.url, reason || "playback_error", curSt);
     }
     failedWebStreamIndices.add(state.activeStreamIdx);
+    renderPlayerSourcesDrawer();
     const maxTries = Math.min(state.activeStreams.length, 10);
     const wantedMode = state.activeAdMode ? "ad" : (state.activeLangMode || "vf");
     const modeTag = state.activeAdMode ? "AD" : (state.activeLangMode === "vostfr" ? "VOSTFR" : "VF");

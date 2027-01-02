@@ -5685,7 +5685,7 @@ struct PlayerScreen: View {
         }
 
         failoverTask = Task {
-            for _ in 0..<16 {
+            for _ in 0..<13 {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 if Task.isCancelled { return }
                 let outcome = await MainActor.run { () -> String in
@@ -5698,8 +5698,8 @@ struct PlayerScreen: View {
                     return
                 }
                 if outcome == "playing" {
-                    let okUrl = await MainActor.run { activeStreams.indices.contains(currentIndex) ? activeStreams[currentIndex].url : nil }
-                    StremioClient.reportStreamSuccess(okUrl)
+                    let okStream = await MainActor.run { activeStreams.indices.contains(currentIndex) ? activeStreams[currentIndex] : nil }
+                    StremioClient.reportStreamSuccess(okStream?.url, stream: okStream)
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     if !Task.isCancelled {
                         await MainActor.run { statusMessage = "" }
@@ -5710,7 +5710,7 @@ struct PlayerScreen: View {
 
             if !Task.isCancelled {
                 await MainActor.run {
-                    if !vlc.isPlaying && vlc.currentTimeSeconds < 0.3 {
+                    if vlc.currentTimeSeconds < 0.3 {
                         switchToNextSource(manual: false, reason: "trop lent à démarrer")
                     } else {
                         statusMessage = ""
@@ -5740,7 +5740,8 @@ struct PlayerScreen: View {
 
         failedSourceIndices.insert(currentIndex)
         if activeStreams.indices.contains(currentIndex) {
-            StremioClient.reportStreamFailure(activeStreams[currentIndex].url, reason: reason)
+            let curSt = activeStreams[currentIndex]
+            StremioClient.reportStreamFailure(curSt.url, reason: reason, stream: curSt)
         }
         let modeLabel = activeAudioDescMode ? "Audiodescription FR" : (activeLanguageMode == .vostfr ? "VOSTFR" : "VF")
         guard let nextIdx = StremioClient.pickNextCompatibleStreamIndex(

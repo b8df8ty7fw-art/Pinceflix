@@ -972,7 +972,163 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         return f.range(of: #"^(un autre|une autre|autre|suivant|prochain|encore un|autre proposition|autre chose|pas celui|pas celle|deja vu|change)$"#, options: .regularExpression) != nil
     }
 
-    private static var pollinationsCooldownUntil: Date = .distantPast
+    private final class FrontierLlmPoolState: @unchecked Sendable {
+        struct Provider {
+            let id: String
+            let url: String
+            let model: String
+            let jsonMode: Bool
+            var cooldownUntil: Date
+        }
+        private let lock = NSLock()
+        private var providers: [Provider] = [
+            Provider(id: "mistral32", url: "https://mistral-small-3-2-24b-instruct-2506.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1/chat/completions", model: "Mistral-Small-3.2-24B-Instruct-2506", jsonMode: false, cooldownUntil: .distantPast),
+            Provider(id: "llama70b", url: "https://llama-3-3-70b-instruct.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1/chat/completions", model: "Meta-Llama-3_3-70B-Instruct", jsonMode: false, cooldownUntil: .distantPast),
+            Provider(id: "gpt120b", url: "https://gpt-oss-120b.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1/chat/completions", model: "gpt-oss-120b", jsonMode: false, cooldownUntil: .distantPast),
+            Provider(id: "deepseek", url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions", model: "DeepSeek-V4.1-Flash-1017", jsonMode: false, cooldownUntil: .distantPast),
+            Provider(id: "nemotron30b", url: "https://nemotron3-omni-30b.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1/chat/completions", model: "nemotron3-omni-30b", jsonMode: false, cooldownUntil: .distantPast),
+            Provider(id: "gpt20b", url: "https://gpt-oss-20b.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1/chat/completions", model: "gpt-oss-20b", jsonMode: false, cooldownUntil: .distantPast),
+            Provider(id: "gemma4", url: "https://gemma-4-26b-a4b.endpoints.kepler.ai.cloud.ovh.net/api/openai_compat/v1/chat/completions", model: "gemma-4-26b-a4b", jsonMode: false, cooldownUntil: .distantPast),
+            Provider(id: "pollinations", url: "https://text.pollinations.ai/openai", model: "openai", jsonMode: true, cooldownUntil: .distantPast)
+        ]
+        private var rrIdx: Int = 0
+        private var cache: [String: (ts: Date, data: Data)] = [:]
+
+        func snapshotProviders() -> (start: Int, list: [Provider]) {
+            lock.lock()
+            defer { lock.unlock() }
+            return (rrIdx, providers)
+        }
+        func markSuccess(index: Int) {
+            lock.lock()
+            defer { lock.unlock() }
+            if !providers.isEmpty { rrIdx = (index + 1) % providers.count }
+        }
+        func markCooldown(index: Int, seconds: TimeInterval) {
+            lock.lock()
+            defer { lock.unlock() }
+            if providers.indices.contains(index) {
+                providers[index].cooldownUntil = Date().addingTimeInterval(seconds)
+            }
+        }
+        func getCached(_ key: String) -> Data? {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let hit = cache[key], Date().timeIntervalSince(hit.ts) < 1200 else { return nil }
+            return hit.data
+        }
+        func putCached(_ key: String, data: Data) {
+            lock.lock()
+            defer { lock.unlock() }
+            if cache.count > 40 { cache.removeAll() }
+            cache[key] = (Date(), data)
+        }
+    }
+
+    private static let llmPoolState = FrontierLlmPoolState()
+
+    private static func extractJsonDictionary(from raw: String) -> [String: Any]? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        s = s.replacingOccurrences(of: #"^```(?:json)?\s*"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"\s*```$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if let d = s.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+            return obj
+        }
+        if let firstBrace = s.firstIndex(of: "{"), let lastBrace = s.lastIndex(of: "}"), firstBrace < lastBrace {
+            let sub = String(s[firstBrace...lastBrace])
+            if let d = sub.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                return obj
+            }
+        }
+        return nil
+    }
+
+    private static func callFrontierLlmPool(rawQuery: String, excludedTitles: Set<String>) async -> [String: Any]? {
+        let cleanQ = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanQ.isEmpty else { return nil }
+        let exclList = Array(excludedTitles.prefix(12))
+        let ck = "\(fold(cleanQ))|\(exclList.prefix(6).joined(separator: ","))"
+        if let cachedData = llmPoolState.getCached(ck),
+           let cachedObj = try? JSONSerialization.jsonObject(with: cachedData) as? [String: Any] {
+            return cachedObj
+        }
+        let userPrompt = exclList.isEmpty
+            ? cleanQ
+            : "\(cleanQ)\n(Ne propose PAS ces titres déjà vus/proposés : \(exclList.joined(separator: ", ")))"
+
+        func tryPoolOnce() async -> [String: Any]? {
+            let snap = llmPoolState.snapshotProviders()
+            let n = snap.list.count
+            for step in 0..<n {
+                let idx = (snap.start + step) % n
+                let prov = snap.list[idx]
+                if Date() < prov.cooldownUntil { continue }
+                guard let url = URL(string: prov.url) else { continue }
+                var bodyObj: [String: Any] = [
+                    "model": prov.model,
+                    "temperature": 0.15,
+                    "max_tokens": 1300,
+                    "messages": [
+                        ["role": "system", "content": cinechatSystemPrompt],
+                        ["role": "user", "content": userPrompt]
+                    ]
+                ]
+                if prov.jsonMode { bodyObj["response_format"] = ["type": "json_object"] }
+                guard let bodyData = try? JSONSerialization.data(withJSONObject: bodyObj) else { continue }
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.timeoutInterval = 15.0
+                req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+                req.setValue("PirateFlix-Apple/7.2", forHTTPHeaderField: "User-Agent")
+                req.httpBody = bodyData
+                do {
+                    let (data, resp) = try await URLSession.shared.data(for: req)
+                    guard let http = resp as? HTTPURLResponse else {
+                        llmPoolState.markCooldown(index: idx, seconds: 20)
+                        continue
+                    }
+                    if http.statusCode == 401 || http.statusCode == 402 || http.statusCode == 429 || http.statusCode >= 500 {
+                        let errStr = String(data: data, encoding: .utf8) ?? ""
+                        var waitSec: TimeInterval = (http.statusCode == 429) ? 65 : 25
+                        if let m = firstMatch(#"retry\s+after\s+(\d+)s"#, in: errStr.lowercased()), let sVal = Double(m[1]) {
+                            waitSec = sVal + 2
+                        }
+                        llmPoolState.markCooldown(index: idx, seconds: waitSec)
+                        continue
+                    }
+                    if (200...299).contains(http.statusCode),
+                       let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let choices = root["choices"] as? [[String: Any]],
+                       let msg = choices.first?["message"] as? [String: Any] {
+                        let rawContent = ((msg["content"] as? String)?.isEmpty == false ? (msg["content"] as? String) : (msg["reasoning_content"] as? String)) ?? ""
+                        if let parsed = extractJsonDictionary(from: rawContent),
+                           let arr = parsed["results"] as? [[String: Any]], !arr.isEmpty {
+                            llmPoolState.markSuccess(index: idx)
+                            if let enc = try? JSONSerialization.data(withJSONObject: parsed) {
+                                llmPoolState.putCached(ck, data: enc)
+                            }
+                            return parsed
+                        }
+                    }
+                    llmPoolState.markCooldown(index: idx, seconds: 20)
+                } catch {
+                    llmPoolState.markCooldown(index: idx, seconds: 20)
+                }
+            }
+            return nil
+        }
+
+        if let first = await tryPoolOnce() { return first }
+        let snapAfter = llmPoolState.snapshotProviders()
+        let soonest = snapAfter.list.map { max(0.0, $0.cooldownUntil.timeIntervalSinceNow) }.min() ?? 999.0
+        if soonest > 0.0 && soonest <= 46.0 {
+            try? await Task.sleep(nanoseconds: UInt64((soonest + 0.3) * 1_000_000_000.0))
+            return await tryPoolOnce()
+        }
+        return nil
+    }
 
     private static func extractCloudYearWindow(_ qf: String) -> (Int?, Int?, Int?) {
         if let m = firstMatch(#"annees?\s*(50|60|70|80|90)\s*(?:[-–/]|et|ou|a)\s*(50|60|70|80|90)"#, in: qf),
@@ -1021,17 +1177,58 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                 rank: rank
             )
         }
+        let tryTypes = (mtype == "series") ? ["series", "movie"] : ["movie", "series"]
         let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !key.isEmpty, let qEnc = (orig.isEmpty ? titleFr : orig).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            let ep = (mtype == "series") ? "tv" : "movie"
-            let yrP = targetY > 0 ? "&\(ep == "tv" ? "first_air_date_year" : "year")=\(targetY)" : ""
-            let list = parseTmdbSimple(await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/search/\(ep)?api_key=\(key)&language=fr-FR&query=\(qEnc)\(yrP)"), type: mtype)
-            for item in list {
-                if titlesStrictlyMatch(item.name, origTitle: orig, titleFr: titleFr) {
-                    let realOv = item.description ?? ""
-                    let p = reason.isEmpty ? realOv : reason
+        if !key.isEmpty {
+            for tTry in tryTypes {
+                let ep = (tTry == "series") ? "tv" : "movie"
+                let yrP = targetY > 0 ? "&\(ep == "tv" ? "first_air_date_year" : "year")=\(targetY)" : ""
+                for qTry in Array(Set([orig, titleFr].filter { !$0.isEmpty })) {
+                    guard let qEnc = qTry.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { continue }
+                    let list = parseTmdbSimple(await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/search/\(ep)?api_key=\(key)&language=fr-FR&query=\(qEnc)\(yrP)"), type: tTry)
+                    for item in list {
+                        let ry = Int(firstMatch(#"\d{4}"#, in: item.releaseInfo ?? "")?.first ?? "") ?? 0
+                        let yOk = targetY == 0 || ry == 0 || abs(ry - targetY) <= 3
+                        if yOk && titlesStrictlyMatch(item.name, origTitle: orig, titleFr: titleFr) {
+                            let realOv = item.description ?? ""
+                            let p = reason.isEmpty ? realOv : reason
+                            return CloudResolvedCandidate(
+                                alt: CinephileAlternative(preview: item, runtimeMinutes: 0, pitch: p),
+                                origTitle: orig,
+                                realOverview: realOv,
+                                fromVault: false,
+                                vaultThemes: [],
+                                rank: rank
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        for tTry in tryTypes {
+            for qTry in Array(Set([orig, titleFr].filter { !$0.isEmpty })) {
+                guard let enc = qTry.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { continue }
+                let metas = parseCinemeta(await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/catalog/\(tTry)/top/search=\(enc).json"), type: tTry).prefix(10)
+                var best: MetaPreview? = nil
+                for m in metas {
+                    let ry = Int(firstMatch(#"\d{4}"#, in: m.releaseInfo ?? "")?.first ?? "") ?? 0
+                    let yOk = targetY == 0 || ry == 0 || abs(ry - targetY) <= 3
+                    if yOk && titlesStrictlyMatch(m.name, origTitle: orig, titleFr: titleFr) {
+                        best = m
+                        break
+                    }
+                }
+                if let best, best.id.hasPrefix("tt") {
+                    let realOv = best.description ?? ""
+                    let meta = MetaPreview(
+                        id: best.id, type: tTry, name: titleFr.isEmpty ? best.name : titleFr,
+                        poster: best.poster, background: best.background,
+                        description: reason.isEmpty ? realOv : reason,
+                        releaseInfo: best.releaseInfo ?? (targetY > 0 ? String(targetY) : nil),
+                        imdbRating: best.imdbRating, genres: best.genres
+                    )
                     return CloudResolvedCandidate(
-                        alt: CinephileAlternative(preview: item, runtimeMinutes: 0, pitch: p),
+                        alt: CinephileAlternative(preview: meta, runtimeMinutes: 0, pitch: reason.isEmpty ? realOv : reason),
                         origTitle: orig,
                         realOverview: realOv,
                         fromVault: false,
@@ -1039,47 +1236,6 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
                         rank: rank
                     )
                 }
-            }
-        }
-        for qTry in Array(Set([orig, titleFr].filter { !$0.isEmpty })) {
-            guard let enc = qTry.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { continue }
-            let metas = parseCinemeta(await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/catalog/\(mtype)/top/search=\(enc).json"), type: mtype).prefix(8)
-            var best: MetaPreview? = nil
-            for m in metas {
-                let ry = Int(firstMatch(#"\d{4}"#, in: m.releaseInfo ?? "")?.first ?? "") ?? 0
-                let yOk = targetY == 0 || ry == 0 || abs(ry - targetY) <= 2
-                if yOk && titlesStrictlyMatch(m.name, origTitle: orig, titleFr: titleFr) {
-                    best = m
-                    break
-                }
-            }
-            if let best, best.id.hasPrefix("tt") {
-                var realOv = best.description ?? ""
-                var realGenres = best.genres
-                if realOv.count < 25,
-                   let idEnc = best.id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-                   let mTxt = await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/meta/\(mtype)/\(idEnc).json"),
-                   let mData = mTxt.data(using: .utf8),
-                   let mRoot = try? JSONSerialization.jsonObject(with: mData) as? [String: Any],
-                   let mo = mRoot["meta"] as? [String: Any] {
-                    if let d = mo["description"] as? String, !d.isEmpty { realOv = d }
-                    if let ga = mo["genres"] as? [String], !ga.isEmpty { realGenres = ga }
-                }
-                let meta = MetaPreview(
-                    id: best.id, type: mtype, name: titleFr.isEmpty ? best.name : titleFr,
-                    poster: best.poster, background: best.background,
-                    description: reason.isEmpty ? realOv : reason,
-                    releaseInfo: best.releaseInfo ?? (targetY > 0 ? String(targetY) : nil),
-                    imdbRating: best.imdbRating, genres: realGenres
-                )
-                return CloudResolvedCandidate(
-                    alt: CinephileAlternative(preview: meta, runtimeMinutes: 0, pitch: reason.isEmpty ? realOv : reason),
-                    origTitle: orig,
-                    realOverview: realOv,
-                    fromVault: false,
-                    vaultThemes: [],
-                    rank: rank
-                )
             }
         }
         return nil
@@ -1167,107 +1323,76 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
         }
 
         var scored: [(Double, CinephileAlternative)] = []
+        var llmInterp = ""
+        var llmHitCount = 0
 
-        // A) Coffre encyclopédique 100 % vérifié EN PREMIER — MATCH STRICT ET (ALL) sur les sujets + format !
-        for v in cloudEncyclopedicVault {
-            if isExcl(v.id, v.type, v.name) { continue }
-            var actorHits = 0
-            for a in actors {
-                if v.actors.contains(where: { $0.contains(a) }) || fold(v.director).contains(a) {
-                    actorHits += 1
+        // A) PRIORITÉ ABSOLUE : POOL MULTI-LLM FRONTIÈRE (8 modèles 24B–120B gratuits, 100 % Cloud 24h/24) !
+        if rawQ.count >= 4,
+           let parsed = await callFrontierLlmPool(rawQuery: rawQ, excludedTitles: excludedTitles),
+           let arr = parsed["results"] as? [[String: Any]], !arr.isEmpty {
+            llmInterp = (parsed["interpretation"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            for (idx, o) in arr.prefix(14).enumerated() {
+                if let cand = await resolveCloudLlmItem(o, apiKey: apiKey, rank: idx + 1),
+                   !isExcl(cand.alt.preview.id, cand.alt.preview.type, cand.alt.preview.name) {
+                    var sc = 460.0 - min(180.0, Double(cand.rank - 1) * 14.0)
+                    if !hybridBoth { sc += (cand.alt.preview.type == mediaType ? 45.0 : -25.0) }
+                    if wantsAnime {
+                        let gLow = fold("\((cand.alt.preview.genres ?? []).joined(separator: " ")) \(cand.alt.pitch)")
+                        if gLow.contains("anim") || gLow.contains("manga") || gLow.contains("shonen") { sc += 30.0 }
+                    }
+                    scored.append((sc, cand.alt))
+                    llmHitCount += 1
                 }
             }
-            if !actors.isEmpty && actorHits < actors.count { continue }
-            let originOk = originLang.isEmpty || v.lang == originLang
-            let allowAsia = originLang == "ko" && subjectConcepts.contains("jeux_survie") && v.themes.contains("jeux_survie")
-            if ["ko","ja","fr"].contains(originLang) && !originOk && !allowAsia { continue }
-            if wantsAnime && !v.themes.contains("anime") { continue }
-            var ovAll = 0
-            for c in concepts where v.themes.contains(c) { ovAll += 1 }
-            var ovSpec = 0
-            for c in subjectConcepts where v.themes.contains(c) { ovSpec += 1 }
-            let vBlob = fold("\(v.name) \(v.orig) \(v.pitch)")
-            var unmHits = 0
-            for w in unmatchedFr where vBlob.contains(w) { unmHits += 1 }
-            if actors.isEmpty {
-                if !subjectConcepts.isEmpty && ovSpec < requiredSubjects { continue }
-                if subjectConcepts.isEmpty && !unmatchedFr.isEmpty && unmHits == 0 { continue }
-                if subjectConcepts.isEmpty && unmatchedFr.isEmpty && ovAll == 0 && !( !originLang.isEmpty && originOk ) { continue }
-            }
-            var sc = 110.0 + Double(actorHits) * 190.0 + Double(ovSpec) * 115.0 + Double(ovAll) * 35.0 + Double(unmHits) * 120.0 + yearBonus(v.year, strongTheme: ovSpec > 0 || unmHits > 0)
-            if !subjectConcepts.isEmpty && ovSpec == subjectConcepts.count { sc += 140.0 }
-            if !originLang.isEmpty && originOk { sc += 65.0 }
-            else if originLang.isEmpty && (v.themes.contains("kdrama") || v.lang == "ko" || v.lang == "zh") && !v.themes.contains("jeux_survie") { sc -= 75.0 }
-            if !hybridBoth { sc += (v.type == mediaType ? 45.0 : -35.0) }
-            if let mr = ctx.maxRuntime, v.runtime > 0 { sc += (v.runtime <= mr ? 20.0 : -40.0) }
-            sc += (Double(v.rating) ?? 7.0) * 3.0
-            let meta = MetaPreview(
-                id: v.id, type: v.type, name: v.name,
-                poster: "https://images.metahub.space/poster/medium/\(v.id)/img",
-                background: "https://images.metahub.space/background/medium/\(v.id)/img",
-                description: v.pitch, releaseInfo: String(v.year), imdbRating: v.rating, genres: nil
-            )
-            scored.append((sc, CinephileAlternative(preview: meta, runtimeMinutes: v.runtime, pitch: v.pitch)))
         }
 
-        // B) LLM Cloud officiel PirateFlix -> STRICTEMENT FILTRÉ par passesStrictThemeGate (ALL subjects + wantsAnime) !
-        var strongVault = 0
-        for s in scored where s.0 >= 230.0 { strongVault += 1 }
-        var llmInterp = ""
-        if rawQ.count >= 6 && Date() >= pollinationsCooldownUntil && (strongVault < 8 || !actors.isEmpty || !ctx.referenceTitle.isEmpty || !unmatchedFr.isEmpty),
-           let llmUrl = URL(string: "https://text.pollinations.ai/openai") {
-            let bodyObj: [String: Any] = [
-                "model": "openai",
-                "temperature": 0.2,
-                "response_format": ["type": "json_object"],
-                "messages": [
-                    ["role": "system", "content": cinechatSystemPrompt],
-                    ["role": "user", "content": rawQ]
-                ]
-            ]
-            if let bodyData = try? JSONSerialization.data(withJSONObject: bodyObj) {
-                var req = URLRequest(url: llmUrl)
-                req.httpMethod = "POST"
-                req.timeoutInterval = 7.0
-                req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-                req.setValue("PirateFlix-Apple/7.0", forHTTPHeaderField: "User-Agent")
-                req.httpBody = bodyData
-                if let (data, resp) = try? await URLSession.shared.data(for: req),
-                   let http = resp as? HTTPURLResponse {
-                    if http.statusCode == 401 || http.statusCode == 402 || http.statusCode == 429 || http.statusCode >= 500 {
-                        pollinationsCooldownUntil = Date().addingTimeInterval(300)
-                    } else if (200...299).contains(http.statusCode),
-                              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                              let choices = root["choices"] as? [[String: Any]],
-                              let msg = choices.first?["message"] as? [String: Any],
-                              var content = msg["content"] as? String {
-                        content = content.trimmingCharacters(in: .whitespacesAndNewlines)
-                            .replacingOccurrences(of: #"^```(?:json)?\s*"#, with: "", options: .regularExpression)
-                            .replacingOccurrences(of: #"\s*```$"#, with: "", options: .regularExpression)
-                        if let cData = content.data(using: .utf8),
-                           let parsed = try? JSONSerialization.jsonObject(with: cData) as? [String: Any],
-                           let arr = parsed["results"] as? [[String: Any]], !arr.isEmpty {
-                            llmInterp = (parsed["interpretation"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                            for (idx, o) in arr.prefix(16).enumerated() {
-                                if let cand = await resolveCloudLlmItem(o, apiKey: apiKey, rank: idx + 1),
-                                   !isExcl(cand.alt.preview.id, cand.alt.preview.type, cand.alt.preview.name) {
-                                    if !passesStrictThemeGate(cand, subjectConcepts: subjectConcepts, wantsAnime: wantsAnime, unmatchedClues: unmatchedFr, actors: actors) { continue }
-                                    let yrI = Int(firstMatch(#"\d{4}"#, in: cand.alt.preview.releaseInfo ?? "")?.first ?? "") ?? 0
-                                    var sc = 160.0 + max(0.0, 80.0 - Double(cand.rank * 4)) + yearBonus(yrI, strongTheme: true)
-                                    if !hybridBoth { sc += (cand.alt.preview.type == mediaType ? 40.0 : -35.0) }
-                                    scored.append((sc, cand.alt))
-                                }
-                            }
-                        }
+        // B) Coffre encyclopédique vérifié (uniquement en complément ou si les 8 LLM Cloud sont tous indisponibles)
+        if llmHitCount < 4 {
+            for v in cloudEncyclopedicVault {
+                if isExcl(v.id, v.type, v.name) { continue }
+                var actorHits = 0
+                for a in actors {
+                    if v.actors.contains(where: { $0.contains(a) }) || fold(v.director).contains(a) {
+                        actorHits += 1
                     }
                 }
+                if !actors.isEmpty && actorHits < actors.count { continue }
+                let originOk = originLang.isEmpty || v.lang == originLang
+                let allowAsia = originLang == "ko" && subjectConcepts.contains("jeux_survie") && v.themes.contains("jeux_survie")
+                if ["ko","ja","fr"].contains(originLang) && !originOk && !allowAsia { continue }
+                if wantsAnime && !v.themes.contains("anime") { continue }
+                var ovAll = 0
+                for c in concepts where v.themes.contains(c) { ovAll += 1 }
+                var ovSpec = 0
+                for c in subjectConcepts where v.themes.contains(c) { ovSpec += 1 }
+                let vBlob = fold("\(v.name) \(v.orig) \(v.pitch)")
+                let vWords = Set(vBlob.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count >= 4 })
+                var unmHits = 0
+                for w in unmatchedFr where w.count >= 4 && vWords.contains(w) { unmHits += 1 }
+                if actors.isEmpty {
+                    if !subjectConcepts.isEmpty && ovSpec < requiredSubjects { continue }
+                    if subjectConcepts.isEmpty && !unmatchedFr.isEmpty && unmHits == 0 { continue }
+                    if subjectConcepts.isEmpty && unmatchedFr.isEmpty && ovAll == 0 && !( !originLang.isEmpty && originOk ) { continue }
+                }
+                var sc = 110.0 + Double(actorHits) * 190.0 + Double(ovSpec) * 115.0 + Double(ovAll) * 35.0 + Double(unmHits) * 120.0 + yearBonus(v.year, strongTheme: ovSpec > 0 || unmHits > 0)
+                if !subjectConcepts.isEmpty && ovSpec == subjectConcepts.count { sc += 140.0 }
+                if !originLang.isEmpty && originOk { sc += 65.0 }
+                else if originLang.isEmpty && (v.themes.contains("kdrama") || v.lang == "ko" || v.lang == "zh") && !v.themes.contains("jeux_survie") { sc -= 75.0 }
+                if !hybridBoth { sc += (v.type == mediaType ? 45.0 : -35.0) }
+                if let mr = ctx.maxRuntime, v.runtime > 0 { sc += (v.runtime <= mr ? 20.0 : -40.0) }
+                sc += (Double(v.rating) ?? 7.0) * 3.0
+                let meta = MetaPreview(
+                    id: v.id, type: v.type, name: v.name,
+                    poster: "https://images.metahub.space/poster/medium/\(v.id)/img",
+                    background: "https://images.metahub.space/background/medium/\(v.id)/img",
+                    description: v.pitch, releaseInfo: String(v.year), imdbRating: v.rating, genres: nil
+                )
+                scored.append((sc, CinephileAlternative(preview: meta, runtimeMinutes: v.runtime, pitch: v.pitch)))
             }
         }
 
-        // C) Complément Wikipédia FR Cloud -> aussi verrouillé par passesStrictThemeGate !
-        var strongAfterLlm = 0
-        for s in scored where s.0 >= 200.0 { strongAfterLlm += 1 }
-        if strongAfterLlm < 6 && (!unmatchedFr.isEmpty || !subjectConcepts.isEmpty) {
+        // C) Complément Wikipédia FR Cloud si 0 résultat LLM et < 4 résultats
+        if llmHitCount == 0 && scored.count < 4 && (!unmatchedFr.isEmpty || !subjectConcepts.isEmpty) {
             let parts = (wantsAnime ? ["anime"] : []) + Array((unmatchedFr + subjectConcepts).prefix(4))
             let wQuery = parts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             let wikiItems = wQuery.isEmpty ? [] : await searchWikipediaFrImdb(wQuery, wantType: mediaType)

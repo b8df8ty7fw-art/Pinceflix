@@ -2255,8 +2255,8 @@ final class StremioClient {
         return (orig != nil && streamMatchesCountryTag(b, iso: orig)) || (hasExternalFrenchSubs && !isVfOnly)
     }
 
-    // ==================== FIABILITÉ DES FLUX EN TEMPS RÉEL (MASQUAGE HS + RÉ-ACTIVATION AUTO) ====================
-    struct StreamHealthRecord: Sendable {
+    // ==================== FIABILITÉ DES FLUX EN TEMPS RÉEL (PERSISTANCE + MASQUAGE HS + RENVOI EN DERNIÈRE POSITION) ====================
+    struct StreamHealthRecord: Codable, Sendable {
         let alive: Bool
         let latencyMs: Int
         let checkedAt: Date
@@ -2264,9 +2264,20 @@ final class StremioClient {
         let reason: String
     }
 
+    private static let hardDeadReasons: Set<String> = ["http_404", "http_410", "http_451", "empty_body", "html_error", "error_page", "invalid_m3u8", "blocked_url"]
+
     private final class StreamHealthStore: @unchecked Sendable {
         private let lock = NSLock()
+        private let defaultsKey = "pirateflix_stream_health_v2"
         private var map: [String: StreamHealthRecord] = [:]
+
+        init() {
+            if let data = UserDefaults.standard.data(forKey: defaultsKey),
+               let decoded = try? JSONDecoder().decode([String: StreamHealthRecord].self, from: data) {
+                let cutoff = Date().addingTimeInterval(-86400)
+                map = decoded.filter { $0.value.checkedAt >= cutoff }
+            }
+        }
 
         func get(_ key: String) -> StreamHealthRecord? {
             lock.lock()
@@ -2274,14 +2285,26 @@ final class StremioClient {
             return map[key]
         }
 
-        func set(_ key: String, record: StreamHealthRecord) {
+        func set(_ key: String, record: StreamHealthRecord, persist: Bool = false) {
             lock.lock()
-            defer { lock.unlock() }
             if map.count > 1200 {
-                let cutoff = Date().addingTimeInterval(-1800)
+                let cutoff = Date().addingTimeInterval(-86400)
                 map = map.filter { $0.value.checkedAt >= cutoff }
             }
             map[key] = record
+            let toSave: [String: StreamHealthRecord]?
+            if persist {
+                let cutoff = Date().addingTimeInterval(-86400)
+                let failedOnly = map.filter { !$0.value.alive && $0.value.checkedAt >= cutoff }
+                let trimmed = failedOnly.sorted { $0.value.checkedAt > $1.value.checkedAt }.prefix(300)
+                toSave = Dictionary(uniqueKeysWithValues: trimmed.map { ($0.key, $0.value) })
+            } else {
+                toSave = nil
+            }
+            lock.unlock()
+            if let toSave, let encoded = try? JSONEncoder().encode(toSave) {
+                UserDefaults.standard.set(encoded, forKey: defaultsKey)
+            }
         }
     }
 
@@ -2297,40 +2320,77 @@ final class StremioClient {
         return "\(host)\(path)"
     }
 
-    private static func cooldownSeconds(for failures: Int) -> TimeInterval {
-        if failures <= 1 { return 180 }  // 3 min avant ré-essai auto
-        if failures == 2 { return 420 }  // 7 min
-        return 900                       // 15 min max
+    private static func healthFingerprint(for stream: StremioStream?) -> String? {
+        guard let stream else { return nil }
+        let fn = stream.behaviorHints?.filename?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let firstDesc = stream.description?.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let firstTitle = stream.title?.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let raw = (fn.count >= 6 ? fn : (firstDesc.count >= 6 ? firstDesc : firstTitle))
+        guard raw.count >= 6 else { return nil }
+        let norm = raw.lowercased().replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+        return "fp:\(String(norm.prefix(140)))"
     }
 
-    static func reportStreamSuccess(_ rawUrl: String?, latencyMs: Int = 120) {
-        guard let k = healthKey(for: rawUrl) else { return }
-        streamHealthStore.set(k, record: StreamHealthRecord(
+    private static func cooldownSeconds(for failures: Int, reason: String = "") -> TimeInterval {
+        if hardDeadReasons.contains(reason) || failures >= 2 { return 86400 } // 24 h (masqué si d'autres flux sains existent)
+        return 21600                                                          // 6 h (renvoyé en dernière position dès le 1er échec !)
+    }
+
+    private static func getHealthRecord(rawUrl: String?, stream: StremioStream? = nil) -> StreamHealthRecord? {
+        let r1 = healthKey(for: rawUrl ?? stream?.url).flatMap { streamHealthStore.get($0) }
+        let r2 = healthFingerprint(for: stream).flatMap { streamHealthStore.get($0) }
+        if let r1, !r1.alive, let r2, !r2.alive { return r1.failures >= r2.failures ? r1 : r2 }
+        if let r1, !r1.alive { return r1 }
+        if let r2, !r2.alive { return r2 }
+        return r1 ?? r2
+    }
+
+    static func reportStreamSuccess(_ rawUrl: String?, latencyMs: Int = 120, stream: StremioStream? = nil) {
+        let rec = StreamHealthRecord(
             alive: true,
             latencyMs: max(1, latencyMs),
             checkedAt: Date(),
             failures: 0,
             reason: "runtime_ok"
-        ))
+        )
+        if let k = healthKey(for: rawUrl ?? stream?.url) {
+            streamHealthStore.set(k, record: rec, persist: true)
+        }
+        if let fk = healthFingerprint(for: stream) {
+            streamHealthStore.set(fk, record: rec, persist: true)
+        }
     }
 
-    static func reportStreamFailure(_ rawUrl: String?, reason: String = "runtime_error") {
-        guard let k = healthKey(for: rawUrl) else { return }
-        let prev = streamHealthStore.get(k)
-        let fails = min(6, (prev?.failures ?? 0) + 1)
-        streamHealthStore.set(k, record: StreamHealthRecord(
+    static func reportStreamFailure(_ rawUrl: String?, reason: String = "runtime_error", stream: StremioStream? = nil) {
+        let uk = healthKey(for: rawUrl ?? stream?.url)
+        let fk = healthFingerprint(for: stream)
+        guard uk != nil || fk != nil else { return }
+        let prev = getHealthRecord(rawUrl: rawUrl, stream: stream)
+        let fails = min(8, (prev?.failures ?? 0) + 1)
+        let rec = StreamHealthRecord(
             alive: false,
             latencyMs: 9999,
             checkedAt: Date(),
             failures: fails,
             reason: reason
-        ))
+        )
+        if let uk { streamHealthStore.set(uk, record: rec, persist: true) }
+        if let fk { streamHealthStore.set(fk, record: rec, persist: true) }
     }
 
-    static func isStreamCurrentlyQuarantined(_ rawUrl: String?) -> Bool {
-        guard let k = healthKey(for: rawUrl), let rec = streamHealthStore.get(k) else { return false }
+    static func streamFailureTier(for stream: StremioStream) -> Int {
+        // 0 = sain, 1 = échec récent (renvoyé en dernière position), 2 = HS / échecs répétés (masqué si d'autres flux sains existent)
+        guard let rec = getHealthRecord(rawUrl: stream.url, stream: stream) else { return 0 }
+        if rec.alive { return 0 }
+        if Date().timeIntervalSince(rec.checkedAt) >= cooldownSeconds(for: rec.failures, reason: rec.reason) { return 0 }
+        return (rec.failures >= 2 || hardDeadReasons.contains(rec.reason)) ? 2 : 1
+    }
+
+    static func isStreamCurrentlyQuarantined(_ rawUrl: String?, stream: StremioStream? = nil) -> Bool {
+        guard let rec = getHealthRecord(rawUrl: rawUrl, stream: stream) else { return false }
         if rec.alive { return false }
-        return Date().timeIntervalSince(rec.checkedAt) < cooldownSeconds(for: rec.failures)
+        let elapsed = Date().timeIntervalSince(rec.checkedAt)
+        return elapsed < cooldownSeconds(for: rec.failures, reason: rec.reason) && (rec.failures >= 2 || hardDeadReasons.contains(rec.reason))
     }
 
     static func isTrustedUpdateURL(_ urlString: String?) -> Bool {
@@ -2433,8 +2493,17 @@ final class StremioClient {
         let safeOnly = streams.filter { $0.isSafeDirectStream(allowHttpLiveTv: isLiveTv) && $0.playableURL != nil }
         guard !safeOnly.isEmpty else { return [] }
 
-        let notQuarantined = safeOnly.filter { !Self.isStreamCurrentlyQuarantined($0.url) }
-        let pool = notQuarantined.isEmpty ? safeOnly : notQuarantined
+        var healthyPool: [StremioStream] = []
+        var demotedPool: [StremioStream] = []
+        var hiddenPool: [StremioStream] = []
+        for st in safeOnly {
+            let tier = Self.streamFailureTier(for: st)
+            if tier == 0 { healthyPool.append(st) }
+            else if tier == 1 { demotedPool.append(st) }
+            else { hiddenPool.append(st) }
+        }
+        let pool = !healthyPool.isEmpty ? healthyPool : (!demotedPool.isEmpty ? demotedPool : hiddenPool)
+        let tailDemoted = !healthyPool.isEmpty ? demotedPool : []
 
         let toProbe = Array(pool.prefix(maxProbe))
         let remainder = pool.count > maxProbe ? Array(pool.dropFirst(maxProbe)) : []
@@ -2460,16 +2529,16 @@ final class StremioClient {
             .map(\.st)
 
         if !aliveProbed.isEmpty {
-            return aliveProbed + remainder
+            return aliveProbed + remainder + tailDemoted
         }
-        if !remainder.isEmpty { return remainder }
+        if !remainder.isEmpty { return remainder + tailDemoted }
 
-        let hardDeadReasons: Set<String> = ["http_404", "http_410", "html_error", "error_page", "invalid_m3u8", "blocked_url"]
         let softFallback = probed
-            .filter { !hardDeadReasons.contains($0.rec.reason) }
+            .filter { !Self.hardDeadReasons.contains($0.rec.reason) }
             .sorted { $0.idx < $1.idx }
             .map(\.st)
-        return softFallback.isEmpty ? pool : softFallback
+        let combined = softFallback + tailDemoted
+        return combined.isEmpty ? safeOnly : combined
     }
 
     // ==================== VÉRIFICATION STRICTE TITRE / ANNÉE / SUITE / SAMPLE ====================
@@ -2609,8 +2678,8 @@ final class StremioClient {
     ) -> [StremioStream] {
         guard !streams.isEmpty else { return streams }
 
-        // 0) Écarte les flux actuellement en quarantaine HS (filet de sécurité si 100 % sont en quarantaine)
-        let nonQuarantined = streams.filter { !isStreamCurrentlyQuarantined($0.url) }
+        // 0) Écarte les flux HS / en échecs répétés (masqués tant qu'il existe au moins 1 flux sain/non masqué)
+        let nonQuarantined = streams.filter { !isStreamCurrentlyQuarantined($0.url, stream: $0) }
         let baseList = nonQuarantined.isEmpty ? streams : nonQuarantined
 
         // 1) Filtrage STRICT par contenu (titre/année/suite/sample) ET par épisode (séries)
@@ -2645,13 +2714,15 @@ final class StremioClient {
             let langMatch = effectivePrefMode.map {
                 streamMatchesPreferredLanguage(entry.st, mode: $0, originalLanguage: originalLanguage, hasExternalFrenchSubs: hasExtFr)
             } ?? false
-            return (st: entry.st, idx: idx, epSc: entry.epSc, qa: qa, langMatch: langMatch)
+            let failTier = streamFailureTier(for: entry.st)
+            return (st: entry.st, idx: idx, epSc: entry.epSc, qa: qa, langMatch: langMatch, failTier: failTier)
         }
 
         let compatible = analyzed.filter { $0.qa.incompatibleReason == nil }
         let working = (hideIncompatibleQuality && shouldFilter && !compatible.isEmpty) ? compatible : analyzed
 
         return working.sorted { a, b in
+            if a.failTier != b.failTier { return a.failTier < b.failTier }
             let bA = a.epSc >= 100 ? 2 : (a.epSc >= 0 ? 1 : 0)
             let bB = b.epSc >= 100 ? 2 : (b.epSc >= 0 ? 1 : 0)
             if bA != bB { return bA > bB }
@@ -2709,9 +2780,10 @@ final class StremioClient {
         }
 
         let scoredVf: [(Int, Int)] = streams.indices.compactMap { idx in
-            let b = streamBlob(streams[idx])
+            let st = streams[idx]
+            let b = streamBlob(st)
             guard isVfAudio(b) else { return nil }
-            var sc = 0
+            var sc = -streamFailureTier(for: st) * 1500
             if b.contains("vff") || b.contains("truefrench") { sc += 45 }
             if isMulti(b) { sc += 40 }
             if hasFrenchTag(b) { sc += 25 }
@@ -2720,9 +2792,10 @@ final class StremioClient {
         }.sorted { $0.1 > $1.1 }
 
         let scoredVostfr: [(Int, Int)] = streams.indices.compactMap { idx in
-            let b = streamBlob(streams[idx])
+            let st = streams[idx]
+            let b = streamBlob(st)
             guard isValidVostfr(b) else { return nil }
-            var sc = 0
+            var sc = -streamFailureTier(for: st) * 1500
             if let orig, streamMatchesCountryTag(b, iso: orig) { sc += 55 }
             if isMulti(b) { sc += 45 }
             if isExplicitVostfr(b) { sc += 40 }
@@ -2791,8 +2864,11 @@ final class StremioClient {
         wantAudioDesc: Bool = false
     ) -> Int? {
         guard streams.count > 1 else { return nil }
-        let candidates = streams.indices.filter { !excludedIndices.contains($0) && streams[$0].playableURL != nil }
-        guard !candidates.isEmpty else { return nil }
+        let allCandidates = streams.indices.filter { !excludedIndices.contains($0) && streams[$0].playableURL != nil }
+        guard !allCandidates.isEmpty else { return nil }
+        let healthyCandidates = allCandidates.filter { streamFailureTier(for: streams[$0]) == 0 }
+        let nonHiddenCandidates = allCandidates.filter { streamFailureTier(for: streams[$0]) < 2 }
+        let candidates = !healthyCandidates.isEmpty ? healthyCandidates : (!nonHiddenCandidates.isEmpty ? nonHiddenCandidates : allCandidates)
 
         if wantAudioDesc {
             let adScored = candidates.map { idx -> (Int, Int) in
