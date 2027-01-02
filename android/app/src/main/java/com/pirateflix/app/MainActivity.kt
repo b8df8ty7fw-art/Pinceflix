@@ -613,10 +613,11 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                         .fillMaxWidth()
                         .background(Color(0xFF08080D))
                 ) {
-                    val isCompactTv = maxWidth < 1060.dp && !tvProfile
+                    val isUltraCompactTv = maxWidth < 920.dp && !tvProfile
+                    val isCompactTv = maxWidth < 1080.dp && !tvProfile
                     val pillFont = if (isCompactTv) 10.5.sp else 12.sp
-                    val pillIcon = if (isCompactTv) 12.dp else 14.dp
-                    val pillPadH = if (isCompactTv) 7.dp else 10.dp
+                    val pillIcon = if (isUltraCompactTv) 16.dp else if (isCompactTv) 13.dp else 14.dp
+                    val pillPadH = if (isUltraCompactTv) 9.dp else if (isCompactTv) 7.dp else 10.dp
                     val pillPadV = if (isCompactTv) 6.dp else 8.dp
                     val pillGap = if (isCompactTv) 4.dp else 6.dp
                     Row(
@@ -675,7 +676,9 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                                 val tabReq = tabRequesters[idx]
                                 val prevReq = if (pos > 0) tabRequesters[tabs[pos - 1].first] else null
                                 val nextReq = if (pos < tabs.lastIndex) tabRequesters[tabs[pos + 1].first] else profileFocusRequester
-                                val displayTitle = if (isCompactTv && idx == 4) "Réglages" else title
+                                val shortLabel = if (idx == 4) AppBrandTheme.brandName else title
+                                val isSelTab = appState.selectedTab == idx
+                                val displayTitle = if (isUltraCompactTv && !isSelTab) "" else shortLabel
                                 val navMod = Modifier.focusProperties {
                                     left = prevReq ?: FocusRequester.Cancel
                                     if (nextReq != null) right = nextReq
@@ -683,7 +686,7 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                                 PirateFlixFocusPill(
                                     text = displayTitle,
                                     icon = icon,
-                                    selected = appState.selectedTab == idx,
+                                    selected = isSelTab,
                                     onClick = {
                                         appState.recordUserActivity()
                                         if (idx == 0 && appState.selectedTab == 0) appState.homeScrollToTopNonce++
@@ -692,8 +695,8 @@ private fun MainShell(appState: AppState, isOccluded: Boolean = false) {
                                     modifier = (if (tabReq != null) Modifier.focusRequester(tabReq) else Modifier).then(navMod),
                                     fontSize = pillFont,
                                     iconSize = pillIcon,
-                                    iconSpacing = if (isCompactTv) 4.dp else 5.dp,
-                                    horizontalPadding = pillPadH,
+                                    iconSpacing = if (displayTitle.isEmpty()) 0.dp else if (isCompactTv) 4.dp else 5.dp,
+                                    horizontalPadding = if (displayTitle.isEmpty()) 8.dp else pillPadH,
                                     verticalPadding = pillPadV
                                 )
                             }

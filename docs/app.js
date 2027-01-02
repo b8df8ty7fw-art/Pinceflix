@@ -98,7 +98,7 @@
   const webLogoCache = new Map();
   const webStreamsCache = new Map();
   const webSubsCache = new Map();
-  const APP_VERSION = "7.4.0";
+  const APP_VERSION = "7.4.1";
 
   // Formatage universel de la durée d'un film ("136", "136 min", "2h16min", "2h 16m" -> "2h 16min" ou "52 min")
   function formatMovieRuntimeFr(raw) {
@@ -3624,6 +3624,8 @@
         const sp = btn.querySelector("span");
         if (sp) sp.textContent = label;
         else btn.textContent = label;
+        btn.setAttribute("aria-label", label);
+        btn.setAttribute("title", label);
       });
     };
     setLabel("home", tv ? "TV en direct" : "Accueil");
@@ -3633,6 +3635,7 @@
     document.querySelectorAll('.nav-btn[data-tab="random"], .nav-btn[data-tab="cinechat"], .nav-btn[data-tab="calendar"], .nav-btn[data-tab="alphanema"]').forEach(btn => {
       btn.classList.toggle("hidden", tv);
     });
+    if (typeof syncTopNavCompactMode === "function") requestAnimationFrame(syncTopNavCompactMode);
 
     const searchInput = document.getElementById("search-input");
     if (searchInput) {
@@ -3777,7 +3780,34 @@
     }
     if (tab === "home") startHeroAutoSlide();
     else stopHeroAutoSlide();
+    requestAnimationFrame(syncTopNavCompactMode);
   }
+
+  function syncTopNavCompactMode() {
+    const topBar = document.querySelector(".top-bar");
+    const topNav = document.querySelector(".top-nav");
+    if (!topBar || !topNav) return;
+    if (getComputedStyle(topNav).display === "none") {
+      topBar.classList.remove("is-compact-icons");
+      return;
+    }
+    const vw = window.innerWidth || 0;
+    const vh = window.innerHeight || 0;
+    // Sur tablettes / paysages courts (<1240px ou hauteur <= 540px), le CSS compact s'applique directement
+    if (vw < 1240 || (vw > vh && vh <= 540)) {
+      topBar.classList.add("is-compact-icons");
+      return;
+    }
+    // Sur grands écrans (>=1240px) : tester si tout rentre à l'aise sur 1 seule ligne ; sinon basculer en mode icônes compactes automatiquement !
+    topBar.classList.remove("is-compact-icons");
+    const navOverflow = topNav.scrollWidth > topNav.clientWidth + 2;
+    const barOverflow = topBar.scrollWidth > topBar.clientWidth + 2;
+    if (navOverflow || barOverflow) {
+      topBar.classList.add("is-compact-icons");
+    }
+  }
+  window.addEventListener("resize", () => requestAnimationFrame(syncTopNavCompactMode), { passive: true });
+  window.addEventListener("orientationchange", () => setTimeout(syncTopNavCompactMode, 120), { passive: true });
 
   document.querySelectorAll(".nav-btn").forEach(btn => btn.addEventListener("click", () => switchTab(btn.dataset.tab)));
 
@@ -18606,11 +18636,13 @@ Valeurs autorisées pour "media_type" : "movie" (film / film d'animation) ou "tv
     });
     document.querySelectorAll('.nav-btn[data-tab="settings"]').forEach(btn => {
       const sp = btn.querySelector("span");
-      const isBottom = Boolean(btn.closest(".bottom-nav"));
-      const label = isBottom ? brandName : `Mon ${brandName}`;
+      const label = brandName;
       if (sp) sp.textContent = label;
       else btn.textContent = label;
+      btn.setAttribute("aria-label", label);
+      btn.setAttribute("title", label);
     });
+    if (typeof syncTopNavCompactMode === "function") requestAnimationFrame(syncTopNavCompactMode);
     const lblIntro = document.getElementById("lbl-set-intro");
     if (lblIntro) lblIntro.textContent = `Jouer l'intro ${brandName.toUpperCase()} au démarrage`;
     const setThemeEl = document.getElementById("set-app-theme");

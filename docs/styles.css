@@ -383,14 +383,14 @@ button, a.btn-secondary {
 .top-bar {
   position: sticky; top: 0; z-index: 20;
   background: rgba(11,11,15,0.97);
-  display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  padding: 10px 20px; border-bottom: 1px solid rgba(255,255,255,0.08);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 9px 18px; border-bottom: 1px solid rgba(255,255,255,0.08);
   flex-wrap: nowrap;
 }
 .top-bar .brand-logo {
   flex: 0 0 auto;
   white-space: nowrap;
-  font-size: 1.18rem;
+  font-size: 1.12rem;
 }
 
 .top-nav {
@@ -398,13 +398,13 @@ button, a.btn-secondary {
   flex: 1 1 auto;
   justify-content: center;
   align-items: center;
-  gap: 6px;
+  gap: clamp(3px, 0.45vw, 7px);
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  overflow: visible;
+  flex-wrap: nowrap;
 }
 .top-nav::-webkit-scrollbar { display: none; }
-@media (min-width: 720px) {
+@media (min-width: 720px), (orientation: landscape) and (min-width: 560px) and (max-height: 520px) {
   .top-nav { display: flex; }
   .bottom-nav { display: none !important; }
   .app-shell { padding-bottom: 24px; }
@@ -413,14 +413,28 @@ button, a.btn-secondary {
 .nav-btn {
   background: transparent;
   color: var(--muted);
-  padding: 8px 13px;
+  padding: 7px clamp(8px, 0.8vw, 12px);
   border-radius: 999px;
+  border: 1px solid transparent;
   white-space: nowrap;
   flex-shrink: 0;
-  font-size: 0.88rem;
+  font-size: clamp(0.76rem, 0.92vw, 0.86rem);
   font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.18s ease, color 0.18s ease, padding 0.18s ease, border-color 0.18s ease;
 }
-.nav-btn.active { color: #fff; background: rgba(var(--accent-rgb),0.22); }
+.nav-btn.active {
+  color: #fff;
+  background: rgba(var(--accent-rgb), 0.24);
+  border-color: rgba(var(--accent-rgb), 0.55);
+}
+.top-nav .nav-svg {
+  width: 17px;
+  height: 17px;
+}
 
 .active-avatar-btn {
   flex: 0 0 auto;
@@ -456,20 +470,112 @@ button, a.btn-secondary {
 }
 .active-avatar-name {
   display: none;
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   font-weight: 800;
   padding-right: 8px;
   white-space: nowrap;
 }
-@media (min-width: 720px) {
+@media (min-width: 1040px) and (min-height: 541px) {
   .active-avatar-btn { padding: 4px 12px 4px 5px; }
   .active-avatar-name { display: inline; }
 }
 
-@media (min-width: 720px) and (max-width: 1080px) {
-  .top-bar { gap: 6px; padding: 8px 10px; }
-  .top-nav { gap: 2px; }
-  .top-nav .nav-btn { padding: 7px 8px; font-size: 0.78rem; }
+/* Mode compact intelligent sur la barre supérieure (paysage mobile, tablettes, fenêtres moyennes ou garde-fou overflow) :
+   exactement la même ergonomie épurée que la barre inférieure (icônes seules sur inactifs + nom déplié sur l'onglet actif !) */
+.top-bar.is-compact-icons {
+  gap: 8px;
+  padding: 7px 12px;
+}
+.top-bar.is-compact-icons .top-nav {
+  gap: 4px;
+}
+.top-bar.is-compact-icons .top-nav .nav-btn {
+  padding: 7px 9px;
+  min-height: 36px;
+  gap: 0;
+}
+.top-bar.is-compact-icons .top-nav .nav-btn:not(.active):not(:focus-visible) span {
+  display: none;
+}
+.top-bar.is-compact-icons .top-nav .nav-btn.active,
+.top-bar.is-compact-icons .top-nav .nav-btn:focus-visible {
+  gap: 6px;
+  padding: 7px 12px;
+  font-size: 0.8rem;
+}
+.top-bar.is-compact-icons .top-nav .nav-btn.active span,
+.top-bar.is-compact-icons .top-nav .nav-btn:focus-visible span {
+  display: inline-block;
+  max-width: 104px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html[data-theme="pirateflix"] .top-bar.is-compact-icons .brand-logo span {
+  display: none;
+}
+.top-bar.is-compact-icons .active-avatar-btn {
+  padding: 3px;
+  min-height: 34px;
+}
+.top-bar.is-compact-icons .active-avatar-name {
+  display: none !important;
+}
+
+@media (max-width: 1239px), (orientation: landscape) and (max-height: 540px) {
+  .top-bar {
+    gap: 8px;
+    padding: 7px 12px;
+  }
+  .top-nav {
+    gap: 4px;
+  }
+  .top-nav .nav-btn {
+    padding: 7px 9px;
+    min-height: 36px;
+    gap: 0;
+  }
+  .top-nav .nav-btn:not(.active):not(:focus-visible) span {
+    display: none;
+  }
+  .top-nav .nav-btn.active,
+  .top-nav .nav-btn:focus-visible {
+    gap: 6px;
+    padding: 7px 12px;
+    font-size: 0.8rem;
+  }
+  .top-nav .nav-btn.active span,
+  .top-nav .nav-btn:focus-visible span {
+    display: inline-block;
+    max-width: 104px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 960px), (orientation: landscape) and (max-height: 540px) {
+  .top-bar {
+    gap: 6px;
+    padding: 6px 10px;
+  }
+  html[data-theme="pirateflix"] .top-bar .brand-logo span {
+    display: none;
+  }
+  .top-bar .active-avatar-btn {
+    padding: 3px;
+    min-height: 34px;
+  }
+  .top-bar .active-avatar-name {
+    display: none !important;
+  }
+  .top-nav .nav-btn {
+    padding: 6px 8px;
+    min-height: 34px;
+  }
+  .top-nav .nav-btn.active,
+  .top-nav .nav-btn:focus-visible {
+    padding: 6px 11px;
+    font-size: 0.78rem;
+  }
 }
 
 .bottom-nav {

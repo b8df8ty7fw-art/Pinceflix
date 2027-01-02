@@ -282,12 +282,12 @@ private struct TVRootShell: View {
 
                     Spacer(minLength: 10)
 
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         ForEach(activeTabs) { tab in
                             let isSelected = (selectedTab == tab)
                             let labelText: String = {
                                 if !tvProfile {
-                                    return tab == .settings ? "Mon \(appState.brandName)" : tab.rawValue
+                                    return tab == .settings ? appState.brandName : tab.rawValue
                                 }
                                 switch tab {
                                 case .home: return "TV en direct"
@@ -297,7 +297,7 @@ private struct TVRootShell: View {
                                 case .random: return "Au hasard"
                                 case .cinechat: return "CinéChat"
                                 case .alphanema: return "Alphanéma"
-                                case .settings: return "Mon \(appState.brandName)"
+                                case .settings: return appState.brandName
                                 }
                             }()
                             let labelIcon: String = {
@@ -333,7 +333,7 @@ private struct TVRootShell: View {
                                 .fixedSize(horizontal: true, vertical: false)
                             }
                             .focused($focusedTopTarget, equals: .tab(tab))
-                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: isSelected, horizontalPadding: 14, verticalPadding: 9))
+                            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: isSelected, horizontalPadding: 12, verticalPadding: 9))
                             .accessibilityAddTraits(isSelected ? .isSelected : [])
                         }
                     }
