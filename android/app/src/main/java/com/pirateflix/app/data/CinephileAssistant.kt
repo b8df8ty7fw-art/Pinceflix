@@ -92,7 +92,8 @@ object CinephileAssistant {
         RandomStyleOption("documentary", "Documentaire", "Documentary", "99", "99", keywords = listOf("documentaire", "docu", "reportage")),
         RandomStyleOption("mystery", "Mystère", "Mystery", "9648", "9648", keywords = listOf("mystere", "enigme", "secret", "disparition", "etrange")),
         RandomStyleOption("family", "Famille / Jeunesse", "Family", "10751", "10751", keywords = listOf("famille", "familial", "enfant", "enfants", "jeunesse")),
-        RandomStyleOption("music", "Musique", "Music", "10402", "10402", keywords = listOf("musique", "musical", "concert", "chanson", "rock", "jazz"))
+        RandomStyleOption("music", "Musique", "Music", "10402", "10402", keywords = listOf("musique", "musical", "concert", "chanson", "rock", "jazz")),
+        RandomStyleOption("arabic", "🌙 Arabe & Ramadan", "Drama", null, null, origLang = "ar", keywords = listOf("arabe", "arabes", "arabic", "ramadan", "egyptien", "egyptienne", "egypte", "liban", "syrie", "maroc", "tunisie", "algerie", "maghreb", "oriental", "shahid", "mbc"))
     )
 
     fun styleByKey(key: String?): RandomStyleOption =
@@ -125,6 +126,9 @@ object CinephileAssistant {
         }
         if (styleKey == "kdrama") {
             return item.originalLanguage.equals("ko", ignoreCase = true) || blob.contains("kdrama") || blob.contains("coree")
+        }
+        if (styleKey == "arabic") {
+            return item.originalLanguage.equals("ar", ignoreCase = true) || blob.contains("arabe") || blob.contains("arabic") || blob.contains("ramadan")
         }
         val fr = foldText(opt.label)
         val en = foldText(opt.cinemetaGenre ?: "")
@@ -219,6 +223,53 @@ object CinephileAssistant {
         Triple("tt1527788", "The Man from Nowhere", "2010" to "7.7"),
         Triple("tt0468492", "The Host", "2006" to "7.1"),
         Triple("tt0386064", "Frères de sang", "2004" to "8.0")
+    )
+
+    internal val arabicSeriesPool = listOf(
+        Triple("tt7008074", "Al Hayba", "2017" to "7.4"),
+        Triple("tt1497510", "Bab Al-Hara", "2006" to "7.6"),
+        Triple("tt28182734", "Al-Hashashin (The Assassins)", "2024" to "8.0"),
+        Triple("tt27196846", "Gaafar El Omda", "2023" to "7.5"),
+        Triple("tt12214694", "El Ekhteyar (The Choice)", "2020" to "8.3"),
+        Triple("tt5817184", "Grand Hotel", "2016" to "8.5"),
+        Triple("tt12411074", "Paranormal (Ma Waraa Al Tabiaa)", "2020" to "8.0"),
+        Triple("tt14609510", "AlRawabi School for Girls", "2021" to "7.3"),
+        Triple("tt15452432", "Finding Ola", "2022" to "7.6"),
+        Triple("tt10655640", "Dollar", "2019" to "7.1"),
+        Triple("tt2063241", "Omar", "2012" to "9.1"),
+        Triple("tt2364042", "El Kebeer Awy", "2010" to "8.3"),
+        Triple("tt3180758", "Al-Zir Salim", "2000" to "8.9"),
+        Triple("tt12197074", "El-Nehaya (The End)", "2020" to "6.8"),
+        Triple("tt14466246", "Le'bet Newton (Newton's Cradle)", "2021" to "7.9"),
+        Triple("tt12198220", "B 100 Wesh", "2020" to "8.1"),
+        Triple("tt27219129", "Taht El Wesaya", "2023" to "8.1"),
+        Triple("tt27203122", "Kamel El Adad", "2023" to "7.7"),
+        Triple("tt14502080", "El Maddah", "2021" to "7.4"),
+        Triple("tt1706678", "Choufli Hal", "2005" to "8.7"),
+        Triple("tt14474352", "2020", "2021" to "7.5"),
+        Triple("tt15255924", "Salon Zahra", "2021" to "7.0"),
+        Triple("tt26345258", "Al Thaman", "2023" to "7.2"),
+        Triple("tt0439398", "Tash Ma Tash", "1993" to "8.2")
+    )
+    internal val arabicMoviesPool = listOf(
+        Triple("tt8267604", "Capharnaüm", "2018" to "8.4"),
+        Triple("tt1255953", "Incendies", "2010" to "8.3"),
+        Triple("tt3461252", "The Blue Elephant (Al-Feel Al-Azraq)", "2014" to "8.0"),
+        Triple("tt9809300", "The Blue Elephant 2", "2019" to "7.9"),
+        Triple("tt0425326", "L'Immeuble Yacoubian", "2006" to "7.4"),
+        Triple("tt2258858", "Wadjda", "2012" to "7.5"),
+        Triple("tt0825236", "Caramel", "2007" to "7.1"),
+        Triple("tt1772424", "Et maintenant, on va où ?", "2011" to "7.4"),
+        Triple("tt3170902", "Theeb", "2014" to "7.5"),
+        Triple("tt5540188", "Le Caire confidentiel", "2017" to "7.0"),
+        Triple("tt15452062", "La Conspiration du Caire", "2022" to "7.1"),
+        Triple("tt9052870", "Papicha", "2019" to "7.1"),
+        Triple("tt17679584", "Le Bleu du caftan", "2022" to "7.7"),
+        Triple("tt10199664", "Adam", "2019" to "7.4"),
+        Triple("tt10360862", "L'Homme qui a vendu sa peau", "2020" to "7.0"),
+        Triple("tt10715148", "Kira & El Gin", "2022" to "7.6"),
+        Triple("tt4851630", "Welad Rizk", "2015" to "7.3"),
+        Triple("tt1671453", "Asal Eswed", "2010" to "8.1")
     )
 
     private data class TopicEntry(
@@ -592,6 +643,21 @@ object CinephileAssistant {
                         originalLanguage = "ko"
                     )
                 }
+            } else if (styleKey == "arabic") {
+                val src = if (type == "series") arabicSeriesPool else arabicMoviesPool
+                src.map { (id, name, yrRate) ->
+                    MetaPreview(
+                        id = id,
+                        type = type,
+                        name = name,
+                        poster = "https://images.metahub.space/poster/medium/$id/img",
+                        background = "https://images.metahub.space/background/medium/$id/img",
+                        releaseInfo = yrRate.first,
+                        imdbRating = yrRate.second,
+                        genres = listOf("Arabe & Ramadan", "Drame"),
+                        originalLanguage = "ar"
+                    )
+                }
             } else {
                 StremioClient.getString("https://v3-cinemeta.strem.io/catalog/$type/top/genre=$encGenre&skip=$skip1.json")
                     ?.let { parseCinemetaMetas(it, type) } ?: emptyList()
@@ -599,7 +665,10 @@ object CinephileAssistant {
         }
         val d2 = async {
             if (styleKey == "kdrama") emptyList()
-            else StremioClient.getString("https://v3-cinemeta.strem.io/catalog/$type/top/genre=$encGenre&skip=$skip2.json")
+            else if (styleKey == "arabic") {
+                StremioClient.getString("https://94c8cb9f702d-tmdb-addon.baby-beamup.club/%7B%22language%22%3A%22fr-FR%22%7D/catalog/$type/tmdb.language/genre=Arabic.json")
+                    ?.let { parseCinemetaMetas(it, type).map { m -> m.copy(originalLanguage = "ar") } } ?: emptyList()
+            } else StremioClient.getString("https://v3-cinemeta.strem.io/catalog/$type/top/genre=$encGenre&skip=$skip2.json")
                 ?.let { parseCinemetaMetas(it, type) } ?: emptyList()
         }
         val d3 = async {
@@ -612,7 +681,9 @@ object CinephileAssistant {
             val key = apiKey?.trim()
             if (!key.isNullOrEmpty()) {
                 val ep = if (type == "movie") "movie" else "tv"
-                val gParam = if (styleKey != "all") {
+                val gParam = if (styleKey == "kdrama" || styleKey == "arabic") {
+                    null
+                } else if (styleKey != "all") {
                     if (type == "movie") opt.tmdbMovieGenre else opt.tmdbTvGenre
                 } else {
                     val pool = if (type == "movie") listOf("28","12","16","35","80","99","18","14","36","27","9648","10749","878","53","10752","37")
@@ -620,15 +691,16 @@ object CinephileAssistant {
                     pool.random()
                 }
                 val sort = listOf("vote_average.desc", "vote_count.desc", "popularity.desc", "primary_release_date.desc").random()
-                val page = (1..35).random()
-                val minY = (1965..2022).random()
+                val page = (1..(if (styleKey == "arabic") 10 else 35)).random()
+                val minY = if (styleKey == "arabic" || styleKey == "kdrama") 1995 else (1965..2022).random()
+                val minVotes = if (styleKey == "arabic") 5 else 25
                 val dateParam = if (type == "movie") "primary_release_date.gte=$minY-01-01" else "first_air_date.gte=$minY-01-01"
                 val langParam = opt.origLang?.let { "&with_original_language=$it" } ?: ""
                 val gQ = gParam?.let { "&with_genres=$it" } ?: ""
                 parseTmdbSimple(
-                    StremioClient.getString("https://api.themoviedb.org/3/discover/$ep?api_key=$key&language=fr-FR$gQ&sort_by=$sort&vote_count.gte=25&$dateParam$langParam&page=$page"),
+                    StremioClient.getString("https://api.themoviedb.org/3/discover/$ep?api_key=$key&language=fr-FR$gQ&sort_by=$sort&vote_count.gte=$minVotes&$dateParam$langParam&page=$page"),
                     type
-                )
+                ).map { m -> if (opt.origLang != null) m.copy(originalLanguage = opt.origLang) else m }
             } else emptyList()
         }
 
@@ -801,6 +873,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
 
     private val cloudConceptRules: List<Triple<String, Regex, List<String>>> = listOf(
         Triple("kdrama", Regex("\\b(k[\\s-]?dramas?|coreen\\w*|coree|seoul|chaebols?)\\b"), listOf("south korean","korean")),
+        Triple("arabic", Regex("\\b(arabes?|arabic|ramadan|egypt\\w*|liban\\w*|syri\\w*|maroc\\w*|tunis\\w*|alger\\w*|maghreb\\w*|oriental\\w*)\\b"), listOf("arabic","egyptian","ramadan")),
         Triple("pdg", Regex("\\b(pdg|patron\\w*|boss|milliardair\\w*|chaebols?|conglomerat\\w*|entrepris\\w*|dirigeant\\w*|riche\\w*)\\b"), listOf("ceo","chaebol","billionaire")),
         Triple("famille", Regex("\\b(famill\\w*|parents?|pere|mere|frere\\w*|soeur\\w*|dynasti\\w*)\\b"), listOf("family","dynasty")),
         Triple("heritage", Regex("\\b(heritag\\w*|heritier\\w*|succession|testament)\\b"), listOf("inheritance","heir")),

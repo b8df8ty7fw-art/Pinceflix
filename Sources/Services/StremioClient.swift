@@ -954,7 +954,7 @@ final class StremioClient {
         let blob = "\(title) \(id)".lowercased()
         let banned = [
             "vf cor", "vostfr cor", "bollywood", "hindi", "indien", "indian", "turc", "turkish",
-            "arabe", "arabic", "russe", "russian", "polonais", "polish", "latino", "dublado",
+            "russe", "russian", "polonais", "polish", "latino", "dublado",
             "adult", "xxx", "18+", "erotic", "hentai",
             "calendar", "last videos", "watchlist", "cinemeta search", "tmdb.search", "tmdb.year", "tmdb.language"
         ]
@@ -1105,6 +1105,8 @@ final class StremioClient {
             ("builtin_romance_s", "Romance — Séries", "series", "https://v3-cinemeta.strem.io/catalog/series/top/genre=Romance"),
             ("builtin_kdrama_m", "K-Drama — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=\(k)&language=fr-FR&with_original_language=ko&sort_by=popularity.desc"),
             ("builtin_kdrama_s", "K-Drama — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=\(k)&language=fr-FR&with_original_language=ko&sort_by=popularity.desc"),
+            ("builtin_arabic_s", "🌙 Séries Arabes & Ramadan (VO / VF)", "series", "https://api.themoviedb.org/3/discover/tv?api_key=\(k)&language=fr-FR&with_original_language=ar&sort_by=popularity.desc"),
+            ("builtin_arabic_m", "🌙 Films Arabes (VO / VF)", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=\(k)&language=fr-FR&with_original_language=ar&sort_by=popularity.desc"),
             // ANIMÉS 100 % JAPONAIS UNIQUEMENT (with_original_language=ja)
             ("builtin_anime_m", "Animés japonais — Films", "movie", "https://api.themoviedb.org/3/discover/movie?api_key=\(k)&language=fr-FR&with_genres=16&with_original_language=ja&sort_by=popularity.desc"),
             ("builtin_anime_s", "Animés japonais — Séries", "series", "https://api.themoviedb.org/3/discover/tv?api_key=\(k)&language=fr-FR&with_genres=16&with_original_language=ja&sort_by=popularity.desc"),
@@ -1181,6 +1183,8 @@ final class StremioClient {
             ("builtin_romance_s", "Romance — Séries", "series", "https://v3-cinemeta.strem.io/catalog/series/top/genre=Romance", "none"),
             ("builtin_kdrama_m", "K-Drama — Films", "movie", "\(Self.publicTmdbAddonBase)/catalog/movie/tmdb.language/genre=Korean", "none"),
             ("builtin_kdrama_s", "K-Drama — Séries", "series", "\(Self.publicTmdbAddonBase)/catalog/series/tmdb.language/genre=Korean", "none"),
+            ("builtin_arabic_s", "🌙 Séries Arabes & Ramadan (VO / VF)", "series", "\(Self.publicTmdbAddonBase)/catalog/series/tmdb.language/genre=Arabic", "none"),
+            ("builtin_arabic_m", "🌙 Films Arabes (VO / VF)", "movie", "\(Self.publicTmdbAddonBase)/catalog/movie/tmdb.language/genre=Arabic", "none"),
             // ANIMÉS 100 % JAPONAIS UNIQUEMENT
             ("builtin_anime_m", "Animés japonais — Films", "movie", "\(Self.publicTmdbAddonBase)/catalog/movie/tmdb.language/genre=Japanese", "jp_anime"),
             ("builtin_anime_s", "Animés japonais — Séries", "series", "https://anime-kitsu.strem.fun/catalog/anime/kitsu-anime-trending", "none"),
@@ -1263,7 +1267,7 @@ final class StremioClient {
             return await withTaskGroup(of: (Int, HomeRow?).self) { group in
                 for (idx, sp) in specs.enumerated() {
                     group.addTask {
-                        let combined: [MetaPreview]
+                        var combined: [MetaPreview]
                         if !sp.baseUrl.contains("api.themoviedb.org") {
                             let u1 = self.paginatedPublicURL(sp.baseUrl, skip: 0)
                             let u2 = self.paginatedPublicURL(sp.baseUrl, skip: 20)
@@ -1277,6 +1281,13 @@ final class StremioClient {
                             let a = (await p1?.results ?? []).map { $0.toMetaPreview(type: sp.type) }
                             let b = (await p2?.results ?? []).map { $0.toMetaPreview(type: sp.type) }
                             combined = dedupeLimit(a + b, limit: maxItems)
+                        }
+                        if (sp.id == "builtin_arabic_s" || sp.id == "builtin_arabic_m") && combined.count < 10 {
+                            let src = (sp.id == "builtin_arabic_s") ? CinephileAssistant.arabicSeriesPool : CinephileAssistant.arabicMoviesPool
+                            let fb = src.map { (id, nm, yr, rt) in
+                                MetaPreview(id: id, type: sp.type, name: nm, poster: "https://images.metahub.space/poster/medium/\(id)/img", background: "https://images.metahub.space/background/medium/\(id)/img", description: nil, releaseInfo: yr, imdbRating: rt, genres: ["Arabe & Ramadan"])
+                            }
+                            combined = dedupeLimit(combined + fb, limit: maxItems)
                         }
                         guard !combined.isEmpty else { return (idx, nil) }
                         return (idx, HomeRow(id: sp.id, title: sp.title, type: sp.type, items: combined))
@@ -1303,7 +1314,14 @@ final class StremioClient {
                     }()
                     let raw = (await p1?.metas ?? []) + (await p2?.metas ?? [])
                     let filtered = self.applyPublicFilter(raw, kind: sp.filterKind, kidsMode: kidsMode)
-                    let combined = dedupeLimit(filtered, limit: maxItems)
+                    var combined = dedupeLimit(filtered, limit: maxItems)
+                    if (sp.id == "builtin_arabic_s" || sp.id == "builtin_arabic_m") && combined.count < 10 {
+                        let src = (sp.id == "builtin_arabic_s") ? CinephileAssistant.arabicSeriesPool : CinephileAssistant.arabicMoviesPool
+                        let fb = src.map { (id, nm, yr, rt) in
+                            MetaPreview(id: id, type: sp.type, name: nm, poster: "https://images.metahub.space/poster/medium/\(id)/img", background: "https://images.metahub.space/background/medium/\(id)/img", description: nil, releaseInfo: yr, imdbRating: rt, genres: ["Arabe & Ramadan"])
+                        }
+                        combined = dedupeLimit(combined + fb, limit: maxItems)
+                    }
                     guard !combined.isEmpty else { return (idx, nil) }
                     return (idx, HomeRow(id: sp.id, title: sp.title, type: sp.type, items: combined))
                 }
@@ -1891,17 +1909,26 @@ final class StremioClient {
     static func inferOriginalLanguage(raw: String?, country: String?, language: String?, id: String) -> String? {
         if let r = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
            (2...3).contains(r.count), r != "und" {
-            return r
+            return (r == "ara" || r == "arb") ? "ar" : r
         }
         let lid = id.lowercased()
         if lid.hasPrefix("kitsu:") || lid.hasPrefix("mal:") { return "ja" }
         let c = (country ?? "").lowercased()
         let l = (language ?? "").lowercased()
         let combined = "\(l) \(c)"
+        if combined.contains("arabic") || combined.contains("arabe") || combined.contains("egypt") || combined.contains("égypte")
+            || combined.contains("leban") || combined.contains("liban") || combined.contains("syria") || combined.contains("syrie")
+            || combined.contains("moroc") || combined.contains("maroc") || combined.contains("tunis") || combined.contains("alger")
+            || combined.contains("algér") || combined.contains("saudi") || combined.contains("arabie") || combined.contains("emirat")
+            || combined.contains("émirat") || combined.contains("kuwait") || combined.contains("koweït") || combined.contains("jordan")
+            || combined.contains("qatar") || combined.contains("iraq") || combined.contains("irak") || combined.contains("palestin")
+            || ["eg", "lb", "sy", "ma", "tn", "dz", "sa", "ae", "kw", "jo", "qa", "iq", "ps", "om", "bh", "ye", "ly", "sd"].contains(c) {
+            return "ar"
+        }
         if combined.contains("japan") || combined.contains("japon") || c == "jp" { return "ja" }
         if combined.contains("korea") || combined.contains("corée") || combined.contains("coree") || c == "kr" { return "ko" }
         if combined.contains("china") || combined.contains("chine") || combined.contains("mandarin") || combined.contains("cantonese") || combined.contains("taiwan") || combined.contains("hong kong") || ["cn", "tw", "hk"].contains(c) { return "zh" }
-        if combined.contains("spain") || combined.contains("espagne") || combined.contains("spanish") || combined.contains("mexico") || combined.contains("mexique") || ["es", "mx", "ar", "co"].contains(c) { return "es" }
+        if combined.contains("spain") || combined.contains("espagne") || combined.contains("spanish") || combined.contains("mexico") || combined.contains("mexique") || ["es", "mx", "co"].contains(c) { return "es" }
         if combined.contains("german") || combined.contains("allemagne") || ["de", "at"].contains(c) { return "de" }
         if combined.contains("ital") || c == "it" { return "it" }
         if combined.contains("turkey") || combined.contains("turquie") || combined.contains("turkish") || c == "tr" { return "tr" }
@@ -1980,7 +2007,9 @@ final class StremioClient {
         case "no", "nor": return hasRegexWord(b, "\\b(nor|norwegian|norvégien)\\b") || b.contains("🇳🇴")
         case "pl", "pol": return hasRegexWord(b, "\\b(pol|polish|polonais)\\b") || b.contains("🇵🇱")
         case "nl", "nld", "dut": return hasRegexWord(b, "\\b(dut|nld|dutch|néerlandais)\\b") || b.contains("🇳🇱")
-        case "ar", "ara": return hasRegexWord(b, "\\b(ara|arabic|arabe)\\b")
+        case "ar", "ara", "arb":
+            return hasRegexWord(b, #"\b(ar|ara|arb|arab|arabic|arabe|egypt|egyptian|shahid|mbc|osn|watchit|ramadan)\b|[\u0600-\u06FF]"#)
+                || b.contains("🇸🇦") || b.contains("🇪🇬") || b.contains("🇱🇧") || b.contains("🇲🇦") || b.contains("🇹🇳") || b.contains("🇩🇿") || b.contains("🇦🇪") || b.contains("🇸🇾")
         case "fr", "fre", "fra": return hasRegexWord(b, "\\b(vff|vfq|vfi|vf2|vf|truefrench|french|fre|fra|français|francais)\\b") || b.contains("🇫🇷")
         default: return hasRegexWord(b, "\\b\(NSRegularExpression.escapedPattern(for: c))\\b")
         }
@@ -1992,10 +2021,13 @@ final class StremioClient {
         }
         let orig = origIso?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let orig, streamMatchesCountryTag(b, iso: orig) { return false }
-        let otherIsos = ["de", "es", "it", "ru", "pt", "pl", "tr", "hi", "zh", "ja", "ko", "en"].filter { $0 != orig }
+        let otherIsos = ["de", "es", "it", "ru", "pt", "pl", "tr", "hi", "zh", "ja", "ko", "ar", "en"].filter { $0 != orig }
         return otherIsos.contains { iso in
             if iso == "en" {
                 return (orig != nil && orig != "en") && hasRegexWord(b, "\\b(eng|english|dub|dubbed)\\b")
+            }
+            if iso == "ar" {
+                return (orig != nil && orig != "ar") && hasRegexWord(b, "\\b(arabic|arabe)\\b")
             }
             return streamMatchesCountryTag(b, iso: iso)
         }
@@ -2937,6 +2969,11 @@ final class StremioClient {
         func isValidVostfr(_ b: String) -> Bool {
             if orig == "fr" { return isVfAudio(b) }
             if streamHasOtherForeignDubOnly(b, origIso: orig) { return false }
+            if orig == "ar" {
+                // Pour les séries/films arabes (Ramadan, etc.), autoriser directement la VO Arabe même sans sous-titres FR externes !
+                if streamMatchesCountryTag(b, iso: "ar") || isMulti(b) || isExplicitVostfr(b) { return true }
+                return !isVfOnly(b)
+            }
             if isExplicitVostfr(b) { return true }
             if isMulti(b) { return true }
             if hasExtFrSubs && !isVfOnly(b) { return true }
@@ -4238,5 +4275,394 @@ extension StremioClient {
             filmography: credits,
             directorBuckets: buckets
         )
+    }
+
+    // ==================== MOTEUR SAGA / FRANCHISE (DATES DE SORTIE + ORDRE SCÉNARISTIQUE) ====================
+    struct SagaEntry: Identifiable, Hashable {
+        let id: String
+        let type: String
+        let name: String
+        let releaseDate: String
+        let storyOrder: Double
+        let storyNote: String
+        let poster: String?
+        let background: String?
+
+        init(id: String, type: String, name: String, releaseDate: String, storyOrder: Double, storyNote: String = "", poster: String? = nil, background: String? = nil) {
+            self.id = id
+            self.type = type
+            self.name = name
+            self.releaseDate = releaseDate
+            self.storyOrder = storyOrder
+            self.storyNote = storyNote
+            self.poster = poster
+            self.background = background
+        }
+
+        func toPreview(releaseDisplayOverride: String? = nil) -> MetaPreview {
+            MetaPreview(
+                id: id,
+                type: type,
+                name: name,
+                poster: poster ?? "https://images.metahub.space/poster/medium/\(id)/img",
+                background: background ?? "https://images.metahub.space/background/medium/\(id)/img",
+                description: nil,
+                releaseInfo: releaseDisplayOverride ?? (releaseDate.isEmpty ? nil : releaseDate),
+                imdbRating: nil,
+                genres: nil
+            )
+        }
+    }
+
+    struct SagaResult: Hashable {
+        let id: String
+        let name: String
+        let hasStoryOrder: Bool
+        let items: [SagaEntry]
+    }
+
+    private static let curatedSagaDb: [SagaResult] = [
+        SagaResult(id: "spiderman", name: "Spider-Man", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt0145487", type: "movie", name: "Spider-Man", releaseDate: "2002-06-12", storyOrder: 1, storyNote: "Tobey #1"),
+            SagaEntry(id: "tt0316654", type: "movie", name: "Spider-Man 2", releaseDate: "2004-07-14", storyOrder: 2, storyNote: "Tobey #2"),
+            SagaEntry(id: "tt0413300", type: "movie", name: "Spider-Man 3", releaseDate: "2007-05-01", storyOrder: 3, storyNote: "Tobey #3"),
+            SagaEntry(id: "tt0948470", type: "movie", name: "The Amazing Spider-Man", releaseDate: "2012-07-04", storyOrder: 4, storyNote: "Andrew #1"),
+            SagaEntry(id: "tt1872181", type: "movie", name: "The Amazing Spider-Man : Le Destin d'un héros", releaseDate: "2014-04-30", storyOrder: 5, storyNote: "Andrew #2"),
+            SagaEntry(id: "tt2250912", type: "movie", name: "Spider-Man: Homecoming", releaseDate: "2017-07-12", storyOrder: 6, storyNote: "Tom #1"),
+            SagaEntry(id: "tt4633694", type: "movie", name: "Spider-Man: New Generation", releaseDate: "2018-12-12", storyOrder: 9, storyNote: "Spider-Verse #1"),
+            SagaEntry(id: "tt6320628", type: "movie", name: "Spider-Man: Far From Home", releaseDate: "2019-07-03", storyOrder: 7, storyNote: "Tom #2"),
+            SagaEntry(id: "tt10872600", type: "movie", name: "Spider-Man: No Way Home", releaseDate: "2021-12-15", storyOrder: 8, storyNote: "Tom #3 (Multivers)"),
+            SagaEntry(id: "tt9362722", type: "movie", name: "Spider-Man: Across the Spider-Verse", releaseDate: "2023-05-31", storyOrder: 10, storyNote: "Spider-Verse #2")
+        ]),
+        SagaResult(id: "starwars", name: "Star Wars", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt0076759", type: "movie", name: "Star Wars : Épisode IV — Un nouvel espoir", releaseDate: "1977-10-19", storyOrder: 6, storyNote: "Épisode IV"),
+            SagaEntry(id: "tt0080684", type: "movie", name: "Star Wars : Épisode V — L'Empire contre-attaque", releaseDate: "1980-08-20", storyOrder: 7, storyNote: "Épisode V"),
+            SagaEntry(id: "tt0086190", type: "movie", name: "Star Wars : Épisode VI — Le Retour du Jedi", releaseDate: "1983-10-19", storyOrder: 8, storyNote: "Épisode VI"),
+            SagaEntry(id: "tt0120915", type: "movie", name: "Star Wars : Épisode I — La Menace fantôme", releaseDate: "1999-10-13", storyOrder: 1, storyNote: "Épisode I"),
+            SagaEntry(id: "tt0121765", type: "movie", name: "Star Wars : Épisode II — L'Attaque des clones", releaseDate: "2002-05-17", storyOrder: 2, storyNote: "Épisode II"),
+            SagaEntry(id: "tt0121766", type: "movie", name: "Star Wars : Épisode III — La Revanche des Sith", releaseDate: "2005-05-18", storyOrder: 3, storyNote: "Épisode III"),
+            SagaEntry(id: "tt2488496", type: "movie", name: "Star Wars : Épisode VII — Le Réveil de la Force", releaseDate: "2015-12-16", storyOrder: 9, storyNote: "Épisode VII"),
+            SagaEntry(id: "tt3748528", type: "movie", name: "Rogue One: A Star Wars Story", releaseDate: "2016-12-14", storyOrder: 5, storyNote: "Avant Ép. IV"),
+            SagaEntry(id: "tt2527336", type: "movie", name: "Star Wars : Épisode VIII — Les Derniers Jedi", releaseDate: "2017-12-13", storyOrder: 10, storyNote: "Épisode VIII"),
+            SagaEntry(id: "tt3778644", type: "movie", name: "Solo: A Star Wars Story", releaseDate: "2018-05-23", storyOrder: 4, storyNote: "Entre Ép. III & IV"),
+            SagaEntry(id: "tt2527338", type: "movie", name: "Star Wars : Épisode IX — L'Ascension de Skywalker", releaseDate: "2019-12-18", storyOrder: 11, storyNote: "Épisode IX")
+        ]),
+        SagaResult(id: "middleearth", name: "Terre du Milieu (SdA & Le Hobbit)", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt0120737", type: "movie", name: "Le Seigneur des anneaux : La Communauté de l'anneau", releaseDate: "2001-12-19", storyOrder: 4, storyNote: "Tiers Âge 3018"),
+            SagaEntry(id: "tt0167261", type: "movie", name: "Le Seigneur des anneaux : Les Deux Tours", releaseDate: "2002-12-18", storyOrder: 5, storyNote: "Tiers Âge 3019"),
+            SagaEntry(id: "tt0167260", type: "movie", name: "Le Seigneur des anneaux : Le Retour du roi", releaseDate: "2003-12-17", storyOrder: 6, storyNote: "Tiers Âge 3019"),
+            SagaEntry(id: "tt0903624", type: "movie", name: "Le Hobbit : Un voyage inattendu", releaseDate: "2012-12-12", storyOrder: 1, storyNote: "60 ans avant"),
+            SagaEntry(id: "tt1170358", type: "movie", name: "Le Hobbit : La Désolation de Smaug", releaseDate: "2013-12-11", storyOrder: 2, storyNote: "Hobbit #2"),
+            SagaEntry(id: "tt2310332", type: "movie", name: "Le Hobbit : La Bataille des Cinq Armées", releaseDate: "2014-12-10", storyOrder: 3, storyNote: "Hobbit #3")
+        ]),
+        SagaResult(id: "harrypotter", name: "Harry Potter & Animaux Fantastiques", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt0241527", type: "movie", name: "Harry Potter à l'école des sorciers", releaseDate: "2001-12-05", storyOrder: 4, storyNote: "Année 1"),
+            SagaEntry(id: "tt0295297", type: "movie", name: "Harry Potter et la Chambre des secrets", releaseDate: "2002-12-04", storyOrder: 5, storyNote: "Année 2"),
+            SagaEntry(id: "tt0304141", type: "movie", name: "Harry Potter et le Prisonnier d'Azkaban", releaseDate: "2004-06-02", storyOrder: 6, storyNote: "Année 3"),
+            SagaEntry(id: "tt0330373", type: "movie", name: "Harry Potter et la Coupe de feu", releaseDate: "2005-11-30", storyOrder: 7, storyNote: "Année 4"),
+            SagaEntry(id: "tt0373889", type: "movie", name: "Harry Potter et l'Ordre du Phénix", releaseDate: "2007-07-11", storyOrder: 8, storyNote: "Année 5"),
+            SagaEntry(id: "tt0417741", type: "movie", name: "Harry Potter et le Prince de sang-mêlé", releaseDate: "2009-07-15", storyOrder: 9, storyNote: "Année 6"),
+            SagaEntry(id: "tt0926084", type: "movie", name: "Harry Potter et les Reliques de la Mort : P1", releaseDate: "2010-11-24", storyOrder: 10, storyNote: "Année 7 (P1)"),
+            SagaEntry(id: "tt1201607", type: "movie", name: "Harry Potter et les Reliques de la Mort : P2", releaseDate: "2011-07-13", storyOrder: 11, storyNote: "Année 7 (P2)"),
+            SagaEntry(id: "tt3183660", type: "movie", name: "Les Animaux fantastiques", releaseDate: "2016-11-16", storyOrder: 1, storyNote: "1926"),
+            SagaEntry(id: "tt4123430", type: "movie", name: "Les Animaux fantastiques : Les Crimes de Grindelwald", releaseDate: "2018-11-14", storyOrder: 2, storyNote: "1927"),
+            SagaEntry(id: "tt4123432", type: "movie", name: "Les Animaux fantastiques : Les Secrets de Dumbledore", releaseDate: "2022-04-13", storyOrder: 3, storyNote: "1932")
+        ]),
+        SagaResult(id: "fastfurious", name: "Fast & Furious", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt0232500", type: "movie", name: "Fast & Furious", releaseDate: "2001-09-26", storyOrder: 1),
+            SagaEntry(id: "tt0322259", type: "movie", name: "2 Fast 2 Furious", releaseDate: "2003-06-18", storyOrder: 2),
+            SagaEntry(id: "tt0463985", type: "movie", name: "Fast & Furious: Tokyo Drift", releaseDate: "2006-07-19", storyOrder: 6, storyNote: "Après F&F 6"),
+            SagaEntry(id: "tt1013752", type: "movie", name: "Fast & Furious 4", releaseDate: "2009-04-08", storyOrder: 3),
+            SagaEntry(id: "tt1596343", type: "movie", name: "Fast & Furious 5", releaseDate: "2011-05-04", storyOrder: 4),
+            SagaEntry(id: "tt1905041", type: "movie", name: "Fast & Furious 6", releaseDate: "2013-05-22", storyOrder: 5),
+            SagaEntry(id: "tt2820852", type: "movie", name: "Fast & Furious 7", releaseDate: "2015-04-01", storyOrder: 7),
+            SagaEntry(id: "tt4630562", type: "movie", name: "Fast & Furious 8", releaseDate: "2017-04-12", storyOrder: 8),
+            SagaEntry(id: "tt6806448", type: "movie", name: "Fast & Furious: Hobbs & Shaw", releaseDate: "2019-08-07", storyOrder: 9),
+            SagaEntry(id: "tt5433138", type: "movie", name: "Fast & Furious 9", releaseDate: "2021-07-14", storyOrder: 10),
+            SagaEntry(id: "tt5433140", type: "movie", name: "Fast X", releaseDate: "2023-05-17", storyOrder: 11)
+        ]),
+        SagaResult(id: "conjuring", name: "Univers Conjuring", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt1457767", type: "movie", name: "Conjuring : Les Dossiers Warren", releaseDate: "2013-08-21", storyOrder: 5, storyNote: "1971"),
+            SagaEntry(id: "tt3322940", type: "movie", name: "Annabelle", releaseDate: "2014-10-08", storyOrder: 4, storyNote: "1967"),
+            SagaEntry(id: "tt3065204", type: "movie", name: "Conjuring 2 : Le Cas Enfield", releaseDate: "2016-06-29", storyOrder: 8, storyNote: "1977"),
+            SagaEntry(id: "tt5140878", type: "movie", name: "Annabelle 2 : La Création du mal", releaseDate: "2017-08-09", storyOrder: 2, storyNote: "1955"),
+            SagaEntry(id: "tt5814060", type: "movie", name: "La Nonne", releaseDate: "2018-09-19", storyOrder: 1, storyNote: "1952"),
+            SagaEntry(id: "tt4913966", type: "movie", name: "La Malédiction de la dame blanche", releaseDate: "2019-04-17", storyOrder: 7, storyNote: "1973"),
+            SagaEntry(id: "tt8350360", type: "movie", name: "Annabelle : La Maison du mal", releaseDate: "2019-07-10", storyOrder: 6, storyNote: "1972"),
+            SagaEntry(id: "tt7069210", type: "movie", name: "Conjuring : Sous l'emprise du diable", releaseDate: "2021-06-09", storyOrder: 9, storyNote: "1981"),
+            SagaEntry(id: "tt10160976", type: "movie", name: "La Nonne 2", releaseDate: "2023-09-13", storyOrder: 3, storyNote: "1956")
+        ]),
+        SagaResult(id: "alien", name: "Alien", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt0078748", type: "movie", name: "Alien, le huitième passager", releaseDate: "1979-09-12", storyOrder: 3, storyNote: "2122"),
+            SagaEntry(id: "tt0090605", type: "movie", name: "Aliens, le retour", releaseDate: "1986-10-08", storyOrder: 5, storyNote: "2179"),
+            SagaEntry(id: "tt0103644", type: "movie", name: "Alien 3", releaseDate: "1992-08-26", storyOrder: 6, storyNote: "2179"),
+            SagaEntry(id: "tt0118583", type: "movie", name: "Alien, la résurrection", releaseDate: "1997-11-12", storyOrder: 7, storyNote: "2381"),
+            SagaEntry(id: "tt1446714", type: "movie", name: "Prometheus", releaseDate: "2012-05-30", storyOrder: 1, storyNote: "2093"),
+            SagaEntry(id: "tt2316204", type: "movie", name: "Alien: Covenant", releaseDate: "2017-05-10", storyOrder: 2, storyNote: "2104"),
+            SagaEntry(id: "tt18412256", type: "movie", name: "Alien: Romulus", releaseDate: "2024-08-14", storyOrder: 4, storyNote: "2142")
+        ]),
+        SagaResult(id: "indianajones", name: "Indiana Jones", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt0082971", type: "movie", name: "Les Aventuriers de l'arche perdue", releaseDate: "1981-09-16", storyOrder: 2, storyNote: "1936"),
+            SagaEntry(id: "tt0087469", type: "movie", name: "Indiana Jones et le Temple maudit", releaseDate: "1984-09-12", storyOrder: 1, storyNote: "1935"),
+            SagaEntry(id: "tt0097576", type: "movie", name: "Indiana Jones et la Dernière Croisade", releaseDate: "1989-10-18", storyOrder: 3, storyNote: "1938"),
+            SagaEntry(id: "tt0367882", type: "movie", name: "Indiana Jones et le Royaume du crâne de cristal", releaseDate: "2008-05-21", storyOrder: 4, storyNote: "1957"),
+            SagaEntry(id: "tt1462764", type: "movie", name: "Indiana Jones et le Cadran de la destinée", releaseDate: "2023-06-28", storyOrder: 5, storyNote: "1969")
+        ]),
+        SagaResult(id: "xmen", name: "X-Men & Deadpool", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt0120903", type: "movie", name: "X-Men", releaseDate: "2000-08-16", storyOrder: 6),
+            SagaEntry(id: "tt0290334", type: "movie", name: "X-Men 2", releaseDate: "2003-04-30", storyOrder: 7),
+            SagaEntry(id: "tt0376994", type: "movie", name: "X-Men : L'Affrontement final", releaseDate: "2006-05-24", storyOrder: 8),
+            SagaEntry(id: "tt0458525", type: "movie", name: "X-Men Origins: Wolverine", releaseDate: "2009-04-29", storyOrder: 3),
+            SagaEntry(id: "tt1270798", type: "movie", name: "X-Men : Le Commencement", releaseDate: "2011-06-01", storyOrder: 1, storyNote: "1962"),
+            SagaEntry(id: "tt1430132", type: "movie", name: "Wolverine : Le Combat de l'immortel", releaseDate: "2013-07-24", storyOrder: 9),
+            SagaEntry(id: "tt1877832", type: "movie", name: "X-Men: Days of Future Past", releaseDate: "2014-05-21", storyOrder: 2, storyNote: "1973"),
+            SagaEntry(id: "tt1431045", type: "movie", name: "Deadpool", releaseDate: "2016-02-10", storyOrder: 10),
+            SagaEntry(id: "tt3385516", type: "movie", name: "X-Men: Apocalypse", releaseDate: "2016-05-18", storyOrder: 4, storyNote: "1983"),
+            SagaEntry(id: "tt3315342", type: "movie", name: "Logan", releaseDate: "2017-03-01", storyOrder: 12, storyNote: "2029"),
+            SagaEntry(id: "tt5463162", type: "movie", name: "Deadpool 2", releaseDate: "2018-05-16", storyOrder: 11),
+            SagaEntry(id: "tt6565702", type: "movie", name: "X-Men: Dark Phoenix", releaseDate: "2019-06-05", storyOrder: 5, storyNote: "1992"),
+            SagaEntry(id: "tt6263850", type: "movie", name: "Deadpool & Wolverine", releaseDate: "2024-07-24", storyOrder: 13)
+        ]),
+        SagaResult(id: "rocky", name: "Rocky & Creed", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt0075148", type: "movie", name: "Rocky", releaseDate: "1976-12-03", storyOrder: 1),
+            SagaEntry(id: "tt0079817", type: "movie", name: "Rocky II", releaseDate: "1979-06-15", storyOrder: 2),
+            SagaEntry(id: "tt0084602", type: "movie", name: "Rocky III", releaseDate: "1982-05-28", storyOrder: 3),
+            SagaEntry(id: "tt0089927", type: "movie", name: "Rocky IV", releaseDate: "1985-11-27", storyOrder: 4),
+            SagaEntry(id: "tt0100507", type: "movie", name: "Rocky V", releaseDate: "1990-11-16", storyOrder: 5),
+            SagaEntry(id: "tt0479143", type: "movie", name: "Rocky Balboa", releaseDate: "2006-12-20", storyOrder: 6),
+            SagaEntry(id: "tt3076658", type: "movie", name: "Creed", releaseDate: "2015-11-25", storyOrder: 7),
+            SagaEntry(id: "tt6343314", type: "movie", name: "Creed II", releaseDate: "2018-11-21", storyOrder: 8),
+            SagaEntry(id: "tt11145118", type: "movie", name: "Creed III", releaseDate: "2023-03-01", storyOrder: 9)
+        ]),
+        SagaResult(id: "saw", name: "Saw", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt0387564", type: "movie", name: "Saw", releaseDate: "2004-10-29", storyOrder: 1),
+            SagaEntry(id: "tt0432348", type: "movie", name: "Saw II", releaseDate: "2005-10-28", storyOrder: 3),
+            SagaEntry(id: "tt0489270", type: "movie", name: "Saw III", releaseDate: "2006-10-27", storyOrder: 4),
+            SagaEntry(id: "tt0890870", type: "movie", name: "Saw IV", releaseDate: "2007-10-26", storyOrder: 5),
+            SagaEntry(id: "tt1132626", type: "movie", name: "Saw V", releaseDate: "2008-10-24", storyOrder: 6),
+            SagaEntry(id: "tt1233227", type: "movie", name: "Saw VI", releaseDate: "2009-10-23", storyOrder: 7),
+            SagaEntry(id: "tt1477076", type: "movie", name: "Saw 3D", releaseDate: "2010-10-29", storyOrder: 8),
+            SagaEntry(id: "tt3348730", type: "movie", name: "Jigsaw", releaseDate: "2017-10-27", storyOrder: 9),
+            SagaEntry(id: "tt10342730", type: "movie", name: "Spirale", releaseDate: "2021-05-14", storyOrder: 10),
+            SagaEntry(id: "tt21807222", type: "movie", name: "Saw X", releaseDate: "2023-09-29", storyOrder: 2, storyNote: "Entre Saw 1 & 2")
+        ]),
+        SagaResult(id: "batman", name: "Batman (Dark Knight & Films)", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt0096895", type: "movie", name: "Batman", releaseDate: "1989-06-23", storyOrder: 1),
+            SagaEntry(id: "tt0103776", type: "movie", name: "Batman : Le Défi", releaseDate: "1992-06-19", storyOrder: 2),
+            SagaEntry(id: "tt0372784", type: "movie", name: "Batman Begins", releaseDate: "2005-06-15", storyOrder: 3),
+            SagaEntry(id: "tt0468569", type: "movie", name: "The Dark Knight", releaseDate: "2008-07-18", storyOrder: 4),
+            SagaEntry(id: "tt1345836", type: "movie", name: "The Dark Knight Rises", releaseDate: "2012-07-20", storyOrder: 5),
+            SagaEntry(id: "tt1877830", type: "movie", name: "The Batman", releaseDate: "2022-03-02", storyOrder: 6)
+        ]),
+        SagaResult(id: "avengers", name: "Marvel Avengers", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt0371746", type: "movie", name: "Iron Man", releaseDate: "2008-04-30", storyOrder: 3),
+            SagaEntry(id: "tt0458339", type: "movie", name: "Captain America: First Avenger", releaseDate: "2011-08-17", storyOrder: 1, storyNote: "1943"),
+            SagaEntry(id: "tt0848228", type: "movie", name: "Avengers", releaseDate: "2012-04-25", storyOrder: 4),
+            SagaEntry(id: "tt2395427", type: "movie", name: "Avengers : L'Ère d'Ultron", releaseDate: "2015-04-22", storyOrder: 5),
+            SagaEntry(id: "tt3498820", type: "movie", name: "Captain America: Civil War", releaseDate: "2016-04-27", storyOrder: 6),
+            SagaEntry(id: "tt4154756", type: "movie", name: "Avengers: Infinity War", releaseDate: "2018-04-25", storyOrder: 7),
+            SagaEntry(id: "tt4154664", type: "movie", name: "Captain Marvel", releaseDate: "2019-03-06", storyOrder: 2, storyNote: "1995"),
+            SagaEntry(id: "tt4154796", type: "movie", name: "Avengers: Endgame", releaseDate: "2019-04-24", storyOrder: 8)
+        ]),
+        SagaResult(id: "matrix", name: "Matrix", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt0133093", type: "movie", name: "Matrix", releaseDate: "1999-06-23", storyOrder: 1),
+            SagaEntry(id: "tt0234215", type: "movie", name: "Matrix Reloaded", releaseDate: "2003-05-16", storyOrder: 2),
+            SagaEntry(id: "tt0242653", type: "movie", name: "Matrix Revolutions", releaseDate: "2003-11-05", storyOrder: 3),
+            SagaEntry(id: "tt10838180", type: "movie", name: "Matrix Resurrections", releaseDate: "2021-12-22", storyOrder: 4)
+        ]),
+        SagaResult(id: "pirates", name: "Pirates des Caraïbes", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt0325980", type: "movie", name: "Pirates des Caraïbes : La Malédiction du Black Pearl", releaseDate: "2003-08-13", storyOrder: 1),
+            SagaEntry(id: "tt0383574", type: "movie", name: "Pirates des Caraïbes : Le Secret du coffre maudit", releaseDate: "2006-08-02", storyOrder: 2),
+            SagaEntry(id: "tt0449088", type: "movie", name: "Pirates des Caraïbes : Jusqu'au bout du monde", releaseDate: "2007-05-23", storyOrder: 3),
+            SagaEntry(id: "tt1298650", type: "movie", name: "Pirates des Caraïbes : La Fontaine de jouvence", releaseDate: "2011-05-18", storyOrder: 4),
+            SagaEntry(id: "tt1790809", type: "movie", name: "Pirates des Caraïbes : La Vengeance de Salazar", releaseDate: "2017-05-24", storyOrder: 5)
+        ]),
+        SagaResult(id: "jurassic", name: "Jurassic Park & Jurassic World", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt0107290", type: "movie", name: "Jurassic Park", releaseDate: "1993-10-20", storyOrder: 1),
+            SagaEntry(id: "tt0119567", type: "movie", name: "Le Monde perdu : Jurassic Park", releaseDate: "1997-10-22", storyOrder: 2),
+            SagaEntry(id: "tt0163025", type: "movie", name: "Jurassic Park III", releaseDate: "2001-08-08", storyOrder: 3),
+            SagaEntry(id: "tt0369610", type: "movie", name: "Jurassic World", releaseDate: "2015-06-10", storyOrder: 4),
+            SagaEntry(id: "tt4881806", type: "movie", name: "Jurassic World: Fallen Kingdom", releaseDate: "2018-06-06", storyOrder: 5),
+            SagaEntry(id: "tt8041270", type: "movie", name: "Jurassic World : Le Monde d'après", releaseDate: "2022-06-08", storyOrder: 6)
+        ]),
+        SagaResult(id: "bttf", name: "Retour vers le futur", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt0088763", type: "movie", name: "Retour vers le futur", releaseDate: "1985-10-30", storyOrder: 1),
+            SagaEntry(id: "tt0096874", type: "movie", name: "Retour vers le futur II", releaseDate: "1989-12-20", storyOrder: 2),
+            SagaEntry(id: "tt0099088", type: "movie", name: "Retour vers le futur III", releaseDate: "1990-07-18", storyOrder: 3)
+        ]),
+        SagaResult(id: "godfather", name: "Le Parrain", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt0068646", type: "movie", name: "Le Parrain", releaseDate: "1972-10-18", storyOrder: 1),
+            SagaEntry(id: "tt0071562", type: "movie", name: "Le Parrain, 2e partie", releaseDate: "1974-12-20", storyOrder: 2),
+            SagaEntry(id: "tt0099674", type: "movie", name: "Le Parrain, 3e partie", releaseDate: "1990-12-25", storyOrder: 3)
+        ]),
+        SagaResult(id: "johnwick", name: "John Wick", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt2911666", type: "movie", name: "John Wick", releaseDate: "2014-10-29", storyOrder: 1),
+            SagaEntry(id: "tt4425200", type: "movie", name: "John Wick 2", releaseDate: "2017-02-22", storyOrder: 2),
+            SagaEntry(id: "tt6146586", type: "movie", name: "John Wick: Parabellum", releaseDate: "2019-05-22", storyOrder: 3),
+            SagaEntry(id: "tt10366206", type: "movie", name: "John Wick : Chapitre 4", releaseDate: "2023-03-22", storyOrder: 4)
+        ]),
+        SagaResult(id: "missionimpossible", name: "Mission: Impossible", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt0117060", type: "movie", name: "Mission: Impossible", releaseDate: "1996-10-23", storyOrder: 1),
+            SagaEntry(id: "tt0120755", type: "movie", name: "Mission: Impossible 2", releaseDate: "2000-07-26", storyOrder: 2),
+            SagaEntry(id: "tt0317919", type: "movie", name: "Mission: Impossible 3", releaseDate: "2006-05-03", storyOrder: 3),
+            SagaEntry(id: "tt1229238", type: "movie", name: "Mission: Impossible — Protocole Fantôme", releaseDate: "2011-12-14", storyOrder: 4),
+            SagaEntry(id: "tt2381249", type: "movie", name: "Mission: Impossible — Rogue Nation", releaseDate: "2015-08-12", storyOrder: 5),
+            SagaEntry(id: "tt4912910", type: "movie", name: "Mission: Impossible — Fallout", releaseDate: "2018-08-01", storyOrder: 6),
+            SagaEntry(id: "tt9603212", type: "movie", name: "Mission: Impossible — Dead Reckoning", releaseDate: "2023-07-12", storyOrder: 7)
+        ]),
+        SagaResult(id: "terminator", name: "Terminator", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt0088247", type: "movie", name: "Terminator", releaseDate: "1984-10-26", storyOrder: 1),
+            SagaEntry(id: "tt0103064", type: "movie", name: "Terminator 2", releaseDate: "1991-07-03", storyOrder: 2),
+            SagaEntry(id: "tt0181852", type: "movie", name: "Terminator 3", releaseDate: "2003-07-02", storyOrder: 3),
+            SagaEntry(id: "tt0438488", type: "movie", name: "Terminator Renaissance", releaseDate: "2009-05-21", storyOrder: 4),
+            SagaEntry(id: "tt1340138", type: "movie", name: "Terminator Genisys", releaseDate: "2015-07-01", storyOrder: 5),
+            SagaEntry(id: "tt6450804", type: "movie", name: "Terminator: Dark Fate", releaseDate: "2019-10-23", storyOrder: 6)
+        ]),
+        SagaResult(id: "scream", name: "Scream", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt0117571", type: "movie", name: "Scream", releaseDate: "1996-12-20", storyOrder: 1),
+            SagaEntry(id: "tt0120082", type: "movie", name: "Scream 2", releaseDate: "1997-12-12", storyOrder: 2),
+            SagaEntry(id: "tt0134084", type: "movie", name: "Scream 3", releaseDate: "2000-02-04", storyOrder: 3),
+            SagaEntry(id: "tt1262416", type: "movie", name: "Scream 4", releaseDate: "2011-04-13", storyOrder: 4),
+            SagaEntry(id: "tt11245972", type: "movie", name: "Scream (V)", releaseDate: "2022-01-12", storyOrder: 5),
+            SagaEntry(id: "tt17663992", type: "movie", name: "Scream VI", releaseDate: "2023-03-08", storyOrder: 6)
+        ]),
+        SagaResult(id: "breakingbad", name: "Breaking Bad & Better Call Saul", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt0903747", type: "series", name: "Breaking Bad", releaseDate: "2008-01-20", storyOrder: 2, storyNote: "2008–2010"),
+            SagaEntry(id: "tt3032476", type: "series", name: "Better Call Saul", releaseDate: "2015-02-08", storyOrder: 1, storyNote: "Préquelle"),
+            SagaEntry(id: "tt9243946", type: "movie", name: "El Camino : Un film Breaking Bad", releaseDate: "2019-10-11", storyOrder: 3, storyNote: "Suite directe")
+        ]),
+        SagaResult(id: "dragonball", name: "Dragon Ball", hasStoryOrder: true, items: [
+            SagaEntry(id: "tt0088509", type: "series", name: "Dragon Ball", releaseDate: "1986-02-26", storyOrder: 1, storyNote: "Enfance"),
+            SagaEntry(id: "tt0214341", type: "series", name: "Dragon Ball Z", releaseDate: "1989-04-26", storyOrder: 2, storyNote: "Saiyans → Buu"),
+            SagaEntry(id: "tt0139774", type: "series", name: "Dragon Ball GT", releaseDate: "1996-02-07", storyOrder: 4, storyNote: "Après Z"),
+            SagaEntry(id: "tt1409055", type: "series", name: "Dragon Ball Z Kai", releaseDate: "2009-04-05", storyOrder: 2.5, storyNote: "Remasterisée"),
+            SagaEntry(id: "tt4644488", type: "series", name: "Dragon Ball Super", releaseDate: "2015-07-05", storyOrder: 3, storyNote: "Avant fin Z")
+        ]),
+        SagaResult(id: "toystory", name: "Toy Story", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt0114709", type: "movie", name: "Toy Story", releaseDate: "1995-11-22", storyOrder: 1),
+            SagaEntry(id: "tt0120363", type: "movie", name: "Toy Story 2", releaseDate: "1999-11-24", storyOrder: 2),
+            SagaEntry(id: "tt0435761", type: "movie", name: "Toy Story 3", releaseDate: "2010-06-18", storyOrder: 3),
+            SagaEntry(id: "tt1979376", type: "movie", name: "Toy Story 4", releaseDate: "2019-06-21", storyOrder: 4)
+        ]),
+        SagaResult(id: "shrek", name: "Shrek", hasStoryOrder: false, items: [
+            SagaEntry(id: "tt0126029", type: "movie", name: "Shrek", releaseDate: "2001-05-18", storyOrder: 1),
+            SagaEntry(id: "tt0298148", type: "movie", name: "Shrek 2", releaseDate: "2004-05-19", storyOrder: 2),
+            SagaEntry(id: "tt0413267", type: "movie", name: "Shrek le troisième", releaseDate: "2007-05-18", storyOrder: 3),
+            SagaEntry(id: "tt0892791", type: "movie", name: "Shrek 4", releaseDate: "2010-05-21", storyOrder: 4)
+        ])
+    ]
+
+    static func formatSagaDateVisible(_ raw: String) -> String {
+        let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return "" }
+        let parts = s.prefix(10).split(separator: "-")
+        if parts.count == 3, parts[0].count == 4, let m = Int(parts[1]), let d = Int(parts[2]), (1...12).contains(m), (1...31).contains(d) {
+            let months = ["", "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+            return "\(d) \(months[m]) \(parts[0])"
+        }
+        if let r = s.range(of: #"\b(19|20)\d{2}\b"#, options: .regularExpression) {
+            return String(s[r])
+        }
+        return s
+    }
+
+    static func sortSagaEntries(_ items: [SagaEntry], storyOrderMode: Bool) -> [SagaEntry] {
+        func dateKey(_ e: SagaEntry) -> String {
+            let r = e.releaseDate.trimmingCharacters(in: .whitespacesAndNewlines)
+            if r.count >= 10, r.range(of: #"^\d{4}-\d{2}-\d{2}"#, options: .regularExpression) != nil {
+                return String(r.prefix(10))
+            }
+            if let rng = r.range(of: #"\b(19|20)\d{2}\b"#, options: .regularExpression) {
+                return "\(r[rng])-12-31"
+            }
+            return "9999-12-31"
+        }
+        if storyOrderMode {
+            return items.sorted { a, b in
+                if a.storyOrder != b.storyOrder { return a.storyOrder < b.storyOrder }
+                return dateKey(a) < dateKey(b)
+            }
+        }
+        return items.sorted { dateKey($0) < dateKey($1) }
+    }
+
+    func fetchSaga(for preview: MetaPreview, detail: MetaDetail?, canonicalId: String?, apiKey: String?) async -> SagaResult? {
+        let idCands: [String] = [canonicalId, detail?.imdb_id, detail?.id, preview.id]
+            .compactMap { $0?.split(separator: ":").first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() } }
+            .filter { !$0.isEmpty }
+        let normName = CinephileAssistant.normTitle(detail?.name.isEmpty == false ? (detail?.name ?? preview.name) : preview.name)
+
+        if let curated = Self.curatedSagaDb.first(where: { saga in
+            saga.items.contains { entry in
+                idCands.contains(entry.id.lowercased()) || (normName.count >= 4 && CinephileAssistant.normTitle(entry.name) == normName)
+            }
+        }) {
+            return curated
+        }
+
+        let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard preview.type == "movie", !key.isEmpty else { return nil }
+
+        var tmdbId: String? = idCands.first(where: { $0.hasPrefix("tmdb:") }).map { String($0.dropFirst(5)) }
+        if tmdbId == nil, let imdbId = idCands.first(where: { $0.hasPrefix("tt") }) {
+            if let txt = await fetchRawString("https://api.themoviedb.org/3/find/\(imdbId)?api_key=\(key)&external_source=imdb_id&language=fr-FR"),
+               let d = txt.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               let arr = obj["movie_results"] as? [[String: Any]],
+               let mid = arr.first?["id"] as? Int, mid > 0 {
+                tmdbId = String(mid)
+            }
+        }
+        if tmdbId == nil {
+            let rawName = (detail?.name.isEmpty == false ? detail!.name : preview.name)
+            if let q = rawName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+               let txt = await fetchRawString("https://api.themoviedb.org/3/search/movie?api_key=\(key)&language=fr-FR&query=\(q)"),
+               let d = txt.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               let arr = obj["results"] as? [[String: Any]],
+               let mid = arr.first?["id"] as? Int, mid > 0 {
+                tmdbId = String(mid)
+            }
+        }
+        guard let tid = tmdbId,
+              let detTxt = await fetchRawString("https://api.themoviedb.org/3/movie/\(tid)?api_key=\(key)&language=fr-FR"),
+              let detData = detTxt.data(using: .utf8),
+              let detObj = try? JSONSerialization.jsonObject(with: detData) as? [String: Any],
+              let colObj = detObj["belongs_to_collection"] as? [String: Any],
+              let colId = colObj["id"] as? Int, colId > 0,
+              let colTxt = await fetchRawString("https://api.themoviedb.org/3/collection/\(colId)?api_key=\(key)&language=fr-FR"),
+              let colData = colTxt.data(using: .utf8),
+              let colJson = try? JSONSerialization.jsonObject(with: colData) as? [String: Any],
+              let parts = colJson["parts"] as? [[String: Any]] else {
+            return nil
+        }
+
+        var entries: [SagaEntry] = []
+        for p in parts {
+            guard let pid = p["id"] as? Int, pid > 0,
+                  let rel = (p["release_date"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !rel.isEmpty else { continue }
+            let pp = (p["poster_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w500\($0)" }
+            let bp = (p["backdrop_path"] as? String).flatMap { $0.isEmpty ? nil : "https://image.tmdb.org/t/p/w1280\($0)" }
+            guard pp != nil || bp != nil else { continue }
+            entries.append(SagaEntry(
+                id: "tmdb:\(pid)",
+                type: "movie",
+                name: (p["title"] as? String) ?? "Sans titre",
+                releaseDate: rel,
+                storyOrder: 0,
+                poster: pp,
+                background: bp
+            ))
+        }
+        guard entries.count >= 2 else { return nil }
+        let sorted = entries.sorted { $0.releaseDate < $1.releaseDate }.enumerated().map { idx, e in
+            SagaEntry(id: e.id, type: e.type, name: e.name, releaseDate: e.releaseDate, storyOrder: Double(idx + 1), storyNote: "", poster: e.poster, background: e.background)
+        }
+        let rawColName = (colJson["name"] as? String) ?? (colObj["name"] as? String) ?? "Saga"
+        let cleanColName = rawColName
+            .replacingOccurrences(of: #"\s*-\s*Saga\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: #"\s*Collection\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return SagaResult(id: "tmdb_col_\(colId)", name: cleanColName.isEmpty ? "Saga" : cleanColName, hasStoryOrder: false, items: sorted)
     }
 }

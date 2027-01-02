@@ -87,7 +87,8 @@ enum CinephileAssistant {
         RandomStyleOption(key: "documentary", label: "Documentaire", cinemetaGenre: "Documentary", tmdbMovieGenre: "99", tmdbTvGenre: "99", origLang: nil, keywords: ["documentaire", "docu", "reportage"]),
         RandomStyleOption(key: "mystery", label: "Mystère", cinemetaGenre: "Mystery", tmdbMovieGenre: "9648", tmdbTvGenre: "9648", origLang: nil, keywords: ["mystere", "enigme", "secret", "disparition", "etrange"]),
         RandomStyleOption(key: "family", label: "Famille / Jeunesse", cinemetaGenre: "Family", tmdbMovieGenre: "10751", tmdbTvGenre: "10751", origLang: nil, keywords: ["famille", "familial", "enfant", "enfants", "jeunesse"]),
-        RandomStyleOption(key: "music", label: "Musique", cinemetaGenre: "Music", tmdbMovieGenre: "10402", tmdbTvGenre: "10402", origLang: nil, keywords: ["musique", "musical", "concert", "chanson", "rock", "jazz"])
+        RandomStyleOption(key: "music", label: "Musique", cinemetaGenre: "Music", tmdbMovieGenre: "10402", tmdbTvGenre: "10402", origLang: nil, keywords: ["musique", "musical", "concert", "chanson", "rock", "jazz"]),
+        RandomStyleOption(key: "arabic", label: "🌙 Arabe & Ramadan", cinemetaGenre: "Drama", tmdbMovieGenre: nil, tmdbTvGenre: nil, origLang: "ar", keywords: ["arabe", "arabes", "arabic", "ramadan", "egyptien", "egyptienne", "egypte", "liban", "syrie", "maroc", "tunisie", "algerie", "maghreb", "oriental", "shahid", "mbc"])
     ]
 
     static func style(for key: String?) -> RandomStyleOption {
@@ -118,6 +119,7 @@ enum CinephileAssistant {
         if blob.isEmpty { return true }
         if styleKey == "anime" { return blob.contains("anim") }
         if styleKey == "kdrama" { return blob.contains("kdrama") || blob.contains("coree") || blob.contains("drame") || blob.contains("drama") }
+        if styleKey == "arabic" { return blob.contains("arabe") || blob.contains("arabic") || blob.contains("ramadan") || blob.contains("drame") || blob.contains("drama") }
         let fr = fold(opt.label)
         let en = fold(opt.cinemetaGenre ?? "")
         return blob.contains(fr) || (!en.isEmpty && blob.contains(en)) || opt.keywords.prefix(3).contains { blob.contains($0) }
@@ -212,6 +214,54 @@ enum CinephileAssistant {
         ("tt1527788", "The Man from Nowhere", "2010", "7.7"),
         ("tt0468492", "The Host", "2006", "7.1"),
         ("tt0386064", "Frères de sang", "2004", "8.0")
+    ]
+
+    static let arabicSeriesPool: [(String, String, String, String)] = [
+        ("tt7008074", "Al Hayba", "2017", "7.4"),
+        ("tt1497510", "Bab Al-Hara", "2006", "7.6"),
+        ("tt28182734", "Al-Hashashin (The Assassins)", "2024", "8.0"),
+        ("tt27196846", "Gaafar El Omda", "2023", "7.5"),
+        ("tt12214694", "El Ekhteyar (The Choice)", "2020", "8.3"),
+        ("tt5817184", "Grand Hotel", "2016", "8.5"),
+        ("tt12411074", "Paranormal (Ma Waraa Al Tabiaa)", "2020", "8.0"),
+        ("tt14609510", "AlRawabi School for Girls", "2021", "7.3"),
+        ("tt15452432", "Finding Ola", "2022", "7.6"),
+        ("tt10655640", "Dollar", "2019", "7.1"),
+        ("tt2063241", "Omar", "2012", "9.1"),
+        ("tt2364042", "El Kebeer Awy", "2010", "8.3"),
+        ("tt3180758", "Al-Zir Salim", "2000", "8.9"),
+        ("tt12197074", "El-Nehaya (The End)", "2020", "6.8"),
+        ("tt14466246", "Le'bet Newton (Newton's Cradle)", "2021", "7.9"),
+        ("tt12198220", "B 100 Wesh", "2020", "8.1"),
+        ("tt27219129", "Taht El Wesaya", "2023", "8.1"),
+        ("tt27203122", "Kamel El Adad", "2023", "7.7"),
+        ("tt14502080", "El Maddah", "2021", "7.4"),
+        ("tt1706678", "Choufli Hal", "2005", "8.7"),
+        ("tt14474352", "2020", "2021", "7.5"),
+        ("tt15255924", "Salon Zahra", "2021", "7.0"),
+        ("tt26345258", "Al Thaman", "2023", "7.2"),
+        ("tt0439398", "Tash Ma Tash", "1993", "8.2")
+    ]
+
+    static let arabicMoviesPool: [(String, String, String, String)] = [
+        ("tt8267604", "Capharnaüm", "2018", "8.4"),
+        ("tt1255953", "Incendies", "2010", "8.3"),
+        ("tt3461252", "The Blue Elephant (Al-Feel Al-Azraq)", "2014", "8.0"),
+        ("tt9809300", "The Blue Elephant 2", "2019", "7.9"),
+        ("tt0425326", "L'Immeuble Yacoubian", "2006", "7.4"),
+        ("tt2258858", "Wadjda", "2012", "7.5"),
+        ("tt0825236", "Caramel", "2007", "7.1"),
+        ("tt1772424", "Et maintenant, on va où ?", "2011", "7.4"),
+        ("tt3170902", "Theeb", "2014", "7.5"),
+        ("tt5540188", "Le Caire confidentiel", "2017", "7.0"),
+        ("tt15452062", "La Conspiration du Caire", "2022", "7.1"),
+        ("tt9052870", "Papicha", "2019", "7.1"),
+        ("tt17679584", "Le Bleu du caftan", "2022", "7.7"),
+        ("tt10199664", "Adam", "2019", "7.4"),
+        ("tt10360862", "L'Homme qui a vendu sa peau", "2020", "7.0"),
+        ("tt10715148", "Kira & El Gin", "2022", "7.6"),
+        ("tt4851630", "Welad Rizk", "2015", "7.3"),
+        ("tt1671453", "Asal Eswed", "2010", "8.1")
     ]
 
     private struct TopicEntry {
@@ -605,10 +655,25 @@ enum CinephileAssistant {
                     )
                 }
             }
+            if styleKey == "arabic" {
+                let src = (type == "series") ? arabicSeriesPool : arabicMoviesPool
+                return src.map { (id, name, yr, rating) in
+                    MetaPreview(
+                        id: id, type: type, name: name,
+                        poster: "https://images.metahub.space/poster/medium/\(id)/img",
+                        background: "https://images.metahub.space/background/medium/\(id)/img",
+                        description: nil, releaseInfo: yr, imdbRating: rating,
+                        genres: ["Arabe & Ramadan", "Drame"]
+                    )
+                }
+            }
             return parseCinemeta(await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/catalog/\(type)/top/genre=\(encGenre)&skip=\(skip1).json"), type: type)
         }()
         async let b: [MetaPreview] = {
             guard styleKey != "kdrama" else { return [] }
+            if styleKey == "arabic" {
+                return parseCinemeta(await StremioClient.shared.fetchRawString("https://94c8cb9f702d-tmdb-addon.baby-beamup.club/%7B%22language%22%3A%22fr-FR%22%7D/catalog/\(type)/tmdb.language/genre=Arabic.json"), type: type)
+            }
             return parseCinemeta(await StremioClient.shared.fetchRawString("https://v3-cinemeta.strem.io/catalog/\(type)/top/genre=\(encGenre)&skip=\(skip2).json"), type: type)
         }()
         async let c: [MetaPreview] = {
@@ -618,18 +683,21 @@ enum CinephileAssistant {
         async let d: [MetaPreview] = {
             guard let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty else { return [] }
             let ep = (type == "movie") ? "movie" : "tv"
-            let gVal: String? = (styleKey != "all")
-                ? (type == "movie" ? opt.tmdbMovieGenre : opt.tmdbTvGenre)
-                : (type == "movie"
-                    ? ["28","12","16","35","80","99","18","14","36","27","9648","10749","878","53","10752","37"].randomElement()
-                    : ["10759","16","35","80","99","18","9648","10765","10768","37"].randomElement())
+            let gVal: String? = (styleKey == "kdrama" || styleKey == "arabic")
+                ? nil
+                : ((styleKey != "all")
+                    ? (type == "movie" ? opt.tmdbMovieGenre : opt.tmdbTvGenre)
+                    : (type == "movie"
+                        ? ["28","12","16","35","80","99","18","14","36","27","9648","10749","878","53","10752","37"].randomElement()
+                        : ["10759","16","35","80","99","18","9648","10765","10768","37"].randomElement()))
             let sort = ["vote_average.desc", "vote_count.desc", "popularity.desc", "primary_release_date.desc"].randomElement() ?? "popularity.desc"
-            let page = Int.random(in: 1...35)
-            let minY = Int.random(in: 1965...2022)
+            let page = Int.random(in: 1...(styleKey == "arabic" ? 10 : 35))
+            let minY = (styleKey == "arabic" || styleKey == "kdrama") ? 1995 : Int.random(in: 1965...2022)
+            let minVotes = (styleKey == "arabic") ? 5 : 25
             let dateP = (type == "movie") ? "primary_release_date.gte=\(minY)-01-01" : "first_air_date.gte=\(minY)-01-01"
             let langP = opt.origLang.map { "&with_original_language=\($0)" } ?? ""
             let gQ = gVal.map { "&with_genres=\($0)" } ?? ""
-            return parseTmdbSimple(await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/discover/\(ep)?api_key=\(key)&language=fr-FR\(gQ)&sort_by=\(sort)&vote_count.gte=25&\(dateP)\(langP)&page=\(page)"), type: type)
+            return parseTmdbSimple(await StremioClient.shared.fetchRawString("https://api.themoviedb.org/3/discover/\(ep)?api_key=\(key)&language=fr-FR\(gQ)&sort_by=\(sort)&vote_count.gte=\(minVotes)&\(dateP)\(langP)&page=\(page)"), type: type)
         }()
 
         let merged = await (a + b + c + d).filter { $0.poster != nil || $0.background != nil }
@@ -822,6 +890,7 @@ Identifier les œuvres exactes correspondant à la description de l'utilisateur,
 
     private static let cloudConceptRules: [(String, String)] = [
         ("kdrama", #"\b(k[\s-]?dramas?|coreen\w*|coree|seoul|chaebols?)\b"#),
+        ("arabic", #"\b(arabes?|arabic|ramadan|egypt\w*|liban\w*|syri\w*|maroc\w*|tunis\w*|alger\w*|maghreb\w*|oriental\w*)\b"#),
         ("pdg", #"\b(pdg|patron\w*|boss|milliardair\w*|chaebols?|conglomerat\w*|entrepris\w*|dirigeant\w*|riche\w*)\b"#),
         ("famille", #"\b(famill\w*|parents?|pere|mere|frere\w*|soeur\w*|dynasti\w*)\b"#),
         ("heritage", #"\b(heritag\w*|heritier\w*|succession|testament)\b"#),

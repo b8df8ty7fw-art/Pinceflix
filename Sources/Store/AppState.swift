@@ -694,7 +694,7 @@ final class AppState: ObservableObject {
         return "\(searchesKey)_\(id.uuidString)"
     }
 
-    func preferredLanguageMode(for item: MetaPreview, canonicalId: String? = nil) -> PlaybackLanguageMode {
+    func preferredLanguageMode(for item: MetaPreview, canonicalId: String? = nil, originalLanguage: String? = nil) -> PlaybackLanguageMode {
         let keys = profileTitleLangKeys(for: activeProfile)
         var dict: [String: String] = [:]
         for sk in keys {
@@ -707,6 +707,9 @@ final class AppState: ObservableObject {
             if let raw = dict[k], let mode = PlaybackLanguageMode(rawValue: raw) {
                 return mode
             }
+        }
+        if originalLanguage?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "ar" {
+            return .vostfr
         }
         return playbackLanguageMode
     }

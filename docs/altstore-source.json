@@ -18,9 +18,9 @@
       "category": "entertainment",
       "versions": [
         {
-          "version": "7.3.0",
+          "version": "7.4.0",
           "date": "2027-01-02",
-          "localizedDescription": "v7.3.0 : Continuité automatique du flux fonctionnel sur les épisodes suivants — dès qu'un flux fonctionne sur un épisode, tous les épisodes suivants se lancent automatiquement sur le même pack/flux (bingeGroup + release + fournisseur + qualité/langue) avec badge « Même flux ».",
+          "localizedDescription": "v7.4.0 : Continuité automatique du flux fonctionnel sur les épisodes suivants — dès qu'un flux fonctionne sur un épisode, tous les épisodes suivants se lancent automatiquement sur le même pack/flux (bingeGroup + release + fournisseur + qualité/langue) avec badge « Même flux ».",
           "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
           "size": 85000000,
           "minOSVersion": "17.0"

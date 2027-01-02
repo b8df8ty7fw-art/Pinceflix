@@ -596,7 +596,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 "no", "nor", "nob" -> l == "no" || l == "nor" || l == "nob" || l.startsWith("no-") || n.contains("norweg") || n.contains("norvégien")
                 "pl", "pol" -> l == "pl" || l == "pol" || l.startsWith("pl-") || n.contains("polish") || n.contains("polonais")
                 "nl", "nld", "dut" -> l == "nl" || l == "nld" || l == "dut" || l.startsWith("nl-") || n.contains("dutch") || n.contains("néerlandais")
-                "ar", "ara" -> l == "ar" || l == "ara" || l.startsWith("ar-") || n.contains("arab")
+                "ar", "ara", "arb" -> l == "ar" || l == "ara" || l == "arb" || l.startsWith("ar-") || n.contains("arab") || Regex("[\\u0600-\\u06FF]").containsMatchIn(n)
                 "fr", "fre", "fra" -> isFrTrack(lang, label)
                 "en", "eng" -> isEnTrack(lang, label)
                 else -> l == code || l.startsWith("$code-") || n.contains(code)
@@ -1083,7 +1083,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         )
         val modeTag = when {
             activeAdMode -> "AD"
-            activeLangMode == PlaybackLanguageMode.VOSTFR -> "VOSTFR"
+            activeLangMode == PlaybackLanguageMode.VOSTFR -> if (request.preview.originalLanguage.equals("ar", ignoreCase = true)) "VO Arabe" else "VOSTFR"
             else -> "VF"
         }
         if (nextIdx != null) {
@@ -3058,8 +3058,9 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                             .fillMaxWidth()
                             .padding(vertical = 2.dp)
                     ) {
+                        val voBtnLabel = if (request.preview.originalLanguage.equals("ar", ignoreCase = true)) "VO Arabe" else "VOSTFR"
                         PirateFlixFocusButton(
-                            text = if (activeLangMode == PlaybackLanguageMode.VF) "VF → VOSTFR" else "VOSTFR → VF",
+                            text = if (activeLangMode == PlaybackLanguageMode.VF) "VF → $voBtnLabel" else "$voBtnLabel → VF",
                             primary = true,
                             fontSize = 13.sp,
                             horizontalPadding = 15.dp,

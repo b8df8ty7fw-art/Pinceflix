@@ -624,8 +624,8 @@ final class VLCPlayerController: NSObject, ObservableObject, VLCMediaPlayerDeleg
             return l.contains("polish") || l.contains("polonais") || l == "pl"
         case "nl", "nld", "dut":
             return l.contains("dutch") || l.contains("néerlandais") || l == "nl"
-        case "ar", "ara":
-            return l.contains("arab") || l == "ar"
+        case "ar", "ara", "arb":
+            return l.contains("arab") || l == "ar" || l == "ara" || l == "arb" || l.hasPrefix("ar-") || trackName.range(of: #"[\u0600-\u06FF]"#, options: .regularExpression) != nil
         case "fr", "fre", "fra":
             return isFrenchTrackName(trackName)
         case "en", "eng":

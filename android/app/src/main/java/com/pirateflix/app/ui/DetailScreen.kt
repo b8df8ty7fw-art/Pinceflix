@@ -71,6 +71,8 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     var unavailableLangMessage by remember(preview.uniqueKey) { mutableStateOf<String?>(null) }
     var showUnavailableDialog by remember(preview.uniqueKey) { mutableStateOf(false) }
     var credits by remember(preview.uniqueKey) { mutableStateOf<List<CastMember>>(emptyList()) }
+    var sagaResult by remember(preview.uniqueKey) { mutableStateOf<StremioClient.SagaResult?>(null) }
+    var sagaStoryOrder by remember(preview.uniqueKey) { mutableStateOf(false) }
     var similarRecs by remember(preview.uniqueKey) { mutableStateOf<List<MetaPreview>>(emptyList()) }
     var similarMenuTarget by remember(preview.uniqueKey) { mutableStateOf<MetaPreview?>(null) }
     var translatedByEpId by remember(preview.uniqueKey) { mutableStateOf<Map<String, VideoEpisode>>(emptyMap()) }
@@ -84,13 +86,17 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     val seasonListState = rememberLazyListState()
     val episodeRowState = rememberLazyListState()
     val castRowState = rememberLazyListState()
+    val sagaRowState = rememberLazyListState()
     val recRowState = rememberLazyListState()
     val playFocusRequester = remember { FocusRequester() }
     val activeSeasonFocus = remember { FocusRequester() }
+    val sagaSortFocus = remember { FocusRequester() }
     val castRegistry = remember(preview.uniqueKey) { TvFocusRegistry() }
     val episodeRegistry = remember(preview.uniqueKey) { TvFocusRegistry() }
+    val sagaRegistry = remember(preview.uniqueKey) { TvFocusRegistry() }
     val recRegistry = remember(preview.uniqueKey) { TvFocusRegistry() }
     var lastFocusedEpisodeIdx by remember(preview.uniqueKey) { mutableIntStateOf(0) }
+    var lastFocusedSagaIdx by remember(preview.uniqueKey) { mutableIntStateOf(0) }
     var lastFocusedRecIdx by remember(preview.uniqueKey) { mutableIntStateOf(0) }
     var didInitialEpisodeScroll by remember(preview.uniqueKey) { mutableStateOf(false) }
 
@@ -203,7 +209,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
         val prefLang = if (StremioClient.isFrenchOriginalIso(resolvedOrigLang)) {
             PlaybackLanguageMode.VF
         } else {
-            appState.preferredLanguageMode(preview, detail?.streamId)
+            appState.preferredLanguageMode(preview.copy(originalLanguage = resolvedOrigLang), detail?.streamId)
         }
         val screenCaps = StremioClient.detectScreenCapabilities(context)
         val mediaYearInt = Regex("\\b(19|20)\\d{2}\\b").find(detail?.releaseInfo ?: preview.releaseInfo ?: "")?.value?.toIntOrNull()
@@ -275,6 +281,16 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
         }
         launch {
             credits = StremioClient.fetchCredits(preview.copy(genres = enriched.genres), appState.effectiveTmdbApiKey, enriched.streamId)
+        }
+        launch {
+            val foundSaga = StremioClient.fetchSagaForItem(preview, enriched, appState.effectiveTmdbApiKey)
+            if (foundSaga != null) {
+                val kidsOnly = appState.activeProfileIsKidsMode
+                val filtered = foundSaga.items.filter { !kidsOnly || StremioClient.isAllowedInKidsMode(it.toPreview()) }
+                if (filtered.size >= 2) {
+                    sagaResult = foundSaga.copy(items = filtered)
+                }
+            }
         }
         launch {
             val seedPreview = enriched.toPreview()
@@ -366,9 +382,33 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     }
 
     val hPad = if (appState.isTV) 48.dp else 16.dp
+    val sortedSagaItems = remember(sagaResult, sagaStoryOrder) {
+        val sr = sagaResult ?: return@remember emptyList()
+        StremioClient.sortSagaEntries(sr.items, sagaStoryOrder)
+    }
+    val latestSagaItems by rememberUpdatedState(sortedSagaItems)
     val latestSimilarRecs by rememberUpdatedState(similarRecs)
     val latestLinearEpisodes by rememberUpdatedState(linearEpisodes)
     val latestCredits by rememberUpdatedState(credits)
+
+    fun jumpToSaga() {
+        val items = latestSagaItems
+        if (items.isEmpty()) return
+        val targetIdx = lastFocusedSagaIdx.coerceIn(0, items.lastIndex)
+        sagaRegistry.launchMove(scope) {
+            TvFocusCoordinator.markTransition(400L)
+            val focused = focusListItemSafely(
+                targetIndex = targetIdx,
+                listState = sagaRowState,
+                registry = sagaRegistry,
+                scrollTargetIndex = targetIdx,
+                animate = false
+            )
+            if (!focused) {
+                runCatching { sagaSortFocus.requestFocus() }
+            }
+        }
+    }
 
     fun jumpToRecommendations() {
         val recs = latestSimilarRecs
@@ -889,6 +929,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                 onDown = {
                                     when {
                                         seasons.isNotEmpty() -> runCatching { activeSeasonFocus.requestFocus() }
+                                        latestSagaItems.isNotEmpty() -> runCatching { sagaSortFocus.requestFocus() }.onFailure { jumpToSaga() }
                                         latestSimilarRecs.isNotEmpty() -> jumpToRecommendations()
                                     }
                                 }
@@ -1214,8 +1255,9 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                     scope = scope,
                                     onUp = { runCatching { activeSeasonFocus.requestFocus() } },
                                     onDown = {
-                                        if (latestSimilarRecs.isNotEmpty()) {
-                                            jumpToRecommendations()
+                                        when {
+                                            latestSagaItems.isNotEmpty() -> runCatching { sagaSortFocus.requestFocus() }.onFailure { jumpToSaga() }
+                                            latestSimilarRecs.isNotEmpty() -> jumpToRecommendations()
                                         }
                                     }
                                 )
@@ -1380,6 +1422,157 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
             }
         }
 
+        // Ligne « Saga » juste AU-DESSUS de « Parce que vous avez regardé » (dates de sortie chronologiques + bascule ordre scénaristique)
+        val activeSaga = sagaResult
+        if (activeSaga != null && sortedSagaItems.size >= 2) {
+            val curIds = remember(detail, preview) {
+                listOfNotNull(detail?.streamId, detail?.id, preview.id)
+                    .map { it.substringBefore(":").lowercase() }
+                    .toSet()
+            }
+            val curNorm = remember(detail, preview) {
+                com.pirateflix.app.data.CinephileAssistant.normTitle(detail?.name ?: preview.name)
+            }
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(top = 8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = hPad)
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            "🎬 Saga « ${activeSaga.name} » (${sortedSagaItems.size})",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (appState.isTV) 20.sp else 16.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (sagaStoryOrder) {
+                                if (activeSaga.hasStoryOrder) "Ordre scénaristique (chronologie de l'histoire)"
+                                else "Ordre scénaristique (identique aux dates de sortie)"
+                            } else "Ordre chronologique des dates de sortie",
+                            color = Color(0xFF93C5FD),
+                            fontSize = if (appState.isTV) 13.sp else 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    PirateFlixFocusPill(
+                        text = if (sagaStoryOrder) "🎬 Scénaristique ⇄ Dates" else "📅 Date de sortie ⇄ Scénario",
+                        selected = sagaStoryOrder,
+                        onClick = { sagaStoryOrder = !sagaStoryOrder },
+                        modifier = Modifier
+                            .focusRequester(sagaSortFocus)
+                            .onPreviewKeyEvent { kev ->
+                                if (appState.isTV && kev.type == KeyEventType.KeyDown) {
+                                    when (kev.key) {
+                                        Key.DirectionDown -> {
+                                            jumpToSaga()
+                                            true
+                                        }
+                                        Key.DirectionUp -> {
+                                            val eps = latestLinearEpisodes
+                                            when {
+                                                eps.isNotEmpty() -> {
+                                                    val tIdx = lastFocusedEpisodeIdx.coerceIn(0, eps.lastIndex)
+                                                    episodeRegistry.launchMove(scope) {
+                                                        focusListItemSafely(tIdx, episodeRowState, episodeRegistry, tIdx, animate = false)
+                                                    }
+                                                }
+                                                latestCredits.isNotEmpty() -> {
+                                                    castRegistry.launchMove(scope) {
+                                                        focusListItemSafely(0, castRowState, castRegistry, 0, animate = false)
+                                                    }
+                                                }
+                                                else -> runCatching { playFocusRequester.requestFocus() }
+                                            }
+                                            true
+                                        }
+                                        else -> false
+                                    }
+                                } else false
+                            }
+                    )
+                }
+
+                LazyRow(
+                    state = sagaRowState,
+                    contentPadding = PaddingValues(horizontal = hPad),
+                    horizontalArrangement = Arrangement.spacedBy(if (appState.isTV) 18.dp else 12.dp)
+                ) {
+                    itemsIndexed(sortedSagaItems, key = { _, e -> "saga_${e.id}_${if (sagaStoryOrder) 1 else 0}" }) { idx, entry ->
+                        val entryPreview = remember(entry, sagaStoryOrder) {
+                            val dateDisp = StremioClient.formatSagaDateVisible(entry.releaseDate)
+                            val metaDisp = buildString {
+                                if (dateDisp.isNotBlank()) append("📅 $dateDisp")
+                                if (sagaStoryOrder && entry.storyNote.isNotBlank()) {
+                                    if (isNotEmpty()) append(" • ")
+                                    append(entry.storyNote)
+                                }
+                            }
+                            entry.toPreview().copy(releaseInfo = metaDisp.ifBlank { entry.releaseDate })
+                        }
+                        val isCurrent = entry.id.substringBefore(":").lowercase() in curIds ||
+                            (curNorm.length >= 4 && com.pirateflix.app.data.CinephileAssistant.normTitle(entry.name) == curNorm)
+                        Box {
+                            PosterCard(
+                                item = entryPreview,
+                                isTV = appState.isTV,
+                                posterSize = appState.posterCardSize,
+                                modifier = Modifier
+                                    .onFocusChanged { if (it.isFocused || it.hasFocus) lastFocusedSagaIdx = idx }
+                                    .tvHorizontalRowItemDpad(
+                                        isTV = appState.isTV,
+                                        itemIndex = idx,
+                                        itemCount = sortedSagaItems.size,
+                                        rowListState = sagaRowState,
+                                        itemRegistry = sagaRegistry,
+                                        scope = scope,
+                                        onUp = { runCatching { sagaSortFocus.requestFocus() } },
+                                        onDown = {
+                                            if (latestSimilarRecs.isNotEmpty()) jumpToRecommendations()
+                                        }
+                                    ),
+                                onClick = { if (!isCurrent) appState.openDetail(entry.toPreview()) },
+                                onLongClick = { similarMenuTarget = entry.toPreview() }
+                            )
+                            Text(
+                                text = if (sagaStoryOrder) "🎬 #${idx + 1}" else "#${idx + 1}",
+                                color = Color.White,
+                                fontSize = if (appState.isTV) 12.sp else 10.sp,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp)
+                                    .background(Color(0xD9080C14), RoundedCornerShape(6.dp))
+                                    .border(1.dp, if (isCurrent) PirateFlixAccent else Color.White.copy(alpha = 0.25f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                            if (isCurrent) {
+                                Text(
+                                    text = "EN COURS",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(8.dp)
+                                        .background(PirateFlixAccent, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Section « Parce que vous avez regardé [Nom] » (toujours montée dans l'arbre focus -> accès instantané en 1 clic Bas !)
         if (similarRecs.isNotEmpty()) {
             val recTitle = detail?.name?.takeIf { it.isNotBlank() && !StremioClient.isPoisonedAddonTitle(it) }
@@ -1431,6 +1624,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                                     onUp = {
                                         val eps = latestLinearEpisodes
                                         when {
+                                            latestSagaItems.isNotEmpty() -> jumpToSaga()
                                             eps.isNotEmpty() -> {
                                                 val targetIdx = lastFocusedEpisodeIdx.coerceIn(0, eps.lastIndex)
                                                 episodeRegistry.launchMove(scope) {

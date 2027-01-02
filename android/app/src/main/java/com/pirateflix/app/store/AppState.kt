@@ -875,17 +875,18 @@ class AppState(application: Application) : AndroidViewModel(application) {
     }
 
     fun preferredLanguageMode(item: MetaPreview, canonicalId: String? = null): PlaybackLanguageMode {
+        val fallback = if (item.originalLanguage.equals("ar", ignoreCase = true)) PlaybackLanguageMode.VOSTFR else playbackLanguageMode
         val raw = profileTitleLangKeys(activeProfile).firstNotNullOfOrNull { k ->
             prefs.getString(k, null)?.takeIf { it.isNotBlank() }
-        } ?: return playbackLanguageMode
+        } ?: return fallback
         return try {
             val obj = JSONObject(raw)
             for (k in titlePrefKeys(item, canonicalId)) {
                 val v = obj.optString(k, "")
                 if (v.isNotBlank()) return PlaybackLanguageMode.fromId(v)
             }
-            playbackLanguageMode
-        } catch (_: Exception) { playbackLanguageMode }
+            fallback
+        } catch (_: Exception) { fallback }
     }
 
     fun setPreferredLanguageMode(item: MetaPreview, mode: PlaybackLanguageMode, canonicalId: String? = null) {

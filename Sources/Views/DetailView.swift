@@ -1,6 +1,116 @@
 import SwiftUI
 import UIKit
 
+private struct DetailSagaRowView: View {
+    let saga: StremioClient.SagaResult
+    let currentIds: Set<String>
+    let currentName: String
+    let isTV: Bool
+
+    @State private var storyOrderMode: Bool = false
+
+    private var sortedItems: [StremioClient.SagaEntry] {
+        StremioClient.sortSagaEntries(saga.items, storyOrderMode: storyOrderMode)
+    }
+
+    private var normalizedCurrentName: String {
+        CinephileAssistant.normTitle(currentName)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("🎬 Saga « \(saga.name) » (\(sortedItems.count))")
+                        .font(isTV ? .title3.bold() : .headline.bold())
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                    Text(
+                        storyOrderMode
+                            ? (saga.hasStoryOrder
+                                ? "Ordre scénaristique (chronologie de l'histoire)"
+                                : "Ordre scénaristique (identique aux dates de sortie)")
+                            : "Ordre chronologique des dates de sortie"
+                    )
+                    .font(isTV ? .caption : .caption2)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Color(red: 0.58, green: 0.77, blue: 0.99))
+                }
+                Spacer(minLength: 8)
+                Button {
+                    storyOrderMode.toggle()
+                } label: {
+                    Text(storyOrderMode ? "🎬 Scénaristique ⇄ Dates" : "📅 Date de sortie ⇄ Scénario")
+                        .font(isTV ? .caption.bold() : .caption2.bold())
+                }
+                .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: storyOrderMode, horizontalPadding: isTV ? 18 : 12, verticalPadding: isTV ? 10 : 7))
+                .accessibilityLabel("Inverser l'ordre entre dates de sortie et ordre scénaristique")
+            }
+            .padding(.horizontal, isTV ? 42 : 16)
+            #if os(tvOS)
+            .focusSection()
+            #endif
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: isTV ? 28 : 14) {
+                    ForEach(Array(sortedItems.enumerated()), id: \.element.id) { idx, entry in
+                        let entryBaseId = entry.id.split(separator: ":").first.map { String($0).lowercased() } ?? ""
+                        let isCur = (!entryBaseId.isEmpty && currentIds.contains(entryBaseId))
+                            || (normalizedCurrentName.count >= 4 && CinephileAssistant.normTitle(entry.name) == normalizedCurrentName)
+                        let dateDisp = StremioClient.formatSagaDateVisible(entry.releaseDate)
+                        let metaDisp: String = {
+                            var parts: [String] = []
+                            if !dateDisp.isEmpty { parts.append("📅 \(dateDisp)") }
+                            if storyOrderMode && !entry.storyNote.isEmpty { parts.append(entry.storyNote) }
+                            return parts.joined(separator: " • ")
+                        }()
+                        let cardItem = entry.toPreview(releaseDisplayOverride: metaDisp.isEmpty ? entry.releaseDate : metaDisp)
+                        NavigationLink(destination: DetailView(preview: entry.toPreview())) {
+                            ZStack(alignment: .topLeading) {
+                                PosterCardView(item: cardItem)
+                                Text(storyOrderMode ? "🎬 #\(idx + 1)" : "#\(idx + 1)")
+                                    .font(.system(size: isTV ? 13 : 10, weight: .black))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                                    .background(Color.black.opacity(0.84))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .stroke(isCur ? AppBrandTheme.accent : Color.white.opacity(0.25), lineWidth: 1)
+                                    )
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .padding(6)
+                                if isCur {
+                                    Text("EN COURS")
+                                        .font(.system(size: isTV ? 11 : 9, weight: .heavy))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3)
+                                        .background(AppBrandTheme.accent)
+                                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                                        .frame(maxWidth: .infinity, alignment: .topTrailing)
+                                        .padding(6)
+                                }
+                            }
+                        }
+                        #if os(tvOS)
+                        .buttonStyle(PirateFlixFocusCardButtonStyle(cornerRadius: 10))
+                        #else
+                        .buttonStyle(.plain)
+                        #endif
+                    }
+                }
+                .padding(.horizontal, isTV ? 42 : 16)
+                .padding(.vertical, 6)
+            }
+            #if os(tvOS)
+            .focusSection()
+            #endif
+        }
+        .padding(.top, 12)
+    }
+}
+
 struct PlaybackRequest: Identifiable {
     let id = UUID()
     let preview: MetaPreview
@@ -56,6 +166,7 @@ struct DetailView: View {
     @State private var showUnavailableAlert = false
     @State private var pendingLaunchAfterLoad = false
     @State private var credits: [CastMember] = []
+    @State private var sagaResult: StremioClient.SagaResult? = nil
     @State private var similarRecommendations: [MetaPreview] = []
     @State private var trailerBundle: TrailerBundle? = nil
     @State private var isLoadingTrailer: Bool = false
@@ -840,6 +951,16 @@ struct DetailView: View {
                         }
                     }
 
+                    // Ligne « Saga » juste AU-DESSUS de « Parce que vous avez regardé » (dates de sortie + bascule ordre scénaristique)
+                    if let saga = sagaResult, saga.items.count >= 2 {
+                        DetailSagaRowView(
+                            saga: saga,
+                            currentIds: Set([resolvedStreamBaseId, detail?.imdb_id, detail?.id, preview.id].compactMap { $0?.split(separator: ":").first.map { String($0).lowercased() } }),
+                            currentName: (detail?.name.isEmpty == false ? (detail?.name ?? preview.name) : preview.name),
+                            isTV: isTV
+                        )
+                    }
+
                     // Section « Parce que vous avez regardé [Nom] » (en dessous du casting et des épisodes)
                     if !similarRecommendations.isEmpty {
                         becauseYouWatchedSection
@@ -1349,7 +1470,8 @@ struct DetailView: View {
         )
         let titleMode = appState.preferredLanguageMode(
             for: enrichedPreview,
-            canonicalId: (resolvedStreamBaseId?.hasPrefix("tt") == true ? resolvedStreamBaseId : detail?.imdb_id)
+            canonicalId: (resolvedStreamBaseId?.hasPrefix("tt") == true ? resolvedStreamBaseId : detail?.imdb_id),
+            originalLanguage: resolvedOrig
         )
         guard !list.isEmpty else {
             let voName = StremioClient.originalLanguageLabel(resolvedOrig)
@@ -1465,6 +1587,27 @@ struct DetailView: View {
         Task {
             let loaded = await StremioClient.shared.fetchCredits(for: creditsItem, apiKey: creditsApiKey, canonicalId: creditsCanon)
             await MainActor.run { self.credits = loaded }
+        }
+        Task {
+            let foundSaga = await StremioClient.shared.fetchSaga(
+                for: preview,
+                detail: enriched.detail,
+                canonicalId: creditsCanon,
+                apiKey: creditsApiKey
+            )
+            await MainActor.run {
+                guard let foundSaga else { return }
+                let kidsOnly = appState.activeProfileIsKidsMode
+                let filtered = foundSaga.items.filter { !kidsOnly || StremioClient.isAllowedInKidsMode($0.toPreview()) }
+                if filtered.count >= 2 {
+                    self.sagaResult = StremioClient.SagaResult(
+                        id: foundSaga.id,
+                        name: foundSaga.name,
+                        hasStoryOrder: foundSaga.hasStoryOrder,
+                        items: filtered
+                    )
+                }
+            }
         }
         Task {
             let seedPreview = MetaPreview(
@@ -1714,7 +1857,8 @@ struct DetailView: View {
         )
         let titleMode = appState.preferredLanguageMode(
             for: enrichedPreview,
-            canonicalId: (resolvedStreamBaseId?.hasPrefix("tt") == true ? resolvedStreamBaseId : detail?.imdb_id)
+            canonicalId: (resolvedStreamBaseId?.hasPrefix("tt") == true ? resolvedStreamBaseId : detail?.imdb_id),
+            originalLanguage: resolvedOrig
         )
         let screenCaps = StremioClient.DisplayScreenCapabilities.detect()
         let epObjForFilter = currentEpisodeObj
@@ -2904,7 +3048,7 @@ struct PlayerScreen: View {
                                     VStack(spacing: 4) {
                                         Image(systemName: activeLanguageMode == .vf ? "speaker.wave.2.fill" : "captions.bubble.fill")
                                             .font(.title3)
-                                        Text(activeLanguageMode == .vf ? "VF → VOSTFR" : "VOSTFR → VF")
+                                        Text(activeLanguageMode == .vf ? (request.originalLanguage?.lowercased() == "ar" ? "VF → VO Arabe" : "VF → VOSTFR") : (request.originalLanguage?.lowercased() == "ar" ? "VO Arabe → VF" : "VOSTFR → VF"))
                                             .font(.caption2.weight(.bold))
                                     }
                                 }
