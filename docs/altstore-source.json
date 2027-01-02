@@ -18,6 +18,14 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "7.3.0",
+          "date": "2027-01-02",
+          "localizedDescription": "v7.3.0 : Continuité automatique du flux fonctionnel sur les épisodes suivants — dès qu'un flux fonctionne sur un épisode, tous les épisodes suivants se lancent automatiquement sur le même pack/flux (bingeGroup + release + fournisseur + qualité/langue) avec badge « Même flux ».",
+          "downloadURL": "https://github.com/b8df8ty7fw-art/PirateFlix/releases/latest/download/PirateFlix-iOS-iPadOS-macOS.ipa",
+          "size": 85000000,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "7.2.0",
           "date": "2027-01-02",
           "localizedDescription": "v7.2.0 : CinéChat IA propulsé par un Pool Multi-LLM Frontière 100 % Cloud (8 modèles 24B–120B gratuits : Mistral 3.2, Llama 3.3 70B, GPT-OSS 120B, DeepSeek V4.1, Nemotron 30B, Gemma 4, Pollinations) + flux en échec automatiquement renvoyés en dernière position ou masqués de façon persistante avec failover rapide.",

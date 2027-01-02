@@ -1129,6 +1129,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 val newSubs = StremioClient.fetchSubtitles(base, request.preview.type, ep.id)
                 val seasonPeers = request.allEpisodes.filter { (it.season ?: 1) == (ep.season ?: 1) }
                 val effectivePrefLang = if (isFrenchOriginalContent || activeAdMode) PlaybackLanguageMode.VF else activeLangMode
+                val seriesContId = request.canonicalContentId ?: request.preview.id
                 val matchedNextStreams = StremioClient.filterAndSortStreamsForEpisode(
                     streams = rawStreams,
                     targetSeason = ep.season,
@@ -1144,7 +1145,8 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                     maxQualityPref = appState.maxQualityPref,
                     mediaTitle = request.preview.name,
                     mediaType = request.preview.type,
-                    mediaYear = Regex("\\b(19|20)\\d{2}\\b").find(request.preview.releaseInfo ?: "")?.value?.toIntOrNull()
+                    mediaYear = Regex("\\b(19|20)\\d{2}\\b").find(request.preview.releaseInfo ?: "")?.value?.toIntOrNull(),
+                    seriesId = seriesContId
                 )
                 val sortedStreams = StremioClient.filterHealthyStreamsRealtime(
                     streams = matchedNextStreams,
@@ -1181,7 +1183,8 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                     nonDuplicateStreams,
                     activeLangMode,
                     request.preview.originalLanguage,
-                    newSubs.any { it.isFrench }
+                    newSubs.any { it.isFrench },
+                    seriesContId
                 )
                 playSourceAt(bestNextIdx, 0.0)
                 if (activeLangMode == PlaybackLanguageMode.VOSTFR && !isFrenchOriginalContent) {
@@ -1224,6 +1227,9 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                     hasRenderedFirstFrameForSource = true
                     val okStream = activeStreams.getOrNull(currentIdx)
                     StremioClient.reportStreamSuccess(okStream?.url, 120L, okStream)
+                    if (!isLiveTv && request.preview.type != "movie") {
+                        StremioClient.saveWorkingSeriesStream(request.canonicalContentId ?: request.preview.id, okStream)
+                    }
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     if (isLoadingNextEpisode || System.currentTimeMillis() < nextEpTransitionGuardUntilMs) return

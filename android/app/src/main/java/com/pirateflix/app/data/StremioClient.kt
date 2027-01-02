@@ -571,6 +571,189 @@ object StremioClient {
                 )
             }
         }
+        loadPersistedSeriesWorkingStreams(prefs)
+    }
+
+    // ==================== CONTINUITÉ AUTOMATIQUE DU FLUX FONCTIONNEL SUR LES ÉPISODES SUIVANTS ====================
+    data class SeriesWorkingStreamProfile(
+        val bingeGroup: String,
+        val filenameTemplate: String,
+        val releaseGroup: String,
+        val provider: String,
+        val resolution: String,
+        val codec: String,
+        val sourceType: String,
+        val langTag: String,
+        val tsMs: Long
+    )
+
+    private val seriesWorkingStreamsCache = java.util.concurrent.ConcurrentHashMap<String, SeriesWorkingStreamProfile>()
+
+    private fun canonicalSeriesContinuityKey(rawSeriesId: String?): String? {
+        val raw = rawSeriesId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val base = raw.substringBefore(":").let { prefix ->
+            if (prefix.equals("tmdb", ignoreCase = true) || prefix.equals("kitsu", ignoreCase = true) || prefix.equals("mal", ignoreCase = true)) {
+                val parts = raw.split(":")
+                if (parts.size >= 2) "${parts[0].lowercase()}:${parts[1]}" else raw.lowercase()
+            } else {
+                prefix.lowercase()
+            }
+        }
+        return if (base.isNotEmpty()) "series:$base" else null
+    }
+
+    private fun loadPersistedSeriesWorkingStreams(prefs: android.content.SharedPreferences) {
+        runCatching {
+            val raw = prefs.getString("series_working_streams_v1", null) ?: return@runCatching
+            val obj = JSONObject(raw)
+            val cutoff = System.currentTimeMillis() - 14L * 86_400_000L
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val rec = obj.optJSONObject(k) ?: continue
+                val ts = rec.optLong("ts", 0L)
+                if (ts < cutoff) continue
+                seriesWorkingStreamsCache[k] = SeriesWorkingStreamProfile(
+                    bingeGroup = rec.optString("bg", ""),
+                    filenameTemplate = rec.optString("ft", ""),
+                    releaseGroup = rec.optString("rg", ""),
+                    provider = rec.optString("pr", ""),
+                    resolution = rec.optString("res", ""),
+                    codec = rec.optString("cod", ""),
+                    sourceType = rec.optString("src", ""),
+                    langTag = rec.optString("lng", ""),
+                    tsMs = ts
+                )
+            }
+        }
+    }
+
+    private fun persistSeriesWorkingStreams() {
+        val prefs = healthPrefs ?: return
+        runCatching {
+            val cutoff = System.currentTimeMillis() - 14L * 86_400_000L
+            val out = JSONObject()
+            seriesWorkingStreamsCache.entries
+                .filter { it.value.tsMs >= cutoff }
+                .sortedByDescending { it.value.tsMs }
+                .take(120)
+                .forEach { (k, v) ->
+                    out.put(k, JSONObject().apply {
+                        put("bg", v.bingeGroup)
+                        put("ft", v.filenameTemplate)
+                        put("rg", v.releaseGroup)
+                        put("pr", v.provider)
+                        put("res", v.resolution)
+                        put("cod", v.codec)
+                        put("src", v.sourceType)
+                        put("lng", v.langTag)
+                        put("ts", v.tsMs)
+                    })
+                }
+            prefs.edit().putString("series_working_streams_v1", out.toString()).apply()
+        }
+    }
+
+    private fun extractSeriesStreamProfile(st: StremioStream): SeriesWorkingStreamProfile {
+        val bg = st.bingeGroup?.trim().orEmpty()
+        val rawName = st.name?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+        val provider = java.text.Normalizer.normalize(rawName, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace(Regex("[^\\w\\s|+.-]"), " ")
+            .replace(Regex("\\s+"), " ").trim().lowercase().take(70)
+        val fn = st.filename?.trim().orEmpty()
+        val firstLine = (st.description ?: st.title).orEmpty().lineSequence().firstOrNull()?.trim().orEmpty()
+        val fileSrc = if (fn.length >= 6) fn else firstLine
+        val lowFile = java.text.Normalizer.normalize(fileSrc, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").lowercase()
+        val ft = lowFile
+            .replace(Regex("\\bs\\d{1,2}[\\s._-]*e\\d{1,3}(?:[\\s._-]*e?\\d{1,3})?\\b"), "")
+            .replace(Regex("\\b\\d{1,2}x\\d{1,3}\\b"), "")
+            .replace(Regex("\\b(?:ep(?:isode)?|e)[\\s._-]*0*\\d{1,3}\\b"), "")
+            .replace(Regex("\\b(?:saison|season|livre)[\\s._-]*(?:[ivx]+|\\d{1,2})\\b"), "")
+            .replace(Regex("[^a-z0-9]+"), ".")
+            .trim('.').take(120)
+        val noExt = fileSrc.replace(Regex("\\.[a-z0-9]{2,4}$", RegexOption.IGNORE_CASE), "")
+        val rawRg = Regex("[-–\\[](?:([A-Za-z0-9]{2,20}))\\]?$").find(noExt)?.groupValues?.getOrNull(1)?.lowercase().orEmpty()
+        val ignoreRg = Regex("^(x264|x265|h264|h265|hevc|avc|av1|1080p|2160p|720p|480p|webdl|dl|web|bluray|bdrip|brrip|hdtv|aac|ac3|eac3|dts|ddp|multi|vff|vfq|vf|vostfr|french|truefrench|10bit|hdr|dv)$")
+        val rg = if (rawRg.isNotEmpty() && !ignoreRg.matches(rawRg)) rawRg else ""
+        val blob = "$rawName ${st.title.orEmpty()} ${st.description.orEmpty()} $fn".lowercase()
+        val res = when {
+            Regex("\\b(2160p|4k|uhd)\\b").containsMatchIn(blob) -> "2160p"
+            Regex("\\b1080p\\b").containsMatchIn(blob) -> "1080p"
+            Regex("\\b720p\\b").containsMatchIn(blob) -> "720p"
+            Regex("\\b(480p|576p)\\b").containsMatchIn(blob) -> "480p"
+            else -> ""
+        }
+        val codec = when {
+            Regex("\\b(x265|h\\.?265|hevc)\\b").containsMatchIn(blob) -> "hevc"
+            Regex("\\b(x264|h\\.?264|avc)\\b").containsMatchIn(blob) -> "x264"
+            Regex("\\bav1\\b").containsMatchIn(blob) -> "av1"
+            else -> ""
+        }
+        val src = when {
+            Regex("\\bremux\\b").containsMatchIn(blob) -> "remux"
+            Regex("\\b(blu[- ]?ray|bdrip|brrip)\\b").containsMatchIn(blob) -> "bluray"
+            Regex("\\bweb[- .]?dl\\b").containsMatchIn(blob) -> "webdl"
+            Regex("\\bweb[- .]?rip\\b").containsMatchIn(blob) -> "webrip"
+            Regex("\\bhdtv\\b").containsMatchIn(blob) -> "hdtv"
+            else -> ""
+        }
+        val lng = when {
+            Regex("\\b(truefrench|vff)\\b").containsMatchIn(blob) -> "vff"
+            Regex("\\b(multi|dual)\\b").containsMatchIn(blob) -> "multi"
+            Regex("\\bvfq\\b").containsMatchIn(blob) -> "vfq"
+            Regex("\\bvostfr\\b").containsMatchIn(blob) -> "vostfr"
+            Regex("\\b(french|vf|fr)\\b").containsMatchIn(blob) -> "french"
+            else -> ""
+        }
+        return SeriesWorkingStreamProfile(bg, ft, rg, provider, res, codec, src, lng, System.currentTimeMillis())
+    }
+
+    fun saveWorkingSeriesStream(seriesId: String?, stream: StremioStream?) {
+        val k = canonicalSeriesContinuityKey(seriesId) ?: return
+        if (stream == null || stream.url.isNullOrBlank()) return
+        seriesWorkingStreamsCache[k] = extractSeriesStreamProfile(stream)
+        persistSeriesWorkingStreams()
+    }
+
+    fun getWorkingSeriesStream(seriesId: String?): SeriesWorkingStreamProfile? {
+        val k = canonicalSeriesContinuityKey(seriesId) ?: return null
+        val rec = seriesWorkingStreamsCache[k] ?: return null
+        if (System.currentTimeMillis() - rec.tsMs > 14L * 86_400_000L) return null
+        return rec
+    }
+
+    fun scoreStreamContinuity(stream: StremioStream, saved: SeriesWorkingStreamProfile?): Int {
+        if (saved == null || getStreamFailureTier(stream) >= 1) return 0
+        val cur = extractSeriesStreamProfile(stream)
+        var sc = 0
+        if (saved.bingeGroup.isNotEmpty() && cur.bingeGroup.isNotEmpty()) {
+            sc += if (cur.bingeGroup == saved.bingeGroup) 520 else -120
+        }
+        val sameOrUnknownRg = saved.releaseGroup.isEmpty() || cur.releaseGroup.isEmpty() || cur.releaseGroup == saved.releaseGroup
+        if (saved.filenameTemplate.length >= 10 && cur.filenameTemplate.isNotEmpty() && sameOrUnknownRg) {
+            if (cur.filenameTemplate == saved.filenameTemplate) {
+                sc += 440
+            } else {
+                val aToks = saved.filenameTemplate.split('.').filter { it.length >= 2 }.toSet()
+                val bToks = cur.filenameTemplate.split('.').filter { it.length >= 2 }.toSet()
+                if (aToks.size >= 3 && bToks.size >= 3) {
+                    val inter = aToks.intersect(bToks).size
+                    val jaccard = inter.toDouble() / (aToks.size + bToks.size - inter).toDouble()
+                    if (jaccard >= 0.72) sc += (jaccard * 340.0).toInt()
+                }
+            }
+        }
+        if (saved.releaseGroup.isNotEmpty() && cur.releaseGroup.isNotEmpty()) {
+            sc += if (cur.releaseGroup == saved.releaseGroup) 210 else -100
+        }
+        if (saved.provider.isNotEmpty() && cur.provider == saved.provider) sc += 120
+        if (saved.resolution.isNotEmpty() && cur.resolution == saved.resolution) sc += 45
+        if (saved.sourceType.isNotEmpty() && cur.sourceType == saved.sourceType) sc += 35
+        if (saved.codec.isNotEmpty() && cur.codec == saved.codec) sc += 30
+        if (saved.langTag.isNotEmpty() && cur.langTag == saved.langTag) sc += 45
+        return sc.coerceAtLeast(0)
     }
 
     private fun persistHealthStore() {
@@ -911,7 +1094,9 @@ object StremioClient {
                 val rawName = o.optString("name").takeIf { it.isNotBlank() }
                 val rawDesc = o.optString("description").takeIf { it.isNotBlank() }
                 val rawTitle = o.optString("title").takeIf { it.isNotBlank() }
-                val bhFile = o.optJSONObject("behaviorHints")?.optString("filename")?.takeIf { it.isNotBlank() }
+                val bhObj = o.optJSONObject("behaviorHints")
+                val bhFile = bhObj?.optString("filename")?.takeIf { it.isNotBlank() }
+                val bhBinge = bhObj?.optString("bingeGroup")?.takeIf { it.isNotBlank() }
                 val mergedDesc = when {
                     rawDesc != null && bhFile != null && !rawDesc.contains(bhFile, ignoreCase = true) -> "$rawDesc\n$bhFile"
                     rawDesc != null -> rawDesc
@@ -925,7 +1110,8 @@ object StremioClient {
                         title = rawTitle,
                         description = mergedDesc,
                         url = url,
-                        filename = bhFile
+                        filename = bhFile,
+                        bingeGroup = bhBinge
                     )
                 )
             }
@@ -2544,10 +2730,12 @@ object StremioClient {
         mediaTitle: String? = null,
         mediaType: String? = null,
         mediaYear: Int? = null,
-        originalTitle: String? = null
+        originalTitle: String? = null,
+        seriesId: String? = null
     ): List<StremioStream> {
         if (streams.isEmpty()) return streams
 
+        val savedSeriesProf = if (!seriesId.isNullOrBlank()) getWorkingSeriesStream(seriesId) else null
         // Étape 0 : écarte les flux HS / en échecs répétés (masqués tant qu'il existe au moins 1 flux sain/non masqué)
         val nonQuarantined = streams.filterNot { isStreamCurrentlyQuarantined(it.url, it) }.ifEmpty { streams }
 
@@ -2588,7 +2776,7 @@ object StremioClient {
         val compatible = analyzed.filter { it.third.second.incompatibleReason == null }
         val working = if (hideIncompatibleQuality && shouldFilter && compatible.isNotEmpty()) compatible else analyzed
 
-        // Étape 3 : tri final (flux sains AVANT flux en échec récent -> correspondance épisode -> compatibilité écran -> langue préférée)
+        // Étape 3 : tri final (flux sains -> épisode exact -> compatibilité écran -> langue préférée -> CONTINUITÉ MÊME FLUX SÉRIE -> score)
         return working
             .sortedWith(
                 compareBy<Triple<StremioStream, Int, Triple<Int, StreamQualityAnalysis, Boolean>>> {
@@ -2604,6 +2792,9 @@ object StremioClient {
                 }.thenByDescending {
                     if (it.third.third) 1 else 0
                 }.thenByDescending {
+                    val cs = scoreStreamContinuity(it.first, savedSeriesProf)
+                    if (cs >= 220) cs else 0
+                }.thenByDescending {
                     it.third.first
                 }.thenBy {
                     it.second
@@ -2616,7 +2807,8 @@ object StremioClient {
         streams: List<StremioStream>,
         subtitles: List<StremioSubtitle>,
         mode: PlaybackLanguageMode,
-        originalLanguage: String? = null
+        originalLanguage: String? = null,
+        seriesId: String? = null
     ): StreamLanguageSelection {
         val orig = originalLanguage?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
         val voName = originalLanguageLabel(orig)
@@ -2653,11 +2845,13 @@ object StremioClient {
             return false
         }
 
+        val savedSeriesProf = if (!seriesId.isNullOrBlank()) getWorkingSeriesStream(seriesId) else null
         val scoredVf = streams.indices.mapNotNull { idx ->
             val st = streams[idx]
             val b = streamBlob(st)
             if (!isVfAudio(b)) return@mapNotNull null
-            var sc = -getStreamFailureTier(st) * 1500
+            val contSc = scoreStreamContinuity(st, savedSeriesProf)
+            var sc = -getStreamFailureTier(st) * 1500 + (if (contSc >= 220) contSc.coerceAtMost(720) else 0)
             if (b.contains("vff") || b.contains("truefrench")) sc += 45
             if (isMulti(b)) sc += 40
             if (hasFrenchTag(b)) sc += 25
@@ -2669,7 +2863,8 @@ object StremioClient {
             val st = streams[idx]
             val b = streamBlob(st)
             if (!isValidVostfr(b)) return@mapNotNull null
-            var sc = -getStreamFailureTier(st) * 1500
+            val contSc = scoreStreamContinuity(st, savedSeriesProf)
+            var sc = -getStreamFailureTier(st) * 1500 + (if (contSc >= 220) contSc.coerceAtMost(720) else 0)
             if (orig != null && streamMatchesCountryTag(b, orig)) sc += 55
             if (isMulti(b)) sc += 45
             if (isExplicitVostfr(b)) sc += 40
@@ -2739,11 +2934,12 @@ object StremioClient {
         streams: List<StremioStream>,
         mode: PlaybackLanguageMode,
         originalLanguage: String? = null,
-        hasExternalFrenchSubs: Boolean = false
+        hasExternalFrenchSubs: Boolean = false,
+        seriesId: String? = null
     ): Int {
         if (streams.size <= 1) return 0
         val fakeSubs = if (hasExternalFrenchSubs) listOf(StremioSubtitle("ext_fr", "https://local", "fre")) else emptyList()
-        return selectStreamForLanguage(streams, fakeSubs, mode, originalLanguage).streamIndex
+        return selectStreamForLanguage(streams, fakeSubs, mode, originalLanguage, seriesId).streamIndex
     }
 
     fun findAlternativeStreamIndex(

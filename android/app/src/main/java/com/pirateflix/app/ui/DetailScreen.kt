@@ -207,6 +207,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
         }
         val screenCaps = StremioClient.detectScreenCapabilities(context)
         val mediaYearInt = Regex("\\b(19|20)\\d{2}\\b").find(detail?.releaseInfo ?: preview.releaseInfo ?: "")?.value?.toIntOrNull()
+        val seriesContinuityId = if (preview.type != "movie") (detail?.streamId ?: preview.id) else null
         val matchedStreams = StremioClient.filterAndSortStreamsForEpisode(
             streams = foundStreams,
             targetSeason = season,
@@ -223,7 +224,8 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
             mediaTitle = detail?.name ?: preview.name,
             mediaType = preview.type,
             mediaYear = mediaYearInt,
-            originalTitle = preview.name.takeIf { it != detail?.name }
+            originalTitle = preview.name.takeIf { it != detail?.name },
+            seriesId = seriesContinuityId
         )
         val verifiedStreams = StremioClient.filterHealthyStreamsRealtime(
             streams = matchedStreams,
@@ -231,7 +233,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
             maxProbe = 8
         )
         streams = verifiedStreams
-        val langSel = StremioClient.selectStreamForLanguage(verifiedStreams, foundSubs, prefLang, resolvedOrigLang)
+        val langSel = StremioClient.selectStreamForLanguage(verifiedStreams, foundSubs, prefLang, resolvedOrigLang, seriesContinuityId)
         unavailableLangMessage = langSel.unavailableMessage
         isLoading = false
         // Pré-résolution silencieuse des redirections AllDebrid CDN pour lancement Direct Play instantané (style Nuvio)
@@ -590,7 +592,8 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                             if (streams.isNotEmpty()) {
                                 val resolvedOrigLang = detail?.originalLanguage ?: preview.originalLanguage
                                 val prefLang = appState.preferredLanguageMode(preview, detail?.streamId)
-                                val langSel = StremioClient.selectStreamForLanguage(streams, subtitles, prefLang, resolvedOrigLang)
+                                val seriesContId = if (preview.type != "movie") (detail?.streamId ?: preview.id) else null
+                                val langSel = StremioClient.selectStreamForLanguage(streams, subtitles, prefLang, resolvedOrigLang, seriesContId)
                                 unavailableLangMessage = langSel.unavailableMessage
                                 if (langSel.unavailableMessage != null) {
                                     showUnavailableDialog = true

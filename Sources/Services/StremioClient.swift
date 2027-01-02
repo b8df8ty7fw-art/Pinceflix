@@ -2393,6 +2393,164 @@ final class StremioClient {
         return elapsed < cooldownSeconds(for: rec.failures, reason: rec.reason) && (rec.failures >= 2 || hardDeadReasons.contains(rec.reason))
     }
 
+    // ==================== CONTINUITÉ AUTOMATIQUE DU FLUX FONCTIONNEL SUR LES ÉPISODES SUIVANTS ====================
+    struct SeriesWorkingStreamProfile: Codable, Sendable {
+        let bingeGroup: String
+        let filenameTemplate: String
+        let releaseGroup: String
+        let provider: String
+        let resolution: String
+        let codec: String
+        let sourceType: String
+        let langTag: String
+        let savedAt: Date
+    }
+
+    private final class SeriesWorkingStreamStore: @unchecked Sendable {
+        private let lock = NSLock()
+        private let defaultsKey = "pirateflix_series_working_stream_v1"
+        private var map: [String: SeriesWorkingStreamProfile] = [:]
+
+        init() {
+            if let data = UserDefaults.standard.data(forKey: defaultsKey),
+               let decoded = try? JSONDecoder().decode([String: SeriesWorkingStreamProfile].self, from: data) {
+                let cutoff = Date().addingTimeInterval(-14 * 86400)
+                map = decoded.filter { $0.value.savedAt >= cutoff }
+            }
+        }
+
+        func get(_ key: String) -> SeriesWorkingStreamProfile? {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let rec = map[key], Date().timeIntervalSince(rec.savedAt) <= 14 * 86400 else { return nil }
+            return rec
+        }
+
+        func set(_ key: String, profile: SeriesWorkingStreamProfile) {
+            lock.lock()
+            map[key] = profile
+            let cutoff = Date().addingTimeInterval(-14 * 86400)
+            let trimmed = map.filter { $0.value.savedAt >= cutoff }
+                .sorted { $0.value.savedAt > $1.value.savedAt }
+                .prefix(120)
+            let toSave = Dictionary(uniqueKeysWithValues: trimmed.map { ($0.key, $0.value) })
+            map = toSave
+            lock.unlock()
+            if let encoded = try? JSONEncoder().encode(toSave) {
+                UserDefaults.standard.set(encoded, forKey: defaultsKey)
+            }
+        }
+    }
+
+    private static let seriesWorkingStreamStore = SeriesWorkingStreamStore()
+
+    private static func canonicalSeriesContinuityKey(_ rawSeriesId: String?) -> String? {
+        guard let raw = rawSeriesId?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let parts = raw.split(separator: ":").map(String.init)
+        guard let first = parts.first, !first.isEmpty else { return nil }
+        let lowFirst = first.lowercased()
+        if (lowFirst == "tmdb" || lowFirst == "kitsu" || lowFirst == "mal"), parts.count >= 2 {
+            return "series:\(lowFirst):\(parts[1])"
+        }
+        return "series:\(lowFirst)"
+    }
+
+    private static func extractSeriesStreamProfile(_ st: StremioStream) -> SeriesWorkingStreamProfile {
+        let bg = st.behaviorHints?.bingeGroup?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let rawName = (st.name ?? "").replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+        let provider = String(
+            rawName.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                .replacingOccurrences(of: #"[^\w\s|+.-]"#, with: " ", options: .regularExpression)
+                .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .prefix(70)
+        )
+        let fn = st.behaviorHints?.filename?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let firstLine = (st.description ?? st.title ?? "").split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let fileSrc = fn.count >= 6 ? fn : firstLine
+        let lowFile = fileSrc.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        let ft = String(
+            lowFile
+                .replacingOccurrences(of: #"\bs\d{1,2}[\s._-]*e\d{1,3}(?:[\s._-]*e?\d{1,3})?\b"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\b\d{1,2}x\d{1,3}\b"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\b(?:ep(?:isode)?|e)[\s._-]*0*\d{1,3}\b"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"\b(?:saison|season|livre)[\s._-]*(?:[ivx]+|\d{1,2})\b"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"[^a-z0-9]+"#, with: ".", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                .prefix(120)
+        )
+        let noExt = fileSrc.replacingOccurrences(of: #"\.[a-z0-9]{2,4}$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        var rg = ""
+        if let rx = try? NSRegularExpression(pattern: #"[-–\[]([A-Za-z0-9]{2,20})\]?$"#),
+           let m = rx.firstMatch(in: noExt, range: NSRange(noExt.startIndex..., in: noExt)),
+           let r = Range(m.range(at: 1), in: noExt) {
+            let cand = String(noExt[r]).lowercased()
+            let ignored = cand.range(of: #"^(x264|x265|h264|h265|hevc|avc|av1|1080p|2160p|720p|480p|webdl|dl|web|bluray|bdrip|brrip|hdtv|aac|ac3|eac3|dts|ddp|multi|vff|vfq|vf|vostfr|french|truefrench|10bit|hdr|dv)$"#, options: .regularExpression) != nil
+            if !ignored { rg = cand }
+        }
+        let blob = "\(rawName) \(st.title ?? "") \(st.description ?? "") \(fn)".lowercased()
+        let res: String = hasRegexWord(blob, #"\b(2160p|4k|uhd)\b"#) ? "2160p"
+            : (hasRegexWord(blob, #"\b1080p\b"#) ? "1080p" : (hasRegexWord(blob, #"\b720p\b"#) ? "720p" : (hasRegexWord(blob, #"\b(480p|576p)\b"#) ? "480p" : "")))
+        let codec: String = hasRegexWord(blob, #"\b(x265|h\.?265|hevc)\b"#) ? "hevc"
+            : (hasRegexWord(blob, #"\b(x264|h\.?264|avc)\b"#) ? "x264" : (hasRegexWord(blob, #"\bav1\b"#) ? "av1" : ""))
+        let src: String = hasRegexWord(blob, #"\bremux\b"#) ? "remux"
+            : (hasRegexWord(blob, #"\b(blu[- ]?ray|bdrip|brrip)\b"#) ? "bluray"
+            : (hasRegexWord(blob, #"\bweb[- .]?dl\b"#) ? "webdl"
+            : (hasRegexWord(blob, #"\bweb[- .]?rip\b"#) ? "webrip"
+            : (hasRegexWord(blob, #"\bhdtv\b"#) ? "hdtv" : ""))))
+        let lng: String = hasRegexWord(blob, #"\b(truefrench|vff)\b"#) ? "vff"
+            : (hasRegexWord(blob, #"\b(multi|dual)\b"#) ? "multi"
+            : (hasRegexWord(blob, #"\bvfq\b"#) ? "vfq"
+            : (hasRegexWord(blob, #"\bvostfr\b"#) ? "vostfr"
+            : (hasRegexWord(blob, #"\b(french|vf|fr)\b"#) ? "french" : ""))))
+        return SeriesWorkingStreamProfile(
+            bingeGroup: bg, filenameTemplate: ft, releaseGroup: rg, provider: provider,
+            resolution: res, codec: codec, sourceType: src, langTag: lng, savedAt: Date()
+        )
+    }
+
+    static func saveWorkingSeriesStream(seriesId: String?, stream: StremioStream?) {
+        guard let k = canonicalSeriesContinuityKey(seriesId), let stream, stream.playableURL != nil else { return }
+        seriesWorkingStreamStore.set(k, profile: extractSeriesStreamProfile(stream))
+    }
+
+    static func getWorkingSeriesStream(seriesId: String?) -> SeriesWorkingStreamProfile? {
+        guard let k = canonicalSeriesContinuityKey(seriesId) else { return nil }
+        return seriesWorkingStreamStore.get(k)
+    }
+
+    static func scoreStreamContinuity(_ stream: StremioStream, saved: SeriesWorkingStreamProfile?) -> Int {
+        guard let saved, streamFailureTier(for: stream) == 0 else { return 0 }
+        let cur = extractSeriesStreamProfile(stream)
+        var sc = 0
+        if !saved.bingeGroup.isEmpty && !cur.bingeGroup.isEmpty {
+            sc += (cur.bingeGroup == saved.bingeGroup) ? 520 : -120
+        }
+        let sameOrUnknownRg = saved.releaseGroup.isEmpty || cur.releaseGroup.isEmpty || cur.releaseGroup == saved.releaseGroup
+        if saved.filenameTemplate.count >= 10 && !cur.filenameTemplate.isEmpty && sameOrUnknownRg {
+            if cur.filenameTemplate == saved.filenameTemplate {
+                sc += 440
+            } else {
+                let aToks = Set(saved.filenameTemplate.split(separator: ".").map(String.init).filter { $0.count >= 2 })
+                let bToks = Set(cur.filenameTemplate.split(separator: ".").map(String.init).filter { $0.count >= 2 })
+                if aToks.count >= 3 && bToks.count >= 3 {
+                    let inter = aToks.intersection(bToks).count
+                    let jaccard = Double(inter) / Double(aToks.count + bToks.count - inter)
+                    if jaccard >= 0.72 { sc += Int(jaccard * 340.0) }
+                }
+            }
+        }
+        if !saved.releaseGroup.isEmpty && !cur.releaseGroup.isEmpty {
+            sc += (cur.releaseGroup == saved.releaseGroup) ? 210 : -100
+        }
+        if !saved.provider.isEmpty && cur.provider == saved.provider { sc += 120 }
+        if !saved.resolution.isEmpty && cur.resolution == saved.resolution { sc += 45 }
+        if !saved.sourceType.isEmpty && cur.sourceType == saved.sourceType { sc += 35 }
+        if !saved.codec.isEmpty && cur.codec == saved.codec { sc += 30 }
+        if !saved.langTag.isEmpty && cur.langTag == saved.langTag { sc += 45 }
+        return max(0, sc)
+    }
+
     static func isTrustedUpdateURL(_ urlString: String?) -> Bool {
         guard let s = urlString?.trimmingCharacters(in: .whitespacesAndNewlines),
               let u = URL(string: s),
@@ -2674,10 +2832,12 @@ final class StremioClient {
         mediaTitle: String? = nil,
         mediaType: String? = nil,
         mediaYear: Int? = nil,
-        originalTitle: String? = nil
+        originalTitle: String? = nil,
+        seriesId: String? = nil
     ) -> [StremioStream] {
         guard !streams.isEmpty else { return streams }
 
+        let savedSeriesProf = getWorkingSeriesStream(seriesId: seriesId)
         // 0) Écarte les flux HS / en échecs répétés (masqués tant qu'il existe au moins 1 flux sain/non masqué)
         let nonQuarantined = streams.filter { !isStreamCurrentlyQuarantined($0.url, stream: $0) }
         let baseList = nonQuarantined.isEmpty ? streams : nonQuarantined
@@ -2715,7 +2875,9 @@ final class StremioClient {
                 streamMatchesPreferredLanguage(entry.st, mode: $0, originalLanguage: originalLanguage, hasExternalFrenchSubs: hasExtFr)
             } ?? false
             let failTier = streamFailureTier(for: entry.st)
-            return (st: entry.st, idx: idx, epSc: entry.epSc, qa: qa, langMatch: langMatch, failTier: failTier)
+            let rawCont = scoreStreamContinuity(entry.st, saved: savedSeriesProf)
+            let contSc = rawCont >= 220 ? rawCont : 0
+            return (st: entry.st, idx: idx, epSc: entry.epSc, qa: qa, langMatch: langMatch, failTier: failTier, contSc: contSc)
         }
 
         let compatible = analyzed.filter { $0.qa.incompatibleReason == nil }
@@ -2732,6 +2894,7 @@ final class StremioClient {
             let lA = a.langMatch ? 1 : 0
             let lB = b.langMatch ? 1 : 0
             if lA != lB { return lA > lB }
+            if a.contSc != b.contSc { return a.contSc > b.contSc }
             if a.epSc != b.epSc { return a.epSc > b.epSc }
             return a.idx < b.idx
         }.map(\.st)
@@ -2741,7 +2904,8 @@ final class StremioClient {
         _ streams: [StremioStream],
         subtitles: [StremioSubtitle],
         mode: PlaybackLanguageMode,
-        originalLanguage: String? = nil
+        originalLanguage: String? = nil,
+        seriesId: String? = nil
     ) -> StreamLanguageSelection {
         let orig = originalLanguage?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let voName = originalLanguageLabel(orig)
@@ -2779,11 +2943,13 @@ final class StremioClient {
             return false
         }
 
+        let savedSeriesProf = getWorkingSeriesStream(seriesId: seriesId)
         let scoredVf: [(Int, Int)] = streams.indices.compactMap { idx in
             let st = streams[idx]
             let b = streamBlob(st)
             guard isVfAudio(b) else { return nil }
-            var sc = -streamFailureTier(for: st) * 1500
+            let contSc = scoreStreamContinuity(st, saved: savedSeriesProf)
+            var sc = -streamFailureTier(for: st) * 1500 + (contSc >= 220 ? min(720, contSc) : 0)
             if b.contains("vff") || b.contains("truefrench") { sc += 45 }
             if isMulti(b) { sc += 40 }
             if hasFrenchTag(b) { sc += 25 }
@@ -2795,7 +2961,8 @@ final class StremioClient {
             let st = streams[idx]
             let b = streamBlob(st)
             guard isValidVostfr(b) else { return nil }
-            var sc = -streamFailureTier(for: st) * 1500
+            let contSc = scoreStreamContinuity(st, saved: savedSeriesProf)
+            var sc = -streamFailureTier(for: st) * 1500 + (contSc >= 220 ? min(720, contSc) : 0)
             if let orig, streamMatchesCountryTag(b, iso: orig) { sc += 55 }
             if isMulti(b) { sc += 45 }
             if isExplicitVostfr(b) { sc += 40 }
@@ -2831,11 +2998,12 @@ final class StremioClient {
         _ streams: [StremioStream],
         mode: PlaybackLanguageMode,
         originalLanguage: String? = nil,
-        hasExternalFrenchSubs: Bool = false
+        hasExternalFrenchSubs: Bool = false,
+        seriesId: String? = nil
     ) -> Int {
         guard streams.count > 1 else { return 0 }
         let fakeSubs: [StremioSubtitle] = hasExternalFrenchSubs ? [StremioSubtitle(id: "ext_fr", url: "https://local", lang: "fre")] : []
-        return selectStreamForLanguage(streams, subtitles: fakeSubs, mode: mode, originalLanguage: originalLanguage).streamIndex
+        return selectStreamForLanguage(streams, subtitles: fakeSubs, mode: mode, originalLanguage: originalLanguage, seriesId: seriesId).streamIndex
     }
 
     static func findAlternativeStreamIndex(

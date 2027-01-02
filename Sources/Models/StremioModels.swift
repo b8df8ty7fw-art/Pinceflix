@@ -240,6 +240,7 @@ struct StreamsResponse: Codable {
 
 struct StreamBehaviorHints: Codable {
     let filename: String?
+    let bingeGroup: String?
 }
 
 struct StremioStream: Codable, Identifiable {

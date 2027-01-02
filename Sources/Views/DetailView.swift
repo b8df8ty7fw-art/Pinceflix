@@ -1360,8 +1360,9 @@ struct DetailView: View {
             return
         }
         var chosen = startIndex
+        let seriesContId: String? = (preview.type != "movie") ? ((resolvedStreamBaseId?.hasPrefix("tt") == true ? resolvedStreamBaseId : detail?.imdb_id) ?? preview.id) : nil
         if autoPickLanguageStream && startIndex == 0 {
-            let langSel = StremioClient.selectStreamForLanguage(list, subtitles: subtitles, mode: titleMode, originalLanguage: resolvedOrig)
+            let langSel = StremioClient.selectStreamForLanguage(list, subtitles: subtitles, mode: titleMode, originalLanguage: resolvedOrig, seriesId: seriesContId)
             if let unavail = langSel.unavailableMessage {
                 unavailableLangMessage = unavail
                 showUnavailableAlert = true
@@ -1724,6 +1725,7 @@ struct DetailView: View {
             sortedAllEpisodes.filter { ($0.season ?? 1) == (ep.season ?? 1) }
         } ?? []
         let mediaYearInt = StremioClient.extractYearInt(from: detail?.releaseInfo ?? preview.releaseInfo)
+        let seriesContId: String? = (preview.type != "movie") ? ((resolvedStreamBaseId?.hasPrefix("tt") == true ? resolvedStreamBaseId : detail?.imdb_id) ?? preview.id) : nil
         let matchedStreams = StremioClient.filterAndSortStreamsForEpisode(
             foundStreams,
             targetSeason: epObjForFilter?.season,
@@ -1740,7 +1742,8 @@ struct DetailView: View {
             mediaTitle: detail?.name ?? preview.name,
             mediaType: preview.type,
             mediaYear: mediaYearInt,
-            originalTitle: (detail?.name != preview.name) ? preview.name : nil
+            originalTitle: (detail?.name != preview.name) ? preview.name : nil,
+            seriesId: seriesContId
         )
         let verifiedStreams = await StremioClient.shared.filterHealthyStreamsRealtime(
             matchedStreams,
@@ -1751,7 +1754,7 @@ struct DetailView: View {
         if verifiedStreams.isEmpty, let lastError {
             errorMessage = lastError
         }
-        let langSel = StremioClient.selectStreamForLanguage(playableStreams, subtitles: subs, mode: titleMode, originalLanguage: resolvedOrig)
+        let langSel = StremioClient.selectStreamForLanguage(playableStreams, subtitles: subs, mode: titleMode, originalLanguage: resolvedOrig, seriesId: seriesContId)
         unavailableLangMessage = langSel.unavailableMessage
 
         let wantLaunch = autoPlay || pendingLaunchAfterLoad
@@ -4112,6 +4115,7 @@ struct PlayerScreen: View {
         let seasonPeers = request.allEpisodes.filter { ($0.season ?? 1) == (ep.season ?? 1) }
         let screenCaps = StremioClient.DisplayScreenCapabilities.detect()
         let effectivePrefLang: PlaybackLanguageMode = (isFrenchOriginalContent || activeAudioDescMode) ? .vf : activeLanguageMode
+        let seriesContId = request.canonicalContentId ?? request.preview.id
         let matchedNextStreams = StremioClient.filterAndSortStreamsForEpisode(
             rawNewStreams,
             targetSeason: ep.season,
@@ -4127,7 +4131,8 @@ struct PlayerScreen: View {
             maxQualityPref: appState.maxQualityPref,
             mediaTitle: request.preview.name,
             mediaType: request.preview.type,
-            mediaYear: StremioClient.extractYearInt(from: request.preview.releaseInfo)
+            mediaYear: StremioClient.extractYearInt(from: request.preview.releaseInfo),
+            seriesId: seriesContId
         )
         let sortedStreams = await StremioClient.shared.filterHealthyStreamsRealtime(
             matchedNextStreams,
@@ -4172,7 +4177,8 @@ struct PlayerScreen: View {
             newStreams,
             mode: activeLanguageMode,
             originalLanguage: request.originalLanguage,
-            hasExternalFrenchSubs: newSubs.contains(where: \.isFrench)
+            hasExternalFrenchSubs: newSubs.contains(where: \.isFrench),
+            seriesId: seriesContId
         )
         subtitleController.isReadingEnabled = (activeLanguageMode == .vostfr) && !isFrenchOriginalContent && appState.autoReadSubtitles
         playSource(at: bestNextIdx, resetAttempts: true, startAt: 0)
@@ -5700,6 +5706,9 @@ struct PlayerScreen: View {
                 if outcome == "playing" {
                     let okStream = await MainActor.run { activeStreams.indices.contains(currentIndex) ? activeStreams[currentIndex] : nil }
                     StremioClient.reportStreamSuccess(okStream?.url, stream: okStream)
+                    if !request.isLiveTv && request.preview.type != "movie" {
+                        StremioClient.saveWorkingSeriesStream(seriesId: request.canonicalContentId ?? request.preview.id, stream: okStream)
+                    }
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     if !Task.isCancelled {
                         await MainActor.run { statusMessage = "" }

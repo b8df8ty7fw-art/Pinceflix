@@ -1,8 +1,8 @@
 {
-  "version": "7.2.0",
-  "build": 197,
+  "version": "7.3.0",
+  "build": 198,
   "releaseDate": "2027-01-02",
-  "notes": "v7.2.0 — CinéChat IA refondu avec Pool Multi-LLM Frontière 100 % Cloud (8 modèles 24B–120B gratuits sans clé : Mistral Small 3.2, Llama 3.3 70B, GPT-OSS 120B, DeepSeek V4.1, Nemotron 30B, Gemma 4, Pollinations — zéro regex tueur de réponses, cache instantané sur « Autre ») + gestion persistante des flux en échec (renvoyés immédiatement en dernière position dès le 1er échec et masqués automatiquement après 2 échecs/HS + failover rapide 4,2–6,5 s) sur toutes les plateformes.",
+  "notes": "v7.3.0 — Continuité automatique du flux fonctionnel sur les épisodes suivants : dès qu'un flux démarre sans erreur sur une série, PirateFlix mémorise son pack/release (bingeGroup, équipe de release, fournisseur, qualité, codec, langue) et sélectionne automatiquement le même flux fonctionnel sur l'épisode suivant (dans le lecteur comme sur la fiche série), avec auto-bascule si ce flux est indisponible.",
   "webUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",
