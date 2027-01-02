@@ -150,6 +150,7 @@ struct DetailView: View {
     @State private var isDescExpanded = false
     @State private var showSourcesSection = false
     @State private var showSubsSection = false
+    @State private var showWatchPartySheet = false
     @State private var streams: [StremioStream] = []
     @State private var subtitles: [StremioSubtitle] = []
     @State private var selectedSubtitle: StremioSubtitle?
@@ -467,6 +468,17 @@ struct DetailView: View {
                                     .accessibilityLabel(appState.isDisliked(preview) ? "Je n'aime pas actif — appuyez pour retirer" : "Je n'aime pas ce titre")
 
                                     Button {
+                                        showWatchPartySheet = true
+                                    } label: {
+                                        Label(
+                                            WatchPartyManager.shared.isActive ? "Party \(WatchPartyManager.shared.roomCode)" : "Watch Party",
+                                            systemImage: "person.2.fill"
+                                        )
+                                        .font(isTV ? .headline.bold() : .subheadline.bold())
+                                    }
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: WatchPartyManager.shared.isActive, unfocusedBackground: Color.white.opacity(0.18), cornerRadius: 10, horizontalPadding: isTV ? 22 : 16, verticalPadding: isTV ? 16 : 12))
+
+                                    Button {
                                         launchTrailer()
                                     } label: {
                                         Label(
@@ -636,6 +648,23 @@ struct DetailView: View {
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 10)
                                     .background(appState.isDisliked(preview) ? Color.red.opacity(0.75) : Color.white.opacity(0.08))
+                                    .foregroundStyle(.white)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    showWatchPartySheet = true
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        Image(systemName: "person.2.fill")
+                                            .font(.headline)
+                                        Text(WatchPartyManager.shared.isActive ? WatchPartyManager.shared.roomCode : "Party")
+                                            .font(.caption2.bold())
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(WatchPartyManager.shared.isActive ? AppBrandTheme.accent.opacity(0.45) : Color.white.opacity(0.08))
                                     .foregroundStyle(.white)
                                     .clipShape(RoundedRectangle(cornerRadius: 10))
                                 }
@@ -996,6 +1025,27 @@ struct DetailView: View {
         }
         .task {
             await loadAll()
+        }
+        .sheet(isPresented: $showWatchPartySheet) {
+            let wpMedia = WatchPartyMedia(
+                id: String((resolvedStreamBaseId ?? detail?.imdb_id ?? preview.id).split(separator: ":").first ?? Substring(preview.id)),
+                type: preview.type,
+                name: (detail?.name.isEmpty == false ? detail!.name : preview.name),
+                poster: detail?.poster ?? preview.poster,
+                episodeId: selectedEpisodeId
+            )
+            WatchPartySheetView(
+                contextMedia: wpMedia,
+                isCurrentlyPlaying: false,
+                onStartPlayback: {
+                    if !playableStreams.isEmpty {
+                        launchPlayer(startIndex: 0, resume: false)
+                    } else {
+                        pendingLaunchAfterLoad = true
+                    }
+                }
+            )
+            .environmentObject(appState)
         }
         .fullScreenCover(item: $activePlayback, onDismiss: {
             didLaunchPlaybackInDetail = true
@@ -1962,6 +2012,7 @@ struct PlayerScreen: View {
     @State private var lastHudHiddenAt: Date = .distantPast
     @State private var showSourcesSheet = false
     @State private var showAvSheet = false
+    @State private var showWatchPartySheet = false
     @State private var avSheetFallbackNotice: String? = nil
     @State private var userManuallyPickedSubtitle = false
     @State private var triedAutoStreamSwitchModes: Set<PlaybackLanguageMode> = []
@@ -3135,6 +3186,33 @@ struct PlayerScreen: View {
                                     .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: false, horizontalPadding: 16, verticalPadding: 10))
                                 }
 
+                                if !request.isLiveTv && !request.isTrailer {
+                                    Button {
+                                        if !WatchPartyManager.shared.isActive {
+                                            let nm = appState.activeProfile?.name ?? "Ami"
+                                            WatchPartyManager.shared.createRoom(
+                                                media: WatchPartyMedia(
+                                                    id: request.canonicalContentId ?? request.preview.id,
+                                                    type: request.preview.type,
+                                                    name: request.preview.name,
+                                                    poster: request.preview.poster,
+                                                    episodeId: activeEpisodeId
+                                                ),
+                                                myName: nm
+                                            )
+                                        }
+                                        showWatchPartySheet = true
+                                    } label: {
+                                        VStack(spacing: 4) {
+                                            Image(systemName: "person.2.fill")
+                                                .font(.title3)
+                                            Text(WatchPartyManager.shared.isActive ? "Party (\(max(1, WatchPartyManager.shared.members.count)))" : "Party")
+                                                .font(.caption2.weight(.semibold))
+                                        }
+                                    }
+                                    .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: WatchPartyManager.shared.isActive, horizontalPadding: 16, verticalPadding: 10))
+                                }
+
                                 #if os(tvOS)
                                 Button {
                                     withAnimation { showControls = false }
@@ -3151,6 +3229,21 @@ struct PlayerScreen: View {
                     }
                 }
                 .transition(.opacity)
+            }
+
+            if !request.isLiveTv && !request.isTrailer {
+                PlayerWatchPartySyncOverlay(
+                    vlc: vlc,
+                    media: WatchPartyMedia(
+                        id: request.canonicalContentId ?? request.preview.id,
+                        type: request.preview.type,
+                        name: request.preview.name,
+                        poster: request.preview.poster,
+                        episodeId: activeEpisodeId
+                    ),
+                    showSheet: $showWatchPartySheet,
+                    onToast: { presentLangToast($0) }
+                )
             }
 
             // BOUTON CLIQUABLE « PASSER L'INTRO / LE RÉCAP / L'OUTRO » (style Netflix, ZÉRO saut automatique !)

@@ -880,7 +880,20 @@ struct PirateFlixApp: App {
                 }
             }
             .onOpenURL { url in
-                appState.handleDeepLink(url)
+                let raw = url.absoluteString
+                if raw.contains("wp=") || raw.lowercased().hasPrefix("pirateflix://wp/") {
+                    let nm = appState.activeProfile?.name ?? "Ami"
+                    WatchPartyManager.shared.joinRoom(rawInput: raw, myName: nm)
+                } else {
+                    appState.handleDeepLink(url)
+                }
+            }
+            .onReceive(WatchPartyManager.shared.$pendingOpenMedia) { media in
+                guard let media, appState.activeProfile != nil else { return }
+                WatchPartyManager.shared.clearPendingOpenMedia()
+                appState.showProfilePicker = false
+                appState.showIntroNow = false
+                appState.pendingDeepLink = DeepLinkTarget(preview: media.toPreview(), episodeId: media.episodeId, autoPlay: true)
             }
             .fullScreenCover(item: $appState.pendingDeepLink) { target in
                 NavigationStack {

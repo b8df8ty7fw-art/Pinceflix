@@ -430,6 +430,8 @@ struct SettingsView: View {
 
     // MARK: - Carte d'état synthétique (vue d'ensemble en 1 coup d'œil)
 
+    @State private var showWatchPartySheet = false
+
     private var statusSummaryCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
@@ -453,6 +455,22 @@ struct SettingsView: View {
                 statusPill("Nuvio", connected: appState.nuvioEmail != nil)
                 statusPill("Trakt", connected: appState.traktUsername != nil)
                 statusPill("Simkl", connected: appState.simklUsername != nil)
+            }
+
+            Button {
+                showWatchPartySheet = true
+            } label: {
+                Label(
+                    WatchPartyManager.shared.isActive ? "Watch Party (\(WatchPartyManager.shared.roomCode))" : "Watch Party (Rejoindre / Partager)",
+                    systemImage: "person.2.fill"
+                )
+                .font(.subheadline.bold())
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PirateFlixFocusPillButtonStyle(isSelected: true, horizontalPadding: 14, verticalPadding: 9))
+            .sheet(isPresented: $showWatchPartySheet) {
+                WatchPartySheetView(contextMedia: nil, isCurrentlyPlaying: false)
+                    .environmentObject(appState)
             }
         }
         .padding(14)

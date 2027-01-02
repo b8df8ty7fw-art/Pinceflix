@@ -135,8 +135,22 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleWatchPartyIntent(intent)
+    }
+
+    private fun handleWatchPartyIntent(intent: android.content.Intent?) {
+        val dataStr = intent?.dataString ?: return
+        if (dataStr.contains("wp=") || dataStr.startsWith("pirateflix://wp/", ignoreCase = true)) {
+            val myName = appState.activeProfile?.name?.takeIf { it.isNotBlank() } ?: "Ami"
+            com.pirateflix.app.data.WatchPartyManager.joinRoom(dataStr, myName)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleWatchPartyIntent(intent)
         com.pirateflix.app.data.StremioClient.initHealthPersistence(applicationContext)
         com.pirateflix.app.data.ReleaseNotificationManager.ensureChannel(applicationContext)
         if (!appState.isTV && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
@@ -203,6 +217,16 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun PirateFlixRoot(appState: AppState) {
+    val wpOpen = com.pirateflix.app.data.WatchPartyManager.pendingOpenMedia
+    LaunchedEffect(wpOpen?.first) {
+        val media = wpOpen?.second ?: return@LaunchedEffect
+        if (appState.activeProfile != null) {
+            com.pirateflix.app.data.WatchPartyManager.clearPendingOpenMedia()
+            appState.showProfilePicker = false
+            appState.showIntroNow = false
+            appState.openDetail(media.toPreview(), resumeEpId = media.episodeId)
+        }
+    }
     BackHandler(enabled = appState.activePlayback != null || appState.activeDetailPreview != null || appState.activePerson != null || (appState.showProfilePicker && appState.activeProfile != null)) {
         when {
             appState.activePlayback != null -> {

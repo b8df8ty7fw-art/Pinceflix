@@ -1,8 +1,8 @@
 {
-  "version": "7.4.1",
-  "build": 200,
+  "version": "7.5.0",
+  "build": 201,
   "releaseDate": "2027-01-02",
-  "notes": "v7.4.1 — Continuité automatique du flux fonctionnel sur les épisodes suivants : dès qu'un flux démarre sans erreur sur une série, PirateFlix mémorise son pack/release (bingeGroup, équipe de release, fournisseur, qualité, codec, langue) et sélectionne automatiquement le même flux fonctionnel sur l'épisode suivant (dans le lecteur comme sur la fiche série), avec auto-bascule si ce flux est indisponible.",
+  "notes": "v7.5.0 — Continuité automatique du flux fonctionnel sur les épisodes suivants : dès qu'un flux démarre sans erreur sur une série, PirateFlix mémorise son pack/release (bingeGroup, équipe de release, fournisseur, qualité, codec, langue) et sélectionne automatiquement le même flux fonctionnel sur l'épisode suivant (dans le lecteur comme sur la fiche série), avec auto-bascule si ce flux est indisponible.",
   "webUrl": "https://b8df8ty7fw-art.github.io/PirateFlix/",
   "edgeUrl": "https://pinceflix-edge-gateway.pinceflix-ezio.workers.dev",
   "cloudUrl": "https://plenty-profit-import-administrative.trycloudflare.com",

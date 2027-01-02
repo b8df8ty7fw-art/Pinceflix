@@ -16,13 +16,13 @@
   <link rel="preconnect" href="https://api.nuvio.tv" crossorigin />
   <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="manifest" href="manifest.webmanifest?v=7.4.1" />
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=7.4.1" />
-  <link rel="icon" type="image/png" href="icon-512.png?v=7.4.1" />
-  <link rel="stylesheet" href="styles.css?v=7.4.1" />
+  <link rel="manifest" href="manifest.webmanifest?v=7.5.0" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=7.5.0" />
+  <link rel="icon" type="image/png" href="icon-512.png?v=7.5.0" />
+  <link rel="stylesheet" href="styles.css?v=7.5.0" />
 </head>
 <body>
-  <audio id="intro-audio-el" src="intro-audio.mp3?v=7.4.1" preload="none"></audio>
+  <audio id="intro-audio-el" src="intro-audio.mp3?v=7.5.0" preload="none"></audio>
   <!-- Ancre technique hors-écran (strictement masquée à VoiceOver / TalkBack) -->
   <div id="vo-focus-park" class="vo-focus-park" tabindex="-1" aria-hidden="true"></div>
   <!-- Moteur VoiceOver Apple 3 pistes persistantes dans le viewport (z-index 220, zéro culling WebKit, insertion de nœud neuf) -->
@@ -54,7 +54,7 @@
   <section id="profile-screen" class="profile-screen" aria-label="Choix du profil">
     <header class="profile-header">
       <div class="brand-logo profile-brand-hero" aria-label="PirateFlix">
-        <img class="brand-pirate-img" src="pirateflix-logo.jpg?v=7.4.1" alt="PirateFlix" decoding="async" />
+        <img class="brand-pirate-img" src="pirateflix-logo.jpg?v=7.5.0" alt="PirateFlix" decoding="async" />
         <span class="brand-classic-text">PINCEFLIX</span>
       </div>
       <h1 id="profile-screen-title">Qui est-ce ?</h1>
@@ -129,7 +129,7 @@
   <!-- APPLICATION PRINCIPALE -->
   <div id="app-shell" class="app-shell hidden">
     <header class="top-bar">
-      <div class="brand-logo" aria-label="PirateFlix"><img class="brand-pirate-img" src="pirateflix-logo.jpg?v=7.4.1" alt="" aria-hidden="true" /><span>PIRATEFLIX</span></div>
+      <div class="brand-logo" aria-label="PirateFlix"><img class="brand-pirate-img" src="pirateflix-logo.jpg?v=7.5.0" alt="" aria-hidden="true" /><span>PIRATEFLIX</span></div>
       <nav class="top-nav" aria-label="Navigation principale">
         <button class="nav-btn active" data-tab="home" type="button" aria-label="Accueil" title="Accueil">
           <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
@@ -367,13 +367,14 @@
             <div class="settings-summary-card">
               <div class="settings-summary-top">
                 <strong id="settings-profile-info">PirateFlix</strong>
-                <span class="settings-ver-badge">v3.55.0</span>
+                <span class="settings-ver-badge">v7.5.0</span>
               </div>
               <div class="settings-pills-row">
                 <span id="pill-st-nuvio" class="settings-pill">Nuvio : non lié</span>
                 <span id="pill-st-trakt" class="settings-pill">Trakt : non lié</span>
                 <span id="pill-st-simkl" class="settings-pill">Simkl : non lié</span>
               </div>
+              <button id="btn-settings-watchparty" class="btn-primary" type="button" style="width:100%;margin-top:10px">👥 Watch Party (Rejoindre / Partager)</button>
             </div>
 
             <nav class="settings-cat-nav" aria-label="Catégories des réglages">
@@ -964,6 +965,10 @@
               <svg class="nf-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/></svg>
               <span>Sources</span>
             </button>
+            <button id="btn-player-watchparty" class="nf-action-btn" type="button" aria-label="Watch Party — regarder avec des amis">
+              <svg class="nf-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span id="btn-player-wp-label">Party</span>
+            </button>
             <button id="btn-native-fullscreen" class="nf-action-btn" type="button" aria-label="Plein écran natif Apple sans cadre VoiceOver">
               <svg class="nf-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
               <span>Plein écran</span>
@@ -1048,6 +1053,10 @@
 
       <!-- PILULE ACCÉLÉRATION PAR MAINTIEN (1,25× à 3×) -->
       <div id="nf-speed-pill" class="nf-speed-pill hidden" aria-live="off">⏩ 2×</div>
+
+      <!-- BADGE WATCH PARTY ACTIF + RÉACTIONS FLOTTANTES DANS LE LECTEUR -->
+      <button id="wp-hud-badge" class="wp-hud-badge hidden" type="button" aria-label="Ouvrir le panneau Watch Party"></button>
+      <div id="wp-reactions-layer" class="wp-reactions-layer" aria-hidden="true"></div>
 
       <!-- BOUTON CLIQUABLE NETFLIX « PASSER L'INTRO / LE RÉCAP / L'OUTRO » (ZÉRO SAUT AUTO) -->
       <button id="btn-skip-segment" class="nf-skip-btn hidden" type="button" aria-label="Passer l'introduction">Passer l'intro ⏭</button>
@@ -1194,7 +1203,90 @@
     </div>
   </div>
 
+  <!-- MODALE WATCH PARTY (CRÉER / PARTAGER UN LIEN / REJOINDRE / CHAT & RÉACTIONS TEMPS RÉEL) -->
+  <div id="watchparty-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="wp-modal-title">
+    <div class="modal-card wp-modal-card">
+      <div class="profile-modal-header">
+        <div>
+          <h2 id="wp-modal-title">👥 Watch Party</h2>
+          <div id="wp-modal-sub" class="wp-modal-sub">Regardez ensemble en temps réel avec un simple lien</div>
+        </div>
+        <button id="btn-close-wp-modal" class="btn-icon-close" type="button" aria-label="Fermer Watch Party">✕</button>
+      </div>
+
+      <div class="wp-modal-body">
+        <!-- SECTION SALLE ACTIVE -->
+        <div id="wp-active-section" class="hidden">
+          <div class="wp-room-banner">
+            <div class="wp-room-code-block">
+              <span class="wp-label-mini">CODE DE LA SALLE</span>
+              <strong id="wp-room-code-display" class="wp-room-code">------</strong>
+              <span id="wp-room-status" class="wp-room-status">Connecté</span>
+            </div>
+            <img id="wp-qr-img" class="wp-qr-img" alt="QR Code Watch Party" />
+          </div>
+
+          <div class="wp-share-row">
+            <input id="wp-share-link-input" class="input wp-link-input" type="text" readonly aria-label="Lien de partage Watch Party" />
+            <button id="btn-wp-copy-link" class="btn-primary" type="button">📋 Copier le lien</button>
+            <button id="btn-wp-native-share" class="btn-secondary" type="button">📤 Partager</button>
+          </div>
+
+          <div class="wp-members-bar">
+            <span id="wp-members-count" class="wp-members-count">👥 1 connecté</span>
+            <div id="wp-members-pills" class="wp-members-pills"></div>
+          </div>
+
+          <label class="toggle-row wp-host-only-row">
+            <span>🔒 Contrôle réservé à l'hôte uniquement</span>
+            <input id="wp-host-only-toggle" type="checkbox" />
+          </label>
+
+          <div class="wp-react-row" aria-label="Réactions rapides">
+            <button class="wp-react-btn" data-emoji="😂" type="button">😂</button>
+            <button class="wp-react-btn" data-emoji="🔥" type="button">🔥</button>
+            <button class="wp-react-btn" data-emoji="😱" type="button">😱</button>
+            <button class="wp-react-btn" data-emoji="❤️" type="button">❤️</button>
+            <button class="wp-react-btn" data-emoji="👏" type="button">👏</button>
+            <button class="wp-react-btn" data-emoji="🍿" type="button">🍿</button>
+          </div>
+
+          <div id="wp-chat-log" class="wp-chat-log" aria-live="polite"></div>
+          <form id="wp-chat-form" class="wp-chat-form">
+            <input id="wp-chat-input" class="input" type="text" maxlength="220" placeholder="Écrire un message à la salle..." autocomplete="off" />
+            <button class="btn-primary" type="submit">Envoyer</button>
+          </form>
+
+          <div class="wp-active-actions">
+            <button id="btn-wp-start-playback" class="btn-primary hidden" type="button">▶ Lancer &amp; synchroniser</button>
+            <button id="btn-wp-resync" class="btn-secondary" type="button">🔄 Resynchroniser</button>
+            <button id="btn-wp-leave" class="btn-danger" type="button">🚪 Quitter la salle</button>
+          </div>
+        </div>
+
+        <!-- SECTION CRÉER / REJOINDRE -->
+        <div id="wp-join-section" class="wp-join-section">
+          <div id="wp-create-card" class="wp-card-box hidden">
+            <div class="wp-card-title">Créer une Watch Party</div>
+            <p id="wp-create-media-label" class="wp-card-desc">Créez un lien instantané pour regarder ce titre avec vos amis.</p>
+            <button id="btn-wp-create-room" class="btn-primary" type="button" style="width:100%">✨ Créer la Watch Party &amp; obtenir le lien</button>
+          </div>
+
+          <div class="wp-card-box">
+            <div class="wp-card-title">Rejoindre une Watch Party</div>
+            <p class="wp-card-desc">Collez le lien partagé par votre ami ou tapez simplement son code à 6 caractères.</p>
+            <form id="wp-join-form" class="wp-join-form">
+              <input id="wp-join-input" class="input" type="text" placeholder="Lien PirateFlix ou code (ex. PF4K9M)" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+              <button class="btn-primary" type="submit">🚀 Rejoindre</button>
+            </form>
+            <div id="wp-join-error" class="status-text hidden" style="color:#fca5a5;padding:6px 0 0"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js" defer></script>
-  <script src="app.js?v=7.4.1" defer></script>
+  <script src="app.js?v=7.5.0" defer></script>
 </body>
 </html>

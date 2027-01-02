@@ -67,6 +67,7 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     var selectedSeason by remember(preview.uniqueKey) { mutableIntStateOf(1) }
     var selectedEpisodeId by remember(preview.uniqueKey) { mutableStateOf<String?>(autoResumeEpId) }
     var showSources by remember(preview.uniqueKey) { mutableStateOf(false) }
+    var showWatchParty by remember(preview.uniqueKey) { mutableStateOf(false) }
     var pendingAutoLaunch by remember(preview.uniqueKey) { mutableStateOf(false) }
     var unavailableLangMessage by remember(preview.uniqueKey) { mutableStateOf<String?>(null) }
     var showUnavailableDialog by remember(preview.uniqueKey) { mutableStateOf(false) }
@@ -740,6 +741,13 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
                         contentDescription = "Je n'aime pas ce titre",
                         activeColor = if (appState.isDisliked(displayMeta)) Color(0xFFDC2626) else null,
                         onClick = { appState.setRating(ContentRating.DISLIKED, displayMeta) }
+                    )
+
+                    PirateFlixFocusButton(
+                        text = if (com.pirateflix.app.data.WatchPartyManager.isActive) "Party ${com.pirateflix.app.data.WatchPartyManager.roomCode}" else "Watch Party",
+                        icon = Icons.Default.Groups,
+                        primary = com.pirateflix.app.data.WatchPartyManager.isActive,
+                        onClick = { showWatchParty = true }
                     )
 
                     PirateFlixFocusButton(
@@ -1662,6 +1670,25 @@ fun DetailScreen(appState: AppState, preview: MetaPreview, autoResumeEpId: Strin
     }
     similarMenuTarget?.let { target ->
         PosterCardActionDialog(appState = appState, item = target, onDismiss = { similarMenuTarget = null })
+    }
+    if (showWatchParty) {
+        val wpMedia = com.pirateflix.app.data.WatchPartyMedia(
+            id = (detail?.streamId ?: preview.id).substringBefore(":"),
+            type = preview.type,
+            name = detail?.name?.takeIf { it.isNotBlank() } ?: preview.name,
+            poster = detail?.poster ?: preview.poster,
+            episodeId = selectedEpisodeId
+        )
+        WatchPartyDialog(
+            appState = appState,
+            contextMedia = wpMedia,
+            isCurrentlyPlaying = false,
+            onStartPlayback = {
+                if (streams.isNotEmpty()) launchPlayer(0, resume = false)
+                else pendingAutoLaunch = true
+            },
+            onDismiss = { showWatchParty = false }
+        )
     }
 }
 

@@ -252,6 +252,7 @@ fun SettingsScreen(appState: AppState) {
 
 @Composable
 private fun SettingsSummaryBanner(appState: AppState) {
+    var showWpDialog by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -272,6 +273,22 @@ private fun SettingsSummaryBanner(appState: AppState) {
             StatusChip("Trakt", appState.traktUsername != null)
             StatusChip("Simkl", appState.simklUsername != null)
         }
+        PirateFlixFocusButton(
+            text = if (com.pirateflix.app.data.WatchPartyManager.isActive) "👥 Watch Party active (${com.pirateflix.app.data.WatchPartyManager.roomCode})" else "👥 Watch Party (Rejoindre / Partager)",
+            primary = true,
+            fontSize = 12.sp,
+            horizontalPadding = 12.dp,
+            verticalPadding = 8.dp,
+            onClick = { showWpDialog = true }
+        )
+    }
+    if (showWpDialog) {
+        WatchPartyDialog(
+            appState = appState,
+            contextMedia = null,
+            isCurrentlyPlaying = false,
+            onDismiss = { showWpDialog = false }
+        )
     }
 }
 

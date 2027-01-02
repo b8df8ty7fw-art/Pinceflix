@@ -170,6 +170,8 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     var useExternalSubs by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
     var showSourcesModal by remember { mutableStateOf(false) }
+    var showWatchPartyModal by remember { mutableStateOf(false) }
+    var wpFloatingReactText by remember { mutableStateOf<String?>(null) }
     var showAudioSubModal by remember { mutableStateOf(false) }
     var audioSubFallbackNotice by remember { mutableStateOf<String?>(null) }
     var selectedAudioKey by remember { mutableStateOf<String?>(null) }
@@ -246,6 +248,7 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     val avBtnFocus = remember { FocusRequester() }
     val nextBtnFocus = remember { FocusRequester() }
     val sourcesBtnFocus = remember { FocusRequester() }
+    val wpBtnFocus = remember { FocusRequester() }
     val hiddenPlayerFocus = remember { FocusRequester() }
     val nextEpFocus = remember { FocusRequester() }
     val endSuggestionsFocus = remember { FocusRequester() }
@@ -1219,6 +1222,11 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                 val pos = exoPlayer.currentPosition / 1000.0
                 val dur = exoPlayer.duration / 1000.0
                 if (dur > 30.0) appState.scrobble(if (playing) "start" else "pause", request.preview, activeEpId, pos, dur, request.canonicalContentId)
+                if (!isLiveTv && !request.isTrailer && com.pirateflix.app.data.WatchPartyManager.isActive) {
+                    com.pirateflix.app.data.WatchPartyManager.lastKnownHostPosSec = pos.coerceAtLeast(0.0)
+                    com.pirateflix.app.data.WatchPartyManager.lastKnownHostPlaying = playing
+                    com.pirateflix.app.data.WatchPartyManager.sendControl(if (playing) "play" else "pause", pos, playing)
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -3198,6 +3206,45 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                                         up = upFromBottom
                                         down = FocusRequester.Cancel
                                         left = leftOfSources
+                                        right = wpBtnFocus
+                                    }
+                            )
+                        }
+
+                        if (!isLiveTv && !request.isTrailer) {
+                            val wpOn = com.pirateflix.app.data.WatchPartyManager.isActive
+                            val wpCount = com.pirateflix.app.data.WatchPartyManager.members.size.coerceAtLeast(1)
+                            PirateFlixFocusButton(
+                                text = if (wpOn) "Party ($wpCount)" else "Party",
+                                icon = Icons.Default.Groups,
+                                primary = wpOn,
+                                fontSize = 13.sp,
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 10.dp,
+                                onFocused = touchHud,
+                                onClick = {
+                                    touchHud()
+                                    if (!wpOn) {
+                                        val myNm = appState.activeProfile?.name?.takeIf { it.isNotBlank() } ?: "Ami"
+                                        com.pirateflix.app.data.WatchPartyManager.createRoom(
+                                            com.pirateflix.app.data.WatchPartyMedia(
+                                                id = (request.canonicalContentId ?: request.preview.id).substringBefore(":"),
+                                                type = request.preview.type,
+                                                name = request.preview.name,
+                                                poster = request.preview.poster,
+                                                episodeId = activeEpId
+                                            ),
+                                            myNm
+                                        )
+                                    }
+                                    showWatchPartyModal = true
+                                },
+                                modifier = Modifier
+                                    .focusRequester(wpBtnFocus)
+                                    .focusProperties {
+                                        up = upFromBottom
+                                        down = FocusRequester.Cancel
+                                        left = if (hasSourcesBtn) sourcesBtnFocus else leftOfSources
                                         right = FocusRequester.Cancel
                                     }
                             )
@@ -3205,6 +3252,94 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
                     }
                 }
             }
+        }
+
+        // Synchronisation Watch Party bidirectionnelle ExoPlayer + Heartbeat 10s + Réactions flottantes
+        val wpRemote = com.pirateflix.app.data.WatchPartyManager.remoteControl
+        LaunchedEffect(wpRemote?.nonce) {
+            val rc = wpRemote ?: return@LaunchedEffect
+            if (isLiveTv || request.isTrailer || !com.pirateflix.app.data.WatchPartyManager.isActive) return@LaunchedEffect
+            val curSec = (exoPlayer.currentPosition / 1000.0).coerceAtLeast(0.0)
+            val threshold = if (rc.forceSeek) 0.9 else 2.1
+            com.pirateflix.app.data.WatchPartyManager.suppressLocalUntilMs = System.currentTimeMillis() + 1800L
+            if (kotlin.math.abs(curSec - rc.positionSec) > threshold) {
+                exoPlayer.seekTo((rc.positionSec * 1000.0).toLong().coerceAtLeast(0L))
+            }
+            if (rc.playing && !exoPlayer.isPlaying) exoPlayer.play()
+            else if (!rc.playing && exoPlayer.isPlaying) exoPlayer.pause()
+        }
+        val wpToast = com.pirateflix.app.data.WatchPartyManager.lastToast
+        LaunchedEffect(wpToast?.first) {
+            val msg = wpToast?.second ?: return@LaunchedEffect
+            showToast(msg)
+        }
+        val wpReact = com.pirateflix.app.data.WatchPartyManager.floatingReaction
+        LaunchedEffect(wpReact?.nonce) {
+            val r = wpReact ?: return@LaunchedEffect
+            wpFloatingReactText = "${r.emoji} ${r.author}".trim()
+            kotlinx.coroutines.delay(2600)
+            wpFloatingReactText = null
+        }
+        LaunchedEffect(com.pirateflix.app.data.WatchPartyManager.roomCode, activeEpId) {
+            if (isLiveTv || request.isTrailer || !com.pirateflix.app.data.WatchPartyManager.isActive) return@LaunchedEffect
+            val m = com.pirateflix.app.data.WatchPartyMedia(
+                id = (request.canonicalContentId ?: request.preview.id).substringBefore(":"),
+                type = request.preview.type,
+                name = request.preview.name,
+                poster = request.preview.poster,
+                episodeId = activeEpId
+            )
+            while (com.pirateflix.app.data.WatchPartyManager.isActive) {
+                val pSec = (exoPlayer.currentPosition / 1000.0).coerceAtLeast(0.0)
+                val playingNow = exoPlayer.isPlaying
+                com.pirateflix.app.data.WatchPartyManager.lastKnownHostPosSec = pSec
+                com.pirateflix.app.data.WatchPartyManager.lastKnownHostPlaying = playingNow
+                com.pirateflix.app.data.WatchPartyManager.sendStateHeartbeat(m, pSec, playingNow)
+                kotlinx.coroutines.delay(10_000L)
+            }
+        }
+        if (!isLiveTv && !request.isTrailer && com.pirateflix.app.data.WatchPartyManager.isActive) {
+            val wpCode = com.pirateflix.app.data.WatchPartyManager.roomCode
+            val wpCnt = com.pirateflix.app.data.WatchPartyManager.members.size.coerceAtLeast(1)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 14.dp, end = 16.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xD208101C))
+                    .border(1.dp, PirateFlixAccent.copy(alpha = 0.75f), RoundedCornerShape(999.dp))
+                    .clickable { showWatchPartyModal = true }
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Text("👥 $wpCode • $wpCnt", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+        wpFloatingReactText?.let { rTxt ->
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 24.dp, bottom = 96.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xDC080E18))
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 14.dp, vertical = 7.dp)
+            ) {
+                Text(rTxt, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (showWatchPartyModal) {
+            WatchPartyDialog(
+                appState = appState,
+                contextMedia = com.pirateflix.app.data.WatchPartyMedia(
+                    id = (request.canonicalContentId ?: request.preview.id).substringBefore(":"),
+                    type = request.preview.type,
+                    name = request.preview.name,
+                    poster = request.preview.poster,
+                    episodeId = activeEpId
+                ),
+                isCurrentlyPlaying = true,
+                onDismiss = { showWatchPartyModal = false }
+            )
         }
 
         // ÉCRAN / CARTE « ÉPISODE SUIVANT » (traduit 100 % en français + arrière-plan raccord avec la série à la fin !)
