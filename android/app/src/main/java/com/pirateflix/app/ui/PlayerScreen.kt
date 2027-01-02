@@ -171,7 +171,6 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
     var showControls by remember { mutableStateOf(true) }
     var showSourcesModal by remember { mutableStateOf(false) }
     var showWatchPartyModal by remember { mutableStateOf(false) }
-    var wpFloatingReactText by remember { mutableStateOf<String?>(null) }
     var showAudioSubModal by remember { mutableStateOf(false) }
     var audioSubFallbackNotice by remember { mutableStateOf<String?>(null) }
     var selectedAudioKey by remember { mutableStateOf<String?>(null) }
@@ -3255,92 +3254,22 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
         }
 
         // Synchronisation Watch Party bidirectionnelle ExoPlayer + Heartbeat 10s + Réactions flottantes
-        val wpRemote = com.pirateflix.app.data.WatchPartyManager.remoteControl
-        LaunchedEffect(wpRemote?.nonce) {
-            val rc = wpRemote ?: return@LaunchedEffect
-            if (isLiveTv || request.isTrailer || !com.pirateflix.app.data.WatchPartyManager.isActive) return@LaunchedEffect
-            val curSec = (exoPlayer.currentPosition / 1000.0).coerceAtLeast(0.0)
-            val threshold = if (rc.forceSeek) 0.9 else 2.1
-            com.pirateflix.app.data.WatchPartyManager.suppressLocalUntilMs = System.currentTimeMillis() + 1800L
-            if (kotlin.math.abs(curSec - rc.positionSec) > threshold) {
-                exoPlayer.seekTo((rc.positionSec * 1000.0).toLong().coerceAtLeast(0L))
-            }
-            if (rc.playing && !exoPlayer.isPlaying) exoPlayer.play()
-            else if (!rc.playing && exoPlayer.isPlaying) exoPlayer.pause()
-        }
-        val wpToast = com.pirateflix.app.data.WatchPartyManager.lastToast
-        LaunchedEffect(wpToast?.first) {
-            val msg = wpToast?.second ?: return@LaunchedEffect
-            showToast(msg)
-        }
-        val wpReact = com.pirateflix.app.data.WatchPartyManager.floatingReaction
-        LaunchedEffect(wpReact?.nonce) {
-            val r = wpReact ?: return@LaunchedEffect
-            wpFloatingReactText = "${r.emoji} ${r.author}".trim()
-            kotlinx.coroutines.delay(2600)
-            wpFloatingReactText = null
-        }
-        LaunchedEffect(com.pirateflix.app.data.WatchPartyManager.roomCode, activeEpId) {
-            if (isLiveTv || request.isTrailer || !com.pirateflix.app.data.WatchPartyManager.isActive) return@LaunchedEffect
-            val m = com.pirateflix.app.data.WatchPartyMedia(
+        PlayerWatchPartyOverlay(
+            appState = appState,
+            exoPlayer = exoPlayer,
+            media = WatchPartyMedia(
                 id = (request.canonicalContentId ?: request.preview.id).substringBefore(":"),
                 type = request.preview.type,
                 name = request.preview.name,
                 poster = request.preview.poster,
                 episodeId = activeEpId
-            )
-            while (com.pirateflix.app.data.WatchPartyManager.isActive) {
-                val pSec = (exoPlayer.currentPosition / 1000.0).coerceAtLeast(0.0)
-                val playingNow = exoPlayer.isPlaying
-                com.pirateflix.app.data.WatchPartyManager.lastKnownHostPosSec = pSec
-                com.pirateflix.app.data.WatchPartyManager.lastKnownHostPlaying = playingNow
-                com.pirateflix.app.data.WatchPartyManager.sendStateHeartbeat(m, pSec, playingNow)
-                kotlinx.coroutines.delay(10_000L)
-            }
-        }
-        if (!isLiveTv && !request.isTrailer && com.pirateflix.app.data.WatchPartyManager.isActive) {
-            val wpCode = com.pirateflix.app.data.WatchPartyManager.roomCode
-            val wpCnt = com.pirateflix.app.data.WatchPartyManager.members.size.coerceAtLeast(1)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 14.dp, end = 16.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xD208101C))
-                    .border(1.dp, PirateFlixAccent.copy(alpha = 0.75f), RoundedCornerShape(999.dp))
-                    .clickable { showWatchPartyModal = true }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Text("👥 $wpCode • $wpCnt", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-            }
-        }
-        wpFloatingReactText?.let { rTxt ->
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 24.dp, bottom = 96.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xDC080E18))
-                    .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 14.dp, vertical = 7.dp)
-            ) {
-                Text(rTxt, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
-        }
-        if (showWatchPartyModal) {
-            WatchPartyDialog(
-                appState = appState,
-                contextMedia = com.pirateflix.app.data.WatchPartyMedia(
-                    id = (request.canonicalContentId ?: request.preview.id).substringBefore(":"),
-                    type = request.preview.type,
-                    name = request.preview.name,
-                    poster = request.preview.poster,
-                    episodeId = activeEpId
-                ),
-                isCurrentlyPlaying = true,
-                onDismiss = { showWatchPartyModal = false }
-            )
-        }
+            ),
+            enabled = !isLiveTv && !request.isTrailer,
+            showModal = showWatchPartyModal,
+            onOpenModal = { showWatchPartyModal = true },
+            onDismissModal = { showWatchPartyModal = false },
+            showToast = ::showToast
+        )
 
         // ÉCRAN / CARTE « ÉPISODE SUIVANT » (traduit 100 % en français + arrière-plan raccord avec la série à la fin !)
         if (showNextEpOverlay && nextEpisode != null) {
@@ -3386,443 +3315,81 @@ fun PlayerScreen(appState: AppState, request: PlaybackRequest, onExit: () -> Uni
 
         // Modale style Apple TV / Web App : Audio, Sous-titres & Voix HD en 3 onglets ultra-clairs à la télécommande TV !
         if (showAudioSubModal) {
-            val _rev = tracksRevision
-            val curTracks = exoPlayer.currentTracks
-            val audioGroups = curTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-            val textGroups = curTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
-            val adDetectRe = Regex("(?i)(?:\\b(?:ad|audiodescription|audio[\\s._-]*description|descriptive|dvs|malvoyant)\\b|\\[\\s*ad\\s*\\])")
-            val audioEntries = audioGroups.flatMapIndexed { gi, g ->
-                (0 until g.length).map { i ->
-                    val f = g.getTrackFormat(i)
-                    val baseLbl = friendlyLangLabel(f.language, f.label, i)
-                    val isAdTr = ((f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO) != 0) || adDetectRe.containsMatchIn(f.label ?: "")
-                    val adTag = if (isAdTr && !baseLbl.contains("AD", ignoreCase = true) && !baseLbl.contains("desc", ignoreCase = true)) " — Audiodescription (AD)" else ""
-                    val ch = if (f.channelCount > 0) " • ${f.channelCount}.0" else ""
-                    Triple("$gi:$i", "$baseLbl$adTag$ch", gi to i)
-                }
-            }
-            val embSubEntries = textGroups.flatMapIndexed { gi, g ->
-                (0 until g.length).map { i ->
-                    val f = g.getTrackFormat(i)
-                    val lbl = friendlyLangLabel(f.language, f.label, i)
-                    Triple("emb:$gi:$i", lbl, gi to i)
-                }
-            }
-            val frExtSubs = activeSubtitles.filter { it.isFrench }.take(6)
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.90f))
-                    .padding(if (appState.isTV) 32.dp else 14.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    modifier = Modifier
-                        .widthIn(max = 820.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF14141F))
-                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
-                        .padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    // En-tête + onglets 100 % D-Pad
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PirateFlixFocusPill(
-                            text = "Audio & AD",
-                            icon = Icons.Default.VolumeUp,
-                            selected = avModalTab == 0,
-                            onClick = { avModalTab = 0 },
-                            fontSize = 13.sp,
-                            horizontalPadding = 14.dp,
-                            verticalPadding = 9.dp,
-                            modifier = Modifier.focusRequester(audioSubModalFocus)
-                        )
-                        PirateFlixFocusPill(
-                            text = "Sous-titres",
-                            icon = Icons.Default.Subtitles,
-                            selected = avModalTab == 1,
-                            onClick = { avModalTab = 1 },
-                            fontSize = 13.sp,
-                            horizontalPadding = 14.dp,
-                            verticalPadding = 9.dp
-                        )
-                        PirateFlixFocusPill(
-                            text = "Voix HD & Vitesse",
-                            icon = Icons.Default.RecordVoiceOver,
-                            selected = avModalTab == 2,
-                            accentColor = Color(0xFF9333EA),
-                            onClick = { avModalTab = 2 },
-                            fontSize = 13.sp,
-                            horizontalPadding = 14.dp,
-                            verticalPadding = 9.dp
-                        )
-                        Spacer(Modifier.weight(1f))
-                        if (activeStreams.size > 1) {
-                            PirateFlixFocusButton(
-                                text = "Sources",
-                                fontSize = 12.sp,
-                                horizontalPadding = 12.dp,
-                                verticalPadding = 8.dp,
-                                onClick = { showAudioSubModal = false; showSourcesModal = true }
-                            )
-                        }
-                        PirateFlixFocusButton(
-                            text = "Fermer",
-                            fontSize = 12.sp,
-                            horizontalPadding = 14.dp,
-                            verticalPadding = 8.dp,
-                            onClick = {
-                                showAudioSubModal = false
-                                audioSubFallbackNotice = null
-                                hudInitialFocusTarget = "av"
-                                showControls = true
-                            }
-                        )
+            PlayerAudioSubModalOverlay(
+                appState = appState,
+                exoPlayer = exoPlayer,
+                tracksRevision = tracksRevision,
+                activeSubtitles = activeSubtitles,
+                activeStreamsCount = activeStreams.size,
+                avModalTab = avModalTab,
+                onTabChange = { avModalTab = it },
+                audioSubModalFocus = audioSubModalFocus,
+                audioSubFallbackNotice = audioSubFallbackNotice,
+                activeLangMode = activeLangMode,
+                activeAdMode = activeAdMode,
+                isSearchingAd = isSearchingAd,
+                selectedAudioKey = selectedAudioKey,
+                selectedSubKey = selectedSubKey,
+                subOffsetSec = subOffsetSec,
+                onSubOffsetChange = {
+                    subOffsetSec = it
+                    subEngine.offsetMs = (it * 1000f).toLong()
+                },
+                isVoiceReadingOn = isVoiceReadingOn,
+                onToggleVoiceReading = {
+                    isVoiceReadingOn = !isVoiceReadingOn
+                    subEngine.isReadingEnabled = isVoiceReadingOn && activeLangMode == PlaybackLanguageMode.VOSTFR
+                    if (isVoiceReadingOn) subEngine.resetSpokenTracking() else subEngine.stopSpeaking()
+                    appState.autoReadSubtitles = isVoiceReadingOn
+                    appState.saveSettings()
+                },
+                subEngine = subEngine,
+                useExternalSubs = useExternalSubs,
+                friendlyLangLabel = ::friendlyLangLabel,
+                onOpenSources = { showAudioSubModal = false; showSourcesModal = true },
+                onClose = {
+                    showAudioSubModal = false
+                    audioSubFallbackNotice = null
+                    hudInitialFocusTarget = "av"
+                    showControls = true
+                },
+                onSelectAutoLang = { mode ->
+                    if (activeAdMode) {
+                        activeAdMode = false
+                        appState.setPreferredAudioDesc(request.preview, false, request.canonicalContentId)
                     }
-
-                    audioSubFallbackNotice?.let { notice ->
-                        Text(
-                            notice,
-                            color = Color(0xFFFBBF24),
-                            fontSize = 13.sp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFF2B2110))
-                                .padding(10.dp)
-                        )
-                    }
-
-                    when (avModalTab) {
-                        0 -> {
-                            // ONGLET 1 : AUDIO & AUDIODESCRIPTION
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                PirateFlixFocusPill(
-                                    text = "Auto VOSTFR (VO + ST FR)",
-                                    selected = activeLangMode == PlaybackLanguageMode.VOSTFR && !activeAdMode,
-                                    onClick = {
-                                        if (activeAdMode) {
-                                            activeAdMode = false
-                                            appState.setPreferredAudioDesc(request.preview, false, request.canonicalContentId)
-                                        }
-                                        appState.setPreferredLanguageMode(request.preview, PlaybackLanguageMode.VOSTFR, request.canonicalContentId)
-                                        showAudioSubModal = false
-                                        audioSubFallbackNotice = null
-                                        applyLanguageMode(PlaybackLanguageMode.VOSTFR, announceToast = true, allowStreamFallback = true)
-                                    },
-                                    fontSize = 13.sp
-                                )
-                                PirateFlixFocusPill(
-                                    text = "Auto VF (Français)",
-                                    selected = activeLangMode == PlaybackLanguageMode.VF && !activeAdMode,
-                                    onClick = {
-                                        if (activeAdMode) {
-                                            activeAdMode = false
-                                            appState.setPreferredAudioDesc(request.preview, false, request.canonicalContentId)
-                                        }
-                                        appState.setPreferredLanguageMode(request.preview, PlaybackLanguageMode.VF, request.canonicalContentId)
-                                        showAudioSubModal = false
-                                        audioSubFallbackNotice = null
-                                        applyLanguageMode(PlaybackLanguageMode.VF, announceToast = true, allowStreamFallback = true)
-                                    },
-                                    fontSize = 13.sp
-                                )
-                                PirateFlixFocusPill(
-                                    text = if (isSearchingAd) "AD : Recherche…" else if (activeAdMode) "AD FR : ON" else "AD FR : OFF",
-                                    icon = Icons.Default.Hearing,
-                                    selected = activeAdMode,
-                                    accentColor = Color(0xFF2563EB),
-                                    onClick = {
-                                        showAudioSubModal = false
-                                        toggleAudioDescriptionMode()
-                                    },
-                                    fontSize = 13.sp
-                                )
-                            }
-
-                            Text("PISTES AUDIO DU FLUX (${audioEntries.size})", color = PirateFlixAccent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                            LazyColumn(
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (audioEntries.isEmpty()) {
-                                    item { Text("Aucune piste audio détectée", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp) }
-                                }
-                                itemsIndexed(audioEntries) { _, entry ->
-                                    val isSel = selectedAudioKey == entry.first
-                                    PirateFlixFocusRow(
-                                        selected = isSel,
-                                        unfocusedBg = Color(0xFF1E1E2B),
-                                        selectedBg = Color(0xFF2B141A),
-                                        onClick = {
-                                            selectManualAudioTrack(entry.third.first, entry.third.second, entry.second)
-                                            showAudioSubModal = false
-                                            audioSubFallbackNotice = null
-                                            hudInitialFocusTarget = "av"
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) { isFocused ->
-                                        Text(
-                                            (if (isSel) "✓ " else "") + entry.second,
-                                            color = when { isFocused -> Color.Black; isSel -> PirateFlixAccent; else -> Color.White },
-                                            fontWeight = if (isFocused || isSel) FontWeight.Bold else FontWeight.Normal,
-                                            fontSize = 14.sp
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        1 -> {
-                            // ONGLET 2 : SOUS-TITRES + SYNCHRO + TAILLE + OPACITÉ + FOND
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                            ) {
-                                Text("Décalage : %+.1fs".format(subOffsetSec), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                listOf(-1.0f, -0.5f, 0f, 0.5f, 1.0f).forEach { d ->
-                                    PirateFlixFocusPill(
-                                        text = if (d == 0f) "0s" else "%+.1fs".format(d),
-                                        fontSize = 12.sp,
-                                        horizontalPadding = 10.dp,
-                                        verticalPadding = 6.dp,
-                                        onClick = {
-                                            subOffsetSec = if (d == 0f) 0f else (subOffsetSec + d)
-                                            subEngine.offsetMs = (subOffsetSec * 1000f).toLong()
-                                        }
-                                    )
-                                }
-                                Spacer(Modifier.width(6.dp))
-                                Text("Taille :", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                listOf(0.85f to "Petit", 1.0f to "Std", 1.15f to "Grand", 1.35f to "XL").forEach { (sc, lbl) ->
-                                    PirateFlixFocusPill(
-                                        text = lbl,
-                                        selected = kotlin.math.abs(appState.subtitleFontScale - sc) < 0.05f,
-                                        fontSize = 12.sp,
-                                        horizontalPadding = 9.dp,
-                                        verticalPadding = 6.dp,
-                                        onClick = { appState.subtitleFontScale = sc; appState.saveSettings() }
-                                    )
-                                }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.horizontalScroll(rememberScrollState())
-                            ) {
-                                Text("Opacité :", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                listOf(1.0f to "100%", 0.85f to "85%", 0.70f to "70%", 0.55f to "55%").forEach { (op, lbl) ->
-                                    PirateFlixFocusPill(
-                                        text = lbl,
-                                        selected = kotlin.math.abs(appState.subtitleTextOpacity - op) < 0.05f,
-                                        fontSize = 12.sp,
-                                        horizontalPadding = 9.dp,
-                                        verticalPadding = 6.dp,
-                                        onClick = { appState.subtitleTextOpacity = op; appState.saveSettings() }
-                                    )
-                                }
-                                Spacer(Modifier.width(6.dp))
-                                Text("Fond :", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                listOf(0f to "0%", 0.25f to "25%", 0.5f to "50%", 0.75f to "75%").forEach { (op, lbl) ->
-                                    PirateFlixFocusPill(
-                                        text = lbl,
-                                        selected = kotlin.math.abs(appState.subtitleBgOpacity - op) < 0.05f,
-                                        fontSize = 12.sp,
-                                        horizontalPadding = 9.dp,
-                                        verticalPadding = 6.dp,
-                                        onClick = { appState.subtitleBgOpacity = op; appState.saveSettings() }
-                                    )
-                                }
-                            }
-
-                            LazyColumn(
-                                modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                item {
-                                    val isOff = selectedSubKey == "off"
-                                    PirateFlixFocusRow(
-                                        selected = isOff,
-                                        unfocusedBg = Color(0xFF1E1E2B),
-                                        selectedBg = Color(0xFF2B141A),
-                                        onClick = {
-                                            selectManualSubtitleOff()
-                                            showAudioSubModal = false
-                                            hudInitialFocusTarget = "av"
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) { isFocused ->
-                                        Text(
-                                            (if (isOff) "✓ " else "") + "Désactivés",
-                                            color = when { isFocused -> Color.Black; isOff -> PirateFlixAccent; else -> Color.White },
-                                            fontWeight = if (isFocused || isOff) FontWeight.Bold else FontWeight.Normal,
-                                            fontSize = 14.sp
-                                        )
-                                    }
-                                }
-                                itemsIndexed(embSubEntries) { _, entry ->
-                                    val isSel = selectedSubKey == entry.first
-                                    PirateFlixFocusRow(
-                                        selected = isSel,
-                                        unfocusedBg = Color(0xFF1E1E2B),
-                                        selectedBg = Color(0xFF2B141A),
-                                        onClick = {
-                                            selectManualEmbeddedSubtitle(entry.third.first, entry.third.second, entry.second)
-                                            showAudioSubModal = false
-                                            hudInitialFocusTarget = "av"
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) { isFocused ->
-                                        Text(
-                                            (if (isSel) "✓ " else "") + "${entry.second} (intégré)",
-                                            color = when { isFocused -> Color.Black; isSel -> PirateFlixAccent; else -> Color.White },
-                                            fontWeight = if (isFocused || isSel) FontWeight.Bold else FontWeight.Normal,
-                                            fontSize = 14.sp
-                                        )
-                                    }
-                                }
-                                itemsIndexed(frExtSubs) { idx, sub ->
-                                    val key = "ext:$idx"
-                                    val isSel = selectedSubKey == key
-                                    PirateFlixFocusRow(
-                                        selected = isSel,
-                                        unfocusedBg = Color(0xFF1E1E2B),
-                                        selectedBg = Color(0xFF2B141A),
-                                        onClick = {
-                                            selectManualExternalSubtitle(idx, sub)
-                                            showAudioSubModal = false
-                                            hudInitialFocusTarget = "av"
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) { isFocused ->
-                                        Text(
-                                            (if (isSel) "✓ " else "") + "Français #${idx + 1} (externe)",
-                                            color = when { isFocused -> Color.Black; isSel -> PirateFlixAccent; else -> Color.White },
-                                            fontWeight = if (isFocused || isSel) FontWeight.Bold else FontWeight.Normal,
-                                            fontSize = 14.sp
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        else -> {
-                            // ONGLET 3 : VOIX HD, VOLUME & VITESSE (identique à la Web App !)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PirateFlixFocusPill(
-                                    text = if (isVoiceReadingOn) "Voix ST : ON" else "Voix ST : OFF",
-                                    icon = if (isVoiceReadingOn) Icons.Default.RecordVoiceOver else Icons.Default.VoiceOverOff,
-                                    selected = isVoiceReadingOn,
-                                    accentColor = Color(0xFF9333EA),
-                                    fontSize = 13.sp,
-                                    onClick = {
-                                        isVoiceReadingOn = !isVoiceReadingOn
-                                        subEngine.isReadingEnabled = isVoiceReadingOn && activeLangMode == PlaybackLanguageMode.VOSTFR
-                                        if (isVoiceReadingOn) subEngine.resetSpokenTracking() else subEngine.stopSpeaking()
-                                        appState.autoReadSubtitles = isVoiceReadingOn
-                                        appState.saveSettings()
-                                    }
-                                )
-                                SubtitleReadMode.entries.forEach { m ->
-                                    PirateFlixFocusPill(
-                                        text = when (m) {
-                                            SubtitleReadMode.NEURAL -> "Voix HD"
-                                            SubtitleReadMode.TALKBACK -> "TalkBack"
-                                            SubtitleReadMode.TTS_FR -> "Synthèse"
-                                        },
-                                        selected = appState.subtitleReadMode == m,
-                                        fontSize = 12.sp,
-                                        horizontalPadding = 12.dp,
-                                        verticalPadding = 8.dp,
-                                        onClick = {
-                                            appState.subtitleReadMode = m
-                                            appState.saveSettings()
-                                            subEngine.readMode = m
-                                            subEngine.resetSpokenTracking()
-                                        }
-                                    )
-                                }
-                            }
-
-                            if (appState.subtitleReadMode == SubtitleReadMode.NEURAL) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Volume voix : ${(appState.neuralTtsVolume * 100).toInt()} %", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    listOf(0.30f, 0.50f, 0.65f, 0.85f, 1.00f, 1.25f, 1.50f).forEach { v ->
-                                        PirateFlixFocusPill(
-                                            text = "${(v * 100).toInt()}%",
-                                            selected = kotlin.math.abs(appState.neuralTtsVolume - v) < 0.04f,
-                                            fontSize = 12.sp,
-                                            horizontalPadding = 10.dp,
-                                            verticalPadding = 6.dp,
-                                            onClick = {
-                                                appState.neuralTtsVolume = v
-                                                appState.saveSettings()
-                                                subEngine.applyNeuralVolume(v)
-                                                showToast("Volume voix : ${(v * 100).toInt()} %")
-                                            }
-                                        )
-                                    }
-                                }
-
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("Vitesse : %.2fx".format(appState.neuralTtsRate), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    listOf(0.75f, 0.85f, 1.00f, 1.15f, 1.30f, 1.50f).forEach { r ->
-                                        PirateFlixFocusPill(
-                                            text = "%.2fx".format(r),
-                                            selected = kotlin.math.abs(appState.neuralTtsRate - r) < 0.03f,
-                                            fontSize = 12.sp,
-                                            horizontalPadding = 10.dp,
-                                            verticalPadding = 6.dp,
-                                            onClick = {
-                                                appState.neuralTtsRate = r
-                                                appState.saveSettings()
-                                                subEngine.neuralRate = r
-                                                subEngine.clearNeuralCache()
-                                                subEngine.prefetchAround(exoPlayer.currentPosition.coerceAtLeast(0L), useExternalSubs)
-                                                showToast("Vitesse voix : %.2fx".format(r))
-                                            }
-                                        )
-                                    }
-                                }
-
-                                Text("CHOIX DE LA VOIX FRANÇAISE HD (13 VOIX)", color = Color(0xFF9333EA), fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxWidth().heightIn(max = 195.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    items(NEURAL_FRENCH_VOICES, key = { it.id }) { opt ->
-                                        val isSel = appState.neuralTtsVoice == opt.id
-                                        PirateFlixFocusRow(
-                                            selected = isSel,
-                                            unfocusedBg = Color(0xFF1E1E2B),
-                                            selectedBg = Color(0xFF28173A),
-                                            onClick = {
-                                                appState.neuralTtsVoice = opt.id
-                                                appState.saveSettings()
-                                                subEngine.neuralVoiceId = opt.id
-                                                subEngine.clearNeuralCache()
-                                                subEngine.prefetchAround(exoPlayer.currentPosition.coerceAtLeast(0L), useExternalSubs)
-                                                showToast("Voix HD : ${opt.label.substringBefore("—").trim()}")
-                                            },
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) { isFocused ->
-                                            Text(
-                                                (if (isSel) "✓ " else "") + opt.label,
-                                                color = when { isFocused -> Color.Black; isSel -> Color(0xFFC084FC); else -> Color.White },
-                                                fontWeight = if (isFocused || isSel) FontWeight.Bold else FontWeight.Normal,
-                                                fontSize = 14.sp
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+                    appState.setPreferredLanguageMode(request.preview, mode, request.canonicalContentId)
+                    showAudioSubModal = false
+                    audioSubFallbackNotice = null
+                    applyLanguageMode(mode, announceToast = true, allowStreamFallback = true)
+                },
+                onToggleAd = {
+                    showAudioSubModal = false
+                    toggleAudioDescriptionMode()
+                },
+                onSelectManualAudio = { gi, i, lbl ->
+                    selectManualAudioTrack(gi, i, lbl)
+                    showAudioSubModal = false
+                    audioSubFallbackNotice = null
+                    hudInitialFocusTarget = "av"
+                },
+                onSelectSubOff = {
+                    selectManualSubtitleOff()
+                    showAudioSubModal = false
+                    hudInitialFocusTarget = "av"
+                },
+                onSelectEmbeddedSub = { gi, i, lbl ->
+                    selectManualEmbeddedSubtitle(gi, i, lbl)
+                    showAudioSubModal = false
+                    hudInitialFocusTarget = "av"
+                },
+                onSelectExternalSub = { idx, sub ->
+                    selectManualExternalSubtitle(idx, sub)
+                    showAudioSubModal = false
+                    hudInitialFocusTarget = "av"
+                },
+                showToast = ::showToast
+            )
         }
 
         // Modale choix manuel de source
@@ -4597,6 +4164,423 @@ private fun OqeeProgramCard(
                             .fillMaxWidth(program.progressFraction())
                             .background(PirateFlixAccent)
                     )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun PlayerAudioSubModalOverlay(
+    appState: AppState,
+    exoPlayer: ExoPlayer,
+    tracksRevision: Int,
+    activeSubtitles: List<StremioSubtitle>,
+    activeStreamsCount: Int,
+    avModalTab: Int,
+    onTabChange: (Int) -> Unit,
+    audioSubModalFocus: FocusRequester,
+    audioSubFallbackNotice: String?,
+    activeLangMode: PlaybackLanguageMode,
+    activeAdMode: Boolean,
+    isSearchingAd: Boolean,
+    selectedAudioKey: String?,
+    selectedSubKey: String?,
+    subOffsetSec: Float,
+    onSubOffsetChange: (Float) -> Unit,
+    isVoiceReadingOn: Boolean,
+    onToggleVoiceReading: () -> Unit,
+    subEngine: TalkBackSubtitleEngine,
+    useExternalSubs: Boolean,
+    friendlyLangLabel: (String?, String?, Int) -> String,
+    onOpenSources: () -> Unit,
+    onClose: () -> Unit,
+    onSelectAutoLang: (PlaybackLanguageMode) -> Unit,
+    onToggleAd: () -> Unit,
+    onSelectManualAudio: (Int, Int, String) -> Unit,
+    onSelectSubOff: () -> Unit,
+    onSelectEmbeddedSub: (Int, Int, String) -> Unit,
+    onSelectExternalSub: (Int, StremioSubtitle) -> Unit,
+    showToast: (String) -> Unit
+) {
+    val _rev = tracksRevision
+    val curTracks = exoPlayer.currentTracks
+    val audioGroups = curTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+    val textGroups = curTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+    val adDetectRe = Regex("(?i)(?:\\b(?:ad|audiodescription|audio[\\s._-]*description|descriptive|dvs|malvoyant)\\b|\\[\\s*ad\\s*\\])")
+    val audioEntries = audioGroups.flatMapIndexed { gi, g ->
+        (0 until g.length).map { i ->
+            val f = g.getTrackFormat(i)
+            val baseLbl = friendlyLangLabel(f.language, f.label, i)
+            val isAdTr = ((f.roleFlags and C.ROLE_FLAG_DESCRIBES_VIDEO) != 0) || adDetectRe.containsMatchIn(f.label ?: "")
+            val adTag = if (isAdTr && !baseLbl.contains("AD", ignoreCase = true) && !baseLbl.contains("desc", ignoreCase = true)) " — Audiodescription (AD)" else ""
+            val ch = if (f.channelCount > 0) " • ${f.channelCount}.0" else ""
+            Triple("$gi:$i", "$baseLbl$adTag$ch", gi to i)
+        }
+    }
+    val embSubEntries = textGroups.flatMapIndexed { gi, g ->
+        (0 until g.length).map { i ->
+            val f = g.getTrackFormat(i)
+            val lbl = friendlyLangLabel(f.language, f.label, i)
+            Triple("emb:$gi:$i", lbl, gi to i)
+        }
+    }
+    val frExtSubs = activeSubtitles.filter { it.isFrench }.take(6)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.90f))
+            .padding(if (appState.isTV) 32.dp else 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 820.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF14141F))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(20.dp))
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PirateFlixFocusPill(
+                    text = "Audio & AD",
+                    icon = Icons.Default.VolumeUp,
+                    selected = avModalTab == 0,
+                    onClick = { onTabChange(0) },
+                    fontSize = 13.sp,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 9.dp,
+                    modifier = Modifier.focusRequester(audioSubModalFocus)
+                )
+                PirateFlixFocusPill(
+                    text = "Sous-titres",
+                    icon = Icons.Default.Subtitles,
+                    selected = avModalTab == 1,
+                    onClick = { onTabChange(1) },
+                    fontSize = 13.sp,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 9.dp
+                )
+                PirateFlixFocusPill(
+                    text = "Voix HD & Vitesse",
+                    icon = Icons.Default.RecordVoiceOver,
+                    selected = avModalTab == 2,
+                    accentColor = Color(0xFF9333EA),
+                    onClick = { onTabChange(2) },
+                    fontSize = 13.sp,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 9.dp
+                )
+                Spacer(Modifier.weight(1f))
+                if (activeStreamsCount > 1) {
+                    PirateFlixFocusButton(
+                        text = "Sources",
+                        fontSize = 12.sp,
+                        horizontalPadding = 12.dp,
+                        verticalPadding = 8.dp,
+                        onClick = onOpenSources
+                    )
+                }
+                PirateFlixFocusButton(
+                    text = "Fermer",
+                    fontSize = 12.sp,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 8.dp,
+                    onClick = onClose
+                )
+            }
+
+            audioSubFallbackNotice?.let { notice ->
+                Text(
+                    notice,
+                    color = Color(0xFFFBBF24),
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF2B2110))
+                        .padding(10.dp)
+                )
+            }
+
+            when (avModalTab) {
+                0 -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PirateFlixFocusPill(
+                            text = "Auto VOSTFR (VO + ST FR)",
+                            selected = activeLangMode == PlaybackLanguageMode.VOSTFR && !activeAdMode,
+                            onClick = { onSelectAutoLang(PlaybackLanguageMode.VOSTFR) },
+                            fontSize = 13.sp
+                        )
+                        PirateFlixFocusPill(
+                            text = "Auto VF (Français)",
+                            selected = activeLangMode == PlaybackLanguageMode.VF && !activeAdMode,
+                            onClick = { onSelectAutoLang(PlaybackLanguageMode.VF) },
+                            fontSize = 13.sp
+                        )
+                        PirateFlixFocusPill(
+                            text = if (isSearchingAd) "AD : Recherche…" else if (activeAdMode) "AD FR : ON" else "AD FR : OFF",
+                            icon = Icons.Default.Hearing,
+                            selected = activeAdMode,
+                            accentColor = Color(0xFF2563EB),
+                            onClick = onToggleAd,
+                            fontSize = 13.sp
+                        )
+                    }
+
+                    Text("PISTES AUDIO DU FLUX (${audioEntries.size})", color = PirateFlixAccent, fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (audioEntries.isEmpty()) {
+                            item { Text("Aucune piste audio détectée", color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp) }
+                        }
+                        itemsIndexed(audioEntries) { _, entry ->
+                            val isSel = selectedAudioKey == entry.first
+                            PirateFlixFocusRow(
+                                selected = isSel,
+                                unfocusedBg = Color(0xFF1E1E2B),
+                                selectedBg = Color(0xFF2B141A),
+                                onClick = { onSelectManualAudio(entry.third.first, entry.third.second, entry.second) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { isFocused ->
+                                Text(
+                                    (if (isSel) "✓ " else "") + entry.second,
+                                    color = when { isFocused -> Color.Black; isSel -> PirateFlixAccent; else -> Color.White },
+                                    fontWeight = if (isFocused || isSel) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                1 -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        Text("Décalage : %+.1fs".format(subOffsetSec), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        listOf(-1.0f, -0.5f, 0f, 0.5f, 1.0f).forEach { d ->
+                            PirateFlixFocusPill(
+                                text = if (d == 0f) "0s" else "%+.1fs".format(d),
+                                fontSize = 12.sp,
+                                horizontalPadding = 10.dp,
+                                verticalPadding = 6.dp,
+                                onClick = { onSubOffsetChange(if (d == 0f) 0f else (subOffsetSec + d)) }
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text("Taille :", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        listOf(0.85f to "Petit", 1.0f to "Std", 1.15f to "Grand", 1.35f to "XL").forEach { (sc, lbl) ->
+                            PirateFlixFocusPill(
+                                text = lbl,
+                                selected = kotlin.math.abs(appState.subtitleFontScale - sc) < 0.05f,
+                                fontSize = 12.sp,
+                                horizontalPadding = 9.dp,
+                                verticalPadding = 6.dp,
+                                onClick = { appState.subtitleFontScale = sc; appState.saveSettings() }
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                    ) {
+                        Text("Opacité :", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        listOf(1.0f to "100%", 0.85f to "85%", 0.70f to "70%", 0.55f to "55%").forEach { (op, lbl) ->
+                            PirateFlixFocusPill(
+                                text = lbl,
+                                selected = kotlin.math.abs(appState.subtitleTextOpacity - op) < 0.05f,
+                                fontSize = 12.sp,
+                                horizontalPadding = 9.dp,
+                                verticalPadding = 6.dp,
+                                onClick = { appState.subtitleTextOpacity = op; appState.saveSettings() }
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text("Fond :", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        listOf(0f to "0%", 0.25f to "25%", 0.5f to "50%", 0.75f to "75%").forEach { (op, lbl) ->
+                            PirateFlixFocusPill(
+                                text = lbl,
+                                selected = kotlin.math.abs(appState.subtitleBgOpacity - op) < 0.05f,
+                                fontSize = 12.sp,
+                                horizontalPadding = 9.dp,
+                                verticalPadding = 6.dp,
+                                onClick = { appState.subtitleBgOpacity = op; appState.saveSettings() }
+                            )
+                        }
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item {
+                            val isOff = selectedSubKey == "off"
+                            PirateFlixFocusRow(
+                                selected = isOff,
+                                unfocusedBg = Color(0xFF1E1E2B),
+                                selectedBg = Color(0xFF2B141A),
+                                onClick = onSelectSubOff,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { isFocused ->
+                                Text(
+                                    (if (isOff) "✓ " else "") + "Désactivés",
+                                    color = when { isFocused -> Color.Black; isOff -> PirateFlixAccent; else -> Color.White },
+                                    fontWeight = if (isFocused || isOff) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                        itemsIndexed(embSubEntries) { _, entry ->
+                            val isSel = selectedSubKey == entry.first
+                            PirateFlixFocusRow(
+                                selected = isSel,
+                                unfocusedBg = Color(0xFF1E1E2B),
+                                selectedBg = Color(0xFF2B141A),
+                                onClick = { onSelectEmbeddedSub(entry.third.first, entry.third.second, entry.second) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { isFocused ->
+                                Text(
+                                    (if (isSel) "✓ " else "") + "${entry.second} (intégré)",
+                                    color = when { isFocused -> Color.Black; isSel -> PirateFlixAccent; else -> Color.White },
+                                    fontWeight = if (isFocused || isSel) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                        itemsIndexed(frExtSubs) { idx, sub ->
+                            val key = "ext:$idx"
+                            val isSel = selectedSubKey == key
+                            PirateFlixFocusRow(
+                                selected = isSel,
+                                unfocusedBg = Color(0xFF1E1E2B),
+                                selectedBg = Color(0xFF2B141A),
+                                onClick = { onSelectExternalSub(idx, sub) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { isFocused ->
+                                Text(
+                                    (if (isSel) "✓ " else "") + "Français #${idx + 1} (externe)",
+                                    color = when { isFocused -> Color.Black; isSel -> PirateFlixAccent; else -> Color.White },
+                                    fontWeight = if (isFocused || isSel) FontWeight.Bold else FontWeight.Normal,
+                                    fontSize = 14.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PirateFlixFocusPill(
+                            text = if (isVoiceReadingOn) "Voix ST : ON" else "Voix ST : OFF",
+                            icon = if (isVoiceReadingOn) Icons.Default.RecordVoiceOver else Icons.Default.VoiceOverOff,
+                            selected = isVoiceReadingOn,
+                            accentColor = Color(0xFF9333EA),
+                            fontSize = 13.sp,
+                            onClick = onToggleVoiceReading
+                        )
+                        SubtitleReadMode.entries.forEach { m ->
+                            PirateFlixFocusPill(
+                                text = when (m) {
+                                    SubtitleReadMode.NEURAL -> "Voix HD"
+                                    SubtitleReadMode.TALKBACK -> "TalkBack"
+                                    SubtitleReadMode.TTS_FR -> "Synthèse"
+                                },
+                                selected = appState.subtitleReadMode == m,
+                                fontSize = 12.sp,
+                                horizontalPadding = 12.dp,
+                                verticalPadding = 8.dp,
+                                onClick = {
+                                    appState.subtitleReadMode = m
+                                    appState.saveSettings()
+                                    subEngine.readMode = m
+                                    subEngine.resetSpokenTracking()
+                                }
+                            )
+                        }
+                    }
+
+                    if (appState.subtitleReadMode == SubtitleReadMode.NEURAL) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Volume voix : ${(appState.neuralTtsVolume * 100).toInt()} %", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            listOf(0.30f, 0.50f, 0.65f, 0.85f, 1.00f, 1.25f, 1.50f).forEach { v ->
+                                PirateFlixFocusPill(
+                                    text = "${(v * 100).toInt()}%",
+                                    selected = kotlin.math.abs(appState.neuralTtsVolume - v) < 0.04f,
+                                    fontSize = 12.sp,
+                                    horizontalPadding = 10.dp,
+                                    verticalPadding = 6.dp,
+                                    onClick = {
+                                        appState.neuralTtsVolume = v
+                                        appState.saveSettings()
+                                        subEngine.applyNeuralVolume(v)
+                                        showToast("Volume voix : ${(v * 100).toInt()} %")
+                                    }
+                                )
+                            }
+                        }
+
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Vitesse : %.2fx".format(appState.neuralTtsRate), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            listOf(0.75f, 0.85f, 1.00f, 1.15f, 1.30f, 1.50f).forEach { r ->
+                                PirateFlixFocusPill(
+                                    text = "%.2fx".format(r),
+                                    selected = kotlin.math.abs(appState.neuralTtsRate - r) < 0.03f,
+                                    fontSize = 12.sp,
+                                    horizontalPadding = 10.dp,
+                                    verticalPadding = 6.dp,
+                                    onClick = {
+                                        appState.neuralTtsRate = r
+                                        appState.saveSettings()
+                                        subEngine.neuralRate = r
+                                        subEngine.clearNeuralCache()
+                                        subEngine.prefetchAround(exoPlayer.currentPosition.coerceAtLeast(0L), useExternalSubs)
+                                        showToast("Vitesse voix : %.2fx".format(r))
+                                    }
+                                )
+                            }
+                        }
+
+                        Text("CHOIX DE LA VOIX FRANÇAISE HD (13 VOIX)", color = Color(0xFF9333EA), fontSize = 12.sp, fontWeight = FontWeight.Black, letterSpacing = 1.sp)
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 195.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(NEURAL_FRENCH_VOICES, key = { it.id }) { opt ->
+                                val isSel = appState.neuralTtsVoice == opt.id
+                                PirateFlixFocusRow(
+                                    selected = isSel,
+                                    unfocusedBg = Color(0xFF1E1E2B),
+                                    selectedBg = Color(0xFF28173A),
+                                    onClick = {
+                                        appState.neuralTtsVoice = opt.id
+                                        appState.saveSettings()
+                                        subEngine.neuralVoiceId = opt.id
+                                        subEngine.clearNeuralCache()
+                                        subEngine.prefetchAround(exoPlayer.currentPosition.coerceAtLeast(0L), useExternalSubs)
+                                        showToast("Voix HD : ${opt.label.substringBefore("—").trim()}")
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { isFocused ->
+                                    Text(
+                                        (if (isSel) "✓ " else "") + opt.label,
+                                        color = when { isFocused -> Color.Black; isSel -> Color(0xFFC084FC); else -> Color.White },
+                                        fontWeight = if (isFocused || isSel) FontWeight.Bold else FontWeight.Normal,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

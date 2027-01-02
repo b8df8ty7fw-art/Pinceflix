@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,10 +25,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import com.pirateflix.app.data.WatchPartyManager
 import com.pirateflix.app.data.WatchPartyMedia
 import com.pirateflix.app.store.AppState
+import kotlinx.coroutines.delay
 import java.net.URLEncoder
 
 @Composable
@@ -300,4 +303,98 @@ fun WatchPartyDialog(
             PirateFlixFocusPill(text = "Fermer", selected = false, onClick = onDismiss)
         }
     )
+}
+
+@Composable
+fun BoxScope.PlayerWatchPartyOverlay(
+    appState: AppState,
+    exoPlayer: ExoPlayer,
+    media: WatchPartyMedia,
+    enabled: Boolean,
+    showModal: Boolean,
+    onOpenModal: () -> Unit,
+    onDismissModal: () -> Unit,
+    showToast: (String) -> Unit
+) {
+    var floatingReactText by remember { mutableStateOf<String?>(null) }
+
+    val wpRemote = WatchPartyManager.remoteControl
+    LaunchedEffect(wpRemote?.nonce) {
+        val rc = wpRemote ?: return@LaunchedEffect
+        if (!enabled || !WatchPartyManager.isActive) return@LaunchedEffect
+        val curSec = (exoPlayer.currentPosition / 1000.0).coerceAtLeast(0.0)
+        val threshold = if (rc.forceSeek) 0.9 else 2.1
+        WatchPartyManager.suppressLocalUntilMs = System.currentTimeMillis() + 1800L
+        if (kotlin.math.abs(curSec - rc.positionSec) > threshold) {
+            exoPlayer.seekTo((rc.positionSec * 1000.0).toLong().coerceAtLeast(0L))
+        }
+        if (rc.playing && !exoPlayer.isPlaying) exoPlayer.play()
+        else if (!rc.playing && exoPlayer.isPlaying) exoPlayer.pause()
+    }
+
+    val wpToast = WatchPartyManager.lastToast
+    LaunchedEffect(wpToast?.first) {
+        val msg = wpToast?.second ?: return@LaunchedEffect
+        showToast(msg)
+    }
+
+    val wpReact = WatchPartyManager.floatingReaction
+    LaunchedEffect(wpReact?.nonce) {
+        val r = wpReact ?: return@LaunchedEffect
+        floatingReactText = "${r.emoji} ${r.author}".trim()
+        delay(2600L)
+        floatingReactText = null
+    }
+
+    LaunchedEffect(WatchPartyManager.roomCode, media.episodeId, enabled) {
+        if (!enabled || !WatchPartyManager.isActive) return@LaunchedEffect
+        while (WatchPartyManager.isActive) {
+            val pSec = (exoPlayer.currentPosition / 1000.0).coerceAtLeast(0.0)
+            val playingNow = exoPlayer.isPlaying
+            WatchPartyManager.lastKnownHostPosSec = pSec
+            WatchPartyManager.lastKnownHostPlaying = playingNow
+            WatchPartyManager.sendStateHeartbeat(media, pSec, playingNow)
+            delay(10_000L)
+        }
+    }
+
+    if (enabled && WatchPartyManager.isActive) {
+        val wpCode = WatchPartyManager.roomCode
+        val wpCnt = WatchPartyManager.members.size.coerceAtLeast(1)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 14.dp, end = 16.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xD208101C))
+                .border(1.dp, PirateFlixAccent.copy(alpha = 0.75f), RoundedCornerShape(999.dp))
+                .clickable { onOpenModal() }
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        ) {
+            Text("👥 $wpCode • $wpCnt", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+        }
+    }
+
+    floatingReactText?.let { rTxt ->
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 24.dp, bottom = 96.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xDC080E18))
+                .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(999.dp))
+                .padding(horizontal = 14.dp, vertical = 7.dp)
+        ) {
+            Text(rTxt, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+
+    if (showModal) {
+        WatchPartyDialog(
+            appState = appState,
+            contextMedia = media,
+            isCurrentlyPlaying = true,
+            onDismiss = onDismissModal
+        )
+    }
 }
