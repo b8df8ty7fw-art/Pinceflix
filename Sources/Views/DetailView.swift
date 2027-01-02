@@ -2496,6 +2496,16 @@ struct PlayerScreen: View {
         return request.allEpisodes[idx + 1]
     }
 
+    private var currentPreviewStreamUrl: URL? {
+        guard currentIndex >= 0, currentIndex < activeStreams.count,
+              let rawUrl = activeStreams[currentIndex].playableURL else { return nil }
+        return (request.isLiveTv || request.isTrailer) ? rawUrl : StremioClient.shared.cachedDirectURL(for: rawUrl)
+    }
+
+    private var currentPreviewThumbUrl: String? {
+        request.allEpisodes.first(where: { $0.id == activeEpisodeId })?.thumbnail ?? request.preview.background ?? request.preview.poster
+    }
+
     var body: some View {
         ZStack {
             VLCVideoSurface(controller: vlc)
@@ -2827,8 +2837,10 @@ struct PlayerScreen: View {
                                 PlayerScrubPreviewOverlay(
                                     previewSec: previewSec,
                                     duration: vlc.durationSeconds,
-                                    thumbUrl: request.allEpisodes.first(where: { $0.id == activeEpisodeId })?.thumbnail ?? request.preview.background ?? request.preview.poster,
-                                    liveFrame: scrubPreviewExtractor.currentFrame,
+                                    thumbUrl: currentPreviewThumbUrl,
+                                    streamUrl: currentPreviewStreamUrl,
+                                    isTrailer: request.isTrailer,
+                                    extractor: scrubPreviewExtractor,
                                     timeLabel: formatTime(previewSec),
                                     isTV: isPlayerTV
                                 )
@@ -3844,13 +3856,6 @@ struct PlayerScreen: View {
                 endSuggestions = Array(ranked.prefix(8))
             } else {
                 endSuggestions = Array(appState.rankByUserTaste(appState.homeRows.flatMap(\.items), excludingKeys: [request.preview.uniqueKey]).prefix(8))
-            }
-        }
-        .onChange(of: seekPreviewSeconds) { _, newSec in
-            guard appState.seekPreviewEnabled, let sec = newSec, vlc.durationSeconds > 1 else { return }
-            if currentIndex >= 0, currentIndex < activeStreams.count, let rawUrl = activeStreams[currentIndex].playableURL {
-                let targetUrl = (request.isLiveTv || request.isTrailer) ? rawUrl : StremioClient.shared.cachedDirectURL(for: rawUrl)
-                scrubPreviewExtractor.requestFrame(url: targetUrl, atSeconds: sec, duration: vlc.durationSeconds, isTrailer: request.isTrailer)
             }
         }
         .onChange(of: vlc.didReachEnd) { _, ended in

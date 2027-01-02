@@ -8,9 +8,15 @@ struct PlayerScrubPreviewOverlay: View {
     let previewSec: Double
     let duration: Double
     let thumbUrl: String?
-    let liveFrame: UIImage?
+    let streamUrl: URL?
+    let isTrailer: Bool
+    @ObservedObject var extractor: VideoFramePreviewExtractor
     let timeLabel: String
     let isTV: Bool
+
+    private func triggerExtraction() {
+        extractor.requestFrame(url: streamUrl, atSeconds: previewSec, duration: duration, isTrailer: isTrailer)
+    }
 
     var body: some View {
         let frac = max(0.08, min(0.92, previewSec / max(duration, 1)))
@@ -27,7 +33,7 @@ struct PlayerScrubPreviewOverlay: View {
                 }
                 .frame(width: cardW, height: cardH)
                 .clipped()
-                if let img = liveFrame {
+                if let img = extractor.currentFrame {
                     Image(uiImage: img)
                         .resizable()
                         .scaledToFill()
@@ -48,6 +54,8 @@ struct PlayerScrubPreviewOverlay: View {
         }
         .frame(height: isTV ? 122 : 88)
         .allowsHitTesting(false)
+        .onAppear { triggerExtraction() }
+        .onChange(of: Int(previewSec.rounded())) { _, _ in triggerExtraction() }
     }
 }
 
